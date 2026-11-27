@@ -415,6 +415,118 @@ describe('ThreadListPage', () => {
     });
   });
 
+  it('says when Load More fails, keeps the button for a retry, and clears it on success (F55)', async () => {
+    vi.spyOn(forumService, 'fetchForum').mockResolvedValue(createMockForum({ slug: 'plant-care' }));
+    vi.spyOn(forumService, 'fetchThreads')
+      .mockResolvedValueOnce({
+        items: [createMockThread({ id: 'first', title: 'First page' })],
+        meta: { count: 0, next: 'http://api/next', previous: null },
+      })
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce({
+        items: [createMockThread({ id: 'second', title: 'Second page' })],
+        meta: { count: 0, next: null, previous: null },
+      });
+
+    renderThreadListPage();
+    await userEvent.click(await screen.findByRole('button', { name: /Load More/ }));
+
+    expect(
+      await screen.findByText('Failed to load more threads: Network down')
+    ).toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: /Load More/ });
+
+    await userEvent.click(retry);
+    expect(await screen.findByText('Second page')).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load more threads/)).not.toBeInTheDocument();
+  });
+
+  describe('first-page request does not wait for the board list (F203)', () => {
+    const page = {
+      items: [createMockThread({ id: 'row', title: 'A row' })],
+      meta: { count: 1, next: null, previous: null },
+    };
+
+    it('asks for the topics while the board lookup is still in flight', async () => {
+      let resolveForum: (f: Forum) => void = () => {};
+      vi.spyOn(forumService, 'fetchForum').mockImplementation(
+        () => new Promise<Forum>((r) => (resolveForum = r))
+      );
+      const fetchThreadsSpy = vi.spyOn(forumService, 'fetchThreads').mockResolvedValue(page);
+
+      renderThreadListPage();
+
+      await waitFor(() => expect(fetchThreadsSpy).toHaveBeenCalledTimes(1));
+      expect(fetchThreadsSpy).toHaveBeenCalledWith({
+        board: 'plant-care',
+        sort: undefined,
+        tag: undefined,
+      });
+
+      resolveForum(createMockForum({ slug: 'plant-care' }));
+      expect(await screen.findByText('A row')).toBeInTheDocument();
+      // The early request is used, not repeated.
+      expect(fetchThreadsSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to the real slug when the URL slug is stale', async () => {
+      vi.spyOn(forumService, 'fetchForum').mockResolvedValue(
+        createMockForum({ slug: 'plant-care-renamed' })
+      );
+      const fetchThreadsSpy = vi
+        .spyOn(forumService, 'fetchThreads')
+        .mockResolvedValueOnce({
+          items: [createMockThread({ id: 'wrong', title: 'Another board row' })],
+          meta: { count: 1, next: null, previous: null },
+        })
+        .mockResolvedValueOnce(page);
+
+      renderThreadListPage();
+
+      expect(await screen.findByText('A row')).toBeInTheDocument();
+      expect(screen.queryByText('Another board row')).not.toBeInTheDocument();
+      expect(fetchThreadsSpy).toHaveBeenLastCalledWith({
+        board: 'plant-care-renamed',
+        sort: undefined,
+        tag: undefined,
+      });
+    });
+
+    it('ignores a failed early request when the URL slug was stale', async () => {
+      vi.spyOn(forumService, 'fetchForum').mockResolvedValue(
+        createMockForum({ slug: 'plant-care-renamed' })
+      );
+      vi.spyOn(forumService, 'fetchThreads')
+        .mockRejectedValueOnce(new Error('Not found'))
+        .mockResolvedValueOnce(page);
+
+      renderThreadListPage();
+
+      expect(await screen.findByText('A row')).toBeInTheDocument();
+      expect(screen.queryByText('Not found')).not.toBeInTheDocument();
+    });
+
+    it('never puts an unsafe URL slug into a request path', async () => {
+      vi.mocked(ReactRouter.useParams).mockReturnValue({ categorySlug: '3-../../users' });
+      let resolveForum: (f: Forum) => void = () => {};
+      vi.spyOn(forumService, 'fetchForum').mockImplementation(
+        () => new Promise<Forum>((r) => (resolveForum = r))
+      );
+      const fetchThreadsSpy = vi.spyOn(forumService, 'fetchThreads').mockResolvedValue(page);
+
+      renderThreadListPage();
+      await waitFor(() => expect(forumService.fetchForum).toHaveBeenCalled());
+      expect(fetchThreadsSpy).not.toHaveBeenCalled();
+
+      resolveForum(createMockForum({ slug: 'plant-care' }));
+      expect(await screen.findByText('A row')).toBeInTheDocument();
+      expect(fetchThreadsSpy).toHaveBeenCalledTimes(1);
+      expect(fetchThreadsSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ board: 'plant-care' })
+      );
+    });
+  });
+
   it('hides Load More button when meta.next is null', async () => {
     const mockCategory = createMockForum({ slug: 'plant-care' });
 
@@ -681,7 +793,28 @@ describe('ThreadListPage', () => {
 
       expect(await screen.findByText('This forum needs a password.')).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1, name: 'Club' })).toBeInTheDocument();
-      expect(forumService.fetchThreads).not.toHaveBeenCalled();
+      // Only the URL-slug guess sent alongside the board lookup (audit F203,
+      // which the server refuses for a locked forum); never the forum's own.
+      expect(forumService.fetchThreads).toHaveBeenCalledTimes(1);
+      expect(forumService.fetchThreads).not.toHaveBeenCalledWith(
+        expect.objectContaining({ board: 'club' })
+      );
+    });
+
+    it('never shows rows the early URL-slug request returned for it (F203)', async () => {
+      vi.mocked(ReactRouter.useParams).mockReturnValue({ categorySlug: '3-club' });
+      vi.mocked(forumService.fetchForum).mockResolvedValue(
+        createMockForum({ slug: 'club', name: 'Club', is_locked: true })
+      );
+      vi.mocked(forumService.fetchThreads).mockResolvedValue({
+        items: [createMockThread({ id: '1', title: 'Secret meeting' })],
+        meta: { count: 1, next: null, previous: null },
+      });
+
+      renderThreadListPage();
+
+      expect(await screen.findByText('This forum needs a password.')).toBeInTheDocument();
+      expect(screen.queryByText('Secret meeting')).not.toBeInTheDocument();
     });
 
     it('re-reads the forum and lists its threads once unlocked', async () => {

@@ -557,6 +557,18 @@ describe('forumService (wagtail_forum API contract)', () => {
     expect(fetchMock).toHaveBeenCalledWith(absoluteCursor, expect.any(Object));
   });
 
+  it('fetchPosts asks for pageSize on the first page only (audit F202)', async () => {
+    fetchMock.mockResolvedValue(okJson({ results: [backendPost], next: null, previous: null }));
+    await fetchPosts({ thread: 12, pageSize: 100 });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/topics\/12\/posts\/\?page_size=100$/),
+      expect.any(Object)
+    );
+    const cursor = 'http://localhost:8000/api/v1/forum/topics/12/posts/?cursor=c&page_size=100';
+    await fetchPosts({ thread: 12, cursor, pageSize: 100 });
+    expect(fetchMock).toHaveBeenLastCalledWith(cursor, expect.any(Object));
+  });
+
   it('fetchPosts throws when thread is missing', async () => {
     // @ts-expect-error — intentionally passing bad args to test runtime guard
     await expect(fetchPosts({})).rejects.toThrow('Thread id is required');

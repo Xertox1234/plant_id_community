@@ -84,6 +84,11 @@ function MessageReportForm({ messageId, getEpoch, onSubmitted, onCancel }: Messa
   const [detail, setDetail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Report unmounted itself to open this form: focus lands here (audit F56).
+  const reasonRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    reasonRef.current?.focus();
+  }, []);
 
   const submit = async () => {
     const epoch = getEpoch();
@@ -117,6 +122,7 @@ function MessageReportForm({ messageId, getEpoch, onSubmitted, onCancel }: Messa
         Report reason
       </label>
       <select
+        ref={reasonRef}
         id={`report-reason-${messageId}`}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
@@ -199,6 +205,14 @@ export default function ConversationPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [reportingId, setReportingId] = useState<number | null>(null);
   const [reportedIds, setReportedIds] = useState<ReadonlySet<number>>(() => new Set());
+  // The message whose Report (or Reported) takes focus when it mounts: the
+  // form's Cancel and Submit unmount themselves (audit F56).
+  const reportFocusIdRef = useRef<number | null>(null);
+  const focusReportControl = (messageId: number) => (el: HTMLElement | null) => {
+    if (!el || reportFocusIdRef.current !== messageId) return;
+    reportFocusIdRef.current = null;
+    el.focus();
+  };
   // Group membership panel (todo 350). One in-flight gate for every
   // membership action — add, remove, leave — so two cannot race each other's
   // local state (the block/mute lesson, docs/rules/react.md).
@@ -799,10 +813,17 @@ export default function ConversationPage() {
                         </span>
                         {!mine &&
                           (reported ? (
-                            <span className="gt-label italic">Reported</span>
+                            <span
+                              ref={focusReportControl(message.id)}
+                              tabIndex={-1}
+                              className="gt-label italic"
+                            >
+                              Reported
+                            </span>
                           ) : reportingId !== message.id ? (
                             <button
                               type="button"
+                              ref={focusReportControl(message.id)}
                               onClick={() => setReportingId(message.id)}
                               className="min-h-11 px-2 py-1 text-xs text-ink-3 hover:text-error hover:bg-error/10 rounded-pill inline-flex items-center gap-1"
                               title="Report message"
@@ -819,10 +840,14 @@ export default function ConversationPage() {
                           // notice region (same epoch rule as send/load).
                           getEpoch={() => requestEpochRef.current}
                           onSubmitted={() => {
+                            reportFocusIdRef.current = message.id;
                             setReportedIds((prev) => new Set(prev).add(message.id));
                             setReportingId(null);
                           }}
-                          onCancel={() => setReportingId(null)}
+                          onCancel={() => {
+                            reportFocusIdRef.current = message.id;
+                            setReportingId(null);
+                          }}
                         />
                       )}
                     </div>

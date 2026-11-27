@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { AuthErrorCode } from '../../types/auth';
 import LoginPage from './LoginPage';
 
@@ -206,6 +206,49 @@ describe('LoginPage', () => {
           accepted_terms: true,
         })
       );
+    });
+  });
+  // Forum audit F62/F212: the return path kept only the pathname, so a guest
+  // sent here from a board's New Thread came back to a composer with no
+  // board, and IdentifyPage's string `from` landed on home.
+  describe('return path after signing in', () => {
+    function Landed() {
+      const { pathname, search, hash } = useLocation();
+      return <p data-testid="landed">{`${pathname}${search}${hash}`}</p>;
+    }
+
+    async function signInFrom(from: unknown) {
+      mockLogin.mockResolvedValue({ success: true });
+      render(
+        <MemoryRouter initialEntries={[{ pathname: '/login', state: { from } }]}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="*" element={<Landed />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      fillForm('test@example.com', 'pw');
+      submit();
+      return (await screen.findByTestId('landed')).textContent;
+    }
+
+    it('returns to the pathname with its query and hash', async () => {
+      expect(
+        await signInFrom({ pathname: '/forum/new-thread', search: '?category=ferns', hash: '#top' })
+      ).toBe('/forum/new-thread?category=ferns#top');
+    });
+
+    it('accepts a bare path string', async () => {
+      expect(await signInFrom('/identify')).toBe('/identify');
+    });
+
+    it.each([
+      ['//evil.example/x'],
+      ['/\\evil.example'],
+      ['https://evil.example/'],
+      [{ pathname: '//evil.example' }],
+    ])('goes home rather than off-site for %j', async (from) => {
+      expect(await signInFrom(from)).toBe('/');
     });
   });
 });
