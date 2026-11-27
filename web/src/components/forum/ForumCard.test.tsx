@@ -213,6 +213,14 @@ describe('ForumLinkCard (todo 670)', () => {
     expect(within(link).getByText('External link')).toBeInTheDocument();
   });
 
+  it('tells a screen reader the link opens in a new tab (F138)', () => {
+    renderLink(makeLink());
+
+    expect(screen.getByRole('link', { name: /Plant shop/ })).toHaveAccessibleDescription(
+      'Opens in a new tab'
+    );
+  });
+
   it('says "1 click" in the singular', () => {
     renderLink(makeLink({ click_count: 1 }));
 

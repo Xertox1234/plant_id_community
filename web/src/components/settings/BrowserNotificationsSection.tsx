@@ -58,7 +58,7 @@ export default function BrowserNotificationsSection() {
 
   return (
     <section className="p-screen" aria-label="Browser notifications">
-      <Eyebrow>Browser notifications</Eyebrow>
+      <Eyebrow as="h2">Browser notifications</Eyebrow>
       {state === null ? (
         <p className="mt-2 text-sm text-ink-3">Loading…</p>
       ) : (

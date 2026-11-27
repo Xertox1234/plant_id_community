@@ -776,6 +776,10 @@ describe('ThreadListPage', () => {
         'href',
         'https://example.com/rules'
       );
+      // It opens in a new tab, so it says so (F138).
+      expect(screen.getByRole('link', { name: 'Read the full rules' })).toHaveAccessibleDescription(
+        'Opens in a new tab'
+      );
     });
 
     it('shows no rules panel when the forum has none', async () => {

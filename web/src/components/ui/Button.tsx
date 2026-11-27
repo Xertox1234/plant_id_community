@@ -45,11 +45,23 @@ export default function Button({
 }: ButtonProps) {
   const combinedClassName = buttonClassNames(variant, size, className);
 
+  // Loading keeps the button focusable (F131): `disabled` on the focused
+  // control drops keyboard focus to <body>. aria-disabled + this guard stop the
+  // click, and preventDefault stops a submit button's form submission too.
+  const busy = loading && !disabled;
+
   return (
     <button
       type={type}
-      onClick={onClick}
-      disabled={disabled || loading}
+      onClick={(event) => {
+        if (busy) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
+      disabled={disabled}
+      aria-disabled={busy || undefined}
       aria-busy={loading || undefined}
       className={combinedClassName}
       {...props}

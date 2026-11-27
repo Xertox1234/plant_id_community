@@ -68,6 +68,28 @@ describe('ThreadSummaryPanel', () => {
     expect(screen.getByText(/5 posts/)).toBeInTheDocument();
   });
 
+  it('keeps the button focusable while busy: aria-disabled, never disabled (F131)', async () => {
+    let resolve: (s: TopicSummary) => void = () => {};
+    const fetchSummary = vi
+      .spyOn(forumService, 'fetchTopicSummary')
+      .mockImplementation(() => new Promise<TopicSummary>((r) => (resolve = r)));
+    render(<ThreadSummaryPanel topicId={12} postCount={5} />);
+
+    summarize().focus();
+    fireEvent.click(summarize());
+    await advance(0);
+
+    const busy = screen.getByRole('button', { name: 'Summarizing…' });
+    expect(busy).not.toBeDisabled();
+    expect(busy).toHaveAttribute('aria-disabled', 'true');
+    expect(busy).toHaveFocus();
+    fireEvent.click(busy);
+    expect(fetchSummary).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolve(READY));
+    expect(summarize()).not.toHaveAttribute('aria-disabled');
+  });
+
   it('polls a 202 pending until the summary is ready', async () => {
     const fetchSummary = vi
       .spyOn(forumService, 'fetchTopicSummary')
@@ -79,7 +101,11 @@ describe('ThreadSummaryPanel', () => {
     await advance(0);
     expect(fetchSummary).toHaveBeenCalledTimes(1);
     // Loading while pending (Button swaps in its loadingText label).
-    expect(screen.getByRole('button', { name: /summarizing/i })).toBeDisabled();
+    // aria-disabled, not disabled, so keyboard focus survives (F131).
+    expect(screen.getByRole('button', { name: /summarizing/i })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
 
     await advance(5000);
     expect(fetchSummary).toHaveBeenCalledTimes(2);

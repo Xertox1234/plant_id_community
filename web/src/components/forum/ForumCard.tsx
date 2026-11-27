@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useId } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Lock, MessagesSquare, MousePointerClick, Reply } from 'lucide-react';
 import Card from '../ui/Card';
@@ -173,6 +173,7 @@ interface ForumLinkCardProps {
 function ForumLinkCardImpl({ link, headingLevel = 'h3' }: ForumLinkCardProps) {
   const Heading = headingLevel;
   const href = forumLinkHref(link);
+  const hintId = useId();
   const { tone } = boardIdentity(link.slug);
   const body = (
     <>
@@ -205,14 +206,21 @@ function ForumLinkCardImpl({ link, headingLevel = 'h3' }: ForumLinkCardProps) {
   return (
     <Card interactive={!!href} className="p-card">
       {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer nofollow"
-          className="flex items-start gap-4"
-        >
-          {body}
-        </a>
+        <>
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className="flex items-start gap-4"
+            aria-describedby={hintId}
+          >
+            {body}
+          </a>
+          {/* Outside the link, so it describes it rather than joining its name. */}
+          <span id={hintId} className="sr-only">
+            Opens in a new tab
+          </span>
+        </>
       ) : (
         <div className="flex items-start gap-4">{body}</div>
       )}

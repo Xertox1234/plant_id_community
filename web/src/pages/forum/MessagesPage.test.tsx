@@ -452,7 +452,11 @@ describe('MessagesPage groups (todo 350)', () => {
     await userEvent.type(screen.getByLabelText('First message'), 'hello');
     await userEvent.click(screen.getByRole('button', { name: 'Create group' }));
 
-    expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+    // A loading Button is aria-disabled, not disabled, so focus survives (F131).
+    expect(screen.getByRole('button', { name: 'Creating…' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
     expect(screen.getByLabelText('Group name')).toBeDisabled();
     expect(screen.getByLabelText('First message')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useContext, FormEvent } from 'react';
+import { useState, useEffect, useCallback, useRef, useContext, useId, FormEvent } from 'react';
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { Info, Lock, ScrollText } from 'lucide-react';
 import { fetchThreads, fetchForum, markForumRead } from '../../services/forumService';
@@ -43,6 +43,7 @@ export default function ThreadListPage() {
   const { categorySlug } = useParams<{ categorySlug: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const rulesHintId = useId();
 
   const [category, setCategory] = useState<Forum | null>(null);
   // The forum's own category, for the Category › Forum breadcrumb (todo 665).
@@ -402,14 +403,20 @@ export default function ThreadListPage() {
             </p>
           ))}
           {forumRow?.rules_url && (
-            <a
-              href={forumRow.rules_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-2 inline-block text-primary hover:underline"
-            >
-              Read the full rules
-            </a>
+            <>
+              <a
+                href={forumRow.rules_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-block text-primary hover:underline"
+                aria-describedby={rulesHintId}
+              >
+                Read the full rules
+              </a>
+              <span id={rulesHintId} className="sr-only">
+                Opens in a new tab
+              </span>
+            </>
           )}
         </section>
       )}

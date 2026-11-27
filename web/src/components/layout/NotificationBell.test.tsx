@@ -186,6 +186,71 @@ describe('NotificationBell', () => {
     });
   });
 
+  it('Escape from inside the dropdown closes it and returns focus to the bell (F59)', async () => {
+    vi.mocked(notificationService.fetchNotifications).mockResolvedValue({
+      results: [makeNotification()],
+      next: null,
+      previous: null,
+    });
+    renderBell();
+
+    const bell = await screen.findByRole('button', { name: /notifications/i });
+    await userEvent.click(bell);
+    const row = await screen.findByText('Ada replied to "Watering Tips"');
+    row.closest('button')!.focus();
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByRole('region', { name: 'Notifications' })).not.toBeInTheDocument();
+    expect(bell).toHaveFocus();
+  });
+
+  it('a successful mark all read moves focus to the bell, not to the page (F59)', async () => {
+    vi.mocked(notificationService.fetchUnreadCount).mockResolvedValue(1);
+    vi.mocked(notificationService.fetchNotifications).mockResolvedValue({
+      results: [makeNotification()],
+      next: null,
+      previous: null,
+    });
+    vi.mocked(notificationService.markNotificationsRead).mockResolvedValue(1);
+    renderBell();
+
+    const bell = await screen.findByRole('button', { name: /notifications/i });
+    await userEvent.click(bell);
+    await screen.findByText('Ada replied to "Watering Tips"');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Mark all read' })).not.toBeInTheDocument();
+    });
+    expect(bell).toHaveFocus();
+  });
+
+  it('a failed mark all read is announced in a live region mounted before it (F59)', async () => {
+    vi.mocked(notificationService.fetchUnreadCount).mockResolvedValue(1);
+    vi.mocked(notificationService.fetchNotifications).mockResolvedValue({
+      results: [makeNotification()],
+      next: null,
+      previous: null,
+    });
+    vi.mocked(notificationService.markNotificationsRead).mockRejectedValue(new Error('boom'));
+    renderBell();
+
+    await userEvent.click(await screen.findByRole('button', { name: /notifications/i }));
+    await screen.findByText('Ada replied to "Watering Tips"');
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+
+    await waitFor(() => {
+      expect(status).toHaveTextContent("Couldn't mark notifications read.");
+    });
+    expect(screen.getByTestId('notification-badge')).toHaveTextContent('1');
+  });
+
   it('clicking a notification marks it read, clears the badge, and navigates to the topic', async () => {
     vi.mocked(notificationService.fetchUnreadCount).mockResolvedValue(1);
     vi.mocked(notificationService.fetchNotifications).mockResolvedValue({

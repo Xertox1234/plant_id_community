@@ -98,6 +98,27 @@ describe('PlantCareAskPanel', () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
+  it('keeps Ask focusable while the request runs: aria-disabled, never disabled (F131)', async () => {
+    let resolve: (a: PlantCareAnswer) => void = () => {};
+    const ask = vi
+      .spyOn(forumService, 'askPlantCare')
+      .mockImplementation(() => new Promise<PlantCareAnswer>((r) => (resolve = r)));
+    renderPanel();
+    await openAndAsk();
+
+    const button = screen.getByRole('button', { name: 'Asking…' });
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveFocus();
+    await userEvent.click(button);
+    expect(ask).toHaveBeenCalledTimes(1);
+
+    resolve(ANSWERED);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Ask' })).not.toHaveAttribute('aria-disabled');
+    });
+  });
+
   it('prefills the question from initialQuestion but never auto-submits', async () => {
     const ask = vi.spyOn(forumService, 'askPlantCare');
     renderPanel({ initialQuestion: 'pothos yellow leaves' });
