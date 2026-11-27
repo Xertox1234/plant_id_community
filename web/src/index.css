@@ -313,7 +313,10 @@
   --color-orchid: var(--canopy-orchid);
   --color-ground: var(--gt-ground);
   --spacing-card: var(--gt-pad-card);
-  --spacing-screen: var(--gt-pad-screen);
+  /* Not `--spacing-screen`: a spacing key named `screen` overrides Tailwind's
+     built-in `min-h-screen`/`h-screen` (100vh → the 16px gutter), which cut the
+     shell's main panel short on short pages (audit F306). Use `p-gutter`. */
+  --spacing-gutter: var(--gt-pad-screen);
   --spacing-gapy: var(--gt-gap);
   --shadow-1: var(--gt-shadow-1);
   --shadow-2: var(--gt-shadow-2);

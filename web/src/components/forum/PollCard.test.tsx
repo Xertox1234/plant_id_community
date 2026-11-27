@@ -153,6 +153,27 @@ describe('PollCard', () => {
     expect(screen.queryByText(/0 \(0%\)/)).not.toBeInTheDocument();
   });
 
+  it('a 409 on a poll whose close time has passed says it closed, not that you voted (F145)', async () => {
+    // The page loaded while the poll was open; it closed before the click.
+    // The server answers 409 for both cases, and a poll closes only by its
+    // closes_at, so the passed close time is what tells them apart.
+    const onVote = vi.fn().mockRejectedValue(new ForumApiError('This poll has closed.', 409));
+    render(
+      <PollCard
+        poll={makePoll({ closes_at: new Date(Date.now() - 60_000).toISOString() })}
+        onVote={onVote}
+        canVote
+      />
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Peat' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/poll has closed/i);
+    expect(alert).not.toHaveTextContent(/already voted/i);
+    expect(screen.getByRole('button', { name: 'Peat' })).toBeDisabled();
+  });
+
   it('mounts the error region empty rather than creating it on failure', () => {
     // A conditionally-rendered role node is generally not announced when it
     // appears; asserting it exists and is empty up front is what proves the

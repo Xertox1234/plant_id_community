@@ -333,6 +333,40 @@ describe('StreamFieldRenderer', () => {
       expect(img).toHaveAttribute('src', 'https://cdn.example/img.jpg');
     });
 
+    it('lazy-loads sized post images and reserves their box (audit F109)', () => {
+      // A long thread used to fetch every photo up front, and with no
+      // width/height each one reflowed the page as it arrived.
+      const blocks: StreamFieldBlock[] = [1, 2, 3].map((n) => ({
+        id: String(n),
+        type: 'image',
+        value: { id: n, url: `https://cdn.example/p${n}.jpg`, alt: '', width: 1200, height: 800 },
+      }));
+      const { container } = render(<StreamFieldRenderer blocks={blocks} />);
+
+      const imgs = [...container.querySelectorAll('img')];
+      expect(imgs).toHaveLength(3);
+      const lazy = imgs.filter(
+        (img) =>
+          img.getAttribute('loading') === 'lazy' &&
+          img.getAttribute('decoding') === 'async' &&
+          img.getAttribute('width') === '1200' &&
+          img.getAttribute('height') === '800'
+      );
+      expect(lazy).toHaveLength(3);
+    });
+
+    it('keeps an image with no dimensions eager (lazy without a box reflows, F109)', () => {
+      const blocks: StreamFieldBlock[] = [
+        { id: '1', type: 'image', value: { id: 1, url: 'https://cdn.example/old.jpg', alt: '' } },
+      ];
+      const { container } = render(<StreamFieldRenderer blocks={blocks} />);
+
+      const img = container.querySelector('img');
+      expect(img).not.toHaveAttribute('loading');
+      expect(img).not.toHaveAttribute('width');
+      expect(img).not.toHaveAttribute('height');
+    });
+
     it('renders alt="" for a decorative block even when alt text is present (todo 357)', () => {
       // `decorative` is the author saying "skip this", which outranks any alt
       // still sitting on the block. The server already blanks alt for a

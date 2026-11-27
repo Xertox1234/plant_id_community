@@ -114,7 +114,14 @@ export default function PollCard({ poll, onVote, canVote }: PollCardProps) {
           // component doesn't have, so stop offering a retry that can only
           // ever 409 again.
           setStaleVote(true);
-          setError("You've already voted in this poll — refresh to see your choice.");
+          // The server also 409s a closed poll, and a poll closes only when
+          // closes_at passes, so a passed close time names the real cause (F145).
+          const closed = current.closes_at !== null && Date.parse(current.closes_at) <= Date.now();
+          setError(
+            closed
+              ? 'This poll has closed.'
+              : "You've already voted in this poll — refresh to see your choice."
+          );
         } else {
           setError(err instanceof Error ? err.message : 'Failed to record your vote');
         }
@@ -122,7 +129,7 @@ export default function PollCard({ poll, onVote, canVote }: PollCardProps) {
         setPending(null);
       }
     },
-    [onVote, votingDisabled, inFlight]
+    [onVote, votingDisabled, inFlight, current.closes_at]
   );
 
   const toggleSelected = (optionId: number) => {

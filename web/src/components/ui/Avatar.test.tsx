@@ -11,6 +11,12 @@ describe('Avatar', () => {
     const { container } = render(<Avatar src="/a.jpg" alt="x" presence />);
     expect(container.querySelector('[data-presence]')).not.toBeNull();
   });
+  it('lazy-loads the image (audit F109; its box is fixed by size classes)', () => {
+    const { container } = render(<Avatar src="/x.jpg" alt="" />);
+    const img = container.querySelector('img');
+    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img).toHaveAttribute('decoding', 'async');
+  });
   it('renders the lg size', () => {
     const { container } = render(<Avatar src="/x.jpg" alt="" size="lg" />);
     expect(container.querySelector('img')?.className).toContain('h-20');

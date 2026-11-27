@@ -602,16 +602,17 @@ export default function NewThreadPage() {
             </Link>
           </li>
           <li aria-hidden="true">/</li>
-          <li>
-            <Link
-              to={category ? categoryPath(category) : '/forum'}
-              viewTransition
-              className="hover:text-primary"
-            >
-              {category?.name}
-            </Link>
-          </li>
-          <li aria-hidden="true">/</li>
+          {/* No board chosen yet: no empty middle crumb (F304). */}
+          {category && (
+            <>
+              <li>
+                <Link to={categoryPath(category)} viewTransition className="hover:text-primary">
+                  {category.name}
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+            </>
+          )}
           <li aria-current="page" className="text-ink-2">
             New Thread
           </li>

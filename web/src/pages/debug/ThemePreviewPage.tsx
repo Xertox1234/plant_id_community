@@ -6,7 +6,7 @@ const MODES = ['light', 'dark'] as const;
 
 function HtmlProbe() {
   return (
-    <div className="bg-surface text-ink p-screen min-h-screen">
+    <div className="bg-surface text-ink p-gutter min-h-screen">
       <div data-testid="probe-surface" className="bg-surface p-card rounded-md shadow-2">
         surface
       </div>
