@@ -756,7 +756,7 @@ truststore==0.10.5
     #   -r requirements.txt
     #   httpcore2
     #   httpx2
-types-pyyaml==6.0.12.20250915
+types-pyyaml==6.0.12.20261122
     # via
     #   -r requirements-dev.in
     #   django-stubs
