@@ -69,7 +69,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0  # Secure JWT token storage
 
   # Notifications
-  flutter_local_notifications: ^23.0.2  # Local notification scheduling
+  flutter_local_notifications: ^23.0.4  # Local notification scheduling
 
   path_provider: ^2.1.6  # For database file paths
   path: ^1.9.1  # Path manipulation
