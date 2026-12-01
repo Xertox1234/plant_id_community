@@ -2,7 +2,7 @@
   "name": "plant_id_community",
   "devDependencies": {
     "railway": "^3.17.0",
-    "wrangler": "^4.163.0"
+    "wrangler": "^4.167.0"
   },
   "scripts": {
     "deploy": "wrangler deploy",
