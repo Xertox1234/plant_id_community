@@ -18,3 +18,12 @@ api = ["djangorestframework>=3.14", "nh3>=0.2.12"]
 
 [tool.setuptools.packages.find]
 include = ["wagtail_forum*"]
+
+# The non-Python files the package needs at runtime. Without this a normal
+# (non-editable) install, such as `pip install git+https://...`, copies the
+# .py files only: every template lookup then raises TemplateDoesNotExist and
+# the admin scripts and styles are missing. This repo's own editable install
+# (`-e ./packages/wagtail_forum`) reads them from the source tree, so it never
+# shows the gap.
+[tool.setuptools.package-data]
+wagtail_forum = ["templates/**/*", "static/**/*", "locale/**/*"]
