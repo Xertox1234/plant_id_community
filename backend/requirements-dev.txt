@@ -26,7 +26,7 @@ annotated-types==0.8.0
     # via
     #   -r requirements.txt
     #   pydantic
-anthropic==2.9.0
+anthropic==2.15.0
     # via
     #   -r requirements.txt
     #   any-llm-sdk
@@ -74,9 +74,9 @@ billiard==4.3.2
     #   celery
 bleach==6.4.0
     # via -r requirements.txt
-boto3==1.44.4
+boto3==1.44.16
     # via -r requirements.txt
-botocore==1.44.10
+botocore==1.44.20
     # via
     #   -r requirements.txt
     #   boto3
@@ -200,7 +200,7 @@ django-ai-core==0.1.7
     # via
     #   -r requirements.txt
     #   wagtail-ai
-django-allauth==65.22.1
+django-allauth==65.23.0
     # via -r requirements.txt
 django-appconf==1.2.0
     # via
@@ -222,7 +222,7 @@ django-filter==26.2
     #   wagtail
 django-imagekit==6.1.1
     # via -r requirements.txt
-django-modelcluster==6.5
+django-modelcluster==6.5.1
     # via
     #   -r requirements.txt
     #   wagtail
@@ -264,7 +264,7 @@ django-treebeard==5.3.1
     # via
     #   -r requirements.txt
     #   wagtail
-django-widget-tweaks==1.5.1
+django-widget-tweaks==1.6.0
     # via -r requirements.txt
 djangorestframework==3.18.3
     # via
@@ -292,7 +292,7 @@ executing==2.3.0
     # via stack-data
 factory-boy==3.3.3
     # via -r requirements-dev.in
-faker==40.54.0
+faker==40.63.0
     # via
     #   -r requirements-dev.in
     #   factory-boy
@@ -421,7 +421,7 @@ inflection==0.5.1
     #   drf-spectacular
 iniconfig==2.3.1
     # via pytest
-ipython==9.18.1
+ipython==9.19.1
     # via -r requirements-dev.in
 ipython-pygments-lexers==1.1.1
     # via ipython
@@ -487,9 +487,9 @@ mypy==2.4.1
     # via -r requirements-dev.in
 mypy-extensions==1.2.0
     # via mypy
-nh3==0.3.7
+nh3==0.3.8
     # via -r requirements.txt
-openai==3.57.0
+openai==3.61.0
     # via
     #   -r requirements.txt
     #   any-llm-sdk
@@ -670,7 +670,7 @@ queryish==0.3
     # via
     #   -r requirements.txt
     #   django-ai-core
-redis==8.1.0
+redis==8.2.0
     # via
     #   -r requirements.txt
     #   channels-redis
@@ -705,7 +705,7 @@ s3transfer==0.19.3
     # via
     #   -r requirements.txt
     #   boto3
-sentry-sdk==2.75.0
+sentry-sdk==2.77.0
     # via -r requirements.txt
 six==1.17.0
     # via
@@ -802,7 +802,7 @@ urllib3==2.8.0
     #   requests
     #   sentry-sdk
     #   types-requests
-uvicorn==0.54.0
+uvicorn==0.55.0
     # via -r requirements.txt
 uvloop==0.23.0
     # via -r requirements.txt
