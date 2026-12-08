@@ -69,7 +69,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0  # Secure JWT token storage
 
   # Notifications
-  flutter_local_notifications: ^23.0.2  # Local notification scheduling
+  flutter_local_notifications: ^23.0.4  # Local notification scheduling
 
   path_provider: ^2.1.6  # For database file paths
   path: ^1.9.1  # Path manipulation
@@ -82,7 +82,7 @@ dependencies:
   # icon font, so both platforms draw identical glyphs at identical weights.
   # Icon-font package (one IconData per glyph), so Flutter's --tree-shake-icons
   # keeps only the glyphs actually referenced.
-  lucide_icons_flutter: ^4.0.3
+  lucide_icons_flutter: ^4.0.5
 
   # Opens forum links in the in-app browser (SFSafariViewController / Custom
   # Tab). Only http(s) is ever handed to it (todo 424).
