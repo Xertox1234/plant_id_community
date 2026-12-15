@@ -51,8 +51,8 @@ dependencies:
   # Image Handling
   image: ^4.13.1  # JPEG encoder for downscaling oversized forum photos (audit 2026-11-24 F207)
   image_picker: ^1.2.4
-  cached_network_image: ^4.0.7
-  flutter_cache_manager: ^3.5.0  # Private scan-photo cache, emptied on sign-out (scan-2 audit M7)
+  cached_network_image: ^4.1.1
+  flutter_cache_manager: ^3.6.0  # Private scan-photo cache, emptied on sign-out (scan-2 audit M7)
 
   # HTTP
   dio: ^5.11.1
@@ -75,14 +75,14 @@ dependencies:
   path: ^1.9.1  # Path manipulation
 
   # Permissions
-  permission_handler: ^13.0.2  # For opening app settings (notification and camera permissions)
+  permission_handler: ^13.1.1  # For opening app settings (notification and camera permissions)
   google_sign_in: ^7.2.0
 
   # Icons — the web uses lucide-react; this is the same icon set as a Flutter
   # icon font, so both platforms draw identical glyphs at identical weights.
   # Icon-font package (one IconData per glyph), so Flutter's --tree-shake-icons
   # keeps only the glyphs actually referenced.
-  lucide_icons_flutter: ^4.0.3
+  lucide_icons_flutter: ^4.0.5
 
   # Opens forum links in the in-app browser (SFSafariViewController / Custom
   # Tab). Only http(s) is ever handed to it (todo 424).
