@@ -491,13 +491,9 @@ class _ForumSwitcherSheet extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              if (board.isLocked)
-                                Icon(
-                                  LucideIcons.lock,
-                                  size: 16,
-                                  color: canopy.ink2,
-                                )
-                              else if (selected)
+                              // boardsProvider already leaves locked forums
+                              // out, so no lock icon is needed here.
+                              if (selected)
                                 Icon(
                                   LucideIcons.check,
                                   size: forumChevronSize,

@@ -141,12 +141,13 @@ class _ForumMyImagesGridState extends ConsumerState<ForumMyImagesGrid> {
     }
   }
 
-  Future<void> _confirmAndDelete(ForumImageBlock image) async {
+  Future<void> _confirmAndDelete(ForumImageBlock image, String name) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete this photo?'),
-        content: const Text(
+        content: Text(
+          '$name\n\n'
           'It will also disappear from any posts you already shared it in. '
           'Those posts will show "Photo no longer available" instead. '
           "This can't be undone.",
@@ -235,7 +236,7 @@ class _ForumMyImagesGridState extends ConsumerState<ForumMyImagesGrid> {
       slivers: [
         SliverGrid.builder(
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 140,
+            maxCrossAxisExtent: _maxTileExtent,
             mainAxisSpacing: AppSpacing.sm,
             crossAxisSpacing: AppSpacing.sm,
           ),
@@ -243,12 +244,14 @@ class _ForumMyImagesGridState extends ConsumerState<ForumMyImagesGrid> {
           itemBuilder: (context, index) {
             final image = _images[index];
             final onPick = widget.onPick;
+            final name = _photoName(image, index + 1);
             return _ImageTile(
               key: ValueKey('forumMyImages.tile.${image.id}'),
               image: image,
+              position: index + 1,
               onTap: onPick == null ? null : () => onPick(image),
               onDelete: widget.allowDelete
-                  ? () => _confirmAndDelete(image)
+                  ? () => _confirmAndDelete(image, name)
                   : null,
               deleting: _deleting.contains(image.id),
             );
@@ -273,16 +276,31 @@ class _ForumMyImagesGridState extends ConsumerState<ForumMyImagesGrid> {
   }
 }
 
+/// The widest a grid tile gets, in logical pixels.
+const double _maxTileExtent = 140;
+
+/// How a delete button and its dialog name a photo: its alt text, or its
+/// position in the grid when it has none, so a screen reader can tell the
+/// buttons apart (F125).
+String _photoName(ForumImageBlock image, int position) {
+  final description = image.alt.trim();
+  return description.isEmpty ? 'Photo $position' : description;
+}
+
 class _ImageTile extends StatelessWidget {
   const _ImageTile({
     super.key,
     required this.image,
+    required this.position,
     required this.onTap,
     required this.onDelete,
     required this.deleting,
   });
 
   final ForumImageBlock image;
+
+  /// 1-based place in the grid: names a photo that has no alt text.
+  final int position;
   final VoidCallback? onTap;
   final VoidCallback? onDelete;
   final bool deleting;
@@ -292,6 +310,13 @@ class _ImageTile extends StatelessWidget {
     final theme = Theme.of(context);
     final description = image.alt.trim();
     final label = description.isEmpty ? 'Photo' : 'Photo: $description';
+    // Decode at the tile size, not the rendition size (up to 1200 px, F29).
+    // Cap the short side so BoxFit.cover fills the square without upscaling.
+    final cacheSide = (_maxTileExtent * MediaQuery.devicePixelRatioOf(context))
+        .round();
+    final w = image.width;
+    final h = image.height;
+    final landscape = w != null && h != null && w > h;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -311,6 +336,8 @@ class _ImageTile extends StatelessWidget {
                 child: CachedNetworkImage(
                   imageUrl: image.url,
                   fit: BoxFit.cover,
+                  memCacheWidth: landscape ? null : cacheSide,
+                  memCacheHeight: landscape ? cacheSide : null,
                   placeholder: (context, _) => const SizedBox.shrink(),
                   errorWidget: (context, _, _) => Icon(
                     LucideIcons.imageOff,
@@ -335,7 +362,9 @@ class _ImageTile extends StatelessWidget {
                     ),
                   )
                 : IconButton.filledTonal(
-                    tooltip: 'Delete photo',
+                    tooltip: description.isEmpty
+                        ? 'Delete photo $position'
+                        : 'Delete photo: $description',
                     onPressed: onDelete,
                     icon: const Icon(LucideIcons.trash2, size: 18),
                   ),

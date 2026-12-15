@@ -19,29 +19,35 @@ class ForumHomeFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final canopy = context.canopy;
     final year = (now ?? DateTime.now()).year;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const BrandMark(size: 30),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            AppBrand.name,
-            textAlign: TextAlign.center,
-            style: forumItemTitle(context),
-          ),
-          const SizedBox(height: 2),
-          // ink2, not the default ink3: the footer sits on the bare ground,
-          // where light-mode ink3 is 3.3:1 (spec §5.1).
-          CanopyLabel('The plant clinic', color: canopy.ink2),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '© $year ${AppBrand.name}',
-            textAlign: TextAlign.center,
-            style: forumMeta(context),
-          ),
-        ],
+    // One screen-reader stop of its own: on the forum home it shares a
+    // ListView child with sections that have nothing tappable, and without a
+    // container its Texts merged into theirs.
+    return Semantics(
+      container: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const BrandMark(size: 30),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              AppBrand.name,
+              textAlign: TextAlign.center,
+              style: forumItemTitle(context),
+            ),
+            const SizedBox(height: 2),
+            // ink2, not the default ink3: the footer sits on the bare ground,
+            // where light-mode ink3 is 3.3:1 (spec §5.1).
+            CanopyLabel('The plant clinic', color: canopy.ink2),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              '© $year ${AppBrand.name}',
+              textAlign: TextAlign.center,
+              style: forumMeta(context),
+            ),
+          ],
+        ),
       ),
     );
   }

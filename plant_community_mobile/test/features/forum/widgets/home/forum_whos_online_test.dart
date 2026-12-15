@@ -8,6 +8,7 @@ import 'package:plant_community_mobile/core/theme/app_typography.dart';
 import 'package:plant_community_mobile/features/forum/models/models.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/widgets/forum_avatar_cluster.dart';
+import 'package:plant_community_mobile/features/forum/widgets/home/forum_home_footer.dart';
 import 'package:plant_community_mobile/features/forum/widgets/home/forum_whos_online.dart';
 
 import '../../support/forum_test_support.dart';
@@ -150,6 +151,58 @@ void main() {
       await _pump(tester, api);
       await tester.pumpAndSettle();
       expect(find.text('Newest: fern'), findsOneWidget);
+    });
+
+    // F310: on the forum home the panel and the footer sit in one ListView
+    // child with nothing tappable, so their Texts merged into ONE
+    // screen-reader node ("Who's online … © 2026 Houseplant MD").
+    testWidgets('who is online, the stats and the footer are separate '
+        'screen-reader stops on the home layout', (tester) async {
+      final handle = tester.ensureSemantics();
+      final api = FakeForumApi()
+        ..communityStats = ForumCommunityStats(
+          membersOnline: 2,
+          onlineSample: [_a('Sam Carter'), _a('Will Tower')],
+          registeredMembers: 120,
+          topicCount: 1,
+          postCount: 14,
+          newestMember: _a('Iris Moon'),
+        );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [forumApiProvider.overrideWithValue(api)],
+          child: MaterialApp(
+            theme: AppTheme.build(Brightness.light, AppTheme.defaultDensity),
+            home: Scaffold(
+              // The home's shape: one Column inside one ListView child.
+              body: ListView(
+                children: [
+                  Column(
+                    children: [
+                      const ForumWhosOnline(),
+                      ForumHomeFooter(now: DateTime(2026)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      String labelOf(String text) =>
+          tester.getSemantics(find.text(text)).getSemanticsData().label;
+      final online = labelOf('2 members online');
+      final stats = labelOf('1 topic · 14 posts');
+      final footer = labelOf('© 2026 Houseplant MD');
+      expect(online, isNot(contains('topic')));
+      expect(online, isNot(contains('©')));
+      expect(stats, isNot(contains('members online')));
+      expect(stats, isNot(contains('©')));
+      expect(footer, isNot(contains('posts')));
+      expect(footer, isNot(contains('online')));
+      handle.dispose();
     });
 
     for (final brightness in Brightness.values) {

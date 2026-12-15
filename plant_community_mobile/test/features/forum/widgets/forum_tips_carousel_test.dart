@@ -88,6 +88,8 @@ void main() {
       List<ForumTip>? only,
       void Function(String)? onAction,
       bool reduceMotion = false,
+      bool accessibleNavigation = false,
+      bool ticking = true,
       Brightness? brightness,
       double scale = 1,
     }) => MaterialApp(
@@ -98,14 +100,18 @@ void main() {
         builder: (context) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
             disableAnimations: reduceMotion,
+            accessibleNavigation: accessibleNavigation,
             textScaler: TextScaler.linear(scale),
           ),
           child: Scaffold(
             body: SingleChildScrollView(
-              child: ForumTipsCarousel(
-                intro: intro,
-                tips: only ?? tips,
-                onAction: onAction ?? (_) {},
+              child: TickerMode(
+                enabled: ticking,
+                child: ForumTipsCarousel(
+                  intro: intro,
+                  tips: only ?? tips,
+                  onAction: onAction ?? (_) {},
+                ),
               ),
             ),
           ),
@@ -158,6 +164,64 @@ void main() {
       await tester.pumpWidget(host(reduceMotion: true));
       await tester.pump(const Duration(seconds: 30));
       expect(_shown(tester), 'intro');
+    });
+
+    // Audit F128: a screen reader user must not lose the card under focus.
+    testWidgets('with a screen reader on it never turns by itself, and '
+        'offers no pause', (tester) async {
+      await tester.pumpWidget(host(accessibleNavigation: true));
+      await tester.pump(const Duration(seconds: 30));
+      expect(_shown(tester), 'intro');
+      expect(find.byTooltip('Pause tips'), findsNothing);
+    });
+
+    testWidgets('offstage (tickers off) it holds, and turns again once back', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(ticking: false));
+      await tester.pump(const Duration(seconds: 30));
+      expect(_shown(tester), 'intro');
+
+      await tester.pumpWidget(host());
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(_shown(tester), 'add-avatar');
+    });
+
+    testWidgets('a labelled pause stops the turning, and play resumes it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host());
+      await tester.tap(find.byTooltip('Pause tips'));
+      await tester.pump(const Duration(seconds: 30));
+      expect(_shown(tester), 'intro');
+
+      await tester.tap(find.byTooltip('Play tips'));
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(_shown(tester), 'add-avatar');
+    });
+
+    testWidgets('the dots and the pause fit at 320pt with every card', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final handle = tester.ensureSemantics();
+      final all = forumTipsFor(
+        signedIn: true,
+        hasAvatar: false,
+        isPremium: false,
+        premiumDailyChecks: 3,
+      );
+      await tester.pumpWidget(host(only: all, scale: 2));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('Pause tips'), findsOneWidget);
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      handle.dispose();
     });
 
     testWidgets('only the card on show can be tapped, and its action names '
