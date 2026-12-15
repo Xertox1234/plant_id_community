@@ -4,6 +4,7 @@
 // After any pump that mounts tiles, use bounded pump()s, never
 // pumpAndSettle(): tiles are CachedNetworkImages, and the blocked-network
 // test harness never resolves them (docs/rules/flutter.md).
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,8 +27,11 @@ ForumImageBlock _image(int id, {String alt = ''}) => ForumImageBlock(
 
 Finder _tile(int id) => find.byKey(ValueKey('forumMyImages.tile.$id'));
 
+// Each delete button names its photo (F125), so match the prefix.
+final _anyDeleteTooltip = RegExp(r'^Delete photo');
+
 Finder _deleteButtonOn(int id) =>
-    find.descendant(of: _tile(id), matching: find.byTooltip('Delete photo'));
+    find.descendant(of: _tile(id), matching: find.byTooltip(_anyDeleteTooltip));
 
 const _empty = Key('forumMyImages.empty');
 const _forbidden = Key('forumMyImages.forbidden');
@@ -123,6 +127,47 @@ void main() {
       expect(_tile(1), findsOneWidget);
       expect(api.fetchMyImagesCalls, [null, null]);
     });
+
+    testWidgets('tiles decode at the tile size, not the rendition size '
+        '(F29): the short side is capped at 140 dp x devicePixelRatio', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..myImages = [
+          ForumImageBlock(
+            id: 1,
+            url: 'https://e.x/1.jpg',
+            alt: '',
+            width: 1200,
+            height: 800,
+          ),
+          ForumImageBlock(
+            id: 2,
+            url: 'https://e.x/2.jpg',
+            alt: '',
+            width: 800,
+            height: 1200,
+          ),
+          ForumImageBlock(id: 3, url: 'https://e.x/3.jpg', alt: ''),
+        ];
+      await _pumpGrid(tester, api);
+
+      final cap = (140 * tester.view.devicePixelRatio).round();
+      CachedNetworkImage imageOn(int id) => tester.widget<CachedNetworkImage>(
+        find.descendant(
+          of: _tile(id),
+          matching: find.byType(CachedNetworkImage),
+        ),
+      );
+      // Landscape: cap the height, so BoxFit.cover never upscales the width.
+      expect(imageOn(1).memCacheHeight, cap);
+      expect(imageOn(1).memCacheWidth, isNull);
+      // Portrait, and a photo with no stored size: cap the width.
+      expect(imageOn(2).memCacheWidth, cap);
+      expect(imageOn(2).memCacheHeight, isNull);
+      expect(imageOn(3).memCacheWidth, cap);
+      expect(imageOn(3).memCacheHeight, isNull);
+    });
   });
 
   group('pagination', () {
@@ -180,7 +225,7 @@ void main() {
       final api = FakeForumApi()..myImages = [_image(1), _image(2)];
       await _pumpGrid(tester, api, onPick: picked.add);
 
-      expect(find.byTooltip('Delete photo'), findsNothing);
+      expect(find.byTooltip(_anyDeleteTooltip), findsNothing);
       await tester.tap(_tile(2));
       await tester.pump();
 
@@ -259,6 +304,50 @@ void main() {
 
       expect(api.deleteMyImageCalls, isEmpty);
       expect(_tile(1), findsOneWidget);
+    });
+
+    testWidgets('each delete button and its dialog name the photo: its alt '
+        'text, or its position when it has none', (tester) async {
+      final api = FakeForumApi()
+        ..myImages = [_image(1, alt: 'Fern'), _image(2), _image(3)];
+      await _pumpGrid(tester, api, allowDelete: true);
+
+      expect(
+        find.descendant(
+          of: _tile(1),
+          matching: find.byTooltip('Delete photo: Fern'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _tile(3),
+          matching: find.byTooltip('Delete photo 3'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(_deleteButtonOn(1));
+      await _pumpDialog(tester);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('Fern'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await _pumpDialog(tester);
+
+      await tester.tap(_deleteButtonOn(2));
+      await _pumpDialog(tester);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('Photo 2'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('confirming deletes that image and removes only its tile', (

@@ -52,10 +52,22 @@ class ForumNotificationsScreen extends ConsumerWidget {
             message: 'Could not load notifications.',
             onRetry: () => ref.invalidate(_feedOf(ref)),
           ),
-          data: (paged) => _NotificationsList(
-            paged: paged,
-            onOpen: (group) => _openGroup(context, ref, group),
-            onLoadMore: () => ref.read(_feedOf(ref).notifier).loadMore(),
+          // Pull to refresh (audit F33): a push that is denied or never
+          // delivered must not leave the list stale.
+          data: (paged) => RefreshIndicator(
+            onRefresh: () async {
+              try {
+                ref.invalidate(_feedOf(ref));
+                await ref.read(_feedOf(ref).future);
+              } catch (_) {
+                // The feed shows its own error and Retry.
+              }
+            },
+            child: _NotificationsList(
+              paged: paged,
+              onOpen: (group) => _openGroup(context, ref, group),
+              onLoadMore: () => ref.read(_feedOf(ref).notifier).loadMore(),
+            ),
           ),
         ),
       ),
@@ -158,7 +170,15 @@ class _NotificationsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (paged.items.isEmpty) return const _EmptyState();
+    if (paged.items.isEmpty) {
+      // Scrollable, so a pull can refresh it, and still centred.
+      return const CustomScrollView(
+        physics: AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverFillRemaining(hasScrollBody: false, child: _EmptyState()),
+        ],
+      );
+    }
 
     // Partition before grouping so a run never straddles New and Earlier.
     final unread = groupNotifications([
@@ -185,6 +205,8 @@ class _NotificationsList extends StatelessWidget {
     ];
 
     return ListView.separated(
+      // A short list must still scroll, or a pull cannot refresh it.
+      physics: const AlwaysScrollableScrollPhysics(),
       padding:
           const EdgeInsets.all(AppSpacing.md) +
           MainShell.fabClearanceOf(context),

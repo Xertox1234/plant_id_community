@@ -232,4 +232,39 @@ void main() {
       ],
     );
   });
+
+  // Audit F33: a push that never arrives must not leave the list stale.
+  for (final (name, before) in [
+    ('an empty feed', <ForumNotification>[]),
+    ('a one-row feed', [notification(id: 1, topicTitle: 'Old news')]),
+  ]) {
+    testWidgets('pull to refresh re-reads $name', (tester) async {
+      final api = FakeForumApi()..notifications = before;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            forumApiProvider.overrideWithValue(api),
+            signedInViewer(),
+          ],
+          child: const MaterialApp(home: ForumNotificationsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(api.fetchNotificationsCalls, hasLength(1));
+
+      api.notifications = [
+        notification(id: 2, verb: 'mention', topicTitle: 'Fresh news'),
+      ];
+      await tester.fling(
+        find.byType(Scrollable).first,
+        const Offset(0, 400),
+        1000,
+      );
+      await tester.pumpAndSettle();
+
+      expect(api.fetchNotificationsCalls, hasLength(2));
+      expect(find.textContaining('Fresh news'), findsOneWidget);
+    });
+  }
 }

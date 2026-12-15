@@ -9,8 +9,8 @@ import '../../../../shared/widgets/canopy_surfaces.dart';
 import '../../models/models.dart';
 import '../forum_stats_grid.dart';
 
-/// "Your season": the member's all-time numbers in one card (the redesigned
-/// twin of `ForumStatsGrid`, same `meStatsProvider` data). Four equal stats
+/// "Your season": the member's all-time numbers in one card
+/// (`meStatsProvider` data). Four equal stats
 /// split by hairlines, a labelled progress bar for the next badge, and the
 /// earned badges beneath. The stats are all-time, so nothing here claims a
 /// season window.
@@ -46,7 +46,10 @@ class ForumSeasonCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const CanopyLabel('Your season'),
+              // ink2, not CanopyLabel's ink3 default, here and on the stat
+              // labels: small text needs 4.5:1, and the dark sweep lifts the
+              // card's fill until ink3 is about 4.1:1 (F129).
+              CanopyLabel('Your season', color: canopy.ink2),
               const SizedBox(height: AppSpacing.sm),
               IntrinsicHeight(
                 child: Row(
@@ -143,7 +146,7 @@ class _Stat extends StatelessWidget {
                 child: Text(
                   label,
                   textAlign: TextAlign.center,
-                  style: AppTypography.meta.copyWith(color: canopy.ink3),
+                  style: AppTypography.meta.copyWith(color: canopy.ink2),
                 ),
               ),
             ],
