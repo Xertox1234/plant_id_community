@@ -518,21 +518,15 @@ def test_approving_a_thread_whose_opening_post_is_scheduled_counts_the_topic(
     client, moderator, recount_spies
 ):
     # Finding 1: an opening post scheduled for later is not live after the
-    # linked publish. The board must still count the now-live topic. Wagtail
-    # 8 still sends `published` for a scheduled first publish, so the nested
-    # post receiver is what recounts the board and author, once each.
-    # Pinned Wagtail 8.0 behaviour, `PublishRevisionAction._publish_revision`
-    # (wagtail/actions/publish_revision.py): a future `go_live_at` returns
-    # before `_after_publish()`, the `published` send, only when
-    # `object.live_revision_id` is set; a never-published object is saved
-    # live=False and still gets the signal. A bump that moves `_after_publish()`
-    # under `if object.live:` or widens that early return turns this test red.
-    # The board assertions below (one recount, `(1, 0)`) are the invariant
-    # such a bump must keep: the topic branch's `linked_author_id` gate in
-    # signals.py changes then. The `_refresh_profile` pin does not survive it:
-    # `[(author.pk,)]` is the nested Post receiver's 0 -> 0 recount, and with
-    # that signal gone the author has no live post, so the list becomes `[]`
-    # (todo 517 findings 2/3, todo 557).
+    # linked publish. The board must still count the now-live topic.
+    # Wagtail 8.1.1 (`PublishRevisionAction._publish_revision`,
+    # wagtail/actions/publish_revision.py) sends `published` only when the
+    # object is live, so a scheduled first publish sends nothing and the
+    # nested post receiver never runs: the topic receiver recounts the board,
+    # once. The author has no live post, so no profile recount is owed
+    # (`_refresh_topic_authors` walks live posts only). Wagtail 8.0-8.1 still
+    # sent the signal here; a bump that brings it back recounts the board
+    # twice and turns this test red (todo 517 findings 2/3, todo 557).
     from datetime import timedelta
 
     from django.utils import timezone
@@ -552,9 +546,7 @@ def test_approving_a_thread_whose_opening_post_is_scheduled_counts_the_topic(
     assert post.live is False
     assert post.revisions.filter(approved_go_live_at__isnull=False).count() == 1
     assert recount_spies["_refresh_board_counters"].call_count == 1
-    assert [c.args for c in recount_spies["_refresh_profile"].call_args_list] == [
-        (author.pk,)
-    ]
+    assert recount_spies["_refresh_profile"].call_args_list == []
     board.refresh_from_db()
     assert (board.topic_count, board.post_count) == (1, 0)
 
