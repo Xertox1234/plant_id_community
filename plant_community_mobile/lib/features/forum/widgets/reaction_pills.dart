@@ -74,6 +74,12 @@ class _Pill extends StatelessWidget {
       button: onTap != null,
       selected: isReacted,
       label: '$type $count',
+      // The label already says "like 3"; without this the pill's own
+      // "👍 3" text merges in and the count is announced twice (F36).
+      // Excluding the subtree drops the InkWell's tap action too, so it is
+      // re-declared here.
+      excludeSemantics: true,
+      onTap: onTap,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppSpacing.rPill),

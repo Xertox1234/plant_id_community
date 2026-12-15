@@ -123,7 +123,8 @@ class ForumBodyRenderer extends StatelessWidget {
         code: code,
         language: language,
       ),
-      ForumImageBlock(:final url, :final alt) => _Image(url: url, alt: alt),
+      ForumImageBlock(:final url, :final alt, :final width, :final height) =>
+        _Image(url: url, alt: alt, width: width, height: height),
       EmbedBlock(
         :final url,
         :final providerName,
@@ -218,7 +219,10 @@ class _PostQuoteState extends State<_PostQuote> {
     final collapsed = (quote.isBlocked || quote.isMuted) && !_revealed;
     return Semantics(
       container: true,
-      label: 'Quote from ${author?.name ?? 'a member'}',
+      // Collapsed, the author stays unnamed for screen readers too.
+      label: collapsed
+          ? 'Quote from a member'
+          : 'Quote from ${author?.name ?? 'a member'}',
       child: _QuoteRule(
         child: collapsed
             ? _CollapsedQuoteNotice(
@@ -406,29 +410,39 @@ class _Code extends StatelessWidget {
 }
 
 class _Image extends StatelessWidget {
-  const _Image({required this.url, required this.alt});
+  const _Image({required this.url, required this.alt, this.width, this.height});
   final String url;
   final String alt;
+  final int? width;
+  final int? height;
 
   @override
   Widget build(BuildContext context) {
+    final w = width;
+    final h = height;
+    Widget image = CachedNetworkImage(
+      imageUrl: url,
+      fit: BoxFit.cover,
+      placeholder: (context, _) => const SizedBox(
+        height: 120,
+        child: Center(child: CircularProgressIndicator()),
+      ),
+      errorWidget: (context, _, _) => const _Placeholder(
+        icon: LucideIcons.imageOff,
+        label: 'Image unavailable',
+      ),
+    );
+    // Known dimensions reserve the image's shape before it loads, so the
+    // thread does not jump when it arrives.
+    if (w != null && h != null && w > 0 && h > 0) {
+      image = AspectRatio(aspectRatio: w / h, child: image);
+    }
     return Semantics(
       label: alt.isNotEmpty ? alt : null,
       image: true,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppSpacing.rXs),
-        child: CachedNetworkImage(
-          imageUrl: url,
-          fit: BoxFit.cover,
-          placeholder: (context, _) => const SizedBox(
-            height: 120,
-            child: Center(child: CircularProgressIndicator()),
-          ),
-          errorWidget: (context, _, _) => const _Placeholder(
-            icon: LucideIcons.imageOff,
-            label: 'Image unavailable',
-          ),
-        ),
+        child: image,
       ),
     );
   }

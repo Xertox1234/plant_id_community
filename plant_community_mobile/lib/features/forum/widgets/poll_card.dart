@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_spacing.dart';
@@ -52,11 +53,20 @@ class _PollCardState extends State<PollCard> {
 
   bool get _showResults => _poll.hasVoted || _poll.isClosed;
 
+  /// The deadline has passed on this device's clock but the poll on screen
+  /// was read before it (F120): the server would refuse a vote now, so the
+  /// ballot goes inert rather than inviting one.
+  bool get _deadlinePassed {
+    final closesAt = _poll.closesAt;
+    return closesAt != null && !closesAt.isAfter(DateTime.now());
+  }
+
   bool get _votingDisabled =>
       !widget.canVote ||
       widget.onVote == null ||
       _poll.hasVoted ||
       _poll.isClosed ||
+      _deadlinePassed ||
       _poll.isVoting;
 
   void _toggleSelected(int optionId) {
@@ -76,8 +86,11 @@ class _PollCardState extends State<PollCard> {
     final totalNoun = poll.isMultiChoice
         ? (poll.totalVotes == 1 ? 'voter' : 'voters')
         : (poll.totalVotes == 1 ? 'vote' : 'votes');
+    final closesAt = poll.closesAt;
     final footer = [
       '${poll.totalVotes} $totalNoun',
+      if (closesAt != null && !poll.isClosed && !_deadlinePassed)
+        'closes ${DateFormat('d MMM y, h:mm a').format(closesAt)}',
       if (!widget.canVote && !poll.isClosed) 'sign in to vote',
       if (widget.canVote && poll.hasVoted) 'your vote is final',
     ].join(' · ');
