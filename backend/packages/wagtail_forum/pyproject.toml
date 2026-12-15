@@ -8,7 +8,13 @@ version = "0.1.0"
 description = "A reusable, Wagtail-native community forum."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["Django>=4.2", "Wagtail>=7.0"]
+# Wagtail 8.1.1 is the real floor (todo 737): the package imports
+# `wagtail.permissions.register_permission_policy`, `policy_registry` and
+# `wagtail.actions.action_registry` (all new in 8.0), and 8.0.x and 8.1.0 still
+# send `published` when a revision is only scheduled (fixed in 8.1.1).
+# backend-ci's "wagtail_forum on its declared minimum Wagtail" step installs
+# exactly this version and imports every module, so keep it a plain `>=X.Y.Z`.
+dependencies = ["Django>=4.2", "Wagtail>=8.1.1"]
 
 [project.optional-dependencies]
 # nh3: server-side HTML sanitization of rich-text post bodies on write (the API
