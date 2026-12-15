@@ -280,6 +280,13 @@ repos:
         entry: scripts/test-staged.sh flutter
         language: script
         files: ^plant_community_mobile/test/.*_test\.dart$
+        # One flutter test process for all staged files. Without this,
+        # pre-commit splits 5+ files into parallel batches (at most
+        # max(4, files/CPUs) per batch), and each batch's flutter rebuilds the
+        # same build/native_assets/macos/objective_c.dylib, so one process's
+        # install_name_tool or codesign finds the file gone and the hook fails
+        # on tests that pass (reproduced 2 of 2 runs with 11 files, todo 734).
+        require_serial: true
 
   # ===================================
   # Markdown Linting
