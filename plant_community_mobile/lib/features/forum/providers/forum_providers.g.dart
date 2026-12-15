@@ -629,7 +629,7 @@ final class BoardTopicsProvider
   }
 }
 
-String _$boardTopicsHash() => r'0cacb800ca4245340c87747d8d7fffc77e5767f2';
+String _$boardTopicsHash() => r'236618ac17a8399ed59db56233175413d3613051';
 
 /// Topics in a board, cursor-paginated with [loadMore], in the order and
 /// under the tag filter of [boardTopicsFilterStateProvider]. A locked forum
