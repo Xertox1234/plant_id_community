@@ -88,7 +88,11 @@ void main() {
     expect(api.uploadImageKeys, isEmpty);
     expect(api.fetchMyImagesCalls, [null]);
 
-    await tester.enterText(find.byType(TextField), 'same plant, a week on');
+    // `.first`: the photo's "Describe this photo" field follows the body.
+    await tester.enterText(
+      find.byType(TextField).first,
+      'same plant, a week on',
+    );
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Post'));
     await tester.pumpAndSettle();
@@ -109,13 +113,69 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'What is this?');
     await _pickReused(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'Post'));
+    // The photo's description field pushes Post below the fold (F118).
+    final post = find.widgetWithText(FilledButton, 'Post');
+    await tester.ensureVisible(post);
+    await tester.pump();
+    await tester.tap(post);
     await tester.pumpAndSettle();
 
     expect(api.createTopicBodies.single, [
       {'type': 'image', 'value': 7},
     ]);
     expect(api.uploadImageKeys, isEmpty);
+  });
+
+  // Audit F118: the attached photo is labelled for screen readers, and the
+  // member can describe it; the description is the post's alt for it.
+  testWidgets('the attached photo is an image labelled with its stored '
+      'description', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final api = FakeForumApi()..myImages = [_reused];
+    await _pumpComposerBehindHome(tester, api);
+
+    await _pickReused(tester);
+
+    final preview = find.bySemanticsLabel(
+      RegExp('Attached photo: Yellowing monstera leaf'),
+    );
+    expect(preview, findsOneWidget);
+    expect(
+      tester.getSemantics(preview).getSemanticsData().flagsCollection.isImage,
+      isTrue,
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('a typed photo description is sent as the image alt', (
+    tester,
+  ) async {
+    final api = FakeForumApi()..myImages = [_reused];
+    await _pumpComposerBehindHome(tester, api);
+
+    await _pickReused(tester);
+    final describe = find.byKey(const ValueKey('composer-photo-alt'));
+    expect(describe, findsOneWidget);
+    await tester.enterText(describe, 'New leaf unfurling');
+    await tester.pump();
+    // Reply mode: the body is the first text field, above the photo.
+    await tester.enterText(find.byType(TextField).first, 'update');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Post'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(api.createReplyBodies.single, [
+      {'type': 'paragraph', 'value': 'update'},
+      {
+        'type': 'image',
+        'value': {
+          'image': 7,
+          'alt_text': 'New leaf unfurling',
+          'decorative': false,
+        },
+      },
+    ]);
   });
 
   testWidgets('dismissing the sheet attaches nothing', (tester) async {

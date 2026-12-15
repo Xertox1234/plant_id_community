@@ -229,6 +229,18 @@ class ForumRichTextToolbar extends StatelessWidget {
           String? error;
           return StatefulBuilder(
             builder: (context, setState) {
+              void submit() {
+                final candidate = urlController.text.trim();
+                if (!isAllowedForumLinkHref(candidate)) {
+                  setState(() {
+                    error =
+                        'Enter a valid http(s), mailto:, or /relative link.';
+                  });
+                  return;
+                }
+                Navigator.of(dialogContext).pop(candidate);
+              }
+
               return AlertDialog(
                 title: const Text('Insert link'),
                 // The error lives in `content`, not `actions`: an
@@ -239,11 +251,20 @@ class ForumRichTextToolbar extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CupertinoTextField(
-                      controller: urlController,
-                      placeholder: 'https://example.com',
-                      autofocus: true,
-                      keyboardType: TextInputType.url,
+                    // The placeholder is an example, not a name: it goes once
+                    // text is typed, so the field carries its own label
+                    // (audit F117).
+                    Semantics(
+                      label: 'Link address',
+                      child: CupertinoTextField(
+                        controller: urlController,
+                        placeholder: 'https://example.com',
+                        autofocus: true,
+                        keyboardType: TextInputType.url,
+                        // Done on the keyboard inserts, like Insert (F117).
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => submit(),
+                      ),
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 8),
@@ -261,20 +282,7 @@ class ForumRichTextToolbar extends StatelessWidget {
                     onPressed: () => Navigator.of(dialogContext).pop(),
                     child: const Text('Cancel'),
                   ),
-                  TextButton(
-                    onPressed: () {
-                      final candidate = urlController.text.trim();
-                      if (!isAllowedForumLinkHref(candidate)) {
-                        setState(() {
-                          error =
-                              'Enter a valid http(s), mailto:, or /relative link.';
-                        });
-                        return;
-                      }
-                      Navigator.of(dialogContext).pop(candidate);
-                    },
-                    child: const Text('Insert'),
-                  ),
+                  TextButton(onPressed: submit, child: const Text('Insert')),
                 ],
               );
             },

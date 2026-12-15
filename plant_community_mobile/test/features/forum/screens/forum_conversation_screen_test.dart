@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plant_community_mobile/features/forum/forum_errors.dart';
 import 'package:plant_community_mobile/features/forum/models/models.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_conversation_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
@@ -181,6 +182,71 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Too many links.'), findsOneWidget);
+    });
+
+    // Audit F146: the message_send bucket is 30/h, so a 429 names the
+    // server's real wait instead of "Could not send your message.".
+    testWidgets('a 429 names the Retry-After wait and keeps the draft', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..conversationWith = conversation(id: 7)
+        ..failSendMessageWith = ApiException(
+          'Too many requests. Please wait a moment and try again.',
+          statusCode: 429,
+          retryAfterSeconds: 1790,
+        );
+
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'hello?');
+      await tester.pump();
+      await tester.tap(_sendButton());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Too fast — try again in 30 minutes'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'hello?',
+      );
+    });
+
+    testWidgets('a 429 without Retry-After says "later", not "a minute"', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..conversationWith = conversation(id: 7)
+        ..failSendMessageWith = ApiException('slow down', statusCode: 429);
+
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'hello?');
+      await tester.pump();
+      await tester.tap(_sendButton());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Too fast — try again later'), findsOneWidget);
+    });
+
+    testWidgets('a 409 says the send is already in progress', (tester) async {
+      final api = FakeForumApi()
+        ..conversationWith = conversation(id: 7)
+        ..failSendMessageWith = ApiException(
+          'Idempotency-Key is being processed',
+          statusCode: 409,
+        );
+
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'hello?');
+      await tester.pump();
+      await tester.tap(_sendButton());
+      await tester.pumpAndSettle();
+
+      expect(find.text(forumInProgressMessage), findsOneWidget);
     });
 
     testWidgets(
