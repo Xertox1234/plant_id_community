@@ -91,6 +91,64 @@ void main() {
     expect(find.byType(CachedNetworkImage), findsOneWidget);
   });
 
+  testWidgets('an image with known width and height reserves its aspect '
+      'ratio before it loads, so the thread does not jump (F122)', (
+    tester,
+  ) async {
+    await _pump(tester, const [
+      ForumImageBlock(
+        id: 7,
+        url: 'https://example.com/plant.png',
+        alt: 'a plant',
+        width: 400,
+        height: 200,
+      ),
+    ]);
+    // Still loading: the placeholder must already have the image's shape.
+    final size = tester.getSize(find.byType(CachedNetworkImage));
+    expect(size.width / size.height, closeTo(2.0, 0.01));
+  });
+
+  testWidgets('an image without dimensions keeps the loading placeholder', (
+    tester,
+  ) async {
+    await _pump(tester, const [
+      ForumImageBlock(id: 7, url: 'https://example.com/plant.png', alt: ''),
+    ]);
+    expect(find.byType(AspectRatio), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  });
+
+  group('ordered lists (F119)', () {
+    String plain(WidgetTester tester) => tester
+        .widget<RichText>(
+          find.descendant(
+            of: find.byType(ForumHtmlText),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .toPlainText();
+
+    testWidgets('an <ol> numbers its items, a <ul> keeps bullets', (
+      tester,
+    ) async {
+      await _pump(tester, const [
+        ParagraphBlock('<ol><li>one</li><li>two</li></ol><ul><li>x</li></ul>'),
+      ]);
+      expect(plain(tester), '1. one\n2. two\n•  x');
+    });
+
+    testWidgets('a TipTap-style <li><p> keeps its text on the marker line', (
+      tester,
+    ) async {
+      await _pump(tester, const [
+        ParagraphBlock('<ol><li><p>one</p></li><li><p>two</p></li></ol>'),
+      ]);
+      expect(plain(tester), '1. one\n2. two');
+    });
+  });
+
   testWidgets('embed renders a thumbnail card, never a player', (tester) async {
     await _pump(tester, const [
       EmbedBlock(
@@ -529,6 +587,27 @@ void main() {
 
         expect(find.text('Quote from a member you blocked.'), findsOneWidget);
         expect(find.textContaining('muted'), findsNothing);
+      });
+
+      testWidgets('collapsed, the quote does not announce the author\'s name; '
+          'revealed, it does (F121)', (tester) async {
+        final handle = tester.ensureSemantics();
+        await _pump(tester, const [blocked]);
+
+        expect(find.bySemanticsLabel(RegExp('Bob B')), findsNothing);
+        expect(
+          find.bySemanticsLabel(RegExp('^Quote from a member')),
+          findsWidgets,
+        );
+
+        await tester.tap(find.text('Show anyway'));
+        await tester.pump();
+
+        expect(
+          find.bySemanticsLabel(RegExp('^Quote from Bob B')),
+          findsOneWidget,
+        );
+        handle.dispose();
       });
     });
 

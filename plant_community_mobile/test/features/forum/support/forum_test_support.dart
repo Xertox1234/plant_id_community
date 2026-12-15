@@ -1437,10 +1437,12 @@ ForumPoll poll({
   int totalVotes = 0,
   List<int> myVoteOptionIds = const [],
   bool isClosed = false,
+  DateTime? closesAt,
 }) {
   return ForumPoll(
     id: id,
     question: question,
+    closesAt: closesAt,
     isClosed: isClosed,
     maxChoices: maxChoices,
     options:
@@ -1573,10 +1575,11 @@ ForumPostRevisionDetail revisionDetail({
   int id = 1,
   String username = 'alice',
   List<ForumBodyBlock> body = const [ParagraphBlock('Older wording')],
+  DateTime? createdAt,
 }) {
   return ForumPostRevisionDetail(
     id: id,
-    createdAt: DateTime(2026, 1, 3),
+    createdAt: createdAt ?? DateTime(2026, 1, 3),
     user: author(username: username),
     body: body,
   );

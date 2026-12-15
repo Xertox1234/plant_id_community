@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_spacing.dart';
@@ -54,6 +55,10 @@ class _ForumEditHistorySheetState extends ConsumerState<ForumEditHistorySheet> {
   /// superseded tap must not overwrite the current selection.
   int? _latestRequest;
 
+  /// The revision whose detail is loading: its row spins and every row is
+  /// disabled until the fetch ends (F124).
+  int? _loadingRevisionId;
+
   @override
   void initState() {
     super.initState();
@@ -92,16 +97,25 @@ class _ForumEditHistorySheetState extends ConsumerState<ForumEditHistorySheet> {
 
   Future<void> _select(ForumPostRevision revision) async {
     _latestRequest = revision.id;
-    setState(() => _error = null);
+    setState(() {
+      _error = null;
+      _loadingRevisionId = revision.id;
+    });
     try {
       final detail = await ref
           .read(forumApiProvider)
           .fetchPostRevision(postId: widget.postId, revisionId: revision.id);
       if (!mounted || _latestRequest != revision.id) return;
-      setState(() => _selected = detail);
+      setState(() {
+        _selected = detail;
+        _loadingRevisionId = null;
+      });
     } catch (_) {
       if (!mounted || _latestRequest != revision.id) return;
-      setState(() => _error = "Couldn't load that revision.");
+      setState(() {
+        _error = "Couldn't load that revision.";
+        _loadingRevisionId = null;
+      });
     }
   }
 
@@ -137,7 +151,7 @@ class _ForumEditHistorySheetState extends ConsumerState<ForumEditHistorySheet> {
                     child: Text(
                       selected == null
                           ? 'Edit history'
-                          : 'Revision from ${forumRelativeTime(selected.createdAt)}',
+                          : _revisionTitle(selected.createdAt),
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -169,6 +183,12 @@ class _ForumEditHistorySheetState extends ConsumerState<ForumEditHistorySheet> {
       ),
     );
   }
+
+  /// An absolute date and time (F124): "Revision from 5m" reads as a
+  /// duration, and a relative stamp goes stale while the sheet is open.
+  static String _revisionTitle(DateTime? createdAt) => createdAt == null
+      ? 'Revision'
+      : 'Revision from ${DateFormat('d MMM y, h:mm a').format(createdAt)}';
 
   Widget _content(BuildContext context, ForumPostRevisionDetail? selected) {
     final theme = Theme.of(context);
@@ -207,14 +227,21 @@ class _ForumEditHistorySheetState extends ConsumerState<ForumEditHistorySheet> {
       itemCount: revisions.length,
       itemBuilder: (context, index) {
         final revision = revisions[index];
+        final loading = _loadingRevisionId == revision.id;
         return ListTile(
           contentPadding: EdgeInsets.zero,
           minTileHeight: 48,
           leading: const Icon(LucideIcons.history),
           title: Text(revision.user.name),
           subtitle: Text(forumRelativeTime(revision.createdAt)),
-          trailing: const Icon(LucideIcons.chevronRight),
-          onTap: () => _select(revision),
+          trailing: loading
+              ? const SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(LucideIcons.chevronRight),
+          onTap: _loadingRevisionId != null ? null : () => _select(revision),
         );
       },
     );
