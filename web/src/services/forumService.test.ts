@@ -48,6 +48,13 @@ import {
   fetchForumRow,
 } from './forumService';
 import { clearCsrfToken } from '../utils/csrf';
+import type {
+  BackendAuthor,
+  BackendPost,
+  BackendTopicDetail,
+  BackendTopicListItem,
+} from './forumMappers';
+import type { ForumMyProfile } from '../types/forum';
 
 // Lets one test make the shared URL rule reject everything, to prove
 // fetchLinkPreview defers to it (todo 438). A plain wrapper, not vi.fn: the
@@ -75,27 +82,44 @@ const backendBoard = {
   post_count: 9,
 };
 
-const backendTopicListItem = {
+// The unified author object (serialize_forum_author, todo 257 H26): never a
+// bare username string, and trust_level is a number.
+const backendAuthor: BackendAuthor = {
+  username: 'jdoe',
+  display_name: 'Jane Doe',
+  avatar: null,
+  trust_level: 1,
+};
+
+// What mapAuthor should produce from backendAuthor.
+const mappedAuthor = {
+  username: 'jdoe',
+  display_name: 'Jane Doe',
+  avatar: null,
+  trust_level: 1,
+};
+
+const backendTopicListItem: BackendTopicListItem = {
   id: 12,
   title: 'Succulent help',
   slug: 'succulent-help',
-  author: 'jdoe',
+  author: backendAuthor,
   is_pinned: false,
   is_closed: false,
   locked: false,
   reply_count: 4,
   view_count: 99,
   last_post_at: '2026-01-02T00:00:00Z',
-  last_post_author: 'jdoe',
+  last_post_author: backendAuthor,
   is_unread: false,
 };
 
-const backendTopicDetail = {
+const backendTopicDetail: BackendTopicDetail = {
   id: 12,
   title: 'Succulent help',
   slug: 'succulent-help',
   board: { id: 3, slug: 'plant-care', title: 'Plant Care' },
-  author: 'jdoe',
+  author: backendAuthor,
   is_pinned: false,
   is_closed: false,
   locked: false,
@@ -103,29 +127,31 @@ const backendTopicDetail = {
   view_count: 99,
   created_at: '2026-01-01T00:00:00Z',
   last_post_at: '2026-01-02T00:00:00Z',
-  last_post_author: 'jdoe',
+  last_post_author: backendAuthor,
   opening_post_id: 50,
   is_subscribed: true,
+  is_bookmarked: false,
 };
 
-const backendPost = {
+const backendPost: BackendPost = {
   id: 50,
   topic_id: 12,
-  author: { username: 'jdoe', display_name: 'Jane Doe', trust_level: 'member' },
+  author: backendAuthor,
   body: [{ type: 'paragraph', value: 'hello', id: 'blk-1' }],
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
   edited_at: null,
   is_opening_post: false,
-  status: 'live' as const,
+  status: 'live',
   reaction_counts: {},
   can_edit: false,
   can_delete: false,
+  can_report: true,
 };
 
 // GET/PATCH me/profile/ (MeProfileSerializer). `avatar_id`/`fcm_token` are
 // write-only and never appear in a response.
-const backendMyProfile = {
+const backendMyProfile: ForumMyProfile = {
   display_name: 'Jane Doe',
   bio: '',
   signature: '',
@@ -135,13 +161,16 @@ const backendMyProfile = {
   capabilities: { can_react: true, can_reply: true, can_create_topic: true },
   avatar: null,
   digest_frequency: 'off',
-  // Resolved on read (todo 343): ONLY the cells with a delivery path —
-  // email exists for replies alone, so the other rows carry just `push`.
+  // Resolved on read (todo 343): ONLY the cells with a delivery path
+  // (wagtail_forum preferences.NOTIFICATION_MATRIX). Email exists for reply,
+  // mention, quote and solution since todo 624 (off by default except reply);
+  // new_topic is push only (todo 672).
   notification_preferences: {
     reply: { push: true, email: true },
-    mention: { push: true },
-    quote: { push: true },
-    solution: { push: true },
+    mention: { push: true, email: false },
+    quote: { push: true, email: false },
+    solution: { push: true, email: false },
+    new_topic: { push: true },
   },
 };
 
@@ -451,6 +480,7 @@ describe('forumService (wagtail_forum API contract)', () => {
       post_count: 4,
       view_count: 99,
     });
+    expect(result.items[0].author).toEqual(mappedAuthor);
     expect(result.meta.next).toBeNull();
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/boards/plant-care/topics/'),
@@ -516,6 +546,7 @@ describe('forumService (wagtail_forum API contract)', () => {
       is_subscribed: true,
     });
     expect(t.category).toMatchObject({ id: '3', slug: 'plant-care' });
+    expect(t.author).toEqual(mappedAuthor);
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/topics/12/'),
       expect.any(Object)
@@ -543,6 +574,7 @@ describe('forumService (wagtail_forum API contract)', () => {
     fetchMock.mockResolvedValueOnce(okJson({ results: [backendPost], next: null, previous: null }));
     const result = await fetchPosts({ thread: 12 });
     expect(result.items[0]).toMatchObject({ id: '50', thread: '12' });
+    expect(result.items[0].author).toEqual(mappedAuthor);
     expect(result.items[0].body).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/topics/12/posts/'),
@@ -928,9 +960,10 @@ describe('forumService (wagtail_forum API contract)', () => {
     expect(result.display_name).toBe('Jane Doe');
     expect(result.notification_preferences).toStrictEqual({
       reply: { push: true, email: true },
-      mention: { push: true },
-      quote: { push: true },
-      solution: { push: true },
+      mention: { push: true, email: false },
+      quote: { push: true, email: false },
+      solution: { push: true, email: false },
+      new_topic: { push: true },
     });
   });
 
@@ -940,7 +973,7 @@ describe('forumService (wagtail_forum API contract)', () => {
         ...backendMyProfile,
         notification_preferences: {
           ...backendMyProfile.notification_preferences,
-          mention: { push: false },
+          mention: { push: false, email: false },
         },
       })
     );
@@ -954,7 +987,7 @@ describe('forumService (wagtail_forum API contract)', () => {
       notification_preferences: { mention: { push: false } },
     });
     // The response carries the full resolved matrix, not the partial we sent.
-    expect(result.notification_preferences?.mention).toStrictEqual({ push: false });
+    expect(result.notification_preferences?.mention).toStrictEqual({ push: false, email: false });
     expect(result.notification_preferences?.reply).toStrictEqual({ push: true, email: true });
   });
 
