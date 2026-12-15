@@ -227,6 +227,8 @@ def _link(category):
 def test_an_invalid_move_target_is_rejected(admin_client, kind):
     author = User.objects.create_user(username="ada")
     source = make_forum(name="Ferns", slug="ferns")
+    # A real target exists, so "move" is offered (forum audit F71).
+    make_forum(name="Pests", slug="pests")
     topic = _topic(source, "a", author)
     target_id = {
         "self": lambda: source.pk,
@@ -606,3 +608,67 @@ def test_deleting_the_topics_carries_no_watch_level(admin_client):
 
     assert resp.status_code == 302, resp.content.decode()[:2000]
     assert not ForumSubscription.objects.exists()
+
+
+# --- forum audit F70/F71: target labels and the no-target dead end ---
+
+
+def test_move_targets_name_their_category(admin_client):
+    """Two forums called "Pests" in different categories read apart (F70)."""
+    indoor = make_category(name="Indoor", slug="indoor")
+    outdoor = make_category(name="Outdoor", slug="outdoor")
+    source = make_forum(name="Ferns", slug="ferns", category=indoor)
+    make_forum(name="Pests", slug="pests-in", category=indoor)
+    make_forum(name="Pests", slug="pests-out", category=outdoor)
+    _topic(source, "a", User.objects.create_user(username="ada"), replies=0)
+
+    form = admin_client.get(_url("delete", source.pk)).context["form"]
+
+    labels = sorted(label for value, label in form.fields["target"].choices if value)
+    assert labels == ["Indoor / Pests", "Outdoor / Pests"]
+
+
+def test_the_only_category_with_forums_says_to_add_another_first(admin_client):
+    """No other category: a message and no delete button, not an empty
+    required select (F71)."""
+    category = make_category(name="Indoor", slug="indoor")
+    make_forum(name="Ferns", slug="ferns", category=category)
+
+    page = admin_client.get(_url("delete", category.pk)).content.decode()
+    resp = admin_client.post(_url("delete", category.pk), {})
+
+    assert "Add another category first." in page
+    assert "Yes, delete" not in page
+    assert any(
+        "Add another category first." in error
+        for error in resp.context["form"].non_field_errors()
+    )
+    assert Forum.objects.filter(pk=category.pk).exists()
+
+
+def test_the_only_forum_offers_only_deleting_its_topics(admin_client):
+    """No other forum to move to: "move" is not offered (F71)."""
+    source = make_forum(name="Ferns", slug="ferns")
+    _topic(source, "a", User.objects.create_user(username="ada"), replies=0)
+
+    form = admin_client.get(_url("delete", source.pk)).context["form"]
+
+    assert [value for value, _label in form.fields["topics_action"].choices] == [
+        forum_structure.DELETE
+    ]
+    assert "target" not in form.fields
+
+
+def test_the_only_forum_without_topic_delete_rights_is_blocked(client):
+    source = make_forum(name="Ferns", slug="ferns")
+    _topic(source, "a", User.objects.create_user(username="ada"), replies=0)
+    staff = User.objects.create_user(username="ed", is_staff=True)
+    staff.user_permissions.set(
+        Permission.objects.filter(codename__in=["access_admin", "delete_forum"])
+    )
+    client.force_login(staff)
+
+    page = client.get(_url("delete", source.pk)).content.decode()
+
+    assert "Add another forum first." in page
+    assert "Yes, delete" not in page

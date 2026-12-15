@@ -24,6 +24,9 @@
                 This category still holds {{ counter }} forums. Move or delete them before changing the category's type.
             {% endblocktrans %}
         </p>
+    {% elif form.blocked %}
+        {% help_block status="warning" %}{{ form.blocked }}{% endhelp_block %}
+        <a href="{{ cancel_url }}" class="button button-secondary">{% trans "Cancel" %}</a>
     {% else %}
         <form action="{{ action_url }}" method="POST" novalidate>
             {% csrf_token %}

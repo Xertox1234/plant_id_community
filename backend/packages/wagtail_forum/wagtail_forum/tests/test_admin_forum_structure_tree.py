@@ -626,3 +626,154 @@ def test_a_refused_move_writes_no_log_entry(admin_client, structure):
 
     assert resp.status_code == 400
     assert not ModelLogEntry.objects.filter(content_type__model="forum").exists()
+
+
+# --- feedback and labels (forum audit F72, F308) ---
+
+
+def _hidden_classes():
+    """The classes Wagtail's admin CSS really hides off screen. Wagtail 8
+    has no ``visuallyhidden`` rule, so a span carrying it is plain visible
+    text (F308)."""
+    from pathlib import Path
+
+    from django.contrib.staticfiles import finders
+
+    css = Path(str(finders.find("wagtailadmin/css/core.css"))).read_text()
+    return {
+        name
+        for name in ("w-sr-only", "visuallyhidden")
+        if re.search(r"\." + name + r"\{[^}]*clip:rect\(0,0,0,0\)", css)
+    }
+
+
+def test_the_row_names_in_the_controls_are_for_screen_readers_only(
+    admin_client, structure
+):
+    """F308: every Edit, Add forum, Delete, Move and arrow control names its
+    row for a screen reader, but only the short word shows, so a row does
+    not wrap into five lines."""
+    from bs4 import BeautifulSoup
+
+    hidden = _hidden_classes()
+    assert "w-sr-only" in hidden
+    soup = BeautifulSoup(admin_client.get(_url("index")).content, "html.parser")
+    tree = soup.find(id="wf-structure")
+
+    def visible_text(element):
+        return "".join(
+            text
+            for text in element.find_all(string=True)
+            if not any(
+                hidden & set(parent.get("class") or [])
+                for parent in text.parents
+                if parent is not element.parent
+            )
+        )
+
+    checked = 0
+    for row in tree.select(".wf-structure__row"):
+        name = row.select_one(".wf-structure__name").get_text(strip=True)
+        controls = row.select(
+            ".wf-structure__actions a, .wf-structure__moves button, "
+            ".wf-structure__moves label"
+        )
+        for control in controls:
+            assert name in control.get_text(), control
+            assert name not in visible_text(control), control
+            checked += 1
+    assert checked > 20
+
+
+def test_a_vanished_row_tells_the_script_user_to_reload(admin_client, structure):
+    """F72: after a stale-row refusal the tree on screen is out of date, and
+    only a reload shows the real one."""
+    resp = admin_client.post(
+        _url("move"), {"forum_id": 999999, "parent_id": "", "position": 0}, **XHR
+    )
+
+    assert resp.status_code == 404
+    assert "Reload the page" in resp.json()["message"]
+
+
+def test_the_tree_has_an_alert_region_for_errors(admin_client, structure):
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(admin_client.get(_url("index")).content, "html.parser")
+
+    assert soup.find(id="wf-structure-error").get("role") == "alert"
+    assert soup.find(id="wf-structure-status").get("role") == "status"
+
+
+_SCRIPT_HARNESS = r"""
+const fs = require("fs");
+const [scriptPath, mode] = process.argv.slice(-2);
+function el(extra) {
+  return Object.assign({
+    textContent: "",
+    dataset: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    listeners: {},
+  }, extra);
+}
+const root = el({ dataset: {
+  canChange: "true", moveUrl: "/move/",
+  msgFailed: "MSG_FAILED", msgSaving: "Saving",
+} });
+const status = el();
+const alert = el();
+const ids = { "wf-structure": root, "wf-structure-status": status,
+              "wf-structure-error": alert };
+global.document = { getElementById: (id) => ids[id] || null, activeElement: null };
+global.window = {};
+global.FormData = class { append() {} };
+global.fetch = () => mode === "network"
+  ? Promise.reject(new TypeError("Failed to fetch"))
+  : Promise.resolve({ ok: false, status: 404,
+                      json: () => Promise.resolve({ message: "GONE" }) });
+eval(fs.readFileSync(scriptPath, "utf8"));
+const list = el({ dataset: { parentId: "1" } });
+const other = el({ hasAttribute: () => true, dataset: { forumId: "1" } });
+const item = el({ hasAttribute: () => true, dataset: { forumId: "2" },
+                  parentElement: list, contains: () => false });
+list.children = [other, item];
+const form = el({ dataset: { move: "up" }, closest: () => item });
+root.listeners.submit({ target: { closest: () => form }, preventDefault() {} });
+setTimeout(() => {
+  process.stdout.write(JSON.stringify({ status: status.textContent,
+                                        alert: alert.textContent }));
+}, 50);
+"""
+
+
+@pytest.mark.parametrize(
+    "mode, expected", [("network", "MSG_FAILED"), ("http", "GONE")]
+)
+def test_a_failed_move_is_announced_as_an_alert(mode, expected):
+    """F72: a refused or failed move button press puts its message in the
+    ``role=alert`` region, not the polite status line, and a network failure
+    says the move was not saved rather than the browser's raw "Failed to
+    fetch". Runs the real script under Node with a minimal DOM stand-in."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    from django.contrib.staticfiles import finders
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = Path(str(finders.find("wagtail_forum/js/forum-structure.js")))
+    result = subprocess.run(
+        [node, "-e", _SCRIPT_HARNESS, "--", str(script), mode],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+
+    assert json.loads(result.stdout) == {"status": "", "alert": expected}

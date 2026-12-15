@@ -733,6 +733,9 @@ class PendingActionsColumn(Column):
         context["csrf_token"] = get_token(request) if request is not None else ""
         # The revision this row shows: Approve and Reject act only on that one.
         context["revision_id"] = _shown_revision(instance)
+        # Hidden text naming the row, so a screen reader tabbing through the
+        # buttons hears which post each one acts on (F69).
+        context["row_name"] = _pending_excerpt(instance)
         context["approve_url"] = None
         if _approve_allowed(instance):
             context["approve_url"] = reverse(

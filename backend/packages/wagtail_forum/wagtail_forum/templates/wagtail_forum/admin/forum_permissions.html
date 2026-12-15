@@ -11,24 +11,26 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="{{ action_save }}">
         {% include "wagtailadmin/shared/non_field_errors.html" with form=grants_form %}
-        <table class="listing">
-            <thead>
-                <tr>
-                    <th scope="col">{% trans "Who" %}</th>
-                    <th scope="col" colspan="{{ role_count }}">{% trans "Role" %}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for field in grant_rows %}
+        <div class="w-overflow-x-auto">
+            <table class="listing">
+                <thead>
                     <tr>
-                        <th scope="row">{{ field.label }}</th>
-                        {% for radio in field %}
-                            <td><label>{{ radio.tag }} {{ radio.choice_label }}</label></td>
-                        {% endfor %}
+                        <th scope="col">{% trans "Who" %}</th>
+                        <th scope="col" colspan="{{ role_count }}">{% trans "Role" %}</th>
                     </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {% for field in grant_rows %}
+                        <tr>
+                            <th scope="row">{{ field.label }}</th>
+                            {% for radio in field %}
+                                <td><label>{{ radio.tag }} {{ radio.choice_label }}<span class="w-sr-only"> {% blocktrans trimmed with name=field.label %}for {{ name }}{% endblocktrans %}</span></label></td>
+                            {% endfor %}
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
         <button type="submit" class="button">{% trans "Save permissions" %}</button>
         <a href="{{ edit_url }}" class="button button-secondary">{% trans "Back to the forum" %}</a>
     </form>
