@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
@@ -161,15 +162,23 @@ class _ForumConversationScreenState
                     'forumUserProfile',
                     pathParameters: {'username': _username},
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.xs,
-                      vertical: AppSpacing.xs,
-                    ),
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  // A full 48dp target (audit F34), the text centred in it.
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xs,
+                        ),
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -435,6 +444,7 @@ class _MessageBubble extends StatelessWidget {
       bottomRight: Radius.circular(isMine ? AppSpacing.rXs : AppSpacing.rMd),
     );
     final time = forumRelativeTime(message.createdAt);
+    final report = onReport;
 
     final bubble = Column(
       crossAxisAlignment: isMine
@@ -455,20 +465,28 @@ class _MessageBubble extends StatelessWidget {
               ),
             ),
           ),
-        Material(
-          color: bubbleColor,
-          borderRadius: radius,
-          child: InkWell(
+        // Reporting is also a named screen-reader action, not only an
+        // unlabelled long-press (audit F34).
+        Semantics(
+          onLongPressHint: report == null ? null : 'Report message',
+          customSemanticsActions: report == null
+              ? null
+              : {const CustomSemanticsAction(label: 'Report message'): report},
+          child: Material(
+            color: bubbleColor,
             borderRadius: radius,
-            onLongPress: onReport,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.sm + AppSpacing.xs,
-              ),
-              child: Text(
-                message.body,
-                style: theme.textTheme.bodyMedium?.copyWith(color: textColor),
+            child: InkWell(
+              borderRadius: radius,
+              onLongPress: onReport,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm + AppSpacing.xs,
+                ),
+                child: Text(
+                  message.body,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: textColor),
+                ),
               ),
             ),
           ),

@@ -97,11 +97,36 @@ class _ForumGroupMembersSheetState
     );
   }
 
-  Future<void> _removeMember(ForumAuthor member) => _run(
-    () => _notifier.removeMember(member.username),
-    fallback: 'Could not remove ${member.name}.',
-    forbidden: 'Only the group creator can remove members.',
-  );
+  /// Remove after a confirmation (audit F35): every row has a Remove, so a
+  /// mis-tap in the list must not act on its own.
+  Future<void> _removeMember(ForumAuthor member) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${member.name}?'),
+        content: const Text(
+          "They'll stop receiving this group's messages. "
+          'You can add them back later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(
+      () => _notifier.removeMember(member.username),
+      fallback: 'Could not remove ${member.name}.',
+      forbidden: 'Only the group creator can remove members.',
+    );
+  }
 
   /// Leave after an explicit confirmation — the same `showDialog<bool>`
   /// shape Block uses on the profile screen, for the same reason: it is
@@ -215,7 +240,12 @@ class _ForumGroupMembersSheetState
                           member.username != creator
                       ? TextButton(
                           onPressed: _busy ? null : () => _removeMember(member),
-                          child: const Text('Remove'),
+                          // Named per member (audit F35): a list of
+                          // identical "Remove" buttons says nothing.
+                          child: Text(
+                            'Remove',
+                            semanticsLabel: 'Remove ${member.name}',
+                          ),
                         )
                       : null,
                 ),

@@ -358,4 +358,108 @@ void main() {
       expect(forumGroupTitleMaxChars, 80);
     });
   });
+
+  // Audit F32: back with anything typed asks before throwing it away.
+  group('ForumNewGroupScreen back guard (audit F32)', () {
+    /// The compose screen pushed over a stub inbox, so back has somewhere
+    /// to go and `canPop` actually decides.
+    Widget wrapPushed(FakeForumApi api) {
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, _) => Scaffold(
+              body: TextButton(
+                onPressed: () => context.push('/new'),
+                child: const Text('inbox'),
+              ),
+            ),
+          ),
+          GoRoute(path: '/new', builder: (_, _) => const ForumNewGroupScreen()),
+          GoRoute(
+            path: '/forum/groups/:id',
+            name: 'forumGroupConversation',
+            builder: (_, _) => const Scaffold(body: Text('thread')),
+          ),
+        ],
+      );
+      return ProviderScope(
+        overrides: [
+          forumApiProvider.overrideWithValue(api),
+          signedInViewer(),
+          userProfileServiceProvider.overrideWith(
+            () => FakeUserProfileService(username: 'me'),
+          ),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      );
+    }
+
+    Future<void> open(WidgetTester tester, FakeForumApi api) async {
+      await tester.pumpWidget(wrapPushed(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('inbox'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ForumNewGroupScreen), findsOneWidget);
+    }
+
+    Future<void> back(WidgetTester tester) async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an empty form pops without asking', (tester) async {
+      await open(tester, FakeForumApi());
+      await back(tester);
+      expect(find.text('Discard group?'), findsNothing);
+      expect(find.byType(ForumNewGroupScreen), findsNothing);
+      expect(find.text('inbox'), findsOneWidget);
+    });
+
+    final arms = <String, Future<void> Function(WidgetTester)>{
+      'a title': (t) => t.enterText(_title(), 'Cuttings'),
+      'a member': (t) => _addMember(t, 'ada'),
+      'a first message': (t) => t.enterText(_body(), 'hello'),
+    };
+    for (final arm in arms.entries) {
+      testWidgets('with only ${arm.key}, back asks; Keep editing stays and '
+          'Discard leaves', (tester) async {
+        await open(tester, FakeForumApi());
+        await arm.value(tester);
+        await tester.pumpAndSettle();
+
+        await back(tester);
+        expect(find.text('Discard group?'), findsOneWidget);
+        await tester.tap(find.widgetWithText(TextButton, 'Keep editing'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ForumNewGroupScreen), findsOneWidget);
+
+        await back(tester);
+        await tester.tap(find.widgetWithText(TextButton, 'Discard'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ForumNewGroupScreen), findsNothing);
+        expect(find.text('inbox'), findsOneWidget);
+      });
+    }
+
+    testWidgets('back while the create is in flight does nothing', (
+      tester,
+    ) async {
+      final gate = Completer<ForumConversation>();
+      final api = FakeForumApi()..createGroupGate = gate;
+      await open(tester, api);
+      await _fillValidForm(tester);
+      await tester.tap(_create());
+      await tester.pump();
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.text('Discard group?'), findsNothing);
+      expect(find.byType(ForumNewGroupScreen), findsOneWidget);
+
+      gate.complete(groupConversation(id: 77, title: 'Seed swap committee'));
+      await tester.pumpAndSettle();
+      expect(find.text('thread'), findsOneWidget);
+    });
+  });
 }
