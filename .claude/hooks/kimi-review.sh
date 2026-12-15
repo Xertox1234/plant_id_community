@@ -7,6 +7,8 @@
 #   - $SKIP_KIMI_REVIEW=1                  → user opt-out (CI, rebases, known-good)
 #   - `kimi-review` not on PATH            → dev without the tool installed
 #   - `jq` not on PATH                     → cannot parse hook event or build JSON safely
+# A review that times out (270 s) or fails to run also lets the commit through,
+# but NOT silently: see step 8b (todo 735).
 # Tests: .claude/hooks/test-kimi-review.sh
 
 set -uo pipefail
@@ -62,8 +64,25 @@ fi
 #    earlier comment here said 4), and 5 x 60000 chars is ~75k tokens against
 #    kimi-review's 131072 --max-tokens, leaving room for the diff itself.
 RULES_MAX_CHARS=60000
+
+# 7b) Stop the review at 270 s ourselves (todo 735). .claude/settings.json caps
+#     this hook at 300 s, and Claude Code kills a hook at its cap before it can
+#     print anything, so a review cut off there left no trace and the commit went
+#     ahead. 270 s leaves 30 s to record and report the skip. The pre-commit gate
+#     scales its own timeout with the diff (scripts/kimi-gate-lib.sh); this one
+#     cannot rise above the settings cap, so it is fixed. KIMI_HOOK_TIMEOUT
+#     overrides it for the tests only (a positive integer below 270).
+HOOK_TIMEOUT=270
+[[ "${KIMI_HOOK_TIMEOUT:-}" =~ ^[1-9][0-9]*$ ]] && [ "$KIMI_HOOK_TIMEOUT" -lt 270 ] && HOOK_TIMEOUT=$KIMI_HOOK_TIMEOUT
+DIFF_BYTES=$(git diff --cached | wc -c | tr -d ' ')
+if ! . "$PROJECT_ROOT/scripts/kimi-gate-lib.sh" 2>/dev/null; then
+  jq -n '{"systemMessage":"kimi-review NOT run: scripts/kimi-gate-lib.sh is missing, so this commit was not reviewed.","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"kimi-review NOT run: scripts/kimi-gate-lib.sh is missing, so this commit was not reviewed. Say so in the PR body."}}' 2>/dev/null || true
+  exit 0
+fi
+TIMEOUT_CMD=$(kimi_gate_timeout_cmd "$HOOK_TIMEOUT")
+
 if [ -n "$PATTERNS" ]; then
-  REVIEW=$(git diff --cached | kimi-review \
+  REVIEW=$(git diff --cached | $TIMEOUT_CMD kimi-review \
     --scope "staged for commit" \
     --profile plant_id \
     --rules "$PATTERNS" \
@@ -71,7 +90,7 @@ if [ -n "$PATTERNS" ]; then
     --verify deterministic \
     --tiers CRITICAL,WARNING 2>&1)
 else
-  REVIEW=$(git diff --cached | kimi-review \
+  REVIEW=$(git diff --cached | $TIMEOUT_CMD kimi-review \
     --scope "staged for commit" \
     --profile plant_id \
     --verify deterministic \
@@ -82,14 +101,28 @@ REVIEW_STATUS=$?
 # 8) Block only on the engine's blocking exit code (2 = a CRITICAL survived
 #    verification). The engine emits structured findings and owns the blocking
 #    decision, so the hook no longer parses prose. Any other non-zero exit is a
-#    tool error (timeout, missing key) which falls through to additionalContext
-#    (fail-open) rather than blocking.
+#    tool error (timeout, missing key): it fails open in step 8b, never blocks.
 if [ "$REVIEW_STATUS" -eq 2 ]; then
   REASON=$(printf 'kimi-review blocked the commit — verified CRITICAL finding present.\n\n%s\n\n%s' \
     "${PATTERNS:+rules: $PATTERNS}" \
     "$REVIEW")
   jq -n --arg reason "$REASON" \
     '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":$reason}}'
+  exit 0
+fi
+
+# 8b) Timeout (124) or any other tool error: the commit goes ahead unreviewed.
+#     Record it in the shared skip log and say so to Claude (additionalContext)
+#     and to the user (systemMessage), instead of passing the error text along
+#     labelled as findings (todo 735).
+if [ "$REVIEW_STATUS" -ne 0 ]; then
+  REASON=error
+  [ "$REVIEW_STATUS" -eq 124 ] && REASON=timeout
+  kimi_gate_record_skip claude-hook "$REASON" "$REVIEW_STATUS" "$HOOK_TIMEOUT" "$DIFF_BYTES" 2>/dev/null
+  BANNER=$(kimi_gate_skip_banner "$REASON" "$REVIEW_STATUS" "$HOOK_TIMEOUT")
+  jq -n --arg b "$BANNER" --arg r "$REVIEW" \
+    '{"systemMessage":($b | split("\n") | map(select(test("^=+$") | not)) | .[0:2] | join(" ")),"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":($b + "\nkimi-review output:\n" + $r)}}' \
+    2>/dev/null || true
   exit 0
 fi
 

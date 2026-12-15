@@ -18,6 +18,7 @@ name: Harness CI
 # Local equivalent (run from repo root):
 #   bash .claude/hooks/test-inject-patterns.sh && \
 #   bash .claude/hooks/test-kimi-review.sh && \
+#   bash scripts/test-kimi-precommit.sh && \
 #   bash .claude/hooks/test-guard-worktree-isolation.sh && \
 #   bash .claude/hooks/test-format-on-edit.sh && \
 #   bash .claude/hooks/test-check-test-env.sh && \
@@ -58,6 +59,9 @@ name: Harness CI
       - '.claude/agents/**'  # test_land.py reads .claude/agents/todo-worker.md (todo 468)
       - 'scripts/inject/**'
       - 'scripts/todos/**'
+      - 'scripts/kimi-precommit.sh'
+      - 'scripts/kimi-gate-lib.sh'
+      - 'scripts/test-kimi-precommit.sh'
       - 'docs/rules/**'
       - 'scripts/check_suppressions.py'
       - 'scripts/test_check_suppressions.py'
@@ -109,6 +113,7 @@ jobs:
           pip install ruff==0.15.17  # for test-format-on-edit.sh (matches backend/requirements-dev.in)
           bash .claude/hooks/test-inject-patterns.sh
           bash .claude/hooks/test-kimi-review.sh
+          bash scripts/test-kimi-precommit.sh  # todo 735: the pre-commit gate never skips silently
           bash .claude/hooks/test-guard-worktree-isolation.sh
           bash .claude/hooks/test-format-on-edit.sh
           bash .claude/hooks/test-check-test-env.sh
