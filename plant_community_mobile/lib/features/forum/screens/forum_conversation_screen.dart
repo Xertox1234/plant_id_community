@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../services/api_service.dart';
 import '../../../services/user_profile_service.dart';
+import '../forum_errors.dart';
 import '../forum_format.dart';
 import '../models/models.dart';
 import '../providers/forum_providers.dart';
@@ -277,7 +278,10 @@ class _ForumConversationScreenState
           isGroup
               ? 'This group could not be found.'
               : 'This member could not be found.',
-        _ => 'Could not send your message.',
+        // The message_send bucket lasts up to an hour, so name the
+        // server's wait rather than the shared "a minute" copy (audit F146).
+        429 => _rateLimitedText(e.retryAfterSeconds),
+        _ => forumErrorMessage(e, fallback: 'Could not send your message.'),
       };
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     } catch (_) {
@@ -286,6 +290,15 @@ class _ForumConversationScreenState
         const SnackBar(content: Text('Could not send your message.')),
       );
     }
+  }
+
+  static String _rateLimitedText(int? retryAfterSeconds) {
+    if (retryAfterSeconds == null || retryAfterSeconds <= 0) {
+      return 'Too fast — try again later';
+    }
+    final minutes = (retryAfterSeconds / 60).ceil();
+    return 'Too fast — try again in $minutes '
+        '${minutes == 1 ? 'minute' : 'minutes'}';
   }
 
   Future<void> _openMembers({required String? myUsername}) async {

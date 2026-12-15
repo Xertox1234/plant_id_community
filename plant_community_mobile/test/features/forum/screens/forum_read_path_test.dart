@@ -346,7 +346,9 @@ void main() {
       expect(api.uploadImageFilePaths, ['/tmp/leaf.jpg']);
       expect(find.widgetWithText(OutlinedButton, 'Add photo'), findsNothing);
 
-      await tester.enterText(find.byType(TextField), 'a leafy problem');
+      // `.first`: the attached photo adds its "Describe this photo" field
+      // below the body (audit F118).
+      await tester.enterText(find.byType(TextField).first, 'a leafy problem');
       await tester.pump();
       await tester.tap(find.widgetWithText(FilledButton, 'Post'));
       await tester.pumpAndSettle();

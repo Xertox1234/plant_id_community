@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -186,6 +187,10 @@ class _ForumComposerScreenState extends ConsumerState<ForumComposerScreen> {
   final _titleController = TextEditingController();
   final _bodyController = TextEditingController();
 
+  /// "Describe this photo" (audit F118): the attached image's alt for this
+  /// post. Cleared whenever the attachment changes.
+  final _altController = TextEditingController();
+
   bool _submitting = false;
   bool _pending = false;
   String? _error;
@@ -323,6 +328,7 @@ class _ForumComposerScreenState extends ConsumerState<ForumComposerScreen> {
     _titleController.removeListener(_onTitleChanged);
     _titleController.dispose();
     _bodyController.dispose();
+    _altController.dispose();
     super.dispose();
   }
 
@@ -405,6 +411,7 @@ class _ForumComposerScreenState extends ConsumerState<ForumComposerScreen> {
       if (!mounted) return;
       setState(() {
         _attachedImage = image;
+        _altController.clear();
         _uploadingImage = false;
       });
     } on ApiException catch (e) {
@@ -433,12 +440,16 @@ class _ForumComposerScreenState extends ConsumerState<ForumComposerScreen> {
     if (picked == null || !mounted) return;
     setState(() {
       _attachedImage = picked;
+      _altController.clear();
       _imageError = null;
     });
   }
 
   void _removePhoto() {
-    setState(() => _attachedImage = null);
+    setState(() {
+      _attachedImage = null;
+      _altController.clear();
+    });
   }
 
   Future<void> _submit() async {
@@ -480,6 +491,7 @@ class _ForumComposerScreenState extends ConsumerState<ForumComposerScreen> {
           title: _titleController.text,
           bodyText: _bodyController.text,
           imageId: _attachedImage?.id,
+          imageAlt: _altController.text,
           poll: _poll,
         );
         status = result.status;
@@ -488,6 +500,7 @@ class _ForumComposerScreenState extends ConsumerState<ForumComposerScreen> {
           topicId: widget.args.topicId!,
           bodyText: _bodyController.text,
           imageId: _attachedImage?.id,
+          imageAlt: _altController.text,
           quote: _quote,
         );
         status = result.status;
@@ -528,18 +541,21 @@ class _ForumComposerScreenState extends ConsumerState<ForumComposerScreen> {
         // "One of the quoted posts is not available." / "A post may quote
         // at most 3 other posts." / "A quote may be at most 1000
         // characters." (todo 342) — and a 429 the shared rate-limit line.
-        // A 403 now shows the mapper's shared generic permission copy
-        // ("You don't have permission to do that.") instead of the server
-        // line — an intentional change with todo 342: the backend's
-        // create-reply 403s are bare `PermissionDenied()` (a blocked pair,
-        // a closed board), whose default detail is no more specific than
-        // ours, and every other forum write already maps 403 this way.
+        // A 403 coded `forum_*` (a closed forum, no reply, post, poll or
+        // attach permission, a locked forum: wagtail_forum api/exceptions.py)
+        // shows the server's own sentence, which says what is refused and
+        // where (audit F48). Any other 403 (a blocked pair, DRF's bare
+        // `PermissionDenied()`) keeps the mapper's generic permission copy.
         // The fallback keeps the client's own network/5xx wording rather
         // than a generic line, so an offline user still learns why.
         _error = switch (e.statusCode) {
           409 when !_isEdit =>
             'Still processing your last attempt — tap Post again to retry.',
           409 => e.message,
+          403
+              when (e.code?.startsWith('forum_') ?? false) &&
+                  e.message.isNotEmpty =>
+            e.message,
           _ => forumErrorMessage(
             e,
             fallback: e.message.isNotEmpty
@@ -723,15 +739,31 @@ class _ForumComposerScreenState extends ConsumerState<ForumComposerScreen> {
           ..._linkPreview(),
           if (_supportsImage) ...[
             const SizedBox(height: AppSpacing.sm),
-            if (_attachedImage != null)
+            if (_attachedImage != null) ...[
               _AttachedImagePreview(
                 image: _attachedImage!,
+                alt: _altController.text.trim(),
                 // Every input the request was built from (title, body,
                 // toolbar, mentions, quote, photo, poll) is locked while a
                 // submit is in flight (audit F116).
                 onRemove: _submitting ? null : _removePhoto,
-              )
-            else
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              // Optional alt for this post (audit F118). Blank sends the bare
+              // id, so a reused photo keeps the description it already has.
+              TextField(
+                key: const ValueKey('composer-photo-alt'),
+                controller: _altController,
+                decoration: const InputDecoration(
+                  labelText: 'Describe this photo (optional)',
+                  border: OutlineInputBorder(),
+                ),
+                // The server's cap (MAX_ALT_TEXT_LENGTH in sanitize.py).
+                inputFormatters: [LengthLimitingTextInputFormatter(255)],
+                readOnly: _submitting,
+                onChanged: (_) => setState(() {}),
+              ),
+            ] else
               Wrap(
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
@@ -935,9 +967,16 @@ class _QuoteDraft extends StatelessWidget {
 }
 
 class _AttachedImagePreview extends StatelessWidget {
-  const _AttachedImagePreview({required this.image, required this.onRemove});
+  const _AttachedImagePreview({
+    required this.image,
+    required this.alt,
+    required this.onRemove,
+  });
 
   final ForumImageBlock image;
+
+  /// The description typed for this post; blank falls back to [image]'s own.
+  final String alt;
 
   /// Null disables Remove photo (while a submit is in flight).
   final VoidCallback? onRemove;
@@ -947,20 +986,29 @@ class _AttachedImagePreview extends StatelessWidget {
     return Stack(
       alignment: Alignment.topRight,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(AppSpacing.rMd),
-          child: CachedNetworkImage(
-            imageUrl: image.url,
-            height: 160,
-            width: double.infinity,
-            fit: BoxFit.cover,
-            placeholder: (context, _) => const SizedBox(
+        Semantics(
+          image: true,
+          label: () {
+            final described = alt.isNotEmpty ? alt : image.alt.trim();
+            return described.isEmpty
+                ? 'Attached photo'
+                : 'Attached photo: $described';
+          }(),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppSpacing.rMd),
+            child: CachedNetworkImage(
+              imageUrl: image.url,
               height: 160,
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            errorWidget: (context, _, _) => const SizedBox(
-              height: 160,
-              child: Center(child: Icon(LucideIcons.imageOff)),
+              width: double.infinity,
+              fit: BoxFit.cover,
+              placeholder: (context, _) => const SizedBox(
+                height: 160,
+                child: Center(child: CircularProgressIndicator()),
+              ),
+              errorWidget: (context, _, _) => const SizedBox(
+                height: 160,
+                child: Center(child: Icon(LucideIcons.imageOff)),
+              ),
             ),
           ),
         ),
