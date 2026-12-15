@@ -152,7 +152,7 @@ void main() {
       final decoration = decorationOf(tester, avatar);
       expect(decoration.borderRadius, forumAvatarRadius(40));
       expect(decoration.image?.fit, BoxFit.cover);
-      final image = decoration.image?.image;
+      final image = (decoration.image?.image as ResizeImage?)?.imageProvider;
       expect(image, isA<CachedNetworkImageProvider>());
       expect(
         (image! as CachedNetworkImageProvider).url,
@@ -160,6 +160,40 @@ void main() {
       );
       // No letter over a photo.
       expect(find.byType(Text), findsNothing);
+    });
+
+    // Audit F112: the avatar is the raw upload, so without a bound a web
+    // photo decodes at full size into a 40pt square.
+    testWidgets('an image avatar is decoded at the width it is drawn', (
+      tester,
+    ) async {
+      // `pump`, not `pumpAvatar`: that one pins the ratio to 1.
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.reset);
+      await pump(
+        tester,
+        const AuthorAvatar(
+          author: ForumAuthor(
+            username: 'alice',
+            displayName: 'alice',
+            avatar: 'https://cdn.example.test/a.jpg',
+          ),
+          radius: 20,
+        ),
+      );
+
+      final image = decorationOf(
+        tester,
+        find.byType(AuthorAvatar),
+      ).image?.image;
+      expect(image, isA<ResizeImage>());
+      final resized = image! as ResizeImage;
+      expect(resized.width, 120); // 40pt at 3x
+      expect(resized.height, isNull, reason: 'aspect ratio kept');
+      expect(
+        (resized.imageProvider as CachedNetworkImageProvider).url,
+        'https://cdn.example.test/a.jpg',
+      );
     });
 
     testWidgets('the fill is a stable accent tone per username', (

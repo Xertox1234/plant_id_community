@@ -530,6 +530,10 @@ class _EmbedCard extends StatelessWidget {
                       child: CachedNetworkImage(
                         imageUrl: thumbnailUrl,
                         fit: BoxFit.cover,
+                        // Decode at the size drawn, not the size sent.
+                        memCacheWidth:
+                            (96 * MediaQuery.devicePixelRatioOf(context))
+                                .round(),
                         placeholder: (context, _) => ColoredBox(
                           color: theme.colorScheme.surfaceContainerHigh,
                         ),
@@ -681,6 +685,15 @@ class _CompactCardRow extends StatelessWidget {
                             child: CachedNetworkImage(
                               imageUrl: thumbnail,
                               fit: BoxFit.cover,
+                              // Decode at the size drawn. By height: video
+                              // and link images are wider than this slot,
+                              // so cover fills it by height.
+                              memCacheHeight:
+                                  (_rowThumbSize.height *
+                                          MediaQuery.devicePixelRatioOf(
+                                            context,
+                                          ))
+                                      .round(),
                               placeholder: (context, _) => tile,
                               errorWidget: (context, _, _) => tile,
                             ),
