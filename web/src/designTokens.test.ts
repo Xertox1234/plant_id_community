@@ -35,6 +35,24 @@ describe('body-text scale tokens (todo 351)', () => {
     expect(css).toMatch(new RegExp(`--text-${rung}--line-height:\\s*[0-9.]+;`));
   });
 
+  // Audit F306: `--spacing-screen` made Tailwind emit `min-height: 16px` for
+  // `min-h-screen` (and `height: 16px` for `h-screen`), so the AppShell main
+  // panel stopped part-way down short pages. A spacing key must not reuse a
+  // built-in sizing keyword.
+  it.each(['screen', 'full', 'auto', 'px', 'dvh', 'svh', 'lvh', 'min', 'max', 'fit'])(
+    'declares no --spacing-%s theme key that would shadow a built-in size',
+    (keyword) => {
+      expect(css).not.toMatch(new RegExp(`--spacing-${keyword}\\s*:`));
+    }
+  );
+
+  it('has no leftover p-screen utility (renamed to p-gutter)', () => {
+    const offenders = walk(SRC).filter((file) =>
+      /(^|[\s"'`:])p-screen(?=[\s"'`]|$)/m.test(readFileSync(file, 'utf8'))
+    );
+    expect(offenders.map((f) => relative(SRC, f))).toEqual([]);
+  });
+
   it('has no arbitrary text-[NNpx] utilities outside the recorded exceptions', () => {
     const offenders: string[] = [];
     for (const file of walk(SRC)) {

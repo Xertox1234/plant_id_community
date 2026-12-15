@@ -163,6 +163,17 @@ describe('SearchPage', () => {
       // on its own — the persistent announcer must carry the failure.
       expect(announceMock).toHaveBeenCalledWith('Search failed', 'assertive');
     });
+
+    it('drops the error banner and shows the empty state once the query is cleared (F15)', async () => {
+      vi.spyOn(forumService, 'searchForum').mockRejectedValue(new Error('Search failed'));
+      renderSearchPage('/forum/search?q=watering');
+      await screen.findByText('Search failed');
+
+      await userEvent.clear(screen.getByLabelText('Search query'));
+
+      expect(await screen.findByText('Enter a search query to begin')).toBeInTheDocument();
+      expect(screen.queryByText('Search failed')).not.toBeInTheDocument();
+    });
   });
 
   describe('failed Load more (audit F54)', () => {

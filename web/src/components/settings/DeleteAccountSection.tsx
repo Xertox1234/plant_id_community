@@ -36,7 +36,7 @@ export default function DeleteAccountSection() {
   };
 
   return (
-    <section className="p-screen" aria-labelledby="delete-account-heading">
+    <section className="p-gutter" aria-labelledby="delete-account-heading">
       <h2
         id="delete-account-heading"
         className="font-sans font-semibold uppercase text-ink-3 text-micro leading-[1.4] tracking-[0.66px]"

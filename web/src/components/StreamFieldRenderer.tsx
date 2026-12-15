@@ -241,10 +241,16 @@ function StreamFieldBlock({
           </p>
         );
       }
-      const { url, alt, decorative } = block.value;
+      const { url, alt, decorative, width, height } = block.value;
+      // Audit F109: a long thread fetched every photo up front and reflowed
+      // as each arrived. Lazy-load only when the box can be reserved — a lazy
+      // image with no dimensions shifts the content it loads into.
+      const sized = (width ?? 0) > 0 && (height ?? 0) > 0;
       return (
         <img
           src={mediaUrl(url)}
+          {...(sized ? { width, height, loading: 'lazy' as const } : {})}
+          decoding="async"
           // alt="" is the CORRECT markup for a decorative image: it tells a
           // screen reader to skip it, where a missing alt makes one announce
           // the filename instead. The server already blanks alt for a

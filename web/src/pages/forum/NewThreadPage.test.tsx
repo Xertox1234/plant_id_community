@@ -488,6 +488,24 @@ describe('NewThreadPage', () => {
     );
   });
 
+  it('leaves the board crumb out of the breadcrumb until a board is chosen (F304)', async () => {
+    vi.mocked(ReactRouter.useSearchParams).mockReturnValue([new URLSearchParams(''), vi.fn()]);
+    vi.spyOn(forumService, 'fetchForums').mockResolvedValue([
+      { id: '3', name: 'Plant Care', slug: 'plant-care', created_at: '' },
+    ]);
+
+    renderPage();
+    await screen.findByLabelText('Board');
+
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    // Forum, then New Thread: no empty middle link, no doubled separator.
+    expect(Array.from(crumbs.querySelectorAll('li')).map((li) => li.textContent?.trim())).toEqual([
+      'Forum',
+      '/',
+      'New Thread',
+    ]);
+  });
+
   it('restores a saved composer draft, then clears it once posted (M3)', async () => {
     // Wave 1 (#473) made composer state survive a refresh/back-nav within the
     // tab: the draft is written to sessionStorage on every keystroke and read

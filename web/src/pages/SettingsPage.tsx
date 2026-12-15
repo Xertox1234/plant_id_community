@@ -54,7 +54,7 @@ const DENSITIES: Density[] = ['comfortable', 'cozy', 'compact'];
 function ThemeControls() {
   const { density, mode, setDensity, toggleMode } = useTheme();
   return (
-    <div className="space-y-8 p-screen">
+    <div className="space-y-8 p-gutter">
       <section aria-labelledby="settings-appearance-heading">
         <Eyebrow as="h2" id="settings-appearance-heading">
           Appearance
@@ -232,7 +232,7 @@ export function AccountNotificationSwitchesSection() {
   return (
     <section
       ref={sectionRef}
-      className="p-screen"
+      className="p-gutter"
       aria-labelledby="settings-account-switches-heading"
     >
       <Eyebrow as="h2" id="settings-account-switches-heading">
@@ -393,7 +393,7 @@ export function EmailDigestSection() {
   };
 
   return (
-    <section className="p-screen" aria-labelledby="settings-email-digest-heading">
+    <section className="p-gutter" aria-labelledby="settings-email-digest-heading">
       <Eyebrow as="h2" id="settings-email-digest-heading">
         Email digest
       </Eyebrow>
@@ -808,7 +808,7 @@ export function NotificationPreferencesSection() {
       : null);
 
   return (
-    <section ref={sectionRef} className="p-screen" aria-labelledby="settings-notifications-heading">
+    <section ref={sectionRef} className="p-gutter" aria-labelledby="settings-notifications-heading">
       <Eyebrow as="h2" id="settings-notifications-heading">
         Notifications
       </Eyebrow>
@@ -984,7 +984,7 @@ function BlockedUsersSection() {
   };
 
   return (
-    <section className="p-screen" aria-labelledby="settings-blocked-heading">
+    <section className="p-gutter" aria-labelledby="settings-blocked-heading">
       <Eyebrow as="h2" id="settings-blocked-heading">
         Blocked users
       </Eyebrow>
@@ -1090,7 +1090,7 @@ function MutedUsersSection() {
   };
 
   return (
-    <section className="p-screen" aria-labelledby="settings-muted-heading">
+    <section className="p-gutter" aria-labelledby="settings-muted-heading">
       <Eyebrow as="h2" id="settings-muted-heading">
         Muted users
       </Eyebrow>
@@ -1260,7 +1260,7 @@ export function MyForumImagesSection() {
   };
 
   return (
-    <section className="p-screen" aria-labelledby="settings-forum-photos-heading">
+    <section className="p-gutter" aria-labelledby="settings-forum-photos-heading">
       <Eyebrow as="h2" id="settings-forum-photos-heading">
         Your forum photos
       </Eyebrow>
