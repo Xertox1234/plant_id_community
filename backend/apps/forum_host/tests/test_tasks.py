@@ -164,6 +164,40 @@ def test_send_forum_push_all_data_values_coerced_to_str():
     assert "notification" not in mock_fcm.Message.call_args.kwargs
 
 
+@pytest.mark.django_db
+def test_send_forum_push_delivers_a_rejection_after_the_thread_is_gone():
+    """F10: Reject of a new topic deletes the topic and the post before the
+    push runs. The moderation_decided payload names no actor, so the send-time
+    recheck looks nothing up and the silent push still reaches the author."""
+    user = User.objects.create_user(username="rejected-push")
+    profile = ForumProfile.for_user(user)
+    profile.fcm_token = "tok-rejected"
+    profile.save()
+    board = make_forum(name="Gone", slug="gone")
+    topic = Topic.objects.create(board=board, title="Gone", slug="gone", author=user)
+    post = Post.objects.create(topic=topic, author=user)
+    payload = {"topic_id": str(topic.pk), "status": "rejected", "obj_id": str(post.pk)}
+    topic.delete()
+    assert not Post.objects.filter(pk=payload["obj_id"]).exists()
+
+    mock_fcm = MagicMock()
+    mock_fcm.send.return_value = "ok"
+
+    with patch(
+        "apps.core.firebase_config.is_firebase_available", return_value=True
+    ), patch("apps.core.firebase_config.get_fcm_client", return_value=mock_fcm):
+        from apps.forum_host.tasks import send_forum_push
+
+        send_forum_push("moderation_decided", user.pk, payload)
+
+    mock_fcm.send.assert_called_once()
+    data = mock_fcm.Message.call_args.kwargs["data"]
+    assert data["event"] == "moderation_decided"
+    assert data["status"] == "rejected"
+    assert data["obj_id"] == payload["obj_id"]
+    assert "notification" not in mock_fcm.Message.call_args.kwargs
+
+
 # ---- _notification_content (todo 253 slice 6, AC6) ---------------------------
 #
 # Pure-function tests, no DB: the tray title/body derivation must degrade

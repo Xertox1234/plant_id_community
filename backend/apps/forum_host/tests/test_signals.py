@@ -1187,3 +1187,37 @@ def test_moderation_decided_push_waits_for_the_commit(
     mock_delay.assert_called_once()
     assert mock_delay.call_args.args[0] == "moderation_decided"
     assert mock_delay.call_args.args[1] == author.pk
+
+
+@pytest.mark.django_db
+def test_moderation_decided_rejected_for_a_deleted_post_does_not_raise(
+    django_capture_on_commit_callbacks,
+):
+    """F10: the admin pending page's Reject sends ``status="rejected"`` with
+    the already-deleted Post (pk restored). Dispatch must read only what the
+    instance carries and still push to its author."""
+    author = User.objects.create_user(username="rejected-author")
+    board = make_forum(name="Rejected", slug="rejected")
+    topic = Topic.objects.create(board=board, title="TR", slug="tr", author=author)
+    created = Post.objects.create(topic=topic, author=author)
+    # Refetched without its author, as the view's pending lookup loads it
+    # (select_related topic and latest_revision only): dispatch reads
+    # obj.author lazily, after the Post row is gone.
+    post = Post.objects.get(pk=created.pk)
+    assert not Post.author.is_cached(post)
+    post_pk, topic_pk = post.pk, topic.pk
+    topic.delete()  # the whole new thread, as Reject of an opening post does
+    post.pk = post_pk
+    assert not Post.objects.filter(pk=post_pk).exists()
+
+    from apps.forum_host.notifications import dispatch
+
+    with patch("apps.forum_host.tasks.send_forum_push.delay") as mock_delay:
+        with django_capture_on_commit_callbacks(execute=True):
+            dispatch("moderation_decided", obj=post, status="rejected")
+
+    mock_delay.assert_called_once_with(
+        "moderation_decided",
+        author.pk,
+        {"topic_id": str(topic_pk), "status": "rejected", "obj_id": str(post_pk)},
+    )

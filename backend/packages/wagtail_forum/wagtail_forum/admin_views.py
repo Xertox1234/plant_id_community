@@ -84,6 +84,7 @@ from wagtail.permission_policies import ModelPermissionPolicy
 
 from .models import Post, Report, Topic, TrustLevel
 from .permissions import forum_ids_moderated_by, moderates_any_forum, report_policy
+from .signals import moderation_decided, notify
 
 logger = logging.getLogger("wagtail_forum")
 
@@ -852,6 +853,11 @@ class ApprovePendingView(View):
             if revision != _shown_revision(post):
                 return _changed_since_loaded(request, post)
             approve_pending_post(post, request.user)
+        # Send moderation_decided for the author, as the API path does (F10).
+        # Here and not in approve_pending_post, so one Approve sends exactly
+        # one, after the decision committed; every early return above decided
+        # nothing and sends nothing.
+        notify(moderation_decided, sender=type(post), obj=post, status="published")
         messages.success(
             request, gettext("Published “%(title)s”.") % {"title": post.topic.title}
         )
@@ -935,10 +941,19 @@ class RejectPendingView(WagtailAdminTemplateMixin, View):
             if revision != _shown_revision(post):
                 return _changed_since_loaded(request, post)
             title = post.topic.title
+            # Model.delete() nulls the deleted instance's pk, and for a reply
+            # the target IS this post; the author's notice must name it.
+            post_pk = post.pk
             # Permission checked above, as the generic delete view does.
             action_registry.get_action_class(type(target), "delete")(
                 target, user=request.user
             ).execute(skip_permission_checks=True)
+        post.pk = post_pk
+        # Send moderation_decided for the author, as the API path does (F10),
+        # about the post even when the whole new topic was deleted: the post
+        # is what they submitted, and its topic_id still names the thread.
+        # The Post row is gone, so a receiver must not refetch it.
+        notify(moderation_decided, sender=type(post), obj=post, status="rejected")
         messages.success(request, gettext("Rejected “%(title)s”.") % {"title": title})
         return redirect("wagtail_forum_pending:index")
 

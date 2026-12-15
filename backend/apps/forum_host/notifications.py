@@ -103,7 +103,9 @@ def dispatch(event, **kwargs):
 
     moderation_decided
         Notifies the post's author of their content's moderation outcome.
-        kwargs: obj (Post|Topic), status ("published"|"pending").
+        kwargs: obj (Post|Topic), status ("published"|"pending"|"rejected").
+        "rejected" comes from the admin pending page's Reject (F10): obj is
+        the already-deleted Post (pk restored), so nothing here refetches it.
 
     answer_accepted
         Notifies the author of the post just accepted as a topic's answer

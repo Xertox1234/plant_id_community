@@ -609,6 +609,7 @@ Things worth knowing before changing this:
 | `WAGTAILFORUM_SEARCH_MAX_TERMS` | `50` | Max whitespace-separated terms `SearchView` passes to the search backend. A many-term query recurses Wagtail's search-query AND-tree construction (one nesting level per term) into a `RecursionError`/500; excess terms are truncated, not rejected with 400. |
 | `WAGTAILFORUM_SEARCH_MAX_QUERY_CHARS` | `500` | Max characters of `?q=` `SearchView` will process, applied before the term-count cap. Mirrors `SIMILAR_QUERY_MAX_CHARS` on the semantic-search path. |
 | `WAGTAILFORUM_SYNC_TOMBSTONE_RETENTION_DAYS` | `30` | How long `TopicDeletedLog` tombstones are kept. A client that has not synced within this window must do a full resync. See [Management commands](#management-commands). |
+| `WAGTAILFORUM_NOTIFICATION_RETENTION_DAYS` | `90` | How long in-app `Notification` rows (the bell) are kept, read or unread; `prune_forum_notifications` deletes older ones. Any value that is not a positive whole number (`None`, `0`, a negative number) keeps them forever. See [Management commands](#management-commands). |
 | `WAGTAILFORUM_UNREAD_LAUNCH_AT` | `"2026-07-16T00:00:00Z"` | Last-resort "unread" baseline for a user with no `TopicRead` **and** no `ForumProfile` row. Bounds the initial unread flood to topics active since launch. A real `ForumProfile.read_watermark_at` always wins once one exists. Must be an ISO-8601 datetime **with** a timezone offset; a malformed value raises loudly rather than silently degrading. |
 | `WAGTAILFORUM_MENTION_MAX_PER_POST` | `10` | Max distinct `@mentions` resolved per post — bounds parse cost and notification fan-out on a mass-mention post. |
 | `WAGTAILFORUM_TOPIC_MAX_TAGS` | `5` | Max tags accepted per topic on create. `taggit` creates a `Tag` row per unseen name, so an unbounded list is a cheap write-amplification vector against the shared tag table. |
@@ -924,7 +925,7 @@ They live in `wagtail_forum.signals`.
 |---|---|---|
 | `topic_created` | A topic is published for the **first** time | `sender=Topic`, `topic=<Topic>`, `post=<opening Post or None>` |
 | `reply_added` | A non-opening post is published for the **first** time | `sender=Post`, `topic=<Topic>`, `post=<Post>` |
-| `moderation_decided` | A create or edit finishes routing | `sender=type(obj)`, `obj=<Topic or Post>`, `status="published"` or `"pending"` |
+| `moderation_decided` | A create or edit finishes routing (the API workflow), or a moderator decides a row of the admin's pending-content page. Not sent from Wagtail's own workflow UI (approve/reject in the workflow dashboard), nor from a publish or delete in the snippet editor | `sender=type(obj)`, `obj=<Topic or Post>`, `status="published"`, `"pending"` or `"rejected"`. The pending page sends one per Approve (`"published"`) or Reject (`"rejected"`), never for a request that decided nothing, and after the decision commits, unless the host runs with `ATOMIC_REQUESTS=True` (then the request's transaction is still open: defer delivery with `transaction.on_commit`). A `"rejected"` `obj` is the author's Post, already deleted (for a new topic, with its topic): read only what the instance carries (`pk`, `topic_id`, `author`), never refetch it. A receiver should treat a status it does not know as a no-op |
 | `solution_marked` | A post is accepted as a topic's answer | `sender=Topic`, `topic=<Topic>`, `post=<accepted Post>`, `actor=<User who accepted>` |
 | `solution_unmarked` | A topic's accepted answer is cleared: the API unmark, or the answer is unpublished or deleted | `sender=Topic`, `topic_id=<int>` |
 | `badge_awarded` | The badge engine grants a badge (todo 348) | `sender=Badge`, `user_id=<int>`, `badge=<Badge>` — already inside `transaction.on_commit`, so a receiver may deliver directly |
@@ -1153,6 +1154,18 @@ Deletes `TopicDeletedLog` rows older than the retention window
 tombstone table grows unboundedly. Tombstones let delta-sync clients evict
 deleted topics without a full resync, so the retention window is also the maximum
 time a client may be offline before it needs one.
+
+```bash
+python manage.py prune_forum_notifications [--dry-run] [--batch-size N]
+```
+
+Deletes in-app `Notification` rows older than
+`WAGTAILFORUM_NOTIFICATION_RETENTION_DAYS` (default 90), **read or unread**, in
+primary-key batches (`--batch-size`, default 1000) with no outer transaction.
+One `[PRUNE]` log line per run. With the setting anything but a positive whole
+number (`None`, `0`, negative) it logs that retention is off, deletes nothing
+and exits 0. Schedule it nightly like the tombstone prune, or the table grows
+with every reply, mention and badge.
 
 ## Logging
 

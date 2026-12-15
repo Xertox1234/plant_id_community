@@ -1776,3 +1776,131 @@ def test_approve_and_reject_name_their_row_for_assistive_tech(client):
             hidden = control.find(class_="w-sr-only")
             assert hidden is not None, f"{control.get_text()!r} names no row"
             assert excerpt in hidden.get_text()
+
+
+# --- The author hears the admin decision (F10) ------------------------------
+
+
+@pytest.fixture
+def decisions():
+    """Every moderation_decided sent while the test runs, as what a receiver
+    could read off the instance at that moment."""
+    from wagtail_forum.signals import moderation_decided
+
+    sent = []
+
+    def receiver(sender, obj, status, **kwargs):
+        sent.append(
+            {
+                "sender": sender,
+                "pk": obj.pk,
+                "topic_id": obj.topic_id,
+                "author_id": obj.author_id,
+                "status": status,
+            }
+        )
+
+    moderation_decided.connect(receiver, weak=False)
+    yield sent
+    moderation_decided.disconnect(receiver)
+
+
+def _decision(post, status):
+    return {
+        "sender": Post,
+        "pk": post.pk,
+        "topic_id": post.topic_id,
+        "author_id": post.author_id,
+        "status": status,
+    }
+
+
+def test_approve_tells_the_author_once(client, decisions):
+    board = _board()
+    author = _member("newbie")
+    topic, post = _pending_topic(author, board)
+    decisions.clear()  # submit_for_moderation's own "pending"
+    client.force_login(_moderator())
+
+    resp = _approve(client, post)
+
+    assert resp.status_code == 302
+    assert decisions == [_decision(post, "published")]
+
+
+def test_approve_of_a_reply_tells_its_author_once(client, decisions):
+    board = _board()
+    author = _member("newbie")
+    topic, _ = _live_topic(author, board)
+    reply = _pending_reply(_member("replier"), topic)
+    decisions.clear()
+    client.force_login(_moderator())
+
+    _approve(client, reply)
+
+    assert decisions == [_decision(reply, "published")]
+
+
+def test_reject_of_a_new_topic_tells_the_author_about_their_post(client, decisions):
+    # The target is the topic, deleted with its opening post; the notice is
+    # still about the post the author submitted.
+    board = _board()
+    author = _member("newbie")
+    topic, opening = _pending_topic(author, board)
+    opening.refresh_from_db()
+    decisions.clear()
+    client.force_login(_moderator())
+
+    resp = client.post(_reject_url(opening), {"revision": opening.latest_revision_id})
+
+    assert resp.status_code == 302
+    assert not Topic.objects.filter(pk=topic.pk).exists()
+    assert decisions == [_decision(opening, "rejected")]
+
+
+def test_reject_of_a_reply_names_the_deleted_post(client, decisions):
+    # The target is the post itself, and Model.delete() nulls its pk: the
+    # notice must still carry the original one.
+    board = _board()
+    author = _member("newbie")
+    topic, _ = _live_topic(author, board)
+    reply = _pending_reply(_member("replier"), topic)
+    expected = _decision(reply, "rejected")
+    decisions.clear()
+    client.force_login(_moderator())
+
+    resp = client.post(_reject_url(reply), {"revision": reply.latest_revision_id})
+
+    assert resp.status_code == 302
+    assert not Post.objects.filter(pk=expected["pk"]).exists()
+    assert decisions == [expected]
+    assert expected["pk"] is not None
+
+
+def test_a_request_that_decides_nothing_tells_nobody(client, decisions):
+    board = _board()
+    author = _member("newbie")
+    topic, opening = _pending_topic(author, board)
+    opening.refresh_from_db()
+    seen = opening.latest_revision_id
+    _live, live_opening = _live_topic(author, board, "Live topic")
+    held_edit = _pending_edit(author, live_opening)
+    client.force_login(_moderator())
+    decisions.clear()
+
+    # No revision named, a revision the moderator did not see, a held edit
+    # (no Reject): nothing decided.
+    client.post(_approve_url(opening))
+    client.post(_reject_url(opening))
+    _approve(client, opening, revision=str(seen) + "0")
+    client.post(_reject_url(opening), {"revision": str(seen) + "0"})
+    client.post(_reject_url(held_edit), {"revision": held_edit.latest_revision_id})
+    assert decisions == []
+
+    # The real decision, then a double-click of Approve and a late Reject:
+    # only the first one is news.
+    _approve(client, opening, revision=seen)
+    _approve(client, opening, revision=seen)
+    client.post(_reject_url(opening), {"revision": seen})
+
+    assert decisions == [_decision(opening, "published")]
