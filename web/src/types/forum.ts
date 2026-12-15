@@ -635,7 +635,8 @@ export type DigestFrequency = 'off' | 'weekly';
 /** Notification events a member can tune per channel (todo 343) — mirrors
  * the backend verb set. In-app notifications are always on and are NOT a
  * preference; only the two opt-in channels below are. */
-export type NotificationVerb = 'reply' | 'mention' | 'quote' | 'solution' | 'new_topic';
+export type NotificationVerb =
+  'reply' | 'mention' | 'quote' | 'solution' | 'new_topic' | 'post_approved' | 'post_rejected';
 
 /** The opt-in delivery channels (todo 343). */
 export type NotificationChannel = 'push' | 'email';

@@ -1888,11 +1888,13 @@ ForumNotification notification({
   int? postId,
   int? quotedPostId,
   DateTime? readAt,
+  String subjectTitle = '',
+  ForumAuthor? actor,
 }) {
   return ForumNotification(
     id: id,
     verb: verb,
-    actor: author(),
+    actor: actor ?? author(),
     topic: topicId == null
         ? null
         : ForumNotificationTopicRef(
@@ -1904,6 +1906,7 @@ ForumNotification notification({
           ),
     postId: postId,
     quotedPostId: quotedPostId,
+    subjectTitle: subjectTitle,
     createdAt: DateTime(2026, 1, 1),
     readAt: readAt,
   );

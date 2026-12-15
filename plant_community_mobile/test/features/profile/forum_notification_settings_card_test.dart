@@ -82,6 +82,35 @@ void main() {
     expect(api.fetchNotificationSettingsCalls, 1);
   });
 
+  testWidgets('offers the moderation-decision rows, push only, when sent '
+      '(2026-12-15)', (tester) async {
+    final api = FakeForumApi()
+      ..notificationSettings = ForumNotificationSettings.fromJson({
+        'digest_frequency': 'off',
+        'notification_preferences': {
+          'reply': {'push': true, 'email': true},
+          'post_approved': {'push': true},
+          'post_rejected': {'push': false},
+        },
+      });
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    expect(_switch(tester, 'Your post was approved: Push').value, isTrue);
+    expect(_switch(tester, 'Your post was not approved: Push').value, isFalse);
+    expect(find.text('Your post was approved: Email'), findsNothing);
+
+    await tester.tap(find.text('Your post was not approved: Push'));
+    await tester.pumpAndSettle();
+    expect(api.notificationSettingsUpdates, [
+      {
+        'notification_preferences': {
+          'post_rejected': {'push': true},
+        },
+      },
+    ]);
+  });
+
   testWidgets('a toggle PATCHes only that cell and survives a reload', (
     tester,
   ) async {

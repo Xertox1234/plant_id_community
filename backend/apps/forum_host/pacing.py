@@ -63,9 +63,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger("forum_host.pacing")
 
 # Events a member sees in their tray or inbox: these are held by quiet
-# hours. ``moderation_decided`` is a tray-silent client sync and is not.
+# hours. ``moderation_decided`` is a tray-silent client sync and is not;
+# the visible notices of a moderator's decision are (2026-12-15).
 PACED_EVENTS = frozenset(
-    {"reply_added", "mention", "quote", "answer_accepted", "new_topic"}
+    {
+        "reply_added",
+        "mention",
+        "quote",
+        "answer_accepted",
+        "new_topic",
+        "post_approved",
+        "post_rejected",
+    }
 )
 # Events folded by the coalescing window.
 COALESCED_EVENTS = frozenset({"reply_added"})

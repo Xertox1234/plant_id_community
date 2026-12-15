@@ -115,6 +115,26 @@ void main() {
     expect(h.refreshes, ['moderation_decided']);
   });
 
+  // A moderator's decision on the member's held post (2026-12-15) comes as
+  // its own visible event, unlike the silent moderation_decided resync.
+  for (final event in ['post_approved', 'post_rejected']) {
+    test('$event shows a banner and refreshes the bell', () async {
+      final message = RemoteMessage(
+        messageId: 'm-$event',
+        data: {'event': event, 'topic_id': '', 'post_id': ''},
+        notification: const RemoteNotification(
+          title: 'Your post was not approved',
+          body: 'A moderator reviewed it and did not publish it',
+        ),
+      );
+      await h.send(message);
+
+      expect(h.banners, hasLength(1));
+      expect(h.banners.single.title, 'Your post was not approved');
+      expect(h.refreshes, [event]);
+    });
+  }
+
   test('a data-only message refreshes silently', () async {
     await h.send(
       const RemoteMessage(messageId: 'm-4', data: {'event': 'topic_created'}),

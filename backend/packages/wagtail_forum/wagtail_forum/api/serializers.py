@@ -1228,6 +1228,11 @@ class NotificationSerializer(serializers.ModelSerializer):
     post_id = serializers.IntegerField(read_only=True, allow_null=True)
     # The post that was quoted, for QUOTE notifications (todo 342).
     quoted_post_id = serializers.IntegerField(read_only=True, allow_null=True)
+    # The title of a topic that no longer exists: set only on a rejected new
+    # topic's row (its `topic` is null); clients read it only when `topic` is
+    # null. Always a string on the wire: a row without one (stored NULL)
+    # reads "".
+    subject_title = serializers.SerializerMethodField()
 
     class Meta:
         model = Notification
@@ -1238,6 +1243,7 @@ class NotificationSerializer(serializers.ModelSerializer):
             "topic",
             "post_id",
             "quoted_post_id",
+            "subject_title",
             "created_at",
             "read_at",
         ]
@@ -1251,6 +1257,10 @@ class NotificationSerializer(serializers.ModelSerializer):
         # The queryset select_relates actor__wagtail_forum_profile__avatar so
         # this stays flat (test_notifications_api pins 2 queries).
         return serialize_forum_author(obj.actor, self.context.get("request"))
+
+    @extend_schema_field(OpenApiTypes.STR)
+    def get_subject_title(self, obj) -> str:
+        return obj.subject_title or ""
 
     @extend_schema_field(NOTIFICATION_TOPIC_SCHEMA)
     def get_topic(self, obj):

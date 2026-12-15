@@ -1904,3 +1904,70 @@ def test_a_request_that_decides_nothing_tells_nobody(client, decisions):
     client.post(_reject_url(opening), {"revision": seen})
 
     assert decisions == [_decision(opening, "published")]
+
+
+# --- A moderator's decision says who decided (2026-12-15) ---------------------
+
+
+@pytest.fixture
+def decision_kwargs():
+    """The moderator and title each moderation_decided carries (None when
+    the sender passed none)."""
+    from wagtail_forum.signals import moderation_decided
+
+    sent = []
+
+    def receiver(sender, obj, status, **kwargs):
+        moderator = kwargs.get("moderator")
+        sent.append(
+            (
+                status,
+                getattr(moderator, "pk", None),
+                kwargs.get("topic_title"),
+            )
+        )
+
+    moderation_decided.connect(receiver, weak=False)
+    yield sent
+    moderation_decided.disconnect(receiver)
+
+
+def test_approve_names_the_moderator_and_the_title(client, decision_kwargs):
+    board = _board()
+    _topic, post = _pending_topic(_member("newbie"), board, "Held approve")
+    moderator = _moderator()
+    client.force_login(moderator)
+    decision_kwargs.clear()
+
+    _approve(client, post)
+
+    assert decision_kwargs == [("published", moderator.pk, "Held approve")]
+
+
+def test_reject_of_a_new_topic_carries_the_title_captured_before_the_delete(
+    client, decision_kwargs
+):
+    board = _board()
+    topic, opening = _pending_topic(_member("newbie"), board, "Held reject")
+    opening.refresh_from_db()
+    moderator = _moderator()
+    client.force_login(moderator)
+    decision_kwargs.clear()
+
+    client.post(_reject_url(opening), {"revision": opening.latest_revision_id})
+
+    assert not Topic.objects.filter(pk=topic.pk).exists()
+    assert decision_kwargs == [("rejected", moderator.pk, "Held reject")]
+
+
+def test_the_api_workflow_names_no_moderator(decision_kwargs):
+    # Routine routing (a held post, a trusted post): no decision by anyone,
+    # so a host must not tell the author anything visible.
+    board = _board()
+    _pending_topic(_member("newbie"), board)
+    _live_topic(_member("trusted"), board)
+
+    assert [(s, m) for s, m, _t in decision_kwargs] == [
+        ("pending", None),
+        ("published", None),
+    ]

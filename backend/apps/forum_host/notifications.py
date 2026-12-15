@@ -70,6 +70,131 @@ def _forum_watchers(topic, author):
     return [(user, level_by_pk[user.pk]) for user in users]
 
 
+# moderation_decided status -> the verb that tells the author (2026-12-15).
+DECIDED_VERBS = {"published": "post_approved", "rejected": "post_rejected"}
+
+
+def _notify_moderation_decided(post, author, status, kwargs):
+    """The author's bell row and visible push for a moderator's decision on
+    their held post: ``post_approved`` or ``post_rejected``.
+
+    No actor: the moderator stays anonymous, on the row and in the push.
+
+    A rejected post is already deleted, so its row has no ``post``. A
+    rejected REPLY keeps its ``topic`` (the thread still exists, and its
+    title stays live: a rename or an erasure of the thread's author reaches
+    this row too). A rejected NEW topic was deleted with its opening post, so
+    that row has no ``topic`` either and keeps the title the author gave it
+    in ``subject_title``: the author's own words, and the only row that
+    stores one (2026-12-15 review). A rejected push carries no ``topic_id``
+    or ``post_id``: a tap opens nothing, and the send-time recheck does not
+    look for a post that is gone.
+
+    An approved post can be decided again later (a held edit of it), and
+    each decision is news: the earlier approved row is replaced, so the new
+    one is unread and on top, and the outbox rows are keyed by the new row.
+
+    Push (mobile and browser) goes through the outbox like every other
+    visible forum push, so quiet hours, the per-event preference
+    (``post_approved``/``post_rejected``, push only, no email arm) and the
+    send-time recheck apply. In-app is always on, as for every verb.
+    """
+    from apps.core import delivery
+    from apps.users.services import web_push_enabled
+    from django.db import transaction
+    from wagtail_forum.models import Notification
+
+    from .tasks import send_forum_push_batch, send_forum_web_push_batch
+
+    verb = DECIDED_VERBS[status]
+    approved = status == "published"
+    title = str(kwargs.get("topic_title") or "")
+    if not title and approved:
+        topic = getattr(post, "topic", None)
+        title = getattr(topic, "title", "") or ""
+    post_pk = getattr(post, "pk", None)
+    topic_pk = getattr(post, "topic_id", None)
+    if post_pk is None:
+        return
+    from wagtail_forum.models import Topic
+
+    # Only a rejected new topic is gone; a rejected reply's thread remains.
+    topic_exists = topic_pk is not None and Topic.objects.filter(pk=topic_pk).exists()
+    payload = {
+        "topic_id": str(topic_pk) if approved and topic_pk is not None else "",
+        "topic_title": title,
+        "post_id": str(post_pk) if approved else "",
+        "actor_name": "",
+        # Present, so the send-time recheck runs in full (todo 619); empty,
+        # because a moderator's decision has no actor a block could stop.
+        "actor_id": "",
+    }
+    batches: dict = {}
+    try:
+        with transaction.atomic():
+            if approved:
+                Notification.objects.filter(
+                    recipient=author, verb=verb, post_id=post_pk
+                ).delete()
+            row = Notification.objects.create(
+                recipient=author,
+                actor=None,
+                verb=verb,
+                topic_id=topic_pk if topic_exists else None,
+                post_id=post_pk if approved else None,
+                # Stored only when the thread itself is gone; a live topic's
+                # title is read from the topic, never snapshotted.
+                subject_title=None if topic_exists else title[:255],
+            )
+            # The bell row this push tells about: the browser notification's
+            # tag, so a second decision never replaces the first in the tray.
+            payload["notification_id"] = str(row.pk)
+            subject_key = f"{verb}:{row.pk}"
+            batches["push"] = delivery.record_batch(
+                delivery.Kind.FORUM_PUSH,
+                verb,
+                [author.pk],
+                payload,
+                subject_key=subject_key,
+            )
+            if web_push_enabled():
+                batches["web"] = delivery.record_batch(
+                    delivery.Kind.FORUM_WEB_PUSH,
+                    verb,
+                    [author.pk],
+                    payload,
+                    subject_key=subject_key,
+                )
+    except Exception:
+        logger.exception(
+            "[ERROR] forum_host: failed to persist %s notification for post=%s",
+            verb,
+            post_pk,
+        )
+        return
+
+    def _enqueue():
+        # A refused enqueue is only logged: the outbox rows stay pending, and
+        # reconciliation sends them (todo 619).
+        for task, batch_id in (
+            (send_forum_push_batch, batches.get("push")),
+            (send_forum_web_push_batch, batches.get("web")),
+        ):
+            if task is send_forum_web_push_batch and batch_id is None:
+                continue
+            try:
+                task.delay(verb, [author.pk], payload, batch_id=batch_id)
+            except Exception:
+                log_broker_failure(
+                    logger,
+                    "[CELERY] forum_host: failed to enqueue %s push for user=%s",
+                    verb,
+                    author.pk,
+                )
+
+    transaction.on_commit(_enqueue)
+
+
 def dispatch(event, **kwargs):
     """Route a forum signal event to FCM/email via background Celery tasks.
 
@@ -106,6 +231,11 @@ def dispatch(event, **kwargs):
         kwargs: obj (Post|Topic), status ("published"|"pending"|"rejected").
         "rejected" comes from the admin pending page's Reject (F10): obj is
         the already-deleted Post (pk restored), so nothing here refetches it.
+        Always a tray-silent data push (a client resync). When a moderator
+        decided (the pending page passes ``moderator`` and ``topic_title``)
+        and the status is "published" or "rejected", the author also gets a
+        ``post_approved``/``post_rejected`` bell row and visible push
+        (owner decision 2026-12-15, ``_notify_moderation_decided``).
 
     answer_accepted
         Notifies the author of the post just accepted as a topic's answer
@@ -549,6 +679,21 @@ def dispatch(event, **kwargs):
                 )
 
         transaction.on_commit(_enqueue_decided)
+
+        # A moderator's decision on the author's held post (owner decision
+        # 2026-12-15) is also told to them: a bell row and a visible push.
+        # Only the admin's pending page passes ``moderator``; the API
+        # workflow's "published" is every routine trusted or clean post, and
+        # "pending" is no decision, so neither shows anything.
+        # A moderator deciding on their own held post is told nothing, like
+        # every other verb's "never notify yourself" rule.
+        moderator = kwargs.get("moderator")
+        if (
+            moderator is not None
+            and status in DECIDED_VERBS
+            and getattr(moderator, "pk", None) != author.pk
+        ):
+            _notify_moderation_decided(obj, author, status, kwargs)
 
     elif event == "answer_accepted":
         post = kwargs.get("post")

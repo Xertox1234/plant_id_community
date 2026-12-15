@@ -102,6 +102,9 @@ const VERB_LABELS: Record<NotificationVerb, string> = {
   solution: 'Answer accepted',
   // Todo 672: the new-topic row (push only).
   new_topic: 'New topics in forums you watch',
+  // 2026-12-15: a moderator's decision on your held post (push only).
+  post_approved: 'Your post was approved',
+  post_rejected: 'Your post was not approved',
 };
 const CHANNEL_LABELS: Record<NotificationChannel, string> = { push: 'Push', email: 'Email' };
 
@@ -554,6 +557,35 @@ describe('EmailDigestSection (todo 340)', () => {
 describe('NotificationPreferencesSection (todo 343)', () => {
   const cell = (verb: NotificationVerb, channel: NotificationChannel) =>
     screen.getByRole('checkbox', { name: `${CHANNEL_LABELS[channel]} for ${VERB_LABELS[verb]}` });
+
+  it('shows the moderation-decision rows, push only, when the API sends them (2026-12-15)', async () => {
+    vi.mocked(forumService.fetchMyForumProfile).mockResolvedValue({
+      ...myProfile,
+      notification_preferences: {
+        ...notificationMatrix,
+        post_approved: { push: true },
+        post_rejected: { push: false },
+      },
+    });
+
+    render(<NotificationPreferencesSection />);
+
+    expect(
+      await screen.findByRole('checkbox', { name: 'Push for Your post was approved' })
+    ).toBeChecked();
+    expect(cell('post_rejected', 'push')).not.toBeChecked();
+    for (const verb of ['post_approved', 'post_rejected'] as const) {
+      expect(screen.queryByRole('checkbox', { name: `Email for ${VERB_LABELS[verb]}` })).toBeNull();
+    }
+    expect(screen.getAllByRole('rowheader').map((th) => th.textContent)).toEqual([
+      VERB_LABELS.reply,
+      VERB_LABELS.mention,
+      VERB_LABELS.quote,
+      VERB_LABELS.solution,
+      VERB_LABELS.post_approved,
+      VERB_LABELS.post_rejected,
+    ]);
+  });
 
   it('renders a labelled cell for every event × channel the API sent, checked per the fixture, and "—" where it did not', async () => {
     vi.mocked(forumService.fetchMyForumProfile).mockResolvedValue({ ...myProfile });

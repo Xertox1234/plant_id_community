@@ -1078,9 +1078,33 @@ the host's fan-out (`wants_channel(overrides, event, channel)`). In-app is
 always on; `NOTIFICATION_MATRIX` lists exactly the cells with a delivery
 path — `reply` {push on, email on}, `mention` / `quote` / `solution`
 {push on, email off; email since todo 624}, `new_topic` {push on; no email,
-todo 672} — so a
+todo 672}, `post_approved` / `post_rejected` {push on; no email, owner
+decision 2026-12-15} — so a
 stored preference can never be inert, and the tray-silent moderation push
-(a client sync signal with no in-app row) is not a preference at all. A cell
+(a client sync signal with no in-app row) is not a preference at all.
+
+A moderator's decision on a held post is a separate, visible notice: the
+admin approve/reject views pass `moderator=` and `topic_title=` on
+`moderation_decided`, and the host writes a `post_approved` /
+`post_rejected` bell row plus an outbox push only when `moderator` is set
+(the workflow's own "published" is every routine trusted post, never a
+decision) and the moderator is not the author. A rejected row has no
+`post` (it is gone); a rejected REPLY keeps its live `topic`, and only a
+rejected NEW topic, deleted with its opening post, has no `topic` and keeps
+its own title in `Notification.subject_title`. Never snapshot someone
+else's title: a live topic's title is read from the topic, so a rename or
+an account erasure reaches every row (`_retitle_topic` also clears any
+`subject_title` on the erased topic's rows). Clients read `topic.title`
+when `topic` is set and `subject_title` only when it is null. A rejected
+push carries empty `topic_id`/`post_id`, so a tap opens nothing and the
+send-time recheck does not look for the deleted post; its browser
+notification is tagged by the bell row so two rejections are two
+notifications. `subject_title` is NULL on every other row, not `""`: the
+wider row tipped the bell list's plan guard (`test_index_plans.py`) into a
+primary-key scan. The package offers the two preference rows only while
+`WAGTAILFORUM_MODERATION_DECISION_NOTICES` is on (this host turns it on).
+
+A cell
 the host's defaults omit falls back to the package's own default for that
 cell. `MeProfileSerializer` exposes the resolved matrix
 and accepts a partial one; the host's `send_forum_push`,

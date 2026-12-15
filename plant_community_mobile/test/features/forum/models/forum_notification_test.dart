@@ -59,4 +59,31 @@ void main() {
       expect(read.topic?.id, 10);
     });
   });
+
+  group('ForumNotification.subjectTitle (2026-12-15)', () {
+    test('a post_rejected row has no topic, no post and no actor, only the '
+        'title captured before the delete', () {
+      final n = ForumNotification.fromJson({
+        'id': 9,
+        'verb': 'post_rejected',
+        'actor': null,
+        'topic': null,
+        'post_id': null,
+        'quoted_post_id': null,
+        'subject_title': 'Held topic',
+        'created_at': '2026-12-15T00:00:00Z',
+        'read_at': null,
+      });
+
+      expect(n.verb, 'post_rejected');
+      expect(n.topic, isNull);
+      expect(n.postId, isNull);
+      expect(n.subjectTitle, 'Held topic');
+      expect(n.asRead(DateTime(2026, 12, 16)).subjectTitle, 'Held topic');
+    });
+
+    test('an older backend that sends no subject_title reads as empty', () {
+      expect(ForumNotification.fromJson(_row()).subjectTitle, '');
+    });
+  });
 }

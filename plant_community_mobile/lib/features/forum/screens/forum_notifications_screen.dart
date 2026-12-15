@@ -105,7 +105,10 @@ class ForumNotificationsScreen extends ConsumerWidget {
     }
     final latest = group.latest;
     final topic = latest.topic;
-    if (topic == null || !context.mounted) return;
+    // A rejected post was deleted: its row has no topic and opens nothing.
+    if (topic == null || latest.verb == 'post_rejected' || !context.mounted) {
+      return;
+    }
     final postId = latest.postId;
     context.pushNamed(
       'forumTopic',
@@ -294,6 +297,7 @@ class _NotificationCard extends StatelessWidget {
               actor: latest.actor,
               badgeIcon: style.icon,
               badgeTone: style.tone,
+              system: isModerationDecision(latest.verb),
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
@@ -355,17 +359,43 @@ class _ActorAvatar extends StatelessWidget {
     required this.actor,
     required this.badgeIcon,
     required this.badgeTone,
+    this.system = false,
   });
 
   final ForumAuthor actor;
   final IconData badgeIcon;
   final CanopyTileTone badgeTone;
 
+  /// A notice with no person behind it (a moderator's decision): the verb's
+  /// icon on its tile, never the `[deleted]` sentinel's "?".
+  final bool system;
+
   static const double _size = 46;
   static const double _badge = 22;
 
   @override
   Widget build(BuildContext context) {
+    if (system) {
+      return SizedBox(
+        width: _size + 4,
+        height: _size + 4,
+        child: Container(
+          key: const ValueKey('notification-system-avatar'),
+          width: _size,
+          height: _size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: forumAvatarRadius(_size),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: badgeTone.colors,
+            ),
+          ),
+          child: Icon(badgeIcon, size: 22, color: CanopyRamp.abyss),
+        ),
+      );
+    }
     final avatar = actor.avatar;
     final Widget disc;
     if (avatar != null && avatar.isNotEmpty) {
@@ -448,11 +478,21 @@ typedef _Message = ({
   String plain,
 });
 
+/// A moderator's decision on the member's held post (owner decision
+/// 2026-12-15): a notice with no actor.
+@visibleForTesting
+bool isModerationDecision(String verb) =>
+    verb == 'post_approved' || verb == 'post_rejected';
+
 /// Copy per `NotificationVerb` (`reply` | `mention` | `quote` | `solution`
-/// | `new_topic` — `wagtail_forum/models/notifications.py`). An unrecognized
-/// verb falls back to a generic line rather than throwing, so an
-/// older-client/newer-backend skew degrades gracefully.
+/// | `new_topic` | `post_approved` | `post_rejected` —
+/// `wagtail_forum/models/notifications.py`). An unrecognized verb falls back
+/// to a generic line rather than throwing, so an older-client/newer-backend
+/// skew degrades gracefully.
 _Message _messageFor(ForumNotification notification) {
+  if (isModerationDecision(notification.verb)) {
+    return _decisionMessage(notification);
+  }
   final actor = notification.actor.name;
   final topic = notification.topic?.title;
   final (
@@ -495,6 +535,34 @@ _Message _messageFor(ForumNotification notification) {
   );
 }
 
+/// "Your post in "X" was approved" / "… was not approved". The moderator is
+/// not named. The live topic's title wins; only a rejected new topic, whose
+/// topic is gone, falls back to [ForumNotification.subjectTitle].
+_Message _decisionMessage(ForumNotification notification) {
+  final outcome = notification.verb == 'post_approved'
+      ? ' was approved'
+      : ' was not approved';
+  final topic = notification.topic;
+  final title = topic != null ? topic.title : notification.subjectTitle;
+  const lead = 'Your post';
+  if (title.isEmpty) {
+    return (
+      actor: lead,
+      before: outcome,
+      topic: null,
+      after: null,
+      plain: '$lead$outcome',
+    );
+  }
+  return (
+    actor: lead,
+    before: ' in ',
+    topic: title,
+    after: outcome,
+    plain: '$lead in "$title"$outcome',
+  );
+}
+
 /// Each verb's badge colour, icon, and the noun a folded card counts in.
 /// Tones follow the board tiles on the forum home: sage for conversation,
 /// orchid for you personally, bloom for your words reused, pollen for the
@@ -525,6 +593,17 @@ _Message _messageFor(ForumNotification notification) {
       icon: LucideIcons.reply,
       tone: CanopyTileTone.sage,
       plural: 'replies',
+    ),
+    // A moderator's decision on your held post (2026-12-15).
+    'post_approved' => (
+      icon: LucideIcons.shieldCheck,
+      tone: CanopyTileTone.sage,
+      plural: 'approvals',
+    ),
+    'post_rejected' => (
+      icon: LucideIcons.shieldBan,
+      tone: CanopyTileTone.bloom,
+      plural: 'decisions',
     ),
     _ => (icon: LucideIcons.bell, tone: CanopyTileTone.sage, plural: 'updates'),
   };

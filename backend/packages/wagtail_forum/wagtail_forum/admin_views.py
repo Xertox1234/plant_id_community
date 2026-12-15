@@ -856,8 +856,18 @@ class ApprovePendingView(View):
         # Send moderation_decided for the author, as the API path does (F10).
         # Here and not in approve_pending_post, so one Approve sends exactly
         # one, after the decision committed; every early return above decided
-        # nothing and sends nothing.
-        notify(moderation_decided, sender=type(post), obj=post, status="published")
+        # nothing and sends nothing. ``moderator`` marks it as a moderator's
+        # decision on held content, which the API workflow's routine
+        # "published" (every trusted or clean post) is not: a host tells the
+        # author only when it is present.
+        notify(
+            moderation_decided,
+            sender=type(post),
+            obj=post,
+            status="published",
+            moderator=request.user,
+            topic_title=post.topic.title,
+        )
         messages.success(
             request, gettext("Published “%(title)s”.") % {"title": post.topic.title}
         )
@@ -952,8 +962,16 @@ class RejectPendingView(WagtailAdminTemplateMixin, View):
         # Send moderation_decided for the author, as the API path does (F10),
         # about the post even when the whole new topic was deleted: the post
         # is what they submitted, and its topic_id still names the thread.
-        # The Post row is gone, so a receiver must not refetch it.
-        notify(moderation_decided, sender=type(post), obj=post, status="rejected")
+        # The Post row is gone, so a receiver must not refetch it; the title
+        # captured before the delete rides along as ``topic_title``.
+        notify(
+            moderation_decided,
+            sender=type(post),
+            obj=post,
+            status="rejected",
+            moderator=request.user,
+            topic_title=title,
+        )
         messages.success(request, gettext("Rejected “%(title)s”.") % {"title": title})
         return redirect("wagtail_forum_pending:index")
 

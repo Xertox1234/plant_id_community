@@ -61,6 +61,174 @@ void main() {
     expect(opened.single.queryParameters, {'postId': '55'});
   });
 
+  group('a moderator\'s decision (2026-12-15)', () {
+    GoRouter routerWith(List<Uri> opened) => GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const ForumNotificationsScreen()),
+        GoRoute(
+          path: '/forum/topics/:id',
+          name: 'forumTopic',
+          builder: (_, state) {
+            opened.add(state.uri);
+            return const Scaffold(body: Text('topic'));
+          },
+        ),
+      ],
+    );
+    final noActor = ForumAuthor.fromJson(const {});
+
+    testWidgets('an approval names the topic, no actor, and opens the post', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..notifications = [
+          notification(
+            id: 3,
+            verb: 'post_approved',
+            topicTitle: 'Fiddle leaf fig',
+            postId: 55,
+            // Never shown while the topic exists: its live title wins.
+            subjectTitle: 'Stale name',
+            actor: noActor,
+          ),
+        ];
+      final opened = <Uri>[];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            forumApiProvider.overrideWithValue(api),
+            signedInViewer(),
+          ],
+          child: MaterialApp.router(routerConfig: routerWith(opened)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Your post in Fiddle leaf fig was approved'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('[deleted]'), findsNothing);
+      expect(find.textContaining('Stale name'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('notification-system-avatar')),
+        findsOneWidget,
+      );
+      expect(find.byIcon(LucideIcons.shieldCheck), findsOneWidget);
+
+      await tester.tap(find.byType(CanopyCard));
+      await tester.pumpAndSettle();
+
+      expect(api.markReadCalls.single, [3]);
+      expect(opened.single.path, '/forum/topics/10');
+      expect(opened.single.queryParameters, {'postId': '55'});
+    });
+
+    testWidgets('a rejected reply reads its live topic and opens nothing', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..notifications = [
+          notification(
+            id: 6,
+            verb: 'post_rejected',
+            topicTitle: 'Fiddle leaf fig',
+            subjectTitle: 'Stale name',
+            actor: noActor,
+          ),
+        ];
+      final opened = <Uri>[];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            forumApiProvider.overrideWithValue(api),
+            signedInViewer(),
+          ],
+          child: MaterialApp.router(routerConfig: routerWith(opened)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Your post in Fiddle leaf fig was not approved'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Stale name'), findsNothing);
+
+      await tester.tap(find.byType(CanopyCard));
+      await tester.pumpAndSettle();
+
+      expect(api.markReadCalls.single, [6]);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('a rejected new topic reads its captured title and opens '
+        'nothing', (tester) async {
+      final api = FakeForumApi()
+        ..notifications = [
+          notification(
+            id: 4,
+            verb: 'post_rejected',
+            topicId: null,
+            subjectTitle: 'Held topic',
+            actor: noActor,
+          ),
+        ];
+      final opened = <Uri>[];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            forumApiProvider.overrideWithValue(api),
+            signedInViewer(),
+          ],
+          child: MaterialApp.router(routerConfig: routerWith(opened)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Your post in Held topic was not approved'),
+        findsOneWidget,
+      );
+      expect(find.byIcon(LucideIcons.shieldBan), findsOneWidget);
+
+      await tester.tap(find.byType(CanopyCard));
+      await tester.pumpAndSettle();
+
+      expect(api.markReadCalls.single, [4]);
+      expect(opened, isEmpty);
+      expect(find.byType(ForumNotificationsScreen), findsOneWidget);
+    });
+
+    testWidgets('a decision with no title still reads plainly', (tester) async {
+      final api = FakeForumApi()
+        ..notifications = [
+          notification(
+            id: 5,
+            verb: 'post_rejected',
+            topicId: null,
+            actor: noActor,
+          ),
+        ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            forumApiProvider.overrideWithValue(api),
+            signedInViewer(),
+          ],
+          child: const MaterialApp(home: ForumNotificationsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Your post was not approved'), findsOneWidget);
+    });
+  });
+
   testWidgets('lists notifications, newest first, with read/unread state', (
     tester,
   ) async {

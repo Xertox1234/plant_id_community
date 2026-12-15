@@ -319,4 +319,99 @@ describe('NotificationBell', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith('/forum/3-plant-care/10-watering-tips#post-77');
   });
+
+  // A moderator's decision on your held post (owner decision 2026-12-15):
+  // no actor is named, the approved row opens its topic, a rejected one
+  // opens nothing. A live topic's title always wins over subject_title (a
+  // rename or an erasure must reach the row); only a rejected new topic, whose
+  // topic is gone, reads subject_title.
+  it('labels an approved post and opens the post', async () => {
+    vi.mocked(notificationService.fetchUnreadCount).mockResolvedValue(1);
+    vi.mocked(notificationService.fetchNotifications).mockResolvedValue({
+      results: [
+        makeNotification({
+          verb: 'post_approved',
+          actor: null,
+          post_id: 77,
+          // Never shown while the topic exists.
+          subject_title: 'Stale name',
+        }),
+      ],
+      next: null,
+      previous: null,
+    });
+    renderBell();
+
+    await userEvent.click(await screen.findByLabelText(/notifications/i));
+    await userEvent.click(await screen.findByText('Your post in "Watering Tips" was approved'));
+
+    expect(screen.queryByText(/\[deleted\]/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Stale name/)).not.toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenCalledWith('/forum/3-plant-care/10-watering-tips#post-77');
+  });
+
+  it('labels a rejected reply by its live topic and opens nothing', async () => {
+    vi.mocked(notificationService.fetchUnreadCount).mockResolvedValue(1);
+    vi.mocked(notificationService.fetchNotifications).mockResolvedValue({
+      results: [
+        makeNotification({
+          verb: 'post_rejected',
+          actor: null,
+          post_id: null,
+          subject_title: 'Stale name',
+        }),
+      ],
+      next: null,
+      previous: null,
+    });
+    renderBell();
+
+    await userEvent.click(await screen.findByLabelText(/notifications/i));
+    await userEvent.click(await screen.findByText('Your post in "Watering Tips" was not approved'));
+
+    expect(notificationService.markNotificationsRead).toHaveBeenCalledWith([1]);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('labels a rejected new topic by its captured title and opens nothing', async () => {
+    vi.mocked(notificationService.fetchUnreadCount).mockResolvedValue(1);
+    vi.mocked(notificationService.fetchNotifications).mockResolvedValue({
+      results: [
+        makeNotification({
+          verb: 'post_rejected',
+          actor: null,
+          topic: null,
+          post_id: null,
+          subject_title: 'Held topic',
+        }),
+      ],
+      next: null,
+      previous: null,
+    });
+    renderBell();
+
+    await userEvent.click(await screen.findByLabelText(/notifications/i));
+    await userEvent.click(await screen.findByText('Your post in "Held topic" was not approved'));
+
+    expect(notificationService.markNotificationsRead).toHaveBeenCalledWith([1]);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.queryByTestId('notification-badge')).not.toBeInTheDocument();
+    });
+  });
+
+  it('labels a decision with no title without naming a topic', async () => {
+    vi.mocked(notificationService.fetchNotifications).mockResolvedValue({
+      results: [
+        makeNotification({ verb: 'post_rejected', actor: null, topic: null, subject_title: '' }),
+      ],
+      next: null,
+      previous: null,
+    });
+    renderBell();
+
+    await userEvent.click(await screen.findByLabelText(/notifications/i));
+
+    expect(await screen.findByText('Your post was not approved')).toBeInTheDocument();
+  });
 });

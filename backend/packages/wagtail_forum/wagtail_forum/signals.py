@@ -22,6 +22,9 @@ logger = logging.getLogger("wagtail_forum")
 # hands off to async work should use transaction.on_commit itself.
 topic_created = Signal()
 reply_added = Signal()
+# kwargs: obj, status ("published" | "pending" | "rejected"), and, only when a
+# moderator decided held content on the admin's pending page, moderator (the
+# deciding User) and topic_title. See the README's signal table.
 moderation_decided = Signal()
 # A topic's answer was accepted (audit H6). kwargs: topic, post. Fired from the
 # API view, NOT from a model signal — accepting is an explicit user action, and

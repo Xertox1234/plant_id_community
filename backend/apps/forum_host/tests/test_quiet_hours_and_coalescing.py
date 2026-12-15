@@ -355,6 +355,51 @@ def test_a_new_topic_push_is_held_by_quiet_hours(django_capture_on_commit_callba
 
 @pytest.mark.django_db
 @override_settings(**PUSH_ON)
+@pytest.mark.parametrize("status", ["published", "rejected"])
+def test_a_moderation_decision_push_is_held_by_quiet_hours(
+    django_capture_on_commit_callbacks, status
+):
+    """The author's post_approved / post_rejected push (owner decision
+    2026-12-15) is a tray push: quiet hours hold it on both push channels and
+    release it at the window's end. Its outbox key is the bell row, not a
+    post id, so a rejected post that no longer exists still goes out."""
+    sleeper = _member(f"qhdecided{status}", quiet=True)
+    moderator = _member(f"qhmod{status}")
+    topic, _ = _topic(f"qhdec{status}")
+    post = _reply(topic, sleeper, "Held for review")
+
+    with freeze_time(NIGHT):
+        sent = _dispatch_and_run(
+            django_capture_on_commit_callbacks,
+            "moderation_decided",
+            obj=post,
+            status=status,
+            moderator=moderator,
+            topic_title=topic.title,
+        )
+    got = _to(sent, sleeper)
+    # The silent moderation_decided resync (no tray content) is never held;
+    # only the visible notice is.
+    visible = [s for s in got.fcm if s[2] is not None]
+    assert (visible, got.web) == ([], [])
+    verb = "post_approved" if status == "published" else "post_rejected"
+    held = set(_rows(sleeper, event=verb).values_list("kind", "last_error"))
+    assert held == {
+        (Kind.FORUM_PUSH, delivery.HOLD_QUIET_HOURS),
+        (Kind.FORUM_WEB_PUSH, delivery.HOLD_QUIET_HOURS),
+    }
+
+    with freeze_time(DAWN + datetime.timedelta(minutes=1)):
+        released = _reconcile_and_run()
+    got = _to(released, sleeper)
+    assert len(got.fcm) == 1 and len(got.web) == 1
+    assert got.fcm[0][1]["event"] == verb
+    outcome = "approved" if status == "published" else "not approved"
+    assert got.fcm[0][2][0] == f'Your post in "Root rot" was {outcome}'
+
+
+@pytest.mark.django_db
+@override_settings(**PUSH_ON)
 def test_a_held_new_topic_push_is_dropped_once_the_watcher_mutes_the_forum(
     django_capture_on_commit_callbacks,
 ):

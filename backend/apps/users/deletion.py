@@ -534,6 +534,7 @@ def _retitle_topic(topic: Topic) -> None:
     """Replace ``topic``'s title and delete its revisions (each holds it),
     with the copies the AI features stored of it and its opening post."""
     from apps.forum_host.topic_copies import forget_post_copies, redact_topic_sources
+    from wagtail_forum.models import Notification
 
     forget_post_copies(topic, topic.posts.filter(is_opening_post=True).first())
     topic.revisions.all().delete()
@@ -541,6 +542,11 @@ def _retitle_topic(topic: Topic) -> None:
     topic.live_revision = None
     topic.title = DELETED_TOPIC_TITLE
     topic.save()
+    # Bell rows read a live topic's title, but a snapshot on one would
+    # outlive the erasure (2026-12-15 review): none may name this topic.
+    Notification.objects.filter(topic=topic).exclude(subject_title__isnull=True).update(
+        subject_title=None
+    )
     redact_topic_sources(
         topic.pk,
         title=DELETED_TOPIC_TITLE,

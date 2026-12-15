@@ -96,6 +96,20 @@ FORUM_NOTIFICATION_COPY: dict[str, ForumEventCopy] = {
         push_title_without_topic="New topic in a forum you watch",
         push_body="{actor} started a topic in a forum you watch",
     ),
+    # A moderator's decision on the member's held post (owner decision
+    # 2026-12-15). Push and the bell only: no email arm. No actor: the
+    # moderator stays anonymous. A rejected new topic is deleted, so its
+    # title comes from the payload, captured before the delete.
+    "post_approved": ForumEventCopy(
+        push_title='Your post in "{topic_title}" was approved',
+        push_title_without_topic="Your post was approved",
+        push_body="A moderator approved it, and it is now on the forum",
+    ),
+    "post_rejected": ForumEventCopy(
+        push_title='Your post in "{topic_title}" was not approved',
+        push_title_without_topic="Your post was not approved",
+        push_body="A moderator reviewed it and did not publish it",
+    ),
     # Several replies on one topic folded into one message (todo 624). Not
     # an event of its own: ``reply_added`` renders it when count > 1.
     "replies_coalesced": ForumEventCopy(

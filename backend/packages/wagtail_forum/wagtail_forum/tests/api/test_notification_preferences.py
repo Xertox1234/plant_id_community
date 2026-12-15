@@ -26,6 +26,10 @@ PRE_343_BEHAVIOUR = {
     "solution": {"push": True, "email": False},
     # Todo 672 (owner decision 2026-11-01): its own row, push on, no email.
     "new_topic": {"push": True},
+    # Owner decision 2026-12-15: a moderator's decision on a held post, push
+    # on, no email.
+    "post_approved": {"push": True},
+    "post_rejected": {"push": True},
 }
 
 
@@ -52,6 +56,8 @@ def test_defaults_are_the_pre_343_behaviour_and_fully_resolved_on_read():
         "quote": ("push", "email"),
         "solution": ("push", "email"),
         "new_topic": ("push",),
+        "post_approved": ("push",),
+        "post_rejected": ("push",),
     }
 
 
@@ -247,3 +253,52 @@ def test_preference_verbs_track_notification_verbs():
     from wagtail_forum.models import NotificationVerb
 
     assert set(NotificationVerb.values) == set(NOTIFICATION_VERBS)
+
+
+# --- optional rows: offered only where the host delivers them (2026-12-15) ---
+
+
+@pytest.mark.django_db
+def test_moderation_decision_rows_are_offered_only_when_the_host_turns_them_on(
+    settings,
+):
+    from wagtail_forum.preferences import (
+        InvalidPreferences,
+        resolve_preferences,
+        validate_preferences,
+        wants_channel,
+    )
+
+    decided = {"post_approved", "post_rejected"}
+
+    settings.WAGTAILFORUM_MODERATION_DECISION_NOTICES = False
+    assert not decided & set(resolve_preferences(None))
+    with pytest.raises(InvalidPreferences):
+        validate_preferences({"post_approved": {"push": False}})
+    # Not offered, so a stale stored "off" gates nothing.
+    assert wants_channel({"post_approved": {"push": False}}, "post_approved", "push")
+
+    settings.WAGTAILFORUM_MODERATION_DECISION_NOTICES = True
+    assert decided <= set(resolve_preferences(None))
+    assert validate_preferences({"post_approved": {"push": False}}) == {
+        "post_approved": {"push": False}
+    }
+    assert not wants_channel(
+        {"post_approved": {"push": False}}, "post_approved", "push"
+    )
+
+
+@pytest.mark.django_db
+def test_the_profile_api_omits_the_decision_rows_when_off(settings):
+    settings.WAGTAILFORUM_MODERATION_DECISION_NOTICES = False
+    _user, client = _client("decisions-off")
+
+    prefs = client.get("/forum/me/profile/").data["notification_preferences"]
+
+    assert "post_approved" not in prefs and "post_rejected" not in prefs
+    resp = client.patch(
+        "/forum/me/profile/",
+        {"notification_preferences": {"post_rejected": {"push": False}}},
+        format="json",
+    )
+    assert resp.status_code == 400
