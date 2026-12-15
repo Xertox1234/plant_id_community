@@ -1,5 +1,5 @@
 ---
-status: pending
+status: completed
 priority: p2
 issue_id: "737"
 tags: [forum, wagtail, packaging, wagtail-forum]
@@ -91,14 +91,52 @@ declared Wagtail).
 
 ## Acceptance Criteria
 
-- [ ] The declared Wagtail range in `backend/packages/wagtail_forum/pyproject.toml`
+- [x] The declared Wagtail range in `backend/packages/wagtail_forum/pyproject.toml`
       matches the oldest Wagtail the package imports on (owner picks option 1 or 2).
-- [ ] A test or CI step proves the package imports on the declared minimum Wagtail.
-- [ ] `wagtail_forum/api/image_management.py` no longer imports `wagtail.images.permissions`
+      Evidence: owner picked `Wagtail>=8.1.1` (2026-12-15: "Wagtail>=8.1.1 (Recommended)"),
+      option 1 with the scheduling-fix floor. `pyproject.toml` now declares
+      `dependencies = ["Django>=4.2", "Wagtail>=8.1.1"]`, with a comment naming the 8.0
+      imports and the 8.1.1 scheduling fix.
+- [x] A test or CI step proves the package imports on the declared minimum Wagtail.
+      Evidence: new last step of backend-ci's `backend-checks` job, "wagtail_forum on its
+      declared minimum Wagtail", reads the floor from `pyproject.toml`
+      (`bin/check_wagtail_forum_floor.py --print-floor`), installs exactly that Wagtail
+      (`pip install --no-deps`), then runs the script, which fails unless the installed
+      Wagtail equals the floor and Django setup, every non-test `wagtail_forum` module and
+      `manage.py check` pass with no `RemovedInWagtail90Warning`. Local run on the
+      Wagtail 8.1.1 wheel: "OK: Django setup, 148 wagtail_forum modules and `check` on
+      Wagtail 8.1.1, no RemovedInWagtail90Warning", exit 0. On the venv's 8.1.0 it exits 1:
+      "FAIL: installed Wagtail is 8.1, declared floor is 8.1.1".
+- [x] `wagtail_forum/api/image_management.py` no longer imports `wagtail.images.permissions`
       on Wagtail 8.x (no `RemovedInWagtail90Warning` from the package).
+      Evidence: the module now imports `wagtail.permissions.policy_registry` and looks the
+      policy up per request (`_image_permission_policy()` =
+      `policy_registry.get_by_type(get_image_model())`, the replacement the 8.1 warning names);
+      the stale 7.x comment above the list check is rewritten. Mutation check: re-adding
+      `from wagtail.images import permissions` makes the floor script exit 1 with
+      "FAIL: …/api/image_management.py:33: wagtail.images.permissions.permission_policy is
+      deprecated"; restored, it exits 0. `tests/api/test_image_management.py` and
+      `tests/test_image_references.py`: 17 passed.
 
 ## Work Log
 
 ### 2026-12-15 - Filed
 
 - Filed from todo 736's refresh of the StreamField reference docs.
+
+### 2026-12-15 - Completed
+
+- Owner decision: floor `Wagtail>=8.1.1` (both known hosts, this project and Learning
+  Studio, run 8.1.1; 8.0.x and 8.1.0 still send `published` for a scheduled revision).
+- Changed `backend/packages/wagtail_forum/pyproject.toml`,
+  `backend/packages/wagtail_forum/wagtail_forum/api/image_management.py`,
+  `.github/workflows/backend-ci.yml` and the new `backend/bin/check_wagtail_forum_floor.py`.
+- The floor script compares versions with `packaging.version.Version`: Wagtail's
+  `__version__` drops a trailing `.0` (8.1.0 reports "8.1"), so a string compare would
+  never match a floor like 8.2.0.
+- Not done, deliberately: `backend/pytest.ini` still does not turn `RemovedInWagtail90Warning`
+  into an error. The CI step catches it for the package; a suite-wide error would also fire
+  on third-party code. Whether `signals.py` / `live_receivers.py` would have acted on a
+  scheduled-but-not-live revision on 8.0.x / 8.1.0 stays unverified; the floor makes it moot.
+- The package README names no Wagtail version, so it needed no change. `backend/docs/cowork/`
+  (local, gitignored) still says todo 737 is open; that is the owner's local copy.

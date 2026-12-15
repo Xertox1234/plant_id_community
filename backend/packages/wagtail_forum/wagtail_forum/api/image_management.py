@@ -29,13 +29,25 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from wagtail.images import get_image_model
-from wagtail.images import permissions as image_permissions
+from wagtail.permissions import policy_registry
 
 from ..collections import get_forum_image_collection
 from .pagination import ForumImageCursorPagination
 from .serializers import serialize_image_for_api
 from .versioning import UnversionedForumAPIMixin
 from .views import PrivateForumReadCacheMixin, extend_schema
+
+
+def _image_permission_policy():
+    """The permission policy registered for the current image model.
+
+    Wagtail 8.0 moved permission policies into ``policy_registry`` and
+    deprecated ``wagtail.images.permissions``, which warns on import from 8.1
+    and goes in 9.0. Looked up per call, after the apps are ready, so the
+    registered policy is never shadowed by an import-time fallback.
+    """
+    return policy_registry.get_by_type(get_image_model())
+
 
 FORUM_IMAGE_SCHEMA = {
     "type": "object",
@@ -81,18 +93,15 @@ class MyForumImagesView(
             return get_image_model().objects.none()
         # Checked explicitly (not just IsAuthenticated) so a user removed
         # from Forum Members gets a 403, not a silently-empty list that
-        # reads as "you have no images". Accessed via the module, not a
-        # bound name, so a test overriding WAGTAILIMAGES_IMAGE_MODEL (which
-        # resets this at runtime — see wagtail.images.permissions) is
-        # honored rather than working from a stale import-time reference.
+        # reads as "you have no images". The policy is looked up per request
+        # (`_image_permission_policy()`), never bound at import time, so it is
+        # always the one registered for the current image model.
         # Scoped to the FORUM collection. `user_has_permission(user, "choose")`
         # passes no collection, so it answers "may this user choose images
         # anywhere?" — a blog editor with choose_image on another collection
         # would clear a gate whose whole job is "is this a forum member?".
-        allowed = (
-            image_permissions.permission_policy.collections_user_has_permission_for(
-                self.request.user, "choose"
-            )
+        allowed = _image_permission_policy().collections_user_has_permission_for(
+            self.request.user, "choose"
         )
         if not allowed.filter(pk=get_forum_image_collection().pk).exists():
             raise PermissionDenied("You do not have permission to browse forum images.")
@@ -144,7 +153,7 @@ class ForumImageDetailView(UnversionedForumAPIMixin, APIView):
             pk=image_id,
             collection=get_forum_image_collection(),
         )
-        if not image_permissions.permission_policy.user_has_permission_for_instance(
+        if not _image_permission_policy().user_has_permission_for_instance(
             request.user, "delete", image
         ):
             raise PermissionDenied("You do not have permission to delete this image.")

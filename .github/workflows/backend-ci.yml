@@ -148,6 +148,18 @@ jobs:
         # exclusion still matches.
         run: bash bin/test-mypy-gate.sh
 
+      - name: wagtail_forum on its declared minimum Wagtail
+        # Keep this the LAST step: it replaces the locked Wagtail with the
+        # floor in packages/wagtail_forum/pyproject.toml. The package said
+        # `Wagtail>=7.0` for months while needing 8.0, because nothing ever
+        # ran it on the floor (todo 737). The script fails unless Django setup,
+        # every non-test module of the package and `check` pass on exactly
+        # that version with no RemovedInWagtail90Warning from the package.
+        run: |
+          FLOOR="$(python bin/check_wagtail_forum_floor.py --print-floor)"
+          python -m pip install --no-deps "wagtail==${FLOOR}"
+          python bin/check_wagtail_forum_floor.py
+
   backend-tests:
     name: Run backend test suite (pytest, postgres + redis)
     # Match backend-checks: the pinned Python is available on Ubuntu 24.04.
