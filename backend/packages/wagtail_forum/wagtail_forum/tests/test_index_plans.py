@@ -62,6 +62,10 @@ def _seed_profiles(**target_fields):
     ]
     ForumProfile.objects.bulk_create(profiles)
     _analyze(ForumProfile._meta.db_table)
+    # The profile queries join the user table (user__is_active). Left alone,
+    # its stats are whatever earlier committed tests left behind, which can
+    # tip the planner into a sequential scan of profiles in a full-suite run.
+    _analyze(User._meta.db_table)
 
 
 @pytest.mark.django_db
