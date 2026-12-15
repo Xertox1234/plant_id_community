@@ -1500,12 +1500,18 @@ def runbook_tests():
     gate = re.search(r"^GATE_TIMEOUT=(\d+)$", (root / "scripts" / "kimi-precommit.sh").read_text(), re.M)
     hooks = [h for entry in json.loads((root / ".claude" / "settings.json").read_text())["hooks"]["PreToolUse"]
              for h in entry["hooks"] if "kimi-review.sh" in h.get("command", "")]
-    # Todo 514 F9: equality (300 == 300) is intended, not a margin. The hook runs kimi-review with no timeout
-    # of its own, so there is no inner gate for its setup to eat into: at 300 s Claude Code stops the hook and
-    # (hypothesis, not verified) treats it as a hook error that lets the commit through, failing open like the
-    # pre-commit gate's own `timed out; skipping gate`. A margin would mean editing .claude/settings.json.
+    # Todo 514 F9: equality (300 == 300) is intended, not a margin. GATE_TIMEOUT is the pre-commit gate's
+    # FLOOR since todo 735 (scripts/kimi-gate-lib.sh scales it with the diff to 450 s); the hook cannot follow
+    # it past 300 s without editing .claude/settings.json, so the floor is what the two must agree on.
     check("513: the kimi-review PreToolUse hook's timeout is no shorter than the pre-commit gate's",
           bool(gate and hooks) and all(h.get("timeout", 0) >= int(gate.group(1)) for h in hooks), (gate, hooks))
+    # Todo 735: the hook stops its own review (HOOK_TIMEOUT) BEFORE Claude Code's cap kills the hook, so it
+    # can still log the skip and print NOT REVIEWED. Killed at the cap, it printed nothing and the commit went
+    # ahead looking reviewed. Keep at least 15 s between the two for the record and the JSON.
+    inner = re.search(r"^HOOK_TIMEOUT=(\d+)$", (root / ".claude" / "hooks" / "kimi-review.sh").read_text(), re.M)
+    check("735: the hook's own review timeout leaves >= 15 s under its settings cap to report a skip",
+          bool(inner and hooks) and all(h.get("timeout", 0) - int(inner.group(1)) >= 15 for h in hooks),
+          (inner, hooks))
 
 
 def residue_tests():

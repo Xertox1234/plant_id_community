@@ -213,8 +213,9 @@ Steps 1–8 run with the sandbox off (see **Sandbox**).
    `<type>/<id>-<slug>-<n>` instead, with `<n>` = the todo's attempts so far + 1 (the first free one), and name
    the old branch and its worktree in the wrap-up.
 6. Commit the index only (never `-a`): `/usr/bin/git -C $WT commit -m "<type>(<scope>): <summary> (todo <id>)" -m "<2–4 bullets from the WORKER summary>" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`.
-   If the kimi gate prints `timed out; skipping gate`, record `kimi: skipped` (never "passed"). The pre-commit
-   gate (`scripts/kimi-precommit.sh`) may take up to 300 s, so give this Bash call `timeout: 600000`. The
+   If the kimi gate prints `timed out; skipping gate` (inside a `KIMI-REVIEW SKIPPED` block, which also logs it to
+   `<git-common-dir>/kimi-review-skips.log`; todo 735), record `kimi: skipped` (never "passed"). The pre-commit
+   gate (`scripts/kimi-precommit.sh`) may take up to 450 s on a large diff, so give this Bash call `timeout: 600000`. The
    PreToolUse kimi hook is capped at 300 s too, but it matches only a command that starts `git commit`, so it
    does not run on this `/usr/bin/git -C` commit.
    If a pre-commit fixer rewrote files, the commit aborted and the rewrites sit unstaged, so `ensure-worktree`
