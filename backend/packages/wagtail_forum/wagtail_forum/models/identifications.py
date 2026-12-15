@@ -72,8 +72,3 @@ class ForumIdentificationAttachment(models.Model):
 
     def __str__(self):
         return f"Identification for topic {self.topic_id}"
-
-    @property
-    def top_candidate(self):
-        """The best-confidence candidate dict, or ``None`` when empty."""
-        return self.candidates[0] if self.candidates else None

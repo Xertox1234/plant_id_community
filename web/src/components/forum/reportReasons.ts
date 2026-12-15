@@ -12,8 +12,6 @@ export const REPORT_REASONS = [
   { value: 'other', label: 'Other' },
 ] as const;
 
-export type ReportReason = (typeof REPORT_REASONS)[number]['value'];
-
 /**
  * The longest report `detail` the API accepts — wagtail_forum
  * `ReportSerializer.detail` (max_length=280), shared by the post and the
