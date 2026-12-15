@@ -94,6 +94,47 @@ def test_normalize_public_url_rejects_hostname_with_any_private_dns_answer():
             normalize_public_url("https://example.com/page")
 
 
+# IPv6 forms that embed an IPv4 address. Python calls NAT64 64:ff9b::/96, the
+# deprecated IPv4-compatible ::/96 and SIIT ::ffff:0:0:0/96 global, so
+# `is_global` alone let a preview reach 127.0.0.1 through them. Both prefixes are refused whatever
+# they embed: no real site needs a preview fetched over them (owner decision
+# 2026-12-15).
+EMBEDDED_IPV4 = [
+    "64:ff9b::7f00:1",  # NAT64 -> 127.0.0.1
+    "64:ff9b::a9fe:a9fe",  # NAT64 -> 169.254.169.254
+    "64:ff9b::5db8:d822",  # NAT64 -> 93.184.216.34 (public, still refused)
+    "::127.0.0.1",  # IPv4-compatible -> 127.0.0.1
+    "::a00:4",  # IPv4-compatible -> 10.0.0.4
+    "::ffff:0:7f00:1",  # SIIT IPv4-translated -> 127.0.0.1
+]
+
+
+@pytest.mark.parametrize("address", EMBEDDED_IPV4)
+def test_normalize_public_url_rejects_an_embedded_ipv4_literal(address):
+    with pytest.raises(InvalidPreviewURL):
+        normalize_public_url(f"http://[{address}]/")
+
+
+@pytest.mark.parametrize("address", EMBEDDED_IPV4)
+def test_normalize_public_url_rejects_an_embedded_ipv4_dns_answer(address):
+    infos = [
+        (2, 1, 6, "", ("93.184.216.34", 0)),
+        (10, 1, 6, "", (address, 0, 0, 0)),
+    ]
+    with patch("apps.forum_host.link_preview.socket.getaddrinfo", return_value=infos):
+        with pytest.raises(InvalidPreviewURL):
+            normalize_public_url("https://example.com/page")
+
+
+def test_normalize_public_url_still_accepts_an_ordinary_public_ipv6():
+    # Control: the prefix rule must not refuse IPv6 as such.
+    infos = [(10, 1, 6, "", ("2606:2800:21f:cb07:6820:80da:af6b:8b2c", 0, 0, 0))]
+    with patch("apps.forum_host.link_preview.socket.getaddrinfo", return_value=infos):
+        assert normalize_public_url("https://example.com/page") == (
+            "https://example.com/page"
+        )
+
+
 def test_normalize_public_url_times_out_slow_dns_resolution():
     def slow_getaddrinfo(*args, **kwargs):
         time.sleep(0.2)

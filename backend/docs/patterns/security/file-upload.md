@@ -710,7 +710,10 @@ adapted to a stream, plus a deadline. The reference implementation is
 
 1. **Fetch through the SSRF-pinned path.** `_target_for_url` resolves and pins
    a public address; every redirect goes back through it, stays HTTPS, and is
-   counted (at most 3).
+   counted (at most 3). "Public" is `_is_public`: `is_global`, after unwrapping
+   `::ffff:` IPv4-mapped addresses, and never NAT64 `64:ff9b::/96`,
+   IPv4-compatible `::/96` or SIIT `::ffff:0:0:0/96`, which Python calls global
+   although they can carry 127.0.0.1 (2026-12-15).
 2. **Header checks before reading.** `Content-Type` must be in the upload
    allowlist (`IMAGE_ALLOWED_MIME_TYPES`, plus `image/jpg`, which CDNs send).
    Refuse a missing type, and refuse a `Content-Length` over the cap.
