@@ -115,6 +115,10 @@ DEFAULTS: dict[str, Any] = {
     # stacks both).
     "RECENT_TOPICS_THUMBNAILS": 3,
     "RECENT_TOPICS_REPLIERS": 3,
+    # `repliers` is drawn from each topic's newest this-many live replies,
+    # not its whole history (audit 2026-11-24 F104): a reply older than the
+    # window no longer puts its author on the card.
+    "RECENT_TOPICS_REPLIER_WINDOW": 50,
     # topics/<id>/latest-replies/ (the expanded home activity card): items
     # shown (the accepted answer counts toward it), excerpt length, and how
     # many participant avatars the card carries.

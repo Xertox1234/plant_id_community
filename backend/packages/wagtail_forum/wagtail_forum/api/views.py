@@ -371,6 +371,11 @@ def _annotate_topic_unread(qs, user):
     )[:1]
     base = Coalesce(Subquery(watermark), Value(launch_at, output_field=DateTimeField()))
     return qs.alias(
+        # The floor every topic shares. Never above `_read_baseline`, so a
+        # caller that counts unread topics can pre-filter on it: unlike the
+        # GREATEST, it is a constant per query, which an index on
+        # (board, -last_post_at) can range-scan (audit 2026-11-24 F105).
+        _read_floor=base,
         _read_baseline=Greatest(
             Coalesce(Subquery(read_at), base),
             Coalesce(Subquery(forum_read), base),
@@ -389,7 +394,7 @@ def _annotate_forum_has_unread(qs, user):
         return qs.annotate(has_unread=Value(False, output_field=BooleanField()))
     topics = _annotate_topic_unread(
         Topic.objects.filter(board=OuterRef("pk"), live=True), user
-    ).filter(is_unread=True)
+    ).filter(is_unread=True, last_post_at__gt=F("_read_floor"))
     topics = _exclude_blocked_authors(topics, user)
     return qs.annotate(has_unread=Exists(topics))
 
@@ -410,7 +415,7 @@ def _annotate_forum_watch(qs, user):
     )[:1]
     topics = _annotate_topic_unread(
         Topic.objects.filter(board=OuterRef("pk"), live=True), user
-    ).filter(is_unread=True)
+    ).filter(is_unread=True, last_post_at__gt=F("_read_floor"))
     topics = _exclude_blocked_authors(topics, user)
     # COUNT with no GROUP BY: a Func, not an Aggregate, so Django adds none.
     counted = (
@@ -2381,6 +2386,8 @@ PUBLIC_PROFILE_SCHEMA = {
             },
         },
         "is_blocked": {"type": "boolean"},
+        "is_muted": {"type": "boolean"},
+        "can_mute": {"type": "boolean"},
         "can_block": {"type": "boolean"},
         "badges": {"type": "array", "items": BADGE_SCHEMA},
     },
@@ -2730,30 +2737,42 @@ class RecentTopicsView(UnversionedForumAPIMixin, PublicForumReadCacheMixin, APIV
                 stack.insert(0, att.image_id)
                 del stack[max_thumbs:]
 
-        # Who replied, newest first: ONE grouped query for the whole page,
-        # cut to the cap per topic in Python (a per-topic LIMIT would be a
-        # query per topic). Same visibility as the latest-replies peek: live
-        # replies only, no deleted accounts, and nobody the viewer hid.
+        # Who replied, newest first: ONE query for the whole page, a UNION
+        # of each topic's newest RECENT_TOPICS_REPLIER_WINDOW replies read
+        # off the (topic, created_at) index, deduplicated and cut to the cap
+        # per topic in Python. Not a GROUP BY over every reply the page's
+        # topics ever had (audit 2026-11-24 F104). Same visibility as the
+        # latest-replies peek: live replies only, no deleted accounts, and
+        # nobody the viewer hid (filtered inside each window, before its
+        # slice).
         max_repliers = get_setting("RECENT_TOPICS_REPLIERS")
+        window = get_setting("RECENT_TOPICS_REPLIER_WINDOW")
         replier_ids_by_topic: dict[int, list[int]] = {}
-        reply_authors = (
-            _exclude_blocked_authors(
-                Post.objects.filter(
-                    topic_id__in=topic_ids,
-                    live=True,
-                    is_opening_post=False,
-                    author_id__isnull=False,
-                ),
-                request.user,
-            )
-            .values("topic_id", "author_id")
-            .annotate(last_post=Max("created_at"))
-            .order_by("topic_id", "-last_post", "-author_id")
+        visible_replies = _exclude_blocked_authors(
+            Post.objects.filter(
+                live=True, is_opening_post=False, author_id__isnull=False
+            ),
+            request.user,
         )
-        for row in reply_authors:
-            ids = replier_ids_by_topic.setdefault(row["topic_id"], [])
-            if len(ids) < max_repliers:
-                ids.append(row["author_id"])
+        windows = [
+            visible_replies.filter(topic_id=topic_id)
+            # The index's own order, so the LIMIT stops the backward scan
+            # (a "-id" tiebreak would add a sort over the topic's replies).
+            .order_by("-created_at").values_list("topic_id", "author_id", "created_at")[
+                :window
+            ]
+            for topic_id in topic_ids
+        ]
+        reply_rows = windows[0].union(*windows[1:], all=True) if windows else []
+        # Newest first, a higher author id first on a tie (the old
+        # Max(created_at), -author_id order): an author's first row is
+        # their newest reply.
+        for topic_id, author_id, _created in sorted(
+            reply_rows, key=lambda row: (row[2], row[1]), reverse=True
+        ):
+            ids = replier_ids_by_topic.setdefault(topic_id, [])
+            if len(ids) < max_repliers and author_id not in ids:
+                ids.append(author_id)
         replier_ids = {pk for ids in replier_ids_by_topic.values() for pk in ids}
         repliers_by_id = (
             get_user_model()
