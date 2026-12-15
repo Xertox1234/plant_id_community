@@ -756,7 +756,7 @@ truststore==0.10.5
     #   -r requirements.txt
     #   httpcore2
     #   httpx2
-types-pyyaml==6.0.12.20250915
+types-pyyaml==6.0.12.20261122
     # via
     #   -r requirements-dev.in
     #   django-stubs
@@ -785,7 +785,7 @@ typing-inspection==0.4.5
     # via
     #   -r requirements.txt
     #   pydantic
-tzdata==2025.2
+tzdata==2026.6
     # via -r requirements.txt
 tzlocal==5.4.5
     # via
