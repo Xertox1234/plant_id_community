@@ -1,11 +1,12 @@
 """Named limits for the forum package (backend convention: no magic numbers)."""
 
-# How many topics past the last cursor position a board's topic list can page
-# through (F101). TopicCursorPagination's orderings start with -is_pinned, and
-# DRF's CursorPagination keys its position on the FIRST ordering field, so
-# inside the unpinned group it pages by OFFSET from "is_pinned=False". DRF caps
-# that offset at `offset_cutoff` (default 1000): past it every `next` link
-# decodes to the same capped offset and clients loop forever on one page.
-# 10000 raises that wall ten-fold; it costs an OFFSET scan of up to this many
-# rows on the deepest page. A stopgap, not the fix — see TopicCursorPagination.
-TOPIC_LIST_OFFSET_CUTOFF = 10_000
+# The board contributors rail (api/contributors.py, F104) caches its
+# viewer-independent ranking per board. Bump the version when the cached row
+# shape changes, so a deploy never reads rows the old code wrote.
+BOARD_CONTRIBUTORS_CACHE_VERSION = 1
+# Ranked rows cached beyond BOARD_CONTRIBUTORS_LIMIT, so a viewer who blocked
+# or muted some of the top posters (or a member deactivated while the ranking
+# is cached) still gets a full rail from the cached ranking. When more of the
+# cached rows than this drop out and the cached ranking was cut at its cap,
+# the view runs the exact per-viewer query instead (the pre-cache GROUP BY).
+BOARD_CONTRIBUTORS_CACHE_HEADROOM = 20

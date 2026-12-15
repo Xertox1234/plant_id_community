@@ -236,7 +236,8 @@ urlpatterns = [
     # the package). GET-only + AllowAny — mounted straight, no throttle wrapper.
     path("users/experts/", ExpertsView.as_view(), name="users-experts"),
     # GET-only, public read — mounted straight, no throttle wrapper (mirrors
-    # ExpertsView): two queries, capped at BOARD_CONTRIBUTORS_LIMIT rows.
+    # ExpertsView): a flat few queries (the ranking is cached per forum),
+    # capped at BOARD_CONTRIBUTORS_LIMIT rows.
     path(
         "boards/<slug:slug>/contributors/",
         BoardContributorsView.as_view(),

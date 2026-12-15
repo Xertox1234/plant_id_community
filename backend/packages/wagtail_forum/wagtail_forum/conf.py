@@ -133,8 +133,11 @@ DEFAULTS: dict[str, Any] = {
     # users/experts/ ("Community experts" rail): row cap and minimum trust.
     "EXPERTS_LIMIT": 4,
     # boards/<slug>/contributors/ (the topic list's "Top contributors"): how
-    # many members it returns.
+    # many members it returns, and how long each forum's ranking is cached
+    # (one shared value per forum; the viewer's blocks and mutes are applied
+    # after the cache). 0 = no cache: rank on every request.
     "BOARD_CONTRIBUTORS_LIMIT": 5,
+    "BOARD_CONTRIBUTORS_CACHE_SECONDS": 300,
     "EXPERTS_MIN_TRUST_LEVEL": 3,  # TrustLevel.REGULAR
     # community/stats/ ("Who's online" panel): how long the site-wide counts
     # are cached as one shared value, and how many online members it shows.
