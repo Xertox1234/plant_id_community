@@ -118,6 +118,14 @@ function PostCard({
   const [focusRelation, setFocusRelation] = useState<'block' | 'mute' | null>(null);
   const blockControlRef = useRef<HTMLButtonElement>(null);
   const muteControlRef = useRef<HTMLButtonElement>(null);
+  // The control that takes focus when it mounts, because the one pressed
+  // unmounted itself (audit F56, F137): the reveal, the report picker and back.
+  const pendingFocusRef = useRef<'card' | 'reason' | 'report' | null>(null);
+  const focusWhenMounted = (target: 'card' | 'reason' | 'report') => (el: HTMLElement | null) => {
+    if (!el || pendingFocusRef.current !== target) return;
+    pendingFocusRef.current = null;
+    el.focus();
+  };
   // Local-only: reveals a collapsed (is_blocked) post without a refetch — the
   // real author/body are already in the payload (server doesn't redact).
   // Deliberately NOT tracking a local "just blocked/unblocked" flag: blocking
@@ -223,7 +231,10 @@ function PostCard({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setRevealedFor('block')}
+              onClick={() => {
+                pendingFocusRef.current = 'card';
+                setRevealedFor('block');
+              }}
               className="min-h-11 px-3 py-1 text-sm text-ink-3 hover:bg-surface-3 rounded-pill"
             >
               Show anyway
@@ -263,7 +274,10 @@ function PostCard({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setRevealedFor('mute')}
+              onClick={() => {
+                pendingFocusRef.current = 'card';
+                setRevealedFor('mute');
+              }}
               className="min-h-11 px-3 py-1 text-sm text-ink-3 hover:bg-surface-3 rounded-pill"
             >
               Show anyway
@@ -307,6 +321,7 @@ function PostCard({
     setIsSubmittingReport(true);
     // On failure the picker stays open for a retry, with the reason below it.
     if (await run('footer', () => onReport(post.id, reportReason))) {
+      pendingFocusRef.current = 'report';
       setHasReported(true);
       setIsReporting(false);
     }
@@ -316,6 +331,9 @@ function PostCard({
   return (
     <Card
       data-testid="post-card"
+      ref={focusWhenMounted('card')}
+      // Focusable only to receive focus from Show anyway (F137).
+      tabIndex={revealedFor ? -1 : undefined}
       className={`group ${POST_CARD_PADDING} ${isSolution ? 'border-secondary/60 ring-1 ring-secondary/40' : ''}`}
     >
       {/* Accepted-answer banner (audit H6). A visible label, not colour alone —
@@ -615,13 +633,16 @@ function PostCard({
                 ))}
           {showReport &&
             (hasReported ? (
-              <span className="gt-label italic">Reported</span>
+              <span ref={focusWhenMounted('report')} tabIndex={-1} className="gt-label italic">
+                Reported
+              </span>
             ) : isReporting ? (
               <div className="flex items-center gap-2">
                 <label htmlFor={`report-reason-${post.id}`} className="sr-only">
                   Report reason
                 </label>
                 <select
+                  ref={focusWhenMounted('reason')}
                   id={`report-reason-${post.id}`}
                   value={reportReason}
                   onChange={(e) => setReportReason(e.target.value)}
@@ -643,7 +664,10 @@ function PostCard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsReporting(false)}
+                  onClick={() => {
+                    pendingFocusRef.current = 'report';
+                    setIsReporting(false);
+                  }}
                   disabled={isSubmittingReport}
                   className="min-h-11 px-3 py-1 text-sm text-ink-3 hover:bg-surface-2 rounded-pill disabled:opacity-50"
                 >
@@ -653,7 +677,11 @@ function PostCard({
             ) : (
               <button
                 type="button"
-                onClick={() => setIsReporting(true)}
+                ref={focusWhenMounted('report')}
+                onClick={() => {
+                  pendingFocusRef.current = 'reason';
+                  setIsReporting(true);
+                }}
                 className="min-h-11 px-3 py-1 text-sm text-ink-3 hover:text-error hover:bg-error/10 rounded-pill inline-flex items-center gap-1.5"
                 title="Report post"
               >

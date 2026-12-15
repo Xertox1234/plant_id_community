@@ -1,9 +1,11 @@
-import { HTMLAttributes, ReactNode } from 'react';
+import { HTMLAttributes, ReactNode, Ref } from 'react';
 
 export type CardRadius = 'md' | 'lg';
 
 interface CardProps extends HTMLAttributes<HTMLDivElement> {
   children?: ReactNode;
+  /** Passed through to the div (React 19 hands `ref` to function components). */
+  ref?: Ref<HTMLDivElement>;
   /** Hover-lift + border-brighten for clickable cards/rows. */
   interactive?: boolean;
   /**

@@ -949,4 +949,46 @@ describe('PostCard', () => {
       expect(onQuote).toHaveBeenCalledWith(post);
     });
   });
+
+  // A control that unmounts itself must hand focus on, or it drops to <body>
+  // (audit F56, F137; WCAG 2.4.3).
+  describe('focus when a control replaces itself', () => {
+    function renderReportable(onReport = vi.fn().mockResolvedValue(undefined)) {
+      render(
+        <BrowserRouter>
+          <PostCard post={createMockPost({ can_report: true })} onReport={onReport} />
+        </BrowserRouter>
+      );
+      return onReport;
+    }
+
+    it('Report focuses the reason picker, and Cancel returns to Report (F56)', async () => {
+      renderReportable();
+      await userEvent.click(screen.getByTitle('Report post'));
+      expect(screen.getByLabelText('Report reason')).toHaveFocus();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByTitle('Report post')).toHaveFocus();
+    });
+
+    it('a sent report moves focus to its Reported confirmation (F56)', async () => {
+      renderReportable();
+      await userEvent.click(screen.getByTitle('Report post'));
+      await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      await waitFor(() => expect(screen.getByText('Reported')).toHaveFocus());
+    });
+
+    it.each([
+      ['blocked', { is_blocked: true, can_block: true }],
+      ['muted', { is_muted: true, can_mute: true }],
+    ] as const)('Show anyway on a %s post focuses the revealed card (F137)', async (_, flags) => {
+      render(
+        <BrowserRouter>
+          <PostCard post={createMockPost(flags)} />
+        </BrowserRouter>
+      );
+      await userEvent.click(screen.getByText('Show anyway'));
+      expect(screen.getByTestId('post-card')).toHaveFocus();
+    });
+  });
 });

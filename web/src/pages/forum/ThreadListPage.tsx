@@ -10,6 +10,7 @@ import { forumAccent, forumThemeAttr } from '../../utils/forumDisplay';
 import { boardIdentity } from '../../utils/forumTones';
 import ThreadCard from '../../components/forum/ThreadCard';
 import ForumErrorState from '../../components/forum/ForumErrorState';
+import InlineError from '../../components/forum/InlineError';
 import ForumUnlockForm from '../../components/forum/ForumUnlockForm';
 import { ThreadListSkeleton } from '../../components/forum/ForumSkeleton';
 import Button from '../../components/ui/Button';
@@ -60,6 +61,7 @@ export default function ThreadListPage() {
   const [error, setError] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   // Bumped by the error-state Retry to re-run the load effect (the effect's
   // own loadGenRef already drops stale responses — M22 was handled here).
   // "Mark forum read" (todo 671) in flight / failed.
@@ -117,11 +119,26 @@ export default function ThreadListPage() {
         // The generation guard alone cannot catch that click — handleLoadMore
         // reads loadGenRef AT CLICK TIME, which is already this reload's gen.
         setNextCursor(null);
+        setLoadMoreError(null);
         setError(null);
+
+        const firstPage = (board: string) =>
+          fetchThreads({ board, sort: urlOrder || undefined, tag: activeTag || undefined });
 
         // Resolve the board once; a pure sort change reuses the cached category.
         let categoryData =
           categoryCacheRef.current?.forumId === forumId ? categoryCacheRef.current.category : null;
+        // Audit F203: on a board lookup, ask for the topics by the URL's slug at
+        // the same time instead of after it. The slug is only a guess (it may be
+        // stale, and the forum may be locked), so the early answer is used only
+        // when the resolved board has that slug; otherwise it is dropped. Only a
+        // plain slug goes into the request path.
+        let early: { slug: string; page: ReturnType<typeof firstPage> } | null = null;
+        const urlSlug = categorySlug.slice(categorySlug.indexOf('-') + 1);
+        if (!categoryData && categorySlug.includes('-') && /^[\w-]+$/.test(urlSlug)) {
+          early = { slug: urlSlug, page: Promise.resolve(firstPage(urlSlug)) };
+          early.page.catch(() => {}); // a dropped guess must not be an unhandled rejection
+        }
         if (!categoryData) {
           categoryData = await fetchForum(forumId);
           if (loadGenRef.current !== gen) return;
@@ -135,11 +152,9 @@ export default function ThreadListPage() {
         // A locked password forum (todo 680) shows its unlock form instead.
         if (categoryData.is_locked) return;
 
-        const threadsData = await fetchThreads({
-          board: categoryData.slug,
-          sort: urlOrder || undefined,
-          tag: activeTag || undefined,
-        });
+        const threadsData = await (early?.slug === categoryData.slug
+          ? early.page
+          : firstPage(categoryData.slug));
         if (loadGenRef.current !== gen) return;
         // Stamp the resolved category onto each thread so threadPath builds
         // correct URLs (/forum/{id}-{slug}/...) instead of /forum/-topic/...
@@ -223,6 +238,7 @@ export default function ThreadListPage() {
     const gen = loadGenRef.current;
     try {
       setLoadingMore(true);
+      setLoadMoreError(null);
       const threadsData = await fetchThreads({ board: boardSlug, cursor: nextCursor });
       if (loadGenRef.current !== gen) return;
       // Stamp category so Load More threads also get correct threadPath URLs.
@@ -238,6 +254,9 @@ export default function ThreadListPage() {
         error: err,
         context: { categorySlug },
       });
+      setLoadMoreError(
+        `Failed to load more threads: ${err instanceof Error ? err.message : 'Unknown error'}`
+      );
     } finally {
       if (loadGenRef.current === gen) setLoadingMore(false);
     }
@@ -549,6 +568,7 @@ export default function ThreadListPage() {
                   return remaining > 0 ? `Load More (${remaining} remaining)` : 'Load More';
                 })()}
           </Button>
+          <InlineError message={loadMoreError} className="mt-2" />
         </div>
       )}
 

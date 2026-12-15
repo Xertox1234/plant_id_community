@@ -376,6 +376,25 @@ describe('ConversationPage (todo 339)', () => {
     expect(messageService.reportMessage).not.toHaveBeenCalled();
   });
 
+  // Report, Cancel and Submit each unmount themselves; focus must not drop to
+  // <body> (audit F56, WCAG 2.4.3).
+  it('moves focus into the report form and back out of it (F56)', async () => {
+    vi.mocked(messageService.fetchMessages).mockResolvedValue(
+      newestPage([makeMessage({ id: 5 }), makeMessage({ id: 6, body: 'second' })])
+    );
+    renderPage();
+    await screen.findByText('second');
+
+    await userEvent.click(screen.getAllByRole('button', { name: /report/i })[0]);
+    expect(screen.getByLabelText('Report reason')).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getAllByRole('button', { name: /report/i })[0]).toHaveFocus();
+
+    await userEvent.click(screen.getAllByRole('button', { name: /report/i })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(screen.getByText('Reported')).toHaveFocus());
+  });
+
   it('no thread yet (404 → null): empty prompt, composer live, first send creates and re-resolves it', async () => {
     vi.mocked(messageService.fetchConversationWith)
       .mockResolvedValueOnce(null)

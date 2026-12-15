@@ -595,10 +595,14 @@ export async function fetchPosts(options: {
   cursor?: string;
   // Legacy caller field — accepted but ignored until Task 6.
   page?: number;
+  // First page only (server max 100): a cursor is a full URL that already
+  // carries the size it was read at.
+  pageSize?: number;
 }): Promise<PaginatedResponse<Post>> {
-  const { thread, cursor } = options;
+  const { thread, cursor, pageSize } = options;
   if (thread == null) throw new Error('Thread id is required');
-  const url = cursor || `${FORUM_BASE}/topics/${thread}/posts/`;
+  const url =
+    cursor || `${FORUM_BASE}/topics/${thread}/posts/${pageSize ? `?page_size=${pageSize}` : ''}`;
   const data = await authenticatedFetch<DrfPage<BackendPost>>(url);
   return {
     items: (data.results || []).map((p) => mapPostToPost(p, String(thread))),

@@ -53,6 +53,7 @@ import IdentificationCard from '../../components/forum/IdentificationCard';
 import PollCard from '../../components/forum/PollCard';
 import ThreadSummaryPanel from '../../components/forum/ThreadSummaryPanel';
 import ForumErrorState from '../../components/forum/ForumErrorState';
+import NotFoundPage from '../NotFoundPage';
 import TipTapEditor, { EditorPlaceholder } from '../../components/forum/LazyTipTapEditor';
 import InlineError from '../../components/forum/InlineError';
 import LiveToast from '../../components/forum/LiveToast';
@@ -106,12 +107,18 @@ function isSolvedPost(thread: Thread | null, postId: string): boolean {
 // on the last cursor page. Reload every page through to the end after posting so the
 // author actually sees their reply (refetching only page 1 would show the oldest 20).
 const MAX_REFRESH_PAGES = 50; // safety bound for pathologically long threads
+// The full walk reads the server's largest page, a fifth of the serial round
+// trips at the default 20 (audit F202); 10 pages keeps the old 1000-post bound.
+const WALK_PAGE_SIZE = 100;
+const MAX_WALK_PAGES = 10;
 async function collectAllPosts(threadId: number): Promise<{ items: Post[]; next: string | null }> {
   const items: Post[] = [];
   let cursor: string | undefined;
   let next: string | null = null;
-  for (let i = 0; i < MAX_REFRESH_PAGES; i++) {
-    const page = await fetchPosts(cursor ? { thread: threadId, cursor } : { thread: threadId });
+  for (let i = 0; i < MAX_WALK_PAGES; i++) {
+    const page = await fetchPosts(
+      cursor ? { thread: threadId, cursor } : { thread: threadId, pageSize: WALK_PAGE_SIZE }
+    );
     items.push(...page.items);
     next = page.meta.next ?? null;
     if (!next) break;
@@ -187,6 +194,9 @@ export default function ThreadDetailPage() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  // The topic itself 404'd on load: a not-found page, not the server's raw
+  // text under a Retry that cannot help (audit F305).
+  const [notFound, setNotFound] = useState(false);
   // Bumped by the error-state Retry to re-run the load effect (each run gets a
   // fresh `ignore` guard, so a late response from a superseded run is dropped).
   const [reloadKey, setReloadKey] = useState(0);
@@ -306,6 +316,11 @@ export default function ThreadDetailPage() {
   const threadRef = useRef<Thread | null>(null);
   const editingPostIdRef = useRef<string | null>(null);
   const newReplyCountRef = useRef(0);
+  // Read by handleQuote / handleEdit so their identity does not change on
+  // every composer keystroke, which re-rendered every memoized PostCard (F201).
+  const replyBodyRef = useRef<JSONContent>(emptyDoc());
+  const editBodyRef = useRef<JSONContent>(emptyDoc());
+  const editFocusReturnRef = useRef<string | null>(null);
   // While this reader's own reply is posting, its post.created can beat the
   // HTTP response: hold every post.created until createPost says which id was
   // ours (final review #1).
@@ -421,6 +436,7 @@ export default function ThreadDetailPage() {
       try {
         setLoading(true);
         setError(null);
+        setNotFound(false);
 
         const [threadData, postsData] = (await Promise.all([
           fetchThread(topicId),
@@ -440,6 +456,7 @@ export default function ThreadDetailPage() {
           error: err,
           context: { categorySlug, threadSlug },
         });
+        if (err instanceof ForumApiError && err.status === 404) setNotFound(true);
         setError(err instanceof Error ? err.message : 'Failed to load thread');
       } finally {
         if (!ignore) setLoading(false);
@@ -584,6 +601,12 @@ export default function ThreadDetailPage() {
   useEffect(() => {
     editingPostIdRef.current = editingPostId;
   }, [editingPostId]);
+  useEffect(() => {
+    replyBodyRef.current = replyBody;
+  }, [replyBody]);
+  useEffect(() => {
+    editBodyRef.current = editBody;
+  }, [editBody]);
   useEffect(() => {
     newReplyCountRef.current = newReplyCount;
   }, [newReplyCount]);
@@ -1236,7 +1259,7 @@ export default function ThreadDetailPage() {
       if (topicId == null) return;
       // Never write over a stored draft that has not been read yet.
       if (draftState === 'failed') throw new Error(EDITOR_LOAD_ERROR);
-      let draft = replyBody;
+      let draft = replyBodyRef.current;
       if (draftRestoreRef.current) {
         // Two waiting quotes would build on the same draft and lose the first.
         if (quoteWaitingRef.current) {
@@ -1283,7 +1306,7 @@ export default function ThreadDetailPage() {
         'polite'
       );
     },
-    [topicId, replyBody, draftState, announce]
+    [topicId, draftState, announce]
   );
 
   // (post, reaction type) pairs whose toggle is in flight (todo 465). A
@@ -1565,12 +1588,13 @@ export default function ThreadDetailPage() {
 
   const handleEdit = useCallback(
     async (post: Post) => {
-      if (editingPostId != null && editingPostId !== post.id) {
-        const current = posts.find((p) => p.id === editingPostId);
+      const editingId = editingPostIdRef.current;
+      if (editingId != null && editingId !== post.id) {
+        const current = postsRef.current.find((p) => p.id === editingId);
         // Compared as the body blocks a save would send, not by document
         // identity: an untouched edit is not "unsaved changes" (todo 526).
         const { isUnchangedBody } = await loadForumBody();
-        const isDirty = !!current && !isUnchangedBody(editBody, current.body);
+        const isDirty = !!current && !isUnchangedBody(editBodyRef.current, current.body);
         if (isDirty) {
           setPendingEditSwitch(post);
           return;
@@ -1578,7 +1602,7 @@ export default function ThreadDetailPage() {
       }
       await startEditing(post);
     },
-    [editingPostId, editBody, posts, startEditing]
+    [startEditing]
   );
 
   const handleEditSubmit = useCallback(
@@ -1593,6 +1617,7 @@ export default function ThreadDetailPage() {
         setEditSubmitting(true);
         const { docToBodyBlocks, isUnchangedBody } = await loadForumBody();
         if (current && isUnchangedBody(editBody, current.body)) {
+          editFocusReturnRef.current = editingPostId;
           setEditingPostId(null);
           setEditBody(emptyDoc());
           return;
@@ -1611,6 +1636,7 @@ export default function ThreadDetailPage() {
         if (res.status === 'pending') {
           setNotice('Your edit was submitted and is awaiting moderation.');
         }
+        editFocusReturnRef.current = editingPostId;
         setEditingPostId(null);
         setEditBody(emptyDoc());
       } catch (err) {
@@ -1628,9 +1654,23 @@ export default function ThreadDetailPage() {
   );
 
   const cancelEdit = useCallback(() => {
+    editFocusReturnRef.current = editingPostIdRef.current;
     setEditingPostId(null);
     setEditBody(emptyDoc());
   }, []);
+
+  // Save and Cancel unmount themselves with the editor: hand focus back to
+  // the post's Edit button instead of <body> (audit F56).
+  useEffect(() => {
+    const postId = editFocusReturnRef.current;
+    if (editingPostId != null || postId == null) return;
+    editFocusReturnRef.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    document
+      .getElementById(`post-${postId}`)
+      ?.querySelector<HTMLElement>('button[title="Edit post"]')
+      ?.focus({ preventScroll: true });
+  }, [editingPostId]);
 
   // Confirmed the unsaved-edit discard (M27): switch to the post the user asked
   // to edit, dropping the previous edit's changes.
@@ -1650,6 +1690,8 @@ export default function ThreadDetailPage() {
       </div>
     );
   }
+
+  if (notFound) return <NotFoundPage />;
 
   if (error || !thread) {
     return (
@@ -1924,6 +1966,7 @@ export default function ThreadDetailPage() {
                 <span className="gt-label block">Edit post</span>
                 <TipTapEditor
                   key={post.id}
+                  autoFocus
                   content={editBody}
                   onChange={setEditBody}
                   allowImages={canAttach}
@@ -2058,7 +2101,7 @@ export default function ThreadDetailPage() {
       ) : !isAuthenticated ? (
         <div className="canopy-card rounded-md mt-8 p-6 text-center">
           <p className="text-ink-2">
-            <Link to="/login" className="text-primary hover:underline">
+            <Link to="/login" state={{ from: location }} className="text-primary hover:underline">
               Log in
             </Link>{' '}
             to post a reply.
