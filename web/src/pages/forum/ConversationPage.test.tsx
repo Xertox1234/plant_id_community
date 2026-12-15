@@ -306,6 +306,22 @@ describe('ConversationPage (todo 339)', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
   });
 
+  it.each([
+    ['a 429', new ForumApiError('Request was throttled.', 429), 'Request was throttled.'],
+    ['a network error', new TypeError('Failed to fetch'), 'Failed to fetch'],
+  ])('%s on send shows the notice and keeps the draft (F156)', async (_, error, text) => {
+    vi.mocked(messageService.sendMessage).mockRejectedValue(error);
+    renderPage();
+    await userEvent.type(await screen.findByPlaceholderText('Message Ada L.…'), 'keep me');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+    await waitFor(() => expect(region).toHaveTextContent(text));
+    expect(screen.getByPlaceholderText('Message Ada L.…')).toHaveValue('keep me');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(announceMock).not.toHaveBeenCalledWith('Message sent.', 'polite');
+  });
+
   it('the notice region is mounted and empty before any failure (persistent live region)', async () => {
     renderPage();
     await screen.findByPlaceholderText('Message Ada L.…');
@@ -504,6 +520,31 @@ describe('ConversationPage (todo 339)', () => {
     expect(screen.getAllByText('newest')).toHaveLength(1);
   });
 
+  it('a failed Load older shows the notice, keeps the thread and leaves Load older available (F156)', async () => {
+    const cursor = 'http://x/older';
+    vi.mocked(messageService.fetchMessages)
+      .mockResolvedValueOnce(newestPage([makeMessage({ id: 2, body: 'newest' })], cursor))
+      .mockRejectedValueOnce(new ForumApiError('Could not load older messages.', 500))
+      .mockResolvedValueOnce(newestPage([makeMessage({ id: 1, body: 'older' })]));
+    renderPage();
+    await screen.findByText('newest');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load older' }));
+
+    expect(messageService.fetchMessages).toHaveBeenLastCalledWith(7, cursor);
+    expect(await screen.findByText('Could not load older messages.')).toBeInTheDocument();
+    expect(messageItems()).toHaveLength(1);
+    // The page itself did not fall into the load-error state.
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    const loadOlder = screen.getByRole('button', { name: 'Load older' });
+    expect(loadOlder).toBeEnabled();
+
+    // The cursor survived the failure: a second try fetches the same page.
+    await userEvent.click(loadOlder);
+    expect(messageService.fetchMessages).toHaveBeenLastCalledWith(7, cursor);
+    expect(await screen.findByText('older')).toBeInTheDocument();
+  });
+
   it('refocuses the composer after a successful send', async () => {
     vi.mocked(messageService.fetchMessages).mockResolvedValue(newestPage([]));
     renderPage();
@@ -665,6 +706,26 @@ describe('ConversationPage groups (todo 350)', () => {
     expect(messageService.fetchConversation).toHaveBeenCalledTimes(1);
   });
 
+  it('a failed Remove keeps the member listed and shows the notice, with no announce (F156)', async () => {
+    vi.mocked(messageService.fetchConversation).mockResolvedValue(ownedGroup);
+    vi.mocked(messageService.removeParticipant).mockRejectedValue(
+      new ForumApiError('This member cannot be removed.', 400)
+    );
+    renderGroupPage();
+    await screen.findByRole('heading', { name: 'Seed swap committee' });
+    const panel = await openMembersPanel(3);
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Remove Grace' }));
+
+    expect(messageService.removeParticipant).toHaveBeenCalledWith(12, 'grace');
+    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+    await waitFor(() => expect(region).toHaveTextContent('This member cannot be removed.'));
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(panel).getByRole('button', { name: 'Remove Grace' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Members (3)' })).toBeInTheDocument();
+    expect(announceMock).not.toHaveBeenCalledWith('Removed grace from the group.', 'polite');
+  });
+
   it('Add member POSTs the username and replaces the row from the response', async () => {
     const linus = { username: 'linus', display_name: 'Linus', avatar: null, trust_level: 1 };
     vi.mocked(messageService.fetchConversation).mockResolvedValue(ownedGroup);
@@ -752,6 +813,29 @@ describe('ConversationPage groups (todo 350)', () => {
     expect(messageService.removeParticipant).toHaveBeenCalledWith(12, 'me');
     expect(await screen.findByText('inbox stub')).toBeInTheDocument();
     expect(announceMock).toHaveBeenCalledWith('You left Seed swap committee.', 'polite');
+  });
+
+  it('a failed Leave stays on the thread with the notice, no announce and no navigation (F156)', async () => {
+    vi.mocked(messageService.removeParticipant).mockRejectedValue(
+      new ForumApiError('You cannot leave this group right now.', 400)
+    );
+    renderGroupPage();
+    await screen.findByRole('heading', { name: 'Seed swap committee' });
+    await openMembersPanel(3);
+    await userEvent.click(screen.getByRole('button', { name: 'Leave group' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Leave this group?' })).getByRole('button', {
+        name: 'Leave',
+      })
+    );
+
+    expect(messageService.removeParticipant).toHaveBeenCalledWith(12, 'me');
+    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+    await waitFor(() => expect(region).toHaveTextContent('You cannot leave this group right now.'));
+    expect(screen.queryByText('inbox stub')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Seed swap committee' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Leave group' })).toBeEnabled();
+    expect(announceMock).not.toHaveBeenCalledWith('You left Seed swap committee.', 'polite');
   });
 
   it('cancelling the Leave dialog leaves the group alone', async () => {
