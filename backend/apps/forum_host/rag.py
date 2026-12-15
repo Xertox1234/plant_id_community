@@ -82,7 +82,13 @@ def _build_prompt(question: str, passages, template: str | None = None) -> str:
     """Number the passages exactly as the ``sources`` array does, so a ``[n]``
     the model emits resolves to the source the client shows under ``n``.
     ``template`` — ``None`` means ``RAG_PROMPT_TEMPLATE``; ``manage.py
-    rag_eval_judged --new-prompt`` passes a candidate to compare against it."""
+    rag_eval_judged --new-prompt`` passes a candidate to compare against it.
+
+    The ``----- QUESTION -----`` / ``----- PASSAGES -----`` fences are
+    advisory only: the question and passage text are not escaped, so either
+    can contain a terminator line. Nothing relies on the fence for safety;
+    the guardrails that bind are code (blocked classes before retrieval,
+    citation validation and the ``NO_INFORMATION`` check after)."""
     numbered = "\n\n".join(
         f"[{p.n}] ({p.kind}: {p.title}, {p.date})\n{p.text}" for p in passages
     )
