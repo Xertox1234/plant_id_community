@@ -200,13 +200,17 @@ class SocialLoginRedirectTest(TestCase):
         SessionMiddleware(lambda r: None).process_request(request)  # type: ignore[arg-type]
         MessageMiddleware(lambda r: None).process_request(request)  # type: ignore[arg-type]
         request.user = AnonymousUser()
+        account = SocialAccount(
+            provider="google",
+            uid="g-social",
+            extra_data={"email": "social@example.com"},
+        )
+        # The real callback always sets the provider; allauth 65.23 calls it
+        # once the login is processed.
         sociallogin = SocialLogin(
-            account=SocialAccount(
-                provider="google",
-                uid="g-social",
-                extra_data={"email": "social@example.com"},
-            ),
+            account=account,
             user=User(email="social@example.com"),
+            provider=account.get_provider(request),
         )
 
         with context.request_context(request):

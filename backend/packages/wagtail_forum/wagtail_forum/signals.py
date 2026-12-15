@@ -380,7 +380,12 @@ def update_counters_on_publish(sender, instance, **kwargs):
                 # revision.publish() saves a copy built from the revision, so
                 # this instance still reads live=False; hosts get the live row.
                 opening.refresh_from_db()
-                linked_author_id = opening.author_id
+                # Only a post that really went live sent `published`, whose
+                # receiver recounted the board and author. Since Wagtail 8.1.1
+                # an opening post scheduled for later (go_live_at) is saved
+                # live=False with no signal, so the topic must recount here.
+                if opening.live:
+                    linked_author_id = opening.author_id
         # The API flow publishes the topic AFTER its opening post, so the post's
         # recount ran while the topic was still a draft — recount here too or
         # board.topic_count permanently undercounts (audit H2). Author trust is
