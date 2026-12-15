@@ -54,8 +54,11 @@ class Reaction(models.Model):
                 .values("reaction_type")
                 .annotate(n=Count("pk"))
             }
-            locked.reaction_counts = counts
-            locked.save(update_fields=["reaction_counts"])
+            # A queryset update, not save(): a counter write must not fire
+            # post_save, which re-indexes the post for search and the
+            # reference index while holding this row lock (audit F102). No
+            # forum receiver acts on a reaction_counts-only save.
+            Post.objects.filter(pk=locked.pk).update(reaction_counts=counts)
         post.reaction_counts = counts
         return counts
 

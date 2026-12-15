@@ -157,6 +157,17 @@ class ForumProfile(models.Model):
     # is ever moved forward past a sleeper's date_joined, that bound is gone.
     read_watermark_at = models.DateTimeField(default=timezone.now)
 
+    class Meta:
+        # Public home-page reads and the push-token handoff (audit F103):
+        # the experts rail (trust_level, post_count), the online sample and
+        # count (last_seen), and moving a token off another profile
+        # (fcm_token). Without them each scans every profile.
+        indexes = [
+            models.Index(fields=["trust_level", "post_count"]),
+            models.Index(fields=["last_seen"]),
+            models.Index(fields=["fcm_token"]),
+        ]
+
     @staticmethod
     def initial_read_watermark(user):
         """Seed value for a NEW profile's ``read_watermark_at``.

@@ -595,6 +595,7 @@ Things worth knowing before changing this:
 | `WAGTAILFORUM_RECENT_TOPICS_MAX_LIMIT` | `20` | Cap on `?limit=` for `GET topics/recent/`. Bounded because each row may resolve a thumbnail rendition. |
 | `WAGTAILFORUM_RECENT_TOPICS_THUMBNAILS` | `3` | Max `thumbnail_urls` per row in `GET topics/recent/`: the opening post's pictures in body order, a fill-160x160 crop for an uploaded image and the cached preview image for a link card. |
 | `WAGTAILFORUM_RECENT_TOPICS_REPLIERS` | `3` | Max `repliers` per row in `GET topics/recent/`: authors of live replies, most recent first. Members the viewer blocked or muted, and deleted accounts, are left out. |
+| `WAGTAILFORUM_RECENT_TOPICS_REPLIER_WINDOW` | `50` | `repliers` is drawn from each topic's newest this-many live replies, not its whole history: an author whose replies are all older than the window is left off the card. |
 | `WAGTAILFORUM_LATEST_REPLIES_LIMIT` | `3` | Items in `GET topics/<id>/latest-replies/` (the expanded home activity card). The accepted answer, when shown, counts toward it. |
 | `WAGTAILFORUM_LATEST_REPLIES_EXCERPT_CHARS` | `160` | Length of each plain-text reply excerpt in `GET topics/<id>/latest-replies/`. |
 | `WAGTAILFORUM_LATEST_REPLIES_PARTICIPANTS` | `5` | Max `participants` (most recent poster first) in `GET topics/<id>/latest-replies/`. |
