@@ -62,11 +62,19 @@ Pick one; it is an owner decision because it sets the package's support policy:
    behaviour when the name is missing) and adding a CI job that imports the
    package under Wagtail 7.4.x. More work, and every future 8.x-only API needs
    the same treatment.
-   The floor would then have to be 7.4.5, not 7.0: on 7.4.2–7.4.4 a scheduled
-   revision fires the generic `published` signal at schedule time (fixed in
-   7.4.5 and 8.1.1), and `wagtail_forum/signals.py` `update_counters_on_publish`
-   plus the host's `apps/forum_host/live_receivers.py` `_live_published` would act
-   on content that is not live yet. 7.4.5 also carries the TableBlock XSS fix.
+   The 7.x floor would then be 7.4.5, not 7.0 (see the scheduling note below).
+
+Scheduling note for either option: before 7.4.5 and 8.1.1, scheduling a revision
+for future publishing fired the generic `published` signal at schedule time
+("Prevent `published` / `page_published` signals and alias updates when
+scheduling a revision for future publishing", 7.4.5 and 8.1.1 release notes;
+8.0.x and 8.1.0 have the old behaviour). `Topic` and `Post` use
+`DraftStateMixin`, so a scheduled revision is possible from the admin, and
+`wagtail_forum/signals.py` (`update_counters_on_publish`) plus the host's
+`apps/forum_host/live_receivers.py` (`_live_published`) receive `published`.
+Whether they would then act on content that is not yet live is not verified.
+So option 1's floor is arguably `Wagtail>=8.1.1` (or `>=7.4.5,!=8.0.*,!=8.1.0`
+for option 2). 7.4.5 / 8.0.2 / 8.1.1 also carry the TableBlock XSS fix.
 
 Either way, add a test that fails when the declared floor and the real one
 drift apart again (for example, an import smoke test run against the minimum

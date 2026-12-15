@@ -101,13 +101,24 @@ Source: a Claude Project session reviewing the repo on 2026-12-14.
 - Forum-package impact: the package already needs Wagtail 8.0 (`register_permission_policy`,
   `action_registry`) though it declares `>=7.0`, and it imports `wagtail.images.permissions`, which
   warns on 8.x and goes in 9.0 -> todo 737 (P2). On 7.4.2–7.4.4 a scheduled revision fires
-  `published` early, which the forum's counter and live receivers would act on (noted in 737).
+  `published` at schedule time; per the 7.4.5 and 8.1.1 release notes this also affects 8.0.x and 8.1.0.
+  `Topic`/`Post` are schedulable and the forum's counter and live receivers listen to `published`;
+  whether they would act on not-yet-live content is not verified (noted in 737).
   `{{ id }}` in child templates, UUID PKs in `ChooserBlock.bulk_to_python`, `rich_text_format` and the
   v3 API are 8.x only and labelled so. The forum declares no `api_fields`, so the v3 preview cannot
   write forum bodies past `validate_forum_body`.
-- Probed and ruled out: `BlogPostPageViewSet.get_serializer_context` skips `super()`, but on 8.1 with a
-  test database `/api/v2/blog-posts/<id>/?rich_text_format=bogus` answers 200 and
-  `/api/v2/blog-index/<id>/` answers 400; no 500, no todo.
+- Probed (test database, repo venv on Wagtail 8.1): `BlogPostPageViewSet.get_serializer_context` skips
+  `super()`. With a `paragraph` and a `plant_spotlight` description each holding a page link, the detail
+  endpoint returned the stored DB HTML with 200 for no parameter, `rich_text_format=html` and
+  `rich_text_format=bogus`; the list endpoint answered 200 to both. The blog-post endpoint ignores the
+  parameter rather than returning a 500; `/api/v2/blog-index/<id>/` answers 400 to `bogus`. Below P2, no
+  todo; recorded in `05-headless-serving.md`.
+- Caveats on the counts: 689 is the number of ledger rows (one per version-specific or source-derived
+  claim), not every sentence; docs-only prose in modules the diff showed unchanged got no row. Agents
+  refreshed 03–06 and 08; their corrections were spot-checked by re-reading source where they touched
+  code facts (`BoundBlock.__str__`, the forum serialiser, `wagtail.images.permissions`, snippet bulk
+  delete, scheduled-publish notes). Context7 returned excerpts only; the release notes came from the
+  GitHub v8.1.1 tag.
 - Not filed (below P2 or out of scope): the repo's `backend/venv` lags the pins (8.1 / 6.1.3);
   `backend/docs/patterns/domain/wagtail.md` line 3 still names 7.1.2 / 7.4; the blog serves Wagtail
   API v2, which warns from 8.2 and leaves core in 9.0; `wagtail_forum/models/boards.py` imports
