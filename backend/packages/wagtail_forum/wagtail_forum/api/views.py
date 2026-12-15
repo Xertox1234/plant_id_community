@@ -519,6 +519,20 @@ def _exclude_blocked_authors(qs, user, *, author_field="author_id"):
     )
 
 
+def _hidden_author_ids(user):
+    """The author ids ``_exclude_blocked_authors`` would hide for ``user``, as
+    a set, for filtering rows already in memory (a cached ranking). Same rule:
+    empty for a viewer whose blocks never apply (anonymous, moderators);
+    otherwise the viewer's blocks and mutes, in ONE query."""
+    if not _should_filter_blocks(user):
+        return frozenset()
+    blocked = UserBlock.objects.filter(blocker_id=user.pk).values_list(
+        "blocked_id", flat=True
+    )
+    muted = UserMute.objects.filter(muter_id=user.pk).values_list("muted_id", flat=True)
+    return frozenset(blocked.union(muted))
+
+
 def _replay_or_none(cache_key, payload_fingerprint):
     """Return a replayed Response for a remembered idempotent request.
 
@@ -949,7 +963,8 @@ class TopicListView(
         # (todo 284/M9).
         qs = _exclude_blocked_authors(qs, self.request.user)
         # Kept in sync with TopicCursorPagination.ordering — the paginator
-        # re-applies its own ordering, so this is what unpaginated callers see.
+        # re-applies its own ordering (keyset, NULLS LAST), so this is what
+        # unpaginated callers see.
         return qs.order_by("-is_pinned", "-last_post_at", "-id")
 
     @extend_schema(
@@ -2972,6 +2987,13 @@ class TopicLatestRepliesView(
             newest = newest.exclude(pk=solution.pk)
         replies = list(newest[: max(0, limit - (1 if solution is not None else 0))])
         shown = len(replies) + (1 if solution is not None else 0)
+        # A real count, not the stored Topic.reply_count, even for a viewer
+        # who hides nobody (F104, 2026-12-15): reply_count counts only live
+        # replies that were PUBLISHED (first_published_at set), while this
+        # counts every live reply, and a Post saved live without publish()
+        # (DraftStateMixin's default, a host import or fixture) is in one and
+        # not the other. The participant aggregate below reads the whole
+        # thread anyway.
         more_count = max(0, visible_replies.count() - shown)
 
         # Participants include the opening post's author. Deleted accounts
