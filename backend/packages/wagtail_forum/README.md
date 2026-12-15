@@ -1,7 +1,7 @@
 # wagtail-forum
 
-A reusable, Wagtail-native community forum. Boards are Wagtail Pages; topics and
-posts are feature-rich snippets (moderation workflow, revisions, locking, search).
+A reusable, Wagtail-native community forum. Boards are `Forum` model rows (one
+`ForumIndex` Page serves them); topics and posts are feature-rich snippets (moderation workflow, revisions, locking, search).
 A headless DRF API is optional (`pip install wagtail-forum[api]`).
 
 The core imports nothing host-specific and uses `settings.AUTH_USER_MODEL`.
@@ -195,9 +195,9 @@ dashboard. A hidden row is 404, never 403. Sitemaps, feeds, the vector index,
 RAG retrieval and thread summaries use the guest view. Staff, superusers,
 global moderators (`change_post`) and a forum's own moderators see it whatever
 its grants. Migration 0048 turned `is_hidden` into *No access* for guests and
-members; 0049 removes the flag from the model but keeps the column, with a
-database default, so the previous release keeps serving while the new one
-migrates (a later migration drops it).
+members; 0049 removed the flag from the model but kept the column, with a
+database default, so the previous release kept serving while the new one
+migrated, and 0053 dropped the column (todo 684).
 
 Write enforcement (todo 677): topic create needs `post` (and `poll` with a
 poll, `attach` with an image block), a reply needs `reply` (and `attach` with
@@ -636,7 +636,7 @@ Things worth knowing before changing this:
 | `WAGTAILFORUM_AUTHOR_AVATAR_FALLBACK` | `None` | Dotted path to a host callable `(user) -> str \| None`: the URL (absolute or site-relative) of the account's own photo. Asked only for an author whose forum profile has no avatar, so every author object (topics, posts, messages, experts) shows that photo instead of `null`. It runs once per author per row, so it must read fields already loaded on the user and never query. A hook that raises is logged and treated as no photo. |
 | `WAGTAILFORUM_VIEW_COUNT_CLIENT_RESOLVER` | `None` | Dotted path to a host callable `(request) -> str` naming an anonymous reader for the topic view-count dedup. `None` keys on `REMOTE_ADDR`, which behind a reverse proxy is the proxy's address, so anonymous views undercount; a host behind one names its trusted client-address resolver here. A hook that raises falls back to `REMOTE_ADDR`. |
 | `WAGTAILFORUM_DM_GROUP_MAX_PARTICIPANTS` | `8` | Members per group conversation INCLUDING the creator (todo 350). Creation and `participants/` adds reject beyond it. |
-| `WAGTAILFORUM_NOTIFICATION_DEFAULTS` | reply push+email on; mention/quote/solution push on | Per-event `{push, email?}` matrix a member gets until they change a cell (todo 343). Only cells with a delivery path exist (email for replies only; the tray-silent moderation push is not a preference). In-app is always on. Stored overrides on `me/profile/` (`notification_preferences`, partial PATCH) win; a cell the host omits falls back to the package default. |
+| `WAGTAILFORUM_NOTIFICATION_DEFAULTS` | reply push+email on; mention/quote/solution push on, email off; new_topic push on | Per-event `{push, email?}` matrix a member gets until they change a cell (todo 343). Only cells with a delivery path exist (every verb but `new_topic` has an email cell, todo 624; `new_topic` is push-only, todo 672; the tray-silent moderation push is not a preference). In-app is always on. Stored overrides on `me/profile/` (`notification_preferences`, partial PATCH) win; a cell the host omits falls back to the package default. |
 | `WAGTAILFORUM_EMAIL_SITE_URL` | `None` | Absolute origin for links in package emails; `None` falls back to the host's `SITE_URL`. |
 | `WAGTAILFORUM_QUOTES_MAX_PER_POST` | `3` | Distinct posts one body may quote with the structured `post_quote` block (todo 342). |
 | `WAGTAILFORUM_QUOTE_MAX_CHARS` | `1000` | Max characters of a `post_quote` block's text; longer is a 400, never silently truncated. The text must also be one piece of the quoted post's own text (`quotes.quote_matches`), else 400. |
@@ -916,7 +916,7 @@ correlation handle pointing into private history.
 
 ## Signals
 
-Six signals are public API for hosts (push notifications, analytics, email,
+Seven signals are public API for hosts (push notifications, analytics, email,
 live updates).
 They live in `wagtail_forum.signals`.
 
@@ -1094,8 +1094,14 @@ core envelope plus an optional `request_id` and a 429 branch for its rate limite
 
 ## Idempotency
 
-Every unsafe write (`topic`/`reply`/`image`/`message` create, `post` edit,
-`reaction` toggle, `report`) honours an `Idempotency-Key` request header: a
+These writes honour an `Idempotency-Key` request header, each under its own
+scope: `topic` create, `reply` create, `post` edit, `image` upload, `reaction`
+toggle, post `report`, solution mark, group conversation create, conversation
+send, direct message send, and message `report`. Other writes (bookmark,
+subscription, mute, block, pin, solution unmark) ignore the header; they are
+idempotent by effect, so a plain retry repeats nothing. A poll vote ignores it
+too: a retried ballot gets 409 (already voted), never a second ballot, but not
+the original response. For the keyed writes, a
 retry with the same key replays the original response (original status code)
 instead of repeating the side effect; reuse with a different body returns
 `422`; a same-key twin still in-flight returns `409`. Keys are scoped per

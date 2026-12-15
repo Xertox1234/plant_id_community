@@ -5,9 +5,10 @@ Compact checklist auto-injected before edits to the forum code. Long-form:
 
 - **Forum code lives in three places** (django-machina and `apps/forum_integration/`
   were fully retired, PR #362): the reusable package `backend/packages/wagtail_forum/`
-  (boards are Wagtail Pages; topics/posts are snippets; optional DRF API), the host
-  integration app `backend/apps/forum_host/`, and management commands in
-  `backend/apps/forum/management/`. The package core must import nothing
+  (boards are `Forum` model rows, not Pages, since todo 665; topics/posts are
+  snippets; optional DRF API), the host integration app `backend/apps/forum_host/`,
+  and management commands in `backend/apps/forum_host/management/` and the
+  package's `wagtail_forum/management/`. The package core must import nothing
   host-specific — use `settings.AUTH_USER_MODEL`, never a concrete user model.
 - **Host-agnostic also covers instance attributes, not just the FK type.**
   `settings.AUTH_USER_MODEL` avoids a hardcoded FK, but package code (e.g.
@@ -150,8 +151,9 @@ Compact checklist auto-injected before edits to the forum code. Long-form:
   manual — warn on manual); otherwise a rename-back or a hand-made reverse row
   loops through the origin's 404, or the chain-collapse update rewrites it into
   B→B. Write "update all all-sites rows for the old path, else create", never
-  `update_or_create` (NULL-site uniqueness, `docs/rules/database.md`). Board-slug
-  renames are a documented non-goal (todo 334).
+  `update_or_create` (NULL-site uniqueness, `docs/rules/database.md`). A board-slug
+  rename does the same over every once-public topic in bulk statements
+  (`redirect_board_topics`, `apps/forum_host/redirects.py`; todo 334).
 - **A viewer-preference filter (block, mute, …) lives in the two shared
   helpers — `_annotate_author_blocked` (COLLAPSE surfaces) and
   `_exclude_blocked_authors` (HIDE surfaces) in `api/views.py` — and EVERY

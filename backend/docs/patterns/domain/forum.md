@@ -14,8 +14,8 @@
 The forum is a reusable, Wagtail-native package — no django-machina, no
 `forum_integration` (both fully retired in PR #362):
 
-- **`backend/packages/wagtail_forum/`** — the package. Boards are Wagtail **Pages**;
-  topics and posts are feature-rich **snippets** (moderation workflow, revisions,
+- **`backend/packages/wagtail_forum/`** — the package. Boards are `Forum` **model rows**
+  (Wagtail Pages until todo 665; only `ForumIndex` is still a Page); topics and posts are feature-rich **snippets** (moderation workflow, revisions,
   locking, search). The package core imports nothing host-specific — it uses
   `settings.AUTH_USER_MODEL`, never a concrete user model.
   - `spam/` — pluggable spam detection (`base.py` interface, `heuristic.py` default).
@@ -27,7 +27,9 @@ The forum is a reusable, Wagtail-native package — no django-machina, no
 - **`backend/apps/forum_host/`** — the host integration: rate-limit wrappers
   (`api.py`), route mounting (`api_urls.py`), and host settings. Throttling lives
   here by design (the package is host-agnostic).
-- **`backend/apps/forum/management/`** — management commands (e.g. `seed_default_forum`).
+- **Management commands** — host ones in `backend/apps/forum_host/management/`
+  (e.g. `seed_default_forum`), package ones in
+  `backend/packages/wagtail_forum/wagtail_forum/management/` (e.g. `send_forum_digest`).
 
 ## Authoritative references (read these, not this file)
 
@@ -416,12 +418,13 @@ with no code change.
 
 ## One AI feature, one budget counter (todo 275 / M12, M14, AC4)
 
-The forum now has five AI cost centres, and each owns its **own** cache key:
+The forum now has six AI cost centres, and each owns its **own** cache key:
 
 | Counter | Key | Unit | Degrade posture when exhausted |
 |---------|-----|------|-------------------------------|
 | Blog completions | `ai_rate_limit:global` | completion | blog-defined |
 | Spam screening | `ai_rate_limit:forum_spam` | completion | publish via heuristic |
+| Topic summaries (owner decision 2026-11-22) | `ai_rate_limit:forum_summary` | completion | generation skipped, nothing charged (no summary until a later poll) |
 | Query embeddings | `ai_rate_limit:forum_embed` | embedding | empty semantic results |
 | Composer assist | `ai_rate_limit:forum_compose` | completion | 429 + `Retry-After` |
 | Plant-care answers (todo 289 / M13) | `ai_rate_limit:forum_rag` | completion | 429 + `Retry-After` (peeked BEFORE retrieval, so an unaffordable question spends no embedding) |
@@ -470,7 +473,8 @@ outage as "no results" for the cache TTL.
 
 Adding a counter **raises** the aggregate ceiling rather than partitioning a fixed
 one — see the `SPAM_LLM_BUDGET_LIMIT` caveat above; the same arithmetic applies to
-`EMBED_BUDGET_LIMIT`, `COMPOSE_BUDGET_LIMIT` and `RAG_BUDGET_LIMIT`.
+`SUMMARY_BUDGET_LIMIT`, `EMBED_BUDGET_LIMIT`, `COMPOSE_BUDGET_LIMIT` and
+`RAG_BUDGET_LIMIT`.
 
 ## RAG guardrails are product rules, not prompt instructions (todo 289 / M13)
 
@@ -1072,7 +1076,9 @@ overrides map; `wagtail_forum/preferences.py` resolves it against
 payload (`validate_preferences`), merges it (`merge_preferences`) and answers
 the host's fan-out (`wants_channel(overrides, event, channel)`). In-app is
 always on; `NOTIFICATION_MATRIX` lists exactly the cells with a delivery
-path — `reply` {push, email}, `mention` / `quote` / `solution` {push} — so a
+path — `reply` {push on, email on}, `mention` / `quote` / `solution`
+{push on, email off; email since todo 624}, `new_topic` {push on; no email,
+todo 672} — so a
 stored preference can never be inert, and the tray-silent moderation push
 (a client sync signal with no in-app row) is not a preference at all. A cell
 the host's defaults omit falls back to the package's own default for that

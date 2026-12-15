@@ -687,9 +687,11 @@ class BoardListView(
         # `last_post_at` per board (todo 278 L2) as a correlated scalar
         # subquery — same idiom as _annotate_topic_unread, so it folds into the
         # single SELECT rather than adding a GROUP BY.
-        # A password forum is left out until unlocked (todo 680): the
-        # Flutter app, this list's client, has no unlock screen yet, so a
-        # locked forum is hidden there (owner decision 2026-10-30).
+        # A password forum is left out until unlocked (todo 680; owner
+        # decision 2026-10-30). This list's clients are the web forum and
+        # installed app builds older than the categories index (current
+        # builds read `categories/` and have an unlock screen); older builds
+        # have no unlock screen, so a locked forum stays hidden here.
         return (
             _visible_boards(request=self.request)
             .annotate(last_post_at=_board_last_post_subquery())
