@@ -283,6 +283,31 @@ def test_membership_rules_add_remove_leave():
 
 
 @pytest.mark.django_db
+def test_adding_a_deactivated_or_unknown_user_is_the_generic_400():
+    """Adding a member follows creation's rule: a deactivated account and a
+    username that never existed get the same generic 400, and the group's
+    membership is unchanged."""
+    me, ada, bob, gone = _users("g-x-me", "g-x-ada", "g-x-bob", "g-x-gone")
+    gone.is_active = False
+    gone.save(update_fields=["is_active"])
+    group_id = _create_group(_client(me), ["g-x-ada", "g-x-bob"]).data["id"]
+    url = f"/forum/conversations/{group_id}/participants/"
+
+    deactivated = _client(me).post(url, {"username": "g-x-gone"}, format="json")
+    unknown = _client(me).post(url, {"username": "g-x-never-was"}, format="json")
+
+    assert deactivated.status_code == 400
+    assert unknown.status_code == 400
+    assert "cannot be added" in str(deactivated.data)
+    assert deactivated.data == unknown.data
+    assert Conversation.objects.get(pk=group_id).participant_ids() == {
+        me.pk,
+        ada.pk,
+        bob.pk,
+    }
+
+
+@pytest.mark.django_db
 def test_direct_threads_still_canonicalize_and_carry_two_participants():
     a, b = _users("g-d-a", "g-d-b")
     first = Conversation.between(a, b)

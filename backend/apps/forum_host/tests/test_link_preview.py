@@ -77,11 +77,34 @@ def test_fetch_link_preview_extracts_open_graph_metadata_and_caches_result():
         "http://93.184.216.34:22/",
         "ftp://93.184.216.34/file",
         "https://user:pass@93.184.216.34/",  # pragma: allowlist secret
+        # 100.64.0.0/10 (carrier-grade NAT) is neither private nor global:
+        # only an ``is_global`` rule refuses it, a ``not is_private`` one
+        # would let it through.
+        "http://100.64.0.1/",
+        "http://0.0.0.0/",
+        "http://[::ffff:127.0.0.1]/",
     ],
 )
 def test_normalize_public_url_rejects_non_public_targets(url):
     with pytest.raises(InvalidPreviewURL):
         normalize_public_url(url)
+
+
+# DNS answers that are not global, each next to a public one: one bad answer
+# refuses the host. 100.64.0.1 separates ``is_global`` from ``not is_private``.
+_NON_GLOBAL_DNS_ANSWERS = [
+    (2, 1, 6, "", ("100.64.0.1", 0)),
+    (2, 1, 6, "", ("0.0.0.0", 0)),
+    (10, 1, 6, "", ("::ffff:127.0.0.1", 0, 0, 0)),
+]
+
+
+@pytest.mark.parametrize("answer", _NON_GLOBAL_DNS_ANSWERS)
+def test_normalize_public_url_rejects_a_non_global_dns_answer(answer):
+    infos = [(2, 1, 6, "", ("93.184.216.34", 0)), answer]
+    with patch("apps.forum_host.link_preview.socket.getaddrinfo", return_value=infos):
+        with pytest.raises(InvalidPreviewURL):
+            normalize_public_url("https://example.com/page")
 
 
 def test_normalize_public_url_rejects_hostname_with_any_private_dns_answer():
@@ -282,12 +305,21 @@ def test_fetch_html_follows_a_public_redirect_and_returns_the_final_url():
     assert open_connection.call_args_list[1].args[0].url == final_url
 
 
-def test_fetch_html_does_not_follow_redirect_to_private_target():
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://127.0.0.1/secret",
+        "http://100.64.0.1/secret",
+        "http://0.0.0.0/secret",
+        "http://[::ffff:127.0.0.1]/secret",
+    ],
+)
+def test_fetch_html_does_not_follow_redirect_to_private_target(location):
     class RedirectResponse:
         status = 302
 
         def getheader(self, name):
-            return "http://127.0.0.1/secret" if name == "Location" else None
+            return location if name == "Location" else None
 
         def close(self):
             pass

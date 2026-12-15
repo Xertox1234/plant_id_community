@@ -114,6 +114,59 @@ def test_a_forum_moderator_can_act_on_a_topic_in_their_forum_only(
     )
 
 
+def _object_url(model, name, obj):
+    return reverse(model.snippet_viewset.get_url_name(name), args=[obj.pk])
+
+
+@pytest.mark.parametrize(
+    ("model", "name"),
+    [(Post, "edit"), (Report, "edit"), (Report, "inspect")],
+)
+def test_a_forum_moderator_opens_post_and_report_urls_in_their_forum_only(
+    client, forums, moderator, model, name
+):
+    """F150: the shared object-URL guard pinned for Post and Report too, not
+    only through Topic."""
+    mine, other = forums
+    _, in_mine = _topic(mine, "fronds")
+    _, in_other = _topic(other, "spines")
+    if model is Report:
+        in_mine = Report.objects.create(
+            post=in_mine, reporter=in_mine.author, reason=Report.SPAM
+        )
+        in_other = Report.objects.create(
+            post=in_other, reporter=in_other.author, reason=Report.SPAM
+        )
+    client.force_login(moderator)
+
+    assert client.get(_object_url(model, name, in_mine)).status_code == 200
+    assert client.get(_object_url(model, name, in_other), **XHR).status_code == 403
+
+
+@pytest.mark.parametrize("model", [Post, Report])
+def test_a_forum_moderator_may_delete_a_post_or_report_in_no_forum(
+    client, forums, moderator, model
+):
+    # Moderating is not owning: delete is refused in their own forum too.
+    mine, other = forums
+    _, in_mine = _topic(mine, "fronds")
+    _, in_other = _topic(other, "spines")
+    if model is Report:
+        in_mine = Report.objects.create(
+            post=in_mine, reporter=in_mine.author, reason=Report.SPAM
+        )
+        in_other = Report.objects.create(
+            post=in_other, reporter=in_other.author, reason=Report.SPAM
+        )
+    client.force_login(moderator)
+
+    for obj in (in_mine, in_other):
+        url = _object_url(model, "delete", obj)
+        assert client.get(url, **XHR).status_code == 403
+        assert client.post(url, **XHR).status_code == 403
+        assert model.objects.filter(pk=obj.pk).exists()
+
+
 def test_a_group_moderator_is_scoped_the_same_way(client, forums):
     mine, other = forums
     group = Group.objects.create(name="Fern team")
@@ -226,7 +279,7 @@ def test_the_pending_queue_shows_a_forum_moderator_only_their_forums(
     client, forums, moderator
 ):
     mine, other = forums
-    _pending_topic(mine, "held-fern")
+    _, ours = _pending_topic(mine, "held-fern")
     _, theirs = _pending_topic(other, "held-cactus")
     client.force_login(moderator)
 
@@ -240,6 +293,19 @@ def test_the_pending_queue_shows_a_forum_moderator_only_their_forums(
     assert approve.status_code == 302
     theirs.refresh_from_db()
     assert theirs.live is False
+
+    # F150: approving their own forum's row publishes it (with the revision
+    # the row shows, as the page's form sends).
+    ours.refresh_from_db()
+    approve_ours = client.post(
+        reverse("wagtail_forum_pending:approve", args=[ours.pk]),
+        {"revision": ours.latest_revision_id or ""},
+    )
+
+    assert approve_ours.status_code == 302
+    ours.refresh_from_db()
+    assert ours.live is True
+    assert ours.topic.live is True
 
 
 def test_the_reports_queue_shows_a_forum_moderator_only_their_forums(

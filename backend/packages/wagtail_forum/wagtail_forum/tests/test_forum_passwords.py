@@ -13,12 +13,19 @@ from unittest import mock
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password
+from django.contrib.auth.models import Permission
 from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 from wagtail_forum.digest import build_digest
-from wagtail_forum.models import Notification, NotificationVerb, Post, Topic
+from wagtail_forum.models import (
+    ForumModerator,
+    Notification,
+    NotificationVerb,
+    Post,
+    Topic,
+)
 from wagtail_forum.tests.factories import make_forum
 
 User = get_user_model()
@@ -219,11 +226,49 @@ def test_the_flat_board_list_used_by_the_app_hides_a_locked_forum(locked):
     assert slugs == ["open"]
 
 
-def test_moderators_and_staff_bypass_the_password(locked):
-    staff = APIClient()
-    staff.force_authenticate(User.objects.create_user(username="s", is_staff=True))
+def _bypass_user(kind, forum):
+    if kind == "staff":
+        return User.objects.create_user(username="s", is_staff=True)
+    if kind == "superuser":
+        return User.objects.create_user(username="su", is_superuser=True)
+    user = User.objects.create_user(username=kind)
+    if kind == "global_moderator":
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="wagtail_forum", codename="change_post"
+            )
+        )
+    elif kind == "forum_moderator":
+        ForumModerator.objects.create(forum=forum, user=user)
+    elif kind == "other_forum_moderator":
+        other = make_forum(name="Elsewhere", slug="elsewhere")
+        ForumModerator.objects.create(forum=other, user=user)
+    return user
 
-    assert staff.get(f"/forum/topics/{locked['topic'].pk}/").status_code == 200
+
+@pytest.mark.parametrize(
+    "kind, bypasses",
+    [
+        ("staff", True),
+        ("superuser", True),
+        ("global_moderator", True),  # change_post, no staff flag
+        ("forum_moderator", True),  # ForumModerator of this forum only
+        ("other_forum_moderator", False),  # moderates a different forum only
+        ("member", False),  # negative control
+    ],
+)
+def test_moderators_and_staff_bypass_the_password(locked, kind, bypasses):
+    client = APIClient()
+    client.force_authenticate(_bypass_user(kind, locked["forum"]))
+
+    topic = client.get(f"/forum/topics/{locked['topic'].pk}/")
+    listed = client.get("/forum/boards/club/topics/")
+    if bypasses:
+        assert topic.status_code == 200
+        assert listed.status_code == 200
+    else:
+        assert topic.status_code == 404
+        assert listed.status_code == 403
 
 
 def test_a_new_password_relocks_every_session_that_unlocked_the_old_one(locked):
