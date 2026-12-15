@@ -2,6 +2,8 @@ from collections.abc import Sequence
 
 from rest_framework.pagination import CursorPagination
 
+from ..constants import TOPIC_LIST_OFFSET_CUTOFF
+
 
 class ForumCursorPagination(CursorPagination):
     page_size = 20
@@ -23,11 +25,16 @@ class TopicCursorPagination(ForumCursorPagination):
     # Pinned-first, then activity; -id is the unique tiebreak that keeps the
     # cursor deterministic when last_post_at ties. The list filters live=True,
     # and live topics always have a non-null last_post_at, so the cursor never
-    # orders on NULL. DRF tracks the cursor position by the FIRST field, so
-    # paging inside the (large) unpinned group falls back to DRF's
-    # offset-from-position mechanism — fine at forum scale; revisit if a board
-    # reaches tens of thousands of topics.
+    # orders on NULL. DRF tracks the cursor position by the FIRST field only
+    # (is_pinned), so paging inside the unpinned group is an OFFSET from
+    # "is_pinned=False", capped by offset_cutoff. Past the cap `next` repeats
+    # the same page forever, so a board can be paged through only its first
+    # TOPIC_LIST_OFFSET_CUTOFF unpinned topics (plus one page), and the deepest
+    # pages pay an OFFSET scan that long. The proper fix is to cursor the
+    # unpinned topics on (sort field, id) and serve pinned topics separately;
+    # that changes the list contract, so it was deferred (F101).
     ordering = ("-is_pinned", "-last_post_at", "-id")
+    offset_cutoff = TOPIC_LIST_OFFSET_CUTOFF
 
     # Board-list sort options exposed to the web ThreadListPage <select>. Keys
     # are the exact values the select sends as ?sort=; each ordering keeps
@@ -36,9 +43,9 @@ class TopicCursorPagination(ForumCursorPagination):
     # for the model's reply_count field.
     # Scale note: only (board, -last_post_at) is indexed (Topic.Meta); the
     # created_at/view_count/reply_count sorts fall back to a sequential sort as a
-    # board grows — the same accepted tradeoff as the default ordering's "revisit
-    # if a board reaches tens of thousands of topics" note. Add composite indexes
-    # then, not speculatively now.
+    # board grows — an accepted tradeoff at current board sizes. Add composite
+    # indexes when a board grows large, not speculatively now; the offset limit
+    # above caps how deep any of these sorts can page regardless.
     SORT_ORDERINGS = {
         "-last_activity_at": ("-is_pinned", "-last_post_at", "-id"),
         "-created_at": ("-is_pinned", "-created_at", "-id"),

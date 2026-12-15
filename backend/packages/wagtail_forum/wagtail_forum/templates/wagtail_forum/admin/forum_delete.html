@@ -35,11 +35,16 @@
 {% block form %}
     <form action="{{ view.get_delete_url }}" method="POST" novalidate>
         {% csrf_token %}
-        {% include "wagtailadmin/shared/non_field_errors.html" %}
-        {% for field in form %}
-            {% formattedfield field %}
-        {% endfor %}
-        <button type="submit" class="button serious">{% trans 'Yes, delete' %}</button>
-        <a href="{{ view.get_success_url }}" class="button button-secondary">{% trans "No, don't delete" %}</a>
+        {% if form.blocked %}
+            {% help_block status="warning" %}{{ form.blocked }}{% endhelp_block %}
+            <a href="{{ view.get_success_url }}" class="button button-secondary">{% trans "Cancel" %}</a>
+        {% else %}
+            {% include "wagtailadmin/shared/non_field_errors.html" %}
+            {% for field in form %}
+                {% formattedfield field %}
+            {% endfor %}
+            <button type="submit" class="button serious">{% trans 'Yes, delete' %}</button>
+            <a href="{{ view.get_success_url }}" class="button button-secondary">{% trans "No, don't delete" %}</a>
+        {% endif %}
     </form>
 {% endblock %}

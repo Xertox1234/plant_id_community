@@ -76,6 +76,9 @@ class Notification(models.Model):
         indexes = [
             models.Index(fields=["recipient", "read_at"]),
             models.Index(fields=["recipient", "-created_at"]),
+            # The bell list pages by -id (ForumCursorPagination); without
+            # this it reads and sorts every row the member has (audit F108).
+            models.Index(fields=["recipient", "-id"]),
         ]
         constraints = [
             # Idempotency backstop for the fan-out helper's bulk_create(...,

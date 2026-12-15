@@ -219,4 +219,53 @@ void main() {
       expect(find.text('Pick up to 2.'), findsNothing);
     });
   });
+
+  group('PollCard deadline (F120)', () {
+    testWidgets('an open poll with a deadline says when it closes', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        PollCard(
+          poll: poll(closesAt: DateTime(2099, 3, 4, 17, 30)),
+          canVote: true,
+          onVote: (_) async {},
+        ),
+      );
+
+      expect(find.text('0 votes · closes 4 Mar 2099, 5:30 PM'), findsOneWidget);
+    });
+
+    testWidgets('a deadline already past disables the ballot and hides '
+        'the "closes" line before the server says closed', (tester) async {
+      await _pump(
+        tester,
+        PollCard(
+          poll: poll(closesAt: DateTime(2020, 3, 4, 17, 30)),
+          canVote: true,
+          onVote: (_) async {},
+        ),
+      );
+
+      for (final button in tester.widgetList<OutlinedButton>(
+        find.byType(OutlinedButton),
+      )) {
+        expect(button.onPressed, isNull);
+      }
+      expect(find.textContaining('closes'), findsNothing);
+    });
+
+    testWidgets('a closed poll does not show its deadline', (tester) async {
+      await _pump(
+        tester,
+        PollCard(
+          poll: poll(isClosed: true, closesAt: DateTime(2099, 3, 4, 17, 30)),
+          canVote: true,
+          onVote: (_) async {},
+        ),
+      );
+
+      expect(find.textContaining('closes'), findsNothing);
+    });
+  });
 }

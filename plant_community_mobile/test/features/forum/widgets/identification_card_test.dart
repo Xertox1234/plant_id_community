@@ -99,5 +99,30 @@ void main() {
       expect(wrapper.properties.label, 'My monstera leaf');
       expect(wrapper.properties.image, isTrue);
     });
+
+    // Audit F112: the 96pt thumbnail decodes at the width it is drawn.
+    testWidgets('the kept photo is decoded at its drawn width', (tester) async {
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.reset);
+      await _pump(
+        tester,
+        IdentificationCard(
+          identification: identification(
+            image: const ForumImageBlock(
+              id: 1,
+              url: 'https://example.com/leaf.jpg',
+              alt: 'My monstera leaf',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final image = tester.widget<CachedNetworkImage>(
+        find.byType(CachedNetworkImage),
+      );
+      expect(image.memCacheWidth, 288); // 96pt at 3x
+      expect(image.memCacheHeight, isNull, reason: 'aspect ratio kept');
+    });
   });
 }

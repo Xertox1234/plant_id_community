@@ -91,6 +91,64 @@ void main() {
     expect(find.byType(CachedNetworkImage), findsOneWidget);
   });
 
+  testWidgets('an image with known width and height reserves its aspect '
+      'ratio before it loads, so the thread does not jump (F122)', (
+    tester,
+  ) async {
+    await _pump(tester, const [
+      ForumImageBlock(
+        id: 7,
+        url: 'https://example.com/plant.png',
+        alt: 'a plant',
+        width: 400,
+        height: 200,
+      ),
+    ]);
+    // Still loading: the placeholder must already have the image's shape.
+    final size = tester.getSize(find.byType(CachedNetworkImage));
+    expect(size.width / size.height, closeTo(2.0, 0.01));
+  });
+
+  testWidgets('an image without dimensions keeps the loading placeholder', (
+    tester,
+  ) async {
+    await _pump(tester, const [
+      ForumImageBlock(id: 7, url: 'https://example.com/plant.png', alt: ''),
+    ]);
+    expect(find.byType(AspectRatio), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  });
+
+  group('ordered lists (F119)', () {
+    String plain(WidgetTester tester) => tester
+        .widget<RichText>(
+          find.descendant(
+            of: find.byType(ForumHtmlText),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .toPlainText();
+
+    testWidgets('an <ol> numbers its items, a <ul> keeps bullets', (
+      tester,
+    ) async {
+      await _pump(tester, const [
+        ParagraphBlock('<ol><li>one</li><li>two</li></ol><ul><li>x</li></ul>'),
+      ]);
+      expect(plain(tester), '1. one\n2. two\n•  x');
+    });
+
+    testWidgets('a TipTap-style <li><p> keeps its text on the marker line', (
+      tester,
+    ) async {
+      await _pump(tester, const [
+        ParagraphBlock('<ol><li><p>one</p></li><li><p>two</p></li></ol>'),
+      ]);
+      expect(plain(tester), '1. one\n2. two');
+    });
+  });
+
   testWidgets('embed renders a thumbnail card, never a player', (tester) async {
     await _pump(tester, const [
       EmbedBlock(
@@ -113,6 +171,57 @@ void main() {
     expect(find.text('https://vimeo.com/…'), findsOneWidget);
     expect(find.text('Open link'), findsOneWidget);
     expect(find.text('https://vimeo.com/148751763'), findsNothing);
+  });
+
+  // Audit F112: the embed thumbnail decodes at the width it is drawn.
+  testWidgets('an embed thumbnail is decoded at its drawn width', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    await _pump(tester, const [
+      EmbedBlock(
+        url: 'https://youtu.be/dQw4w9WgXcQ',
+        providerName: 'YouTube',
+        title: 'Repotting a monstera',
+        thumbnailUrl: 'https://i.ytimg.com/t.jpg',
+      ),
+    ]);
+
+    final image = tester.widget<CachedNetworkImage>(
+      find.byType(CachedNetworkImage),
+    );
+    expect(image.memCacheWidth, 288); // 96pt at 3x
+    expect(image.memCacheHeight, isNull, reason: 'aspect ratio kept');
+  });
+
+  testWidgets('a compact embed row thumbnail is decoded at its drawn height', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    // Two adjacent embeds are a run: the second is a compact row.
+    await _pump(tester, const [
+      EmbedBlock(
+        url: 'https://youtu.be/one',
+        providerName: 'YouTube',
+        title: 'First',
+        thumbnailUrl: 'https://i.ytimg.com/1.jpg',
+      ),
+      EmbedBlock(
+        url: 'https://youtu.be/two',
+        providerName: 'YouTube',
+        title: 'Second',
+        thumbnailUrl: 'https://i.ytimg.com/2.jpg',
+      ),
+    ]);
+
+    final row = tester
+        .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
+        .firstWhere((i) => i.imageUrl == 'https://i.ytimg.com/2.jpg');
+    // Wide sources (video, link images) fill the 72x48 slot by height.
+    expect(row.memCacheHeight, 144); // 48pt at 3x
+    expect(row.memCacheWidth, isNull, reason: 'aspect ratio kept');
   });
 
   // Todo 563, finding 1 (owner decision 2026-10-11): untitled videos that
@@ -478,6 +587,27 @@ void main() {
 
         expect(find.text('Quote from a member you blocked.'), findsOneWidget);
         expect(find.textContaining('muted'), findsNothing);
+      });
+
+      testWidgets('collapsed, the quote does not announce the author\'s name; '
+          'revealed, it does (F121)', (tester) async {
+        final handle = tester.ensureSemantics();
+        await _pump(tester, const [blocked]);
+
+        expect(find.bySemanticsLabel(RegExp('Bob B')), findsNothing);
+        expect(
+          find.bySemanticsLabel(RegExp('^Quote from a member')),
+          findsWidgets,
+        );
+
+        await tester.tap(find.text('Show anyway'));
+        await tester.pump();
+
+        expect(
+          find.bySemanticsLabel(RegExp('^Quote from Bob B')),
+          findsOneWidget,
+        );
+        handle.dispose();
       });
     });
 

@@ -200,6 +200,26 @@ class ForumThreadScreen extends ConsumerWidget {
                 label: const Text('Reply'),
               )
             : null,
+        // No Reply: say why (audit F30). Locked wins, as signing in would
+        // not help; isLocked also covers a closed topic.
+        bottomNavigationBar: live.gone || !detail.hasValue
+            ? null
+            : isLocked
+            ? const _ReplyUnavailable(
+                child: Text(
+                  'This thread is locked — new replies are disabled.',
+                  textAlign: TextAlign.center,
+                ),
+              )
+            : !isAuthenticated
+            ? _ReplyUnavailable(
+                child: FilledButton.tonalIcon(
+                  onPressed: () => context.pushNamed('login'),
+                  icon: const Icon(LucideIcons.logIn, size: 16),
+                  label: const Text('Sign in to reply'),
+                ),
+              )
+            : null,
       ),
     );
   }
@@ -1269,6 +1289,31 @@ class _LiveScopeState extends ConsumerState<_LiveScope> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// The footer shown in place of the Reply button: why there is none, or
+/// how to get one.
+class _ReplyUnavailable extends StatelessWidget {
+  const _ReplyUnavailable({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
+          child: Center(heightFactor: 1, child: child),
+        ),
+      ),
+    );
+  }
 }
 
 /// Header strip for a solved topic with the "Jump to answer" affordance.

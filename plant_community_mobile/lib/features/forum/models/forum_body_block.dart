@@ -505,8 +505,19 @@ String _paragraphHtmlToText(String html) {
 /// integer PK — NOT the `{id, url, alt, width, height}` object the
 /// read/upload-response shape uses. Getting this wrong fails only server-side
 /// (a client-side fake would happily accept either shape).
-Map<String, dynamic> buildImageBlockBody(int imageId) {
-  return {'type': 'image', 'value': imageId};
+///
+/// A non-blank [alt] (the composer's "Describe this photo", audit F118) is
+/// sent as ImageBlock's per-usage `{image, alt_text, decorative}` dict, which
+/// the API also accepts. A blank one keeps the bare id, so the server falls
+/// back to the description stored on the image row: a reused photo keeps its
+/// alt, and a fresh upload with none is stored as decorative.
+Map<String, dynamic> buildImageBlockBody(int imageId, {String? alt}) {
+  final trimmed = alt?.trim() ?? '';
+  if (trimmed.isEmpty) return {'type': 'image', 'value': imageId};
+  return {
+    'type': 'image',
+    'value': {'image': imageId, 'alt_text': trimmed, 'decorative': false},
+  };
 }
 
 /// True when [body] is exactly the shape the mobile composer itself can

@@ -187,10 +187,19 @@ class _ForumHtmlTextState extends State<ForumHtmlText> {
         return;
       case 'ul':
       case 'ol':
+        var index = 0;
         for (final li in node.children.where((e) => e.localName == 'li')) {
+          index++;
           if (out.isNotEmpty) out.add(const TextSpan(text: '\n'));
-          out.add(TextSpan(text: '•  ', style: style));
-          _appendChildren(li, style, theme, out);
+          out.add(
+            TextSpan(text: tag == 'ol' ? '$index. ' : '•  ', style: style),
+          );
+          // Render the item into its own list so a leading `<p>` (TipTap
+          // wraps every item's text in one) sees nothing before it and does
+          // not push the text two lines below its marker.
+          final item = <InlineSpan>[];
+          _appendChildren(li, style, theme, item);
+          out.addAll(item);
         }
         return;
       case 'span':

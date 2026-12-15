@@ -1,11 +1,20 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
+import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
 import 'package:plant_community_mobile/features/forum/widgets/home/forum_season_card.dart';
 
 import '../../support/forum_test_support.dart';
+
+double _contrast(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+}
 
 Future<void> _pump(
   WidgetTester tester,
@@ -122,6 +131,44 @@ void main() {
           expect(tester.takeException(), isNull);
         });
       }
+    }
+
+    // F129: the stat labels and the heading are meta/label-size text, so
+    // they need 4.5:1 on every part of the card: each fill stop, bare and
+    // under the full strength of the sweep highlight (the dark sweep lifts
+    // the fill, which is where ink3 fell to about 4.1:1).
+    for (final brightness in Brightness.values) {
+      testWidgets('stat labels and heading reach 4.5:1 on the card, '
+          '${brightness.name}', (tester) async {
+        await _pump(
+          tester,
+          ForumSeasonCard(stats: myStats(badgeTarget: 20)),
+          brightness: brightness,
+        );
+        final canopy = tester.element(find.byType(ForumSeasonCard)).canopy;
+        final fills = [
+          for (final stop in canopy.gradCard) ...[
+            stop,
+            Color.alphaBlend(canopy.sweep, stop),
+          ],
+        ];
+        for (final text in [
+          'IDs',
+          'Posts',
+          'Solutions',
+          'Day streak',
+          'YOUR SEASON',
+        ]) {
+          final color = tester.widget<Text>(find.text(text)).style!.color!;
+          for (final fill in fills) {
+            expect(
+              _contrast(color, fill),
+              greaterThanOrEqualTo(4.5),
+              reason: '"$text" on $fill',
+            );
+          }
+        }
+      });
     }
 
     // A narrow stat column may put one word per line; it must never split a

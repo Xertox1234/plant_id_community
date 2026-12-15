@@ -2,6 +2,7 @@ from functools import cached_property
 
 from django.db import transaction
 from django.urls import path, reverse
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 from wagtail import hooks
@@ -37,6 +38,7 @@ from .admin.reported_message import (
 )
 from .models import Badge, ForumProfile, Message, Post, Report, Topic, TrustLevel
 from .permissions import (
+    LIST_ACTIONS,
     ForumScopedPermissionPolicy,
     forum_ids_moderated_by,
     post_policy,
@@ -136,8 +138,18 @@ class ReportAdminForm(WagtailAdminModelForm):
     a report opens its message's text, so a free choice would open every
     private message."""
 
+    # What the reporter said is their record, not the moderator's (audit
+    # 2026-11-24 F67): fixed once the report exists.
+    reporter_fields = ("reporter", "reason", "detail")
+    # A status that closes a report: the moderator who sets it resolved it.
+    resolved_statuses = (Report.ACTIONED, Report.DISMISSED)
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            for name in self.reporter_fields:
+                if name in self.fields:
+                    self.fields[name].disabled = True
         user = self.for_user
         if "message" in self.fields:
             self.fields["message"].queryset = Message.objects.filter(
@@ -151,6 +163,15 @@ class ReportAdminForm(WagtailAdminModelForm):
             )
         if "message" in self.fields:
             self.fields["message"].queryset = Message.objects.none()
+
+    def save(self, commit=True):
+        if (
+            "status" in self.changed_data
+            and self.instance.status in self.resolved_statuses
+        ):
+            self.instance.resolved_at = timezone.now()
+            self.instance.resolved_by = self.for_user
+        return super().save(commit)
 
 
 class ForumProfileAdminForm(WagtailAdminModelForm):
@@ -206,7 +227,7 @@ class TopicViewSet(ForumScopedSnippetViewSet):
     export_headings = {
         "id": _("ID"),
         "title": _("Title"),
-        "board": _("Board"),
+        "board": _("Forum"),
         "author": _("Author"),
         "live": _("Live"),
         "is_pinned": _("Pinned"),
@@ -395,11 +416,23 @@ class ReportViewSet(ForumScopedSnippetViewSet):
             self.scoped_policy,
         )
 
+    # The record of a decision, shown but never typed in (audit 2026-11-24
+    # F67): ReportAdminForm.save fills them when a status change closes the
+    # report, as auto-hide and Remove message do.
+    read_only_fields = ("resolved_at", "resolved_by")
+
     def get_edit_handler(self):
         # Report has no panels: Wagtail's own fallback, on ReportAdminForm.
-        panels = extract_panel_definitions_from_model_class(
-            self.model, exclude=self.get_exclude_form_fields()
-        )
+        panels = [
+            (
+                FieldPanel(panel.field_name, read_only=True)
+                if panel.field_name in self.read_only_fields
+                else panel
+            )
+            for panel in extract_panel_definitions_from_model_class(
+                self.model, exclude=self.get_exclude_form_fields()
+            )
+        ]
         return ObjectList(panels, base_form_class=ReportAdminForm).bind_to_model(
             self.model
         )
@@ -627,6 +660,15 @@ def add_forum_moderation_summary_item(request, items):
         items.append(ForumModerationSummaryItem(request, count))
 
 
+class ForumSearchArea(SearchArea):
+    """Offered only to a user who may open the Topic listing it links to
+    (audit 2026-11-24 F11): the same check the listing's own view makes,
+    through ``topic_policy``, so a forum moderator sees it too."""
+
+    def is_shown(self, request):
+        return topic_policy.user_has_any_permission(request.user, LIST_ACTIONS)
+
+
 @hooks.register("register_admin_search_area")
 def register_forum_search_area():
     """Makes the forum visible in Wagtail's global admin search picker (audit
@@ -636,7 +678,7 @@ def register_forum_search_area():
     ForumModerationSummaryItem's docstring above warns about."""
     from django.urls import reverse
 
-    return SearchArea(
+    return ForumSearchArea(
         _("Forum"),
         reverse(Topic.snippet_viewset.get_url_name("list")),
         name="forum",

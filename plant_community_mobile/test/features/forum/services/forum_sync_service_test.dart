@@ -66,6 +66,11 @@ void main() {
       final cursor = await store.loadCursor();
       expect(cursor.since, DateTime.utc(2026, 2, 1));
       expect(cursor.sinceId, 2);
+      // The mirror itself is persisted, not only returned (audit F159).
+      final stored = await store.loadTopics();
+      expect(stored.keys, unorderedEquals([1, 2]));
+      expect(stored[1]!.title, 'a');
+      expect(stored[2]!.title, 'b');
     });
 
     test(
@@ -98,6 +103,15 @@ void main() {
         // The request consumed the persisted cursor.
         expect(api.syncCalls.single['since'], DateTime.utc(2026, 1, 1));
         expect(api.syncCalls.single['sinceId'], 2);
+        // The merged mirror and the advanced cursor are persisted, so the
+        // next run starts from them (audit F159).
+        final stored = await store.loadTopics();
+        expect(stored.keys, unorderedEquals([2, 3]));
+        expect(stored[2]!.title, 'two-edited');
+        expect(stored[3]!.title, 'three');
+        final cursor = await store.loadCursor();
+        expect(cursor.since, DateTime.utc(2026, 1, 5));
+        expect(cursor.sinceId, 3);
       },
     );
 

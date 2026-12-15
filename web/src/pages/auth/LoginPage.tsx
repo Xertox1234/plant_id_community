@@ -25,9 +25,25 @@ interface FormErrors {
 }
 
 interface LocationState {
-  from?: {
-    pathname: string;
-  };
+  // A router Location (ProtectedLayout, the forum's sign-in prompts) or a bare
+  // path string (IdentifyPage).
+  from?: string | { pathname?: string; search?: string; hash?: string };
+}
+
+/**
+ * Where to go after signing in: the page the user came from, with its query
+ * and hash (a board's `?category=`, a thread's `?page=`), or home. Only an
+ * in-app path is accepted: `//host` and `/\host` would leave the site.
+ */
+function returnPathFrom(state: unknown): string {
+  const from = (state as LocationState | null)?.from;
+  const path =
+    typeof from === 'string'
+      ? from
+      : from
+        ? `${from.pathname ?? ''}${from.search ?? ''}${from.hash ?? ''}`
+        : '';
+  return /^\/(?![/\\])/.test(path) ? path : '/';
 }
 
 /**
@@ -47,7 +63,7 @@ export default function LoginPage() {
   const { login } = useAuth();
 
   // Get the page user was trying to access (for redirect after login)
-  const from = (location.state as LocationState)?.from?.pathname || '/';
+  const from = returnPathFrom(location.state);
 
   const [formData, setFormData] = useState<FormData>({
     email: '',

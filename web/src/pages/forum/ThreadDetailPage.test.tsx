@@ -1205,6 +1205,37 @@ describe('ThreadDetailPage', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent(/discard unsaved changes/i);
   });
 
+  it('switches edit targets without a prompt when the open edit is untouched (M27)', async () => {
+    vi.spyOn(forumService, 'fetchThread').mockResolvedValue(createMockThread());
+    vi.spyOn(forumService, 'fetchPosts').mockResolvedValue({
+      items: [
+        createMockPost({
+          id: '5',
+          can_edit: true,
+          body: [{ id: 'a', type: 'paragraph', value: '<p>first</p>' }],
+        }),
+        createMockPost({
+          id: '6',
+          can_edit: true,
+          body: [{ id: 'b', type: 'paragraph', value: '<p>second</p>' }],
+        }),
+      ],
+      meta: { count: 0, next: null, previous: null },
+    });
+
+    renderThreadDetailPage();
+
+    const editButtons = await screen.findAllByTitle('Edit post');
+    await userEvent.click(editButtons[0]);
+    await waitFor(() => expect(screen.getByLabelText('body')).toHaveValue('<p>first</p>'));
+
+    // The open edit is read as it is now, not as it was when the page last
+    // built the handler (audit F201 reads it through a ref).
+    await userEvent.click(screen.getByTitle('Edit post'));
+    await waitFor(() => expect(screen.getByLabelText('body')).toHaveValue('<p>second</p>'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('announces success after posting a published reply (M25)', async () => {
     vi.spyOn(forumService, 'fetchThread').mockResolvedValue(createMockThread());
     vi.spyOn(forumService, 'fetchPosts').mockResolvedValue({
@@ -2007,7 +2038,7 @@ describe('ThreadDetailPage new replies pill (todo 346)', () => {
     expect(screen.queryByRole('button', { name: /new repl/i })).not.toBeInTheDocument();
     // Loading them IS reading them: a real (non-peek) read advances the record.
     expect(fetchThreadSpy).toHaveBeenLastCalledWith(12);
-    expect(fetchPostsSpy).toHaveBeenLastCalledWith({ thread: 12 });
+    expect(fetchPostsSpy).toHaveBeenLastCalledWith({ thread: 12, pageSize: 100 });
   });
 
   it('offers Summarize thread once unloaded new replies grow the thread past 3 posts (todo 588)', async () => {
@@ -2348,6 +2379,38 @@ describe('ThreadDetailPage quote reply (todo 342)', () => {
     renderThreadDetailPage();
     await screen.findByText(/to post a reply/);
     expect(screen.queryByTitle('Quote post')).not.toBeInTheDocument();
+  });
+
+  // Forum audit F62: the signed-out "Log in to post a reply" link carried no
+  // return path, so signing in landed on the home page.
+  it('sends a signed-out reader to login with the thread as the return path', async () => {
+    vi.spyOn(forumService, 'fetchThread').mockResolvedValue(createMockThread());
+    vi.spyOn(forumService, 'fetchPosts').mockResolvedValue({
+      items: [],
+      meta: { count: 0, next: null, previous: null },
+    });
+    vi.mocked(useAuth).mockReturnValue(mockAuth(false));
+    function LoginProbe() {
+      const state = ReactRouter.useLocation().state as {
+        from?: { pathname?: string; search?: string };
+      } | null;
+      return <p data-testid="from">{`${state?.from?.pathname}${state?.from?.search}`}</p>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/forum/plant-care/watering-tips?page=2']}>
+        <AnnouncerProvider>
+          <ReactRouter.Routes>
+            <ReactRouter.Route path="/login" element={<LoginProbe />} />
+            <ReactRouter.Route path="*" element={<ThreadDetailPage />} />
+          </ReactRouter.Routes>
+        </AnnouncerProvider>
+      </MemoryRouter>
+    );
+    await screen.findByText(/to post a reply/);
+    fireEvent.click(screen.getByRole('link', { name: 'Log in' }));
+    expect(await screen.findByTestId('from')).toHaveTextContent(
+      '/forum/plant-care/watering-tips?page=2'
+    );
   });
 
   it('keeps an image-only reply below the quote (todo 538)', async () => {
@@ -2875,5 +2938,93 @@ describe('ThreadDetailPage reply Idempotency-Key (F144)', () => {
 
     expect(typeof keyOf(1)).toBe('string');
     expect(keyOf(1)).not.toBe(keyOf(0));
+  });
+});
+
+describe('ThreadDetailPage thread walks (audit F202)', () => {
+  // A fake post list endpoint: oldest-first, sliced at the requested page
+  // size (the server's default is 20), with a `next` cursor naming the
+  // offset and the size the page was read at, as DRF's link carries it.
+  const server: ReturnType<typeof createMockPost>[] = [];
+  const fakeFetchPosts = async (opts: { thread: number; cursor?: string; pageSize?: number }) => {
+    const parsed = opts.cursor ? new URLSearchParams(opts.cursor) : null;
+    const offset = parsed ? Number(parsed.get('o')) : 0;
+    const size = parsed ? Number(parsed.get('s')) : (opts.pageSize ?? 20);
+    const end = offset + size;
+    return {
+      items: server.slice(offset, end),
+      meta: { count: 0, next: end < server.length ? `o=${end}&s=${size}` : null, previous: null },
+    };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    server.length = 0;
+    for (let i = 1; i <= 60; i++) server.push(createMockPost({ id: String(i) }));
+    vi.mocked(ReactRouter.useParams).mockReturnValue({
+      categorySlug: '3-plant-care',
+      threadSlug: '12-watering-tips',
+    });
+    vi.mocked(useAuth).mockReturnValue(mockAuth(true));
+    vi.mocked(forumService.fetchThreads).mockResolvedValue({
+      items: [],
+      meta: { next: null, count: 0 },
+    });
+    vi.mocked(blogService.fetchPopularPosts).mockResolvedValue([]);
+    vi.mocked(forumService.fetchPosts).mockImplementation(fakeFetchPosts);
+  });
+
+  it('refreshes a 61-post thread after a published reply in one request', async () => {
+    vi.mocked(forumService.fetchThread).mockImplementation(async () =>
+      createMockThread({ post_count: server.length })
+    );
+    vi.mocked(forumService.createPost).mockImplementation(async () => {
+      server.push(createMockPost({ id: '61' }));
+      return { id: '61', status: 'published' };
+    });
+
+    renderThreadDetailPage();
+    await userEvent.type(await screen.findByLabelText('Write a reply...'), 'a reply');
+    const before = vi.mocked(forumService.fetchPosts).mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: /post reply/i }));
+
+    await waitFor(() => expect(document.getElementById('post-61')).toBeInTheDocument());
+    expect(document.getElementById('post-60')).toBeInTheDocument();
+    expect(vi.mocked(forumService.fetchPosts).mock.calls.length - before).toBe(1);
+  });
+
+  it('loads the pill’s new replies on a fully loaded 60-post thread in one request', async () => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(forumService.fetchThread).mockImplementation(async () =>
+        createMockThread({ post_count: server.length - 1 })
+      );
+      renderThreadDetailPage();
+      // Read every page the way a reader does, 20 at a time.
+      for (const id of ['post-20', 'post-40']) {
+        await waitFor(() => expect(document.getElementById(id)).toBeInTheDocument());
+        await userEvent.click(screen.getByRole('button', { name: /Load More/ }));
+      }
+      await waitFor(() => expect(document.getElementById('post-60')).toBeInTheDocument());
+
+      server.push(createMockPost({ id: '61' }), createMockPost({ id: '62' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NEW_REPLIES_POLL_INTERVAL_MS);
+      });
+      const pill = await screen.findByRole('button', { name: 'Load 2 new replies' });
+      const before = vi.mocked(forumService.fetchPosts).mock.calls.length;
+      await act(async () => {
+        pill.click();
+      });
+
+      await waitFor(() => expect(document.getElementById('post-62')).toBeInTheDocument());
+      expect(vi.mocked(forumService.fetchPosts).mock.calls.length - before).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

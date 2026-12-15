@@ -118,7 +118,13 @@ export default function SearchPage() {
   useEffect(() => {
     setLoadMoreError(null);
     if (!query) {
+      // Clearing the box supersedes any in-flight search or Load more and
+      // drops a failed search's banner, which would hide the empty state (F15).
+      searchGenRef.current += 1;
       setSearchResults(null);
+      setError(null);
+      setLoading(false);
+      setLoadingMore(false);
       return;
     }
 

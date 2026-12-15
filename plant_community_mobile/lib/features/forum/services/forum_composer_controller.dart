@@ -63,19 +63,21 @@ class ForumComposerController {
     required String title,
     required String bodyText,
     int? imageId,
+    String? imageAlt,
     ForumPollDraft? poll,
   }) {
     final pollJson = poll?.toJson();
     // The poll is content: changing it after a failed post needs a new key.
     _refreshKeyForContent(
       'topic|$boardSlug|${title.trim()}|${bodyText.trim()}|${imageId ?? ''}'
+      '|${(imageAlt ?? '').trim()}'
       '|${pollJson == null ? '' : jsonEncode(pollJson)}',
     );
     return _api.createTopic(
       boardSlug: boardSlug,
       title: title.trim(),
       slug: slugifyForumTitle(title),
-      body: _buildBody(bodyText, imageId),
+      body: _buildBody(bodyText, imageId, imageAlt: imageAlt),
       idempotencyKey: _key,
       poll: pollJson,
     );
@@ -90,15 +92,16 @@ class ForumComposerController {
     required int topicId,
     required String bodyText,
     int? imageId,
+    String? imageAlt,
     ForumQuoteDraft? quote,
   }) {
     _refreshKeyForContent(
       'reply|$topicId|${quote?.postId ?? ''}|${(quote?.text ?? '').trim()}|'
-      '${bodyText.trim()}|${imageId ?? ''}',
+      '${bodyText.trim()}|${imageId ?? ''}|${(imageAlt ?? '').trim()}',
     );
     return _api.createReply(
       topicId: topicId,
-      body: _buildBody(bodyText, imageId, quote: quote),
+      body: _buildBody(bodyText, imageId, imageAlt: imageAlt, quote: quote),
       idempotencyKey: _key,
     );
   }
@@ -106,12 +109,13 @@ class ForumComposerController {
   List<Map<String, dynamic>> _buildBody(
     String bodyText,
     int? imageId, {
+    String? imageAlt,
     ForumQuoteDraft? quote,
   }) {
     return [
       if (quote != null) buildPostQuoteBlockBody(quote.postId, quote.text),
       ...buildParagraphBody(bodyText),
-      if (imageId != null) buildImageBlockBody(imageId),
+      if (imageId != null) buildImageBlockBody(imageId, alt: imageAlt),
     ];
   }
 

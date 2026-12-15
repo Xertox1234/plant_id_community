@@ -136,6 +136,23 @@ def test_comma_lists_keep_only_valid_members():
     assert valid == [1, 2, 3]
 
 
+def test_index_zero_is_below_the_first_passage_and_is_dropped():
+    """Passages are numbered from 1, so ``[0]`` is a citation to nowhere."""
+    text, valid = validate_citations("Water less [0]. Feed monthly [1].", 2)
+    assert text == "Water less. Feed monthly [1]."
+    assert valid == [1]
+    _, valid = validate_citations("Water less [0, 2].", 2)
+    assert valid == [2]
+
+
+def test_a_negative_index_is_never_a_valid_citation():
+    """``[-1]`` is not a citation marker at all: it stays as plain text and
+    resolves to no passage (it must not wrap around to the last one)."""
+    text, valid = validate_citations("Water less [-1].", 2)
+    assert valid == []
+    assert text == "Water less [-1]."
+
+
 def test_zero_valid_citations_returns_an_empty_list():
     """The caller suppresses the answer on an empty list — a citation-free
     answer is exactly the ungrounded output this feature must not emit."""

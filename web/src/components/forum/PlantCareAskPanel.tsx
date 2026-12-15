@@ -282,7 +282,7 @@ export default function PlantCareAskPanel({ initialQuestion = '' }: PlantCareAsk
                 size="sm"
                 loading={busy}
                 loadingText="Asking…"
-                disabled={unavailable || busy || !question.trim()}
+                disabled={unavailable || !question.trim()}
                 title={unavailable ? UNAVAILABLE_TITLE : undefined}
               >
                 Ask

@@ -127,6 +127,8 @@ def test_a_forum_becomes_a_category_after_its_topics_are_deleted(admin_client):
 @pytest.mark.parametrize("kind", ["self", "category", "link"])
 def test_a_forum_to_category_move_target_is_validated(admin_client, kind):
     forum = make_forum(name="Ferns", slug="ferns")
+    # A real target exists, so "move" is offered (forum audit F71).
+    make_forum(name="Pests", slug="pests")
     _topic(forum, "a")
     target_id = {
         "self": lambda: forum.pk,
@@ -374,3 +376,21 @@ def test_a_password_forum_that_stops_being_a_forum_loses_its_password(new_type):
     forum.refresh_from_db()
     assert forum.forum_type == new_type
     assert forum.password_hash == ""
+
+
+def test_the_only_empty_category_says_to_add_another_first(admin_client):
+    """Becoming a forum or link needs another category; without one the page
+    says so instead of an empty required select (forum audit F71)."""
+    category = make_category(name="Ferns", slug="ferns")
+
+    page = admin_client.get(_url("change_type", category.pk)).content.decode()
+    resp = admin_client.post(_url("change_type", category.pk), {})
+
+    assert "Add another category first." in page
+    assert ">Change type</button>" not in page
+    assert any(
+        "Add another category first." in error
+        for error in resp.context["form"].non_field_errors()
+    )
+    category.refresh_from_db()
+    assert category.forum_type == Forum.CATEGORY

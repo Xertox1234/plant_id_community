@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/forum/models/forum_rich_text_markup.dart';
@@ -313,6 +314,82 @@ void main() {
 
       expect(controller.text, isNot(isEmpty));
       expect(controller.text, '****');
+    });
+
+    // Audit F117: the keyboard's Done key inserts the link like Insert does,
+    // and the URL field keeps an accessible name once text is typed.
+    Future<TextEditingController> pumpAndOpenLinkDialog(
+      WidgetTester tester,
+    ) async {
+      final controller = TextEditingController();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                ForumRichTextToolbar(controller: controller),
+                TextField(controller: controller),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byIcon(LucideIcons.link));
+      await tester.pumpAndSettle();
+      expect(find.text('Insert link'), findsOneWidget);
+      return controller;
+    }
+
+    testWidgets('the keyboard Done key inserts a valid link and closes the '
+        'dialog (audit F117)', (tester) async {
+      final controller = await pumpAndOpenLinkDialog(tester);
+
+      await tester.enterText(
+        find.byType(CupertinoTextField),
+        'https://example.com',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Insert link'), findsNothing);
+      expect(controller.text, contains('https://example.com'));
+    });
+
+    testWidgets('the keyboard Done key on an invalid link shows the error and '
+        'keeps the dialog open (audit F117)', (tester) async {
+      final controller = await pumpAndOpenLinkDialog(tester);
+
+      await tester.enterText(
+        find.byType(CupertinoTextField),
+        'javascript:alert(1)',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Insert link'), findsOneWidget);
+      expect(
+        find.text('Enter a valid http(s), mailto:, or /relative link.'),
+        findsOneWidget,
+      );
+      expect(controller.text, isEmpty);
+    });
+
+    testWidgets('the URL field is a text field labelled "Link address" that '
+        'keeps the label once text is typed (audit F117)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpAndOpenLinkDialog(tester);
+      await tester.enterText(
+        find.byType(CupertinoTextField),
+        'https://example.com',
+      );
+      await tester.pump();
+
+      final node = tester.getSemantics(find.byType(CupertinoTextField));
+      final data = node.getSemanticsData();
+      expect(data.flagsCollection.isTextField, isTrue);
+      expect(data.label, contains('Link address'));
+      expect(data.value, 'https://example.com');
+      semantics.dispose();
     });
   });
 }

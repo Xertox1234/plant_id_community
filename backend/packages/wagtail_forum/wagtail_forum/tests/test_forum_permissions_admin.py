@@ -150,3 +150,61 @@ def test_the_copy_confirmation_shows_the_same_heading_and_breadcrumb(client):
     assert "Permissions: Ferns" in heading.group(1)
     assert f'href="{_url(forum)}"' not in nav  # the last item is this page
     assert "Permissions" in nav
+
+
+def test_each_grid_radio_names_its_principal_for_assistive_tech(client):
+    """F73: a radio's label was only its role ("Read only"), so a screen
+    reader outside table navigation could not tell whose role it sets."""
+    from bs4 import BeautifulSoup
+
+    forum = make_forum()
+    Group.objects.create(name="Experts")
+    client.force_login(_staff("editor", "change_forum"))
+
+    soup = BeautifulSoup(client.get(_url(forum)).content, "html.parser")
+    rows = soup.select("table.listing tbody tr")
+
+    assert rows
+    for row in rows:
+        principal = row.find("th").get_text(strip=True)
+        labels = row.select("td label")
+        assert labels
+        for label in labels:
+            # w-sr-only, not visuallyhidden: Wagtail 8.1 styles only the
+            # former, so the latter would show "for <principal>" on screen.
+            assert label.find(class_="visuallyhidden") is None
+            hidden = label.find(class_="w-sr-only")
+            assert hidden is not None, f"{label.get_text(strip=True)!r} has no row"
+            assert principal in hidden.get_text()
+
+
+def test_the_grid_scrolls_inside_its_own_container(client):
+    """F309: at 390 px the grid ran past the right edge of the page; it now
+    scrolls horizontally inside its own box."""
+    from bs4 import BeautifulSoup
+
+    forum = make_forum()
+    client.force_login(_staff("editor", "change_forum"))
+
+    soup = BeautifulSoup(client.get(_url(forum)).content, "html.parser")
+    table = soup.select_one("form table.listing")
+
+    assert "w-overflow-x-auto" in (table.parent.get("class") or [])
+
+
+def test_copy_sources_name_their_category_and_type(client):
+    """Same-named rows in different categories read apart (forum audit F70)."""
+    from wagtail_forum.tests.factories import make_category
+
+    indoor = make_category(name="Indoor", slug="indoor")
+    outdoor = make_category(name="Outdoor", slug="outdoor")
+    target = make_forum(name="Ferns", slug="ferns", category=indoor)
+    source = make_forum(name="Pests", slug="pests-out", category=outdoor)
+    client.force_login(_staff("editor", "change_forum"))
+
+    form = client.get(_url(target)).context["copy_form"]
+    asked = client.post(_url(target), {"action": "copy", "source": source.pk})
+
+    labels = {label for _value, label in form.fields["source"].choices}
+    assert {"Indoor (Category)", "Outdoor / Pests (Forum)"} <= labels
+    assert "Outdoor / Pests (Forum)" in asked.content.decode()

@@ -19,7 +19,7 @@ python manage.py createsuperuser
 # --keepdb skips teardown (faster); --noinput forces fresh rebuild after migration changes
 python manage.py test apps.plant_identification --keepdb
 python manage.py test apps.blog --keepdb
-python manage.py test apps.forum --keepdb
+pytest apps/forum_host packages/wagtail_forum
 python manage.py test apps.garden_calendar --keepdb
 python manage.py test apps.users --keepdb
 

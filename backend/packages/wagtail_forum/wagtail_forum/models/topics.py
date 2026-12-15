@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericRelation
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 from taggit.managers import TaggableManager
 from wagtail.admin.panels import FieldPanel
 from wagtail.models import DraftStateMixin, LockableMixin, RevisionMixin, WorkflowMixin
@@ -32,6 +33,9 @@ class Topic(
         on_delete=models.PROTECT,
         related_name="topics",
         limit_choices_to={"forum_type": "forum"},
+        # Named for what it is everywhere else in the admin (audit 2026-11-24
+        # F74): the Topic form, listing and inspect view said "Board".
+        verbose_name=_("forum"),
     )
     title = models.CharField(max_length=255)
     slug = models.SlugField(max_length=255)

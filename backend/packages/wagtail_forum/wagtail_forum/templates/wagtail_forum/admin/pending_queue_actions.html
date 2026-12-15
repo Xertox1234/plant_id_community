@@ -5,11 +5,11 @@
             <form method="post" action="{{ approve_url }}">
                 {% csrf_token %}
                 <input type="hidden" name="revision" value="{{ revision_id }}">
-                <button type="submit" class="button button-small">{% trans "Approve" %}</button>
+                <button type="submit" class="button button-small">{% trans "Approve" %}<span class="w-sr-only"> “{{ row_name }}”</span></button>
             </form>
         {% endif %}
         {% if reject_url %}
-            <a href="{{ reject_url }}" class="button button-small button-secondary no">{% trans "Reject" %}</a>
+            <a href="{{ reject_url }}" class="button button-small button-secondary no">{% trans "Reject" %}<span class="w-sr-only"> “{{ row_name }}”</span></a>
         {% endif %}
     </div>
 </td>

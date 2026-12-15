@@ -59,8 +59,47 @@ Finder _removeIn(String member) => find.descendant(
   matching: find.widgetWithText(TextButton, 'Remove'),
 );
 
+Finder _confirmRemove() => find.descendant(
+  of: find.byType(AlertDialog),
+  matching: find.widgetWithText(TextButton, 'Remove'),
+);
+
 void main() {
   group('ForumConversationScreen — group mode (todo 350)', () {
+    // Audit F35: each Remove names its member to a screen reader, and acts
+    // only after a confirmation.
+    testWidgets('Remove is named per member and asks before removing; '
+        'Cancel leaves the member in', (tester) async {
+      final handle = tester.ensureSemantics();
+      final api = FakeForumApi()
+        ..conversations = [
+          groupConversation(
+            id: 12,
+            creatorUsername: 'me',
+            memberUsernames: const ['ada', 'bob'],
+            canManage: true,
+          ),
+        ];
+
+      await _open(tester, api);
+      await tester.tap(find.byTooltip('Members'));
+      await tester.pumpAndSettle();
+
+      expect(find.bySemanticsLabel('Remove ada'), findsOneWidget);
+      expect(find.bySemanticsLabel('Remove bob'), findsOneWidget);
+
+      await tester.tap(_removeIn('bob'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove bob?'), findsOneWidget);
+      expect(api.removeParticipantCalls, isEmpty);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(api.removeParticipantCalls, isEmpty);
+      expect(find.widgetWithText(ListTile, 'bob'), findsOneWidget);
+      handle.dispose();
+    });
+
     testWidgets(
       'shows the group title, attributes other members\' messages with '
       'name + avatar, and keeps own messages un-attributed on the right',
@@ -203,6 +242,9 @@ void main() {
         expect(find.text('Leave group'), findsNothing);
 
         await tester.tap(_removeIn('bob'));
+        await tester.pumpAndSettle();
+        // Confirmed first (audit F35).
+        await tester.tap(_confirmRemove());
         await tester.pumpAndSettle();
 
         expect(api.removeParticipantCalls, [

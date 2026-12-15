@@ -139,7 +139,13 @@ class AuthorAvatar extends StatelessWidget {
             color: context.canopy.surface3,
             borderRadius: shape,
             image: DecorationImage(
-              image: CachedNetworkImageProvider(avatar),
+              // Decoded at the width drawn: the avatar is the raw upload,
+              // which a web photo can make tens of megabytes decoded. Width
+              // only, so the aspect ratio is kept for the cover fit.
+              image: ResizeImage(
+                CachedNetworkImageProvider(avatar),
+                width: (side * MediaQuery.devicePixelRatioOf(context)).round(),
+              ),
               fit: BoxFit.cover,
             ),
           ),

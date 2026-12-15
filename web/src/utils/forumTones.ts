@@ -33,8 +33,3 @@ export function boardIdentity(slug: string, fallbackLabel = ''): BoardIdentity {
     }
   );
 }
-
-/** Deterministic accent tone per board slug (map first, hash fallback). */
-export function boardTone(slug: string): TileTone {
-  return boardIdentity(slug).tone;
-}

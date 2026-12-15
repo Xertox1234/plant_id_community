@@ -29,7 +29,7 @@ from wagtail.admin.views.generic.permissions import PermissionCheckedMixin
 
 from ..models import Forum, ForumGrant, ForumRole
 from ..services.forum_permissions import DEFAULT_ROLES, copy_permissions, set_grant
-from .forum_row_page import ForumRowPageMixin
+from .forum_row_page import ForumRowChoiceField, ForumRowPageMixin, forum_row_label
 
 TEMPLATE = "wagtail_forum/admin/forum_permissions.html"
 ACTION_SAVE = "save"
@@ -84,16 +84,19 @@ class ForumGrantsForm(forms.Form):
 
 
 class CopyPermissionsForm(forms.Form):
-    source = forms.ModelChoiceField(
+    source = ForumRowChoiceField(
         label=gettext_lazy("Copy permissions from"),
         queryset=Forum.objects.none(),
+        with_type=True,
     )
     confirm = forms.BooleanField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args: Any, forum: Forum, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.fields["source"].queryset = Forum.objects.exclude(pk=forum.pk).order_by(  # type: ignore[attr-defined]
-            "parent__position", "position", "pk"
+        self.fields["source"].queryset = (  # type: ignore[attr-defined]
+            Forum.objects.exclude(pk=forum.pk)
+            .select_related("parent")
+            .order_by("parent__position", "position", "pk")
         )
 
 
@@ -162,6 +165,7 @@ class ForumPermissionsView(PermissionCheckedMixin, ForumRowPageMixin, TemplateVi
                 {
                     **self.get_context_data(),
                     "source": source,
+                    "source_label": forum_row_label(source, with_type=True),
                     "source_grant_count": ForumGrant.objects.filter(
                         forum=source
                     ).count(),

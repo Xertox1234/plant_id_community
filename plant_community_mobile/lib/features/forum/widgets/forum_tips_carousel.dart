@@ -172,13 +172,30 @@ class _ForumTipsCarouselState extends State<ForumTipsCarousel> {
     _schedule();
   }
 
+  /// Whether the cards may turn by themselves at all: never under reduced
+  /// motion or a screen reader, which would move the card from under its
+  /// focus (audit F128).
+  bool get _canAutoAdvance =>
+      _count >= 2 &&
+      !MediaQuery.disableAnimationsOf(context) &&
+      !MediaQuery.accessibleNavigationOf(context);
+
   void _schedule() {
     _timer?.cancel();
     _timer = null;
-    if (_held || _count < 2 || MediaQuery.disableAnimationsOf(context)) return;
+    // Tickers off: an offstage tab or a covered route. didChangeDependencies
+    // runs again when it comes back.
+    if (_held || !_canAutoAdvance || !TickerMode.valuesOf(context).enabled) {
+      return;
+    }
     _timer = Timer.periodic(widget.interval, (_) {
       if (mounted) setState(() => _index = (_index + 1) % _count);
     });
+  }
+
+  void _togglePause() {
+    setState(() => _held = !_held);
+    _schedule();
   }
 
   void _goTo(int index) {
@@ -244,7 +261,22 @@ class _ForumTipsCarouselState extends State<ForumTipsCarousel> {
             ),
           ),
         ),
-        if (count > 1) _Dots(count: count, index: index, onSelect: _goTo),
+        if (count > 1)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _Dots(count: count, index: index, onSelect: _goTo),
+              // A labelled stop for the turning (WCAG 2.2.2), only where
+              // the cards turn by themselves.
+              if (_canAutoAdvance)
+                IconButton(
+                  tooltip: _held ? 'Play tips' : 'Pause tips',
+                  iconSize: 16,
+                  icon: Icon(_held ? LucideIcons.play : LucideIcons.pause),
+                  onPressed: _togglePause,
+                ),
+            ],
+          ),
       ],
     );
   }

@@ -216,5 +216,132 @@ void main() {
         ]);
       },
     );
+
+    // Audit F118: a typed photo description travels as the image block's
+    // per-usage alt; a blank one keeps the bare id (the server then falls
+    // back to the description stored on the image row).
+    test('an image alt is sent as the ImageBlock dict, a blank one as the '
+        'bare id', () async {
+      final api = FakeForumApi();
+      final controller = ForumComposerController(api: api);
+
+      await controller.submitReply(
+        topicId: 10,
+        bodyText: '',
+        imageId: 7,
+        imageAlt: '  A yellowing leaf  ',
+      );
+      await controller.submitTopic(
+        boardSlug: 'general',
+        title: 'T',
+        bodyText: '',
+        imageId: 8,
+        imageAlt: '   ',
+      );
+
+      expect(api.createReplyBodies.single, [
+        {
+          'type': 'image',
+          'value': {
+            'image': 7,
+            'alt_text': 'A yellowing leaf',
+            'decorative': false,
+          },
+        },
+      ]);
+      expect(api.createTopicBodies.single, [
+        {'type': 'image', 'value': 8},
+      ]);
+    });
+
+    // Audit F160: one rotation test per fingerprint field the body-text
+    // tests leave unpinned. A same-content resubmit reuses the key first,
+    // so each rotation below is caused by that one field alone.
+    test('changing only the topic title rotates the idempotency key', () async {
+      final api = FakeForumApi();
+      final controller = ForumComposerController(api: api);
+
+      await controller.submitTopic(
+        boardSlug: 'general',
+        title: 'Yellow leaves',
+        bodyText: 'help',
+      );
+      await controller.submitTopic(
+        boardSlug: 'general',
+        title: 'Yellow leaves',
+        bodyText: 'help',
+      );
+      await controller.submitTopic(
+        boardSlug: 'general',
+        title: 'Yellow leaves on my fern',
+        bodyText: 'help',
+      );
+
+      expect(api.createTopicKeys, hasLength(3));
+      expect(api.createTopicKeys[0], api.createTopicKeys[1]);
+      expect(api.createTopicKeys[2], isNot(api.createTopicKeys[1]));
+    });
+
+    test('changing only the topic board rotates the idempotency key', () async {
+      final api = FakeForumApi();
+      final controller = ForumComposerController(api: api);
+
+      await controller.submitTopic(
+        boardSlug: 'general',
+        title: 'Yellow leaves',
+        bodyText: 'help',
+      );
+      await controller.submitTopic(
+        boardSlug: 'general',
+        title: 'Yellow leaves',
+        bodyText: 'help',
+      );
+      await controller.submitTopic(
+        boardSlug: 'pests',
+        title: 'Yellow leaves',
+        bodyText: 'help',
+      );
+
+      expect(api.createTopicKeys, hasLength(3));
+      expect(api.createTopicKeys[0], api.createTopicKeys[1]);
+      expect(api.createTopicKeys[2], isNot(api.createTopicKeys[1]));
+    });
+
+    test(
+      'changing only the reply image after a failure rotates the key',
+      () async {
+        final api = FakeForumApi()..failCreateReplyTimes = 1;
+        final controller = ForumComposerController(api: api);
+
+        await expectLater(
+          controller.submitReply(topicId: 10, bodyText: 'hi', imageId: 7),
+          throwsA(isA<ApiException>()),
+        );
+        // The user removes the photo and retries with the same text.
+        await controller.submitReply(topicId: 10, bodyText: 'hi');
+
+        expect(api.createReplyKeys, hasLength(2));
+        expect(api.createReplyKeys[0], isNot(api.createReplyKeys[1]));
+      },
+    );
+
+    test('changing the image alt rotates the idempotency key', () async {
+      final api = FakeForumApi()..failCreateReplyTimes = 1;
+      final controller = ForumComposerController(api: api);
+
+      await expectLater(
+        controller.submitReply(topicId: 10, bodyText: 'hi', imageId: 7),
+        throwsA(isA<ApiException>()),
+      );
+      await controller.submitReply(
+        topicId: 10,
+        bodyText: 'hi',
+        imageId: 7,
+        imageAlt: 'A leaf',
+      );
+
+      expect(api.createReplyKeys, hasLength(2));
+      expect(api.createReplyKeys[0], isNot(api.createReplyKeys[1]));
+    });
   });
 }

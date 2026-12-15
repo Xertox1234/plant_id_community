@@ -23,10 +23,16 @@ class ForumWhosOnline extends ConsumerWidget {
     // `.value`, not `asData`: a refresh keeps the last counts on screen.
     final stats = ref.watch(communityStatsProvider).value;
     if (stats == null) return const SizedBox.shrink();
+    // Each block is its own screen-reader node: nothing here is tappable, so
+    // without a container its Texts merge with the home's other loose text
+    // (the footer included) into one long stop.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const ForumSectionHeader("Who's online"),
+        Semantics(
+          container: true,
+          child: const ForumSectionHeader("Who's online"),
+        ),
         _Panel(stats: stats),
       ],
     );
@@ -68,65 +74,74 @@ class _Panel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: 2,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Static by design: the ambient background stays still,
-                  // and a pulsing dot would be noise on a list screen.
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: canopy.leaf,
-                      shape: BoxShape.circle,
+          Semantics(
+            container: true,
+            child: Wrap(
+              spacing: AppSpacing.md,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Static by design: the ambient background stays still,
+                    // and a pulsing dot would be noise on a list screen.
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: canopy.leaf,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const SizedBox(width: 8, height: 8),
                     ),
-                    child: const SizedBox(width: 8, height: 8),
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      stats.membersOnline == 0
-                          ? 'No members online right now'
-                          : '${_plural(stats.membersOnline, 'member')} online',
-                      style: forumItemTitle(context),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        stats.membersOnline == 0
+                            ? 'No members online right now'
+                            : '${_plural(stats.membersOnline, 'member')} online',
+                        style: forumItemTitle(context),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              Text('${stats.registeredMembers} registered', style: muted),
-            ],
+                  ],
+                ),
+                Text('${stats.registeredMembers} registered', style: muted),
+              ],
+            ),
           ),
           const SizedBox(height: AppSpacing.sm),
           if (stats.membersOnline != 0 && stats.onlineSample.isNotEmpty)
             // A Wrap, not a Row: at large text the names drop under the
             // cluster rather than being squeezed to nothing.
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                AuthorAvatarCluster(authors: stats.onlineSample, max: 5),
-                Text(_namesLine(stats), style: muted),
-              ],
+            Semantics(
+              container: true,
+              child: Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  AuthorAvatarCluster(authors: stats.onlineSample, max: 5),
+                  Text(_namesLine(stats), style: muted),
+                ],
+              ),
             ),
           const SizedBox(height: AppSpacing.sm),
           Divider(height: 1, thickness: 1, color: canopy.line),
           const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: 2,
-            children: [
-              Text(
-                '${_plural(stats.topicCount, 'topic')} · '
-                '${_plural(stats.postCount, 'post')}',
-                style: muted,
-              ),
-              if (newest != null)
-                Text('Newest: ${_name(newest)}', style: muted),
-            ],
+          Semantics(
+            container: true,
+            child: Wrap(
+              spacing: AppSpacing.md,
+              runSpacing: 2,
+              children: [
+                Text(
+                  '${_plural(stats.topicCount, 'topic')} · '
+                  '${_plural(stats.postCount, 'post')}',
+                  style: muted,
+                ),
+                if (newest != null)
+                  Text('Newest: ${_name(newest)}', style: muted),
+              ],
+            ),
           ),
         ],
       ),

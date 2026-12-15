@@ -15,6 +15,19 @@ import {
 } from '../../utils/forumBody';
 import type { StreamFieldBlock } from '@/types/blog';
 
+// Lets the loading-state test make useEditor return null (the state before
+// TipTap has an instance). A plain flag, not vi.fn: the config's mockReset
+// would wipe a vi.fn implementation between tests.
+const editorGate = vi.hoisted(() => ({ forceNull: false }));
+vi.mock('@tiptap/react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tiptap/react')>();
+  return {
+    ...actual,
+    useEditor: (...args: Parameters<typeof actual.useEditor>) =>
+      editorGate.forceNull ? null : actual.useEditor(...args),
+  };
+});
+
 // The editor's `content` is a TipTap JSON document (todo 526). Fixtures are
 // written as the HTML they render and parsed by the composer's own schema.
 const doc = (html: string) => toComposerDoc(html);
@@ -95,9 +108,11 @@ describe('TipTapEditor', () => {
       expect(container.querySelector('.ProseMirror')).toBeInTheDocument();
     });
 
-    // Verify editor is empty (placeholder would be visible)
+    // The Placeholder extension marks the empty first paragraph; its CSS
+    // `content: attr(data-placeholder)` is what the author sees.
     const editor = container.querySelector('.ProseMirror');
     expect(editor.textContent).toBe('');
+    expect(editor.querySelector('p')).toHaveAttribute('data-placeholder', 'Write your post...');
   });
 
   it('renders with custom placeholder', async () => {
@@ -110,9 +125,9 @@ describe('TipTapEditor', () => {
       expect(container.querySelector('.ProseMirror')).toBeInTheDocument();
     });
 
-    // Verify editor is empty (custom placeholder would be visible)
     const editor = container.querySelector('.ProseMirror');
     expect(editor.textContent).toBe('');
+    expect(editor.querySelector('p')).toHaveAttribute('data-placeholder', 'Enter your comment...');
   });
 
   it('renders the toolbar', async () => {
@@ -274,14 +289,15 @@ describe('TipTapEditor', () => {
   });
 
   it('shows loading state before editor initializes', () => {
-    // Mock useEditor to return null (loading state)
-    const { container } = render(<TipTapEditor onChange={vi.fn()} />);
-
-    // Check if either loading message or editor is present
-    const loadingOrEditor =
-      screen.queryByText('Loading editor...') || container.querySelector('.ProseMirror');
-
-    expect(loadingOrEditor).toBeTruthy();
+    editorGate.forceNull = true;
+    try {
+      const { container } = render(<TipTapEditor onChange={vi.fn()} />);
+      expect(screen.getByText('Loading editor...')).toBeInTheDocument();
+      expect(container.querySelector('.ProseMirror')).not.toBeInTheDocument();
+      expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+    } finally {
+      editorGate.forceNull = false;
+    }
   });
 
   it('applies custom className to editor container', async () => {
@@ -1548,6 +1564,29 @@ describe('TipTapEditor attach capability (todo 677)', () => {
         getData: () => '',
       },
     });
+    // Refused outright: no alt prompt opens (the upload would only start after
+    // it), and the author is told why.
+    expect(await screen.findByText('Images cannot be attached in this forum.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Describe this image')).not.toBeInTheDocument();
+    expect(uploadSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a dropped image when images are not allowed', async () => {
+    const uploadSpy = vi.spyOn(forumService, 'uploadPostImage');
+    const { container } = render(<TipTapEditor onChange={vi.fn()} allowImages={false} />);
+    await waitFor(() => expect(container.querySelector('.ProseMirror')).toBeInTheDocument());
+
+    const surface = container.querySelector('.ProseMirror') as HTMLElement;
+    fireEvent.drop(surface, {
+      dataTransfer: {
+        files: [new File(['x'], 'ok.jpg', { type: 'image/jpeg' })],
+        items: [],
+        types: ['Files'],
+        getData: () => '',
+      },
+    });
+    expect(await screen.findByText('Images cannot be attached in this forum.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Describe this image')).not.toBeInTheDocument();
     expect(uploadSpy).not.toHaveBeenCalled();
   });
 

@@ -554,6 +554,47 @@ void _errorPlacementTests() {
       expectVisibleAndAnnounced(tester, message);
       semantics.dispose();
     });
+
+    // Audit F48: a forum's own 403 reason (closed board, no reply or
+    // attach permission) is shown, not the generic permission line.
+    testWidgets('a forum_* 403 shows the server reason', (tester) async {
+      const message = 'This forum is closed to new topics and replies.';
+      final api = FakeForumApi()
+        ..failCreateReplyWith = ApiException(
+          message,
+          statusCode: 403,
+          code: 'forum_closed',
+        );
+      await _pumpComposerBehindHome(tester, api);
+      await tester.enterText(find.byType(TextField), 'hello');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Post'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(message), findsOneWidget);
+      expect(find.text("You don't have permission to do that."), findsNothing);
+    });
+
+    testWidgets('a bare 403 still shows the generic permission line', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..failCreateReplyWith = ApiException(
+          'You do not have permission to perform this action.',
+          statusCode: 403,
+          code: 'permission_denied',
+        );
+      await _pumpComposerBehindHome(tester, api);
+      await tester.enterText(find.byType(TextField), 'hello');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Post'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text("You don't have permission to do that."),
+        findsOneWidget,
+      );
+    });
   });
 }
 

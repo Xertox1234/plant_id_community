@@ -96,6 +96,32 @@ export function forumThreadLinkIn(boardPath) {
 }
 
 /**
+ * Skip message for a browse spec that opens a topic on a forum with none.
+ *
+ * `seed_default_forum` creates a board but no topic, so on a fresh local DB the
+ * only topics are whatever an authenticated spec happened to post first — run
+ * order, not setup (audit F52). `seed_demo_content` is the seed that creates
+ * topics. Its real-user guard refuses once any non-demo account exists, and
+ * `e2e_test_user` counts as one, so it has to run BEFORE `create_test_user`.
+ */
+export const SEEDED_TOPIC_SKIP =
+  'no forum topic on the first board: on a fresh local DB run ' +
+  '`cd backend && python manage.py seed_demo_content` before `create_test_user`';
+
+/**
+ * Whether the board open at `boardPath` lists at least one topic.
+ *
+ * Waits for the board to settle into either a topic link or its empty state
+ * ("No threads found."), so a slow load is not mistaken for an empty board.
+ */
+export async function boardHasTopic(page, boardPath) {
+  const thread = page.locator(forumThreadLinkIn(boardPath)).first();
+  const empty = page.locator('#main-content').getByText('No threads found.');
+  await thread.or(empty).waitFor({ timeout: E2E_TIMEOUTS.ROUTE_CHANGE });
+  return thread.isVisible();
+}
+
+/**
  * Auth state directory
  */
 export const E2E_AUTH_DIR = '.auth';

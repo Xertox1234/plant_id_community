@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
@@ -7,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../services/api_service.dart';
 import '../../../services/user_profile_service.dart';
+import '../forum_errors.dart';
 import '../forum_format.dart';
 import '../models/models.dart';
 import '../providers/forum_providers.dart';
@@ -161,15 +163,23 @@ class _ForumConversationScreenState
                     'forumUserProfile',
                     pathParameters: {'username': _username},
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.xs,
-                      vertical: AppSpacing.xs,
-                    ),
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  // A full 48dp target (audit F34), the text centred in it.
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xs,
+                        ),
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -268,7 +278,10 @@ class _ForumConversationScreenState
           isGroup
               ? 'This group could not be found.'
               : 'This member could not be found.',
-        _ => 'Could not send your message.',
+        // The message_send bucket lasts up to an hour, so name the
+        // server's wait rather than the shared "a minute" copy (audit F146).
+        429 => _rateLimitedText(e.retryAfterSeconds),
+        _ => forumErrorMessage(e, fallback: 'Could not send your message.'),
       };
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     } catch (_) {
@@ -277,6 +290,15 @@ class _ForumConversationScreenState
         const SnackBar(content: Text('Could not send your message.')),
       );
     }
+  }
+
+  static String _rateLimitedText(int? retryAfterSeconds) {
+    if (retryAfterSeconds == null || retryAfterSeconds <= 0) {
+      return 'Too fast — try again later';
+    }
+    final minutes = (retryAfterSeconds / 60).ceil();
+    return 'Too fast — try again in $minutes '
+        '${minutes == 1 ? 'minute' : 'minutes'}';
   }
 
   Future<void> _openMembers({required String? myUsername}) async {
@@ -435,6 +457,7 @@ class _MessageBubble extends StatelessWidget {
       bottomRight: Radius.circular(isMine ? AppSpacing.rXs : AppSpacing.rMd),
     );
     final time = forumRelativeTime(message.createdAt);
+    final report = onReport;
 
     final bubble = Column(
       crossAxisAlignment: isMine
@@ -455,20 +478,28 @@ class _MessageBubble extends StatelessWidget {
               ),
             ),
           ),
-        Material(
-          color: bubbleColor,
-          borderRadius: radius,
-          child: InkWell(
+        // Reporting is also a named screen-reader action, not only an
+        // unlabelled long-press (audit F34).
+        Semantics(
+          onLongPressHint: report == null ? null : 'Report message',
+          customSemanticsActions: report == null
+              ? null
+              : {const CustomSemanticsAction(label: 'Report message'): report},
+          child: Material(
+            color: bubbleColor,
             borderRadius: radius,
-            onLongPress: onReport,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.sm + AppSpacing.xs,
-              ),
-              child: Text(
-                message.body,
-                style: theme.textTheme.bodyMedium?.copyWith(color: textColor),
+            child: InkWell(
+              borderRadius: radius,
+              onLongPress: onReport,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm + AppSpacing.xs,
+                ),
+                child: Text(
+                  message.body,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: textColor),
+                ),
               ),
             ),
           ),

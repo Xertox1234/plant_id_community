@@ -20,11 +20,15 @@ from apps.forum_host.tests.test_live_events import _thread
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
+from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.test import RequestFactory, override_settings
 from plant_community_backend.asgi import application
 from rest_framework_simplejwt.tokens import AccessToken
 from wagtail.actions.unpublish import UnpublishAction
+from wagtail_forum.models import ForumGrant, ForumRole
+from wagtail_forum.services.forum_permissions import set_grant
 from wagtail_forum.tests.factories import hide_forum
 
 User = get_user_model()
@@ -497,6 +501,67 @@ def test_topic_unpublished_closes_4404_on_next_recheck(fast_recheck):
     with mock.patch("apps.forum_host.live._send") as sender:
         assert async_to_sync(run)() == {"type": "websocket.close", "code": 4404}
     sender.assert_not_called()
+
+
+# --- Group-only and password forums, the cases the reader's own visibility
+# check exists for (todos 676, 680; audit F50) ---
+
+
+def _group_only(topic, name):
+    """Make ``topic``'s board readable by one group only (the grants
+    test_read_permissions uses). Returns (group, member, outsider)."""
+    group = Group.objects.create(name=name)
+    set_grant(topic.board, ForumGrant.ANONYMOUS, ForumRole.NO_ACCESS)
+    set_grant(topic.board, ForumGrant.MEMBERS, ForumRole.NO_ACCESS)
+    set_grant(topic.board, ForumGrant.GROUP, ForumRole.STANDARD, group=group)
+    member = _user(f"{name}-member")
+    member.groups.add(group)
+    return group, member, _user(f"{name}-outsider")
+
+
+@pytest.mark.django_db
+def test_group_only_forum_accepts_a_member_and_closes_4404_for_a_non_member():
+    topic, _o, _author = _thread("ws-group")
+    _group, member, outsider = _group_only(topic, "ws-group")
+
+    assert _open_once(topic.pk, member) == ("accepted", None)
+    assert _open_once(topic.pk, outsider) == ("closed_after_accept", 4404)
+
+
+@pytest.mark.django_db
+def test_password_forum_closes_4404_for_a_member_who_never_unlocked_it():
+    """A socket has no unlocked session (todo 680): a signed-in member the
+    open forum accepts is refused once the forum has a password."""
+    topic, _o, _author = _thread("ws-password")
+    reader = _user("ws-password-reader")
+    assert _open_once(topic.pk, reader) == ("accepted", None)
+
+    topic.board.password_hash = make_password("open sesame")
+    topic.board.save(update_fields=["password_hash"])
+
+    assert _open_once(topic.pk, reader) == ("closed_after_accept", 4404)
+
+
+@pytest.mark.django_db
+def test_removal_from_the_group_closes_4404_on_next_recheck(fast_recheck):
+    from channels.db import database_sync_to_async
+
+    topic, _o, _author = _thread("ws-recheck-group")
+    group, member, _outsider = _group_only(topic, "ws-recheck-group")
+    remove = database_sync_to_async(lambda: member.groups.remove(group))
+
+    async def run():
+        sock = Socket(topic.pk, member)
+        try:
+            assert await sock.open() == ("accepted", None)
+            # Still a member: the socket survives several re-checks.
+            assert await sock.nothing(timeout=RECHECK_FAST * 4)
+            await remove()
+            return await sock.comm.receive_output(timeout=2)
+        finally:
+            await sock.close()
+
+    assert async_to_sync(run)() == {"type": "websocket.close", "code": 4404}
 
 
 @pytest.mark.django_db

@@ -21,6 +21,8 @@ export default function Avatar({
       <img
         src={src}
         alt={alt}
+        loading="lazy"
+        decoding="async"
         className={`border border-line-2 object-cover ${AVATAR_BOX[size]} ${AVATAR_RADIUS[size]}`}
       />
       {presence && (

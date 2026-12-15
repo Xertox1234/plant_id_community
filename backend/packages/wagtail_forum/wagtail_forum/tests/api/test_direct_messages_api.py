@@ -96,6 +96,27 @@ def test_cannot_message_self():
 
 
 @pytest.mark.django_db
+def test_send_to_a_deactivated_or_unknown_user_is_the_same_404_and_creates_nothing():
+    """A deactivated (banned) account is answered exactly like one that never
+    existed: 404, the same body, and no conversation or message row."""
+    sender = User.objects.create_user(username="sender-gone")
+    User.objects.create_user(username="recipient-deactivated", is_active=False)
+    client = APIClient()
+    client.force_authenticate(sender)
+
+    deactivated = client.post(
+        "/forum/users/recipient-deactivated/messages/", {"body": "hi"}
+    )
+    unknown = client.post("/forum/users/recipient-never-was/messages/", {"body": "hi"})
+
+    assert deactivated.status_code == 404
+    assert unknown.status_code == 404
+    assert deactivated.data == unknown.data
+    assert not Conversation.objects.exists()
+    assert not Message.objects.exists()
+
+
+@pytest.mark.django_db
 def test_blocker_cannot_message_the_user_they_blocked():
     blocker = User.objects.create_user(username="blocker-dm")
     blocked = User.objects.create_user(username="blocked-dm")

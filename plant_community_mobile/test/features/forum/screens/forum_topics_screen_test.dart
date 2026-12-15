@@ -27,6 +27,7 @@ const _board = ForumBoard(
   description: 'Post a photo, get a name.',
   topicCount: 7,
   postCount: 46,
+  canPost: true,
 );
 
 Widget _wrap(FakeForumApi api, {bool loggedIn = true}) => ProviderScope(
@@ -675,7 +676,11 @@ void main() {
       await tester.pumpAndSettle();
       final before = api.fetchCategoriesCalls;
 
-      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.fling(
+        find.byType(Scrollable).first,
+        const Offset(0, 400),
+        1000,
+      );
       await tester.pumpAndSettle();
 
       expect(api.fetchCategoriesCalls, before + 1);
@@ -695,6 +700,154 @@ void main() {
       expect(find.text('No topics yet'), findsOneWidget);
       expect(find.byType(TopicRow), findsNothing);
       expect(find.text('New topic'), findsNothing);
+    });
+
+    // Audit F127: a closed or read-only forum offers no button that can
+    // only end in "You don't have permission to do that."
+    testWidgets('a forum the member cannot post in offers no New topic', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..categories = [
+          categoryOf(const [
+            ForumBoard(
+              id: 1,
+              title: 'Plant identification',
+              slug: 'plant-identification',
+              description: '',
+              topicCount: 7,
+              postCount: 46,
+            ),
+          ]),
+        ]
+        ..topics = CursorPage(items: [topic(id: 1, title: 'Monstera albo')]);
+
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Monstera albo'), findsOneWidget);
+      expect(find.text('New topic'), findsNothing);
+    });
+
+    testWidgets('while the forum is unknown, New topic stays offered', (
+      tester,
+    ) async {
+      // The boards list never arrived: the server still decides on send.
+      final api = FakeForumApi()
+        ..topics = CursorPage(items: [topic(id: 1, title: 'Monstera albo')]);
+
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+
+      expect(find.text('New topic'), findsOneWidget);
+    });
+
+    // Audit F114: rows are built as they scroll in, not all at once.
+    testWidgets('a long board builds only the rows near the screen', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..categories = [
+          categoryOf(const [_board]),
+        ]
+        ..topics = CursorPage(
+          items: [for (var i = 1; i <= 60; i++) topic(id: i, title: 'T$i')],
+        );
+
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byType(TopicRow, skipOffstage: false).evaluate().length,
+        lessThan(30),
+      );
+      // Every row is still reachable, in order.
+      await tester.scrollUntilVisible(
+        find.text('T60'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('T60'), findsOneWidget);
+    });
+
+    testWidgets('Load more appends rows that are still built lazily', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..categories = [
+          categoryOf(const [_board]),
+        ]
+        ..topics = CursorPage(
+          items: [for (var i = 1; i <= 60; i++) topic(id: i, title: 'T$i')],
+          next: 'https://api/forum/topics/?cursor=p2',
+        );
+
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+      final loadMore = find.widgetWithText(OutlinedButton, 'Load more');
+      // Past the button to the footer, so it is not under the FAB.
+      await tester.scrollUntilVisible(
+        find.byType(ForumHomeFooter),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(loadMore);
+      await tester.pumpAndSettle();
+      api.topics = CursorPage(
+        items: [for (var i = 61; i <= 120; i++) topic(id: i, title: 'T$i')],
+      );
+      await tester.tap(loadMore);
+      await tester.pumpAndSettle();
+
+      expect(api.fetchTopicsCalls, 2);
+      expect(
+        find.byType(TopicRow, skipOffstage: false).evaluate().length,
+        lessThan(30),
+      );
+      await tester.scrollUntilVisible(
+        find.text('T120'),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('T120'), findsOneWidget);
+    });
+
+    testWidgets('the sections around the rows stay mounted while scrolled '
+        'away', (tester) async {
+      final api = FakeForumApi()
+        ..categories = [
+          categoryOf(const [_board]),
+        ]
+        ..topics = CursorPage(
+          items: [for (var i = 1; i <= 60; i++) topic(id: i, title: 'T$i')],
+        );
+
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+      final carousel = tester.state(find.byType(ForumTipsCarousel));
+      final footer = tester.element(
+        find.byType(ForumHomeFooter, skipOffstage: false),
+      );
+
+      await tester.scrollUntilVisible(
+        find.byType(ForumHomeFooter),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        tester.state(find.byType(ForumTipsCarousel, skipOffstage: false)),
+        same(carousel),
+      );
+      await tester.scrollUntilVisible(
+        find.byType(ForumTipsCarousel),
+        -600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.state(find.byType(ForumTipsCarousel)), same(carousel));
+      expect(
+        tester.element(find.byType(ForumHomeFooter, skipOffstage: false)),
+        same(footer),
+      );
     });
 
     testWidgets('a board with more topics offers Load more under the list', (

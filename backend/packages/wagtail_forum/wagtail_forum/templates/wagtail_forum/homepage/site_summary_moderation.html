@@ -1,8 +1,12 @@
-{% load wagtailadmin_tags %}
+{% load i18n wagtailadmin_tags %}
 
 <li>
     {% icon name="warning" %}
     <a href="{{ moderation_url }}">
-        {{ count }} Forum post{{ count|pluralize }} awaiting moderation
+        {% blocktrans trimmed count counter=count %}
+            {{ counter }} Forum post awaiting moderation
+        {% plural %}
+            {{ counter }} Forum posts awaiting moderation
+        {% endblocktrans %}
     </a>
 </li>

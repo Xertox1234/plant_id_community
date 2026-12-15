@@ -119,6 +119,27 @@ def _public_ip(address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
     return mapped or parsed
 
 
+# IPv6 prefixes that carry an IPv4 address in their low 32 bits and that
+# Python still calls global: NAT64 (RFC 6052), the deprecated
+# IPv4-compatible form (RFC 4291 2.5.5.1) and SIIT IPv4-translated
+# addresses (RFC 6145, not the ::ffff: mapped form _public_ip unwraps). Behind a NAT64 gateway they reach
+# the embedded IPv4, e.g. 64:ff9b::7f00:1 -> 127.0.0.1. Refused whatever they
+# embed: no real site needs a preview fetched over them (2026-12-15).
+_EMBEDDED_IPV4_NETWORKS = (
+    ipaddress.IPv6Network("64:ff9b::/96"),
+    ipaddress.IPv6Network("::/96"),
+    ipaddress.IPv6Network("::ffff:0:0:0/96"),
+)
+
+
+def _is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(address, ipaddress.IPv6Address) and any(
+        address in network for network in _EMBEDDED_IPV4_NETWORKS
+    ):
+        return False
+    return address.is_global
+
+
 def _get_dns_executor() -> ThreadPoolExecutor:
     global _dns_executor
     if _dns_executor is None:
@@ -230,10 +251,10 @@ def _resolve_public_address(
             except (IndexError, InvalidPreviewURL) as address_exc:
                 raise InvalidPreviewURL from address_exc
             addresses.append(address)
-        if not addresses or any(not address.is_global for address in addresses):
+        if not addresses or any(not _is_public(address) for address in addresses):
             raise InvalidPreviewURL from exc
         return normalized_host, str(addresses[0])
-    if not literal.is_global:
+    if not _is_public(literal):
         raise InvalidPreviewURL
     return host.lower(), str(literal)
 

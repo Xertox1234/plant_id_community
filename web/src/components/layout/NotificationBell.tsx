@@ -55,7 +55,9 @@ export default function NotificationBell() {
   const [notifications, setNotifications] = useState<ForumNotification[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(false);
   const [listError, setListError] = useState(false);
+  const [markAllError, setMarkAllError] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   // Lazy-load the list only when the dropdown is actually opened. Guarded by
   // a cancelled flag: rapidly closing/reopening the dropdown must not let a
@@ -65,6 +67,7 @@ export default function NotificationBell() {
     let cancelled = false;
     setIsLoadingList(true);
     setListError(false);
+    setMarkAllError(false);
     fetchNotifications()
       .then((data) => {
         if (!cancelled) setNotifications(data.results);
@@ -90,7 +93,10 @@ export default function NotificationBell() {
       }
     }
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setIsOpen(false);
+      if (event.key !== 'Escape') return;
+      // Focus inside the dropdown would fall to <body> when it unmounts (F59).
+      if (bellRef.current?.contains(document.activeElement)) buttonRef.current?.focus();
+      setIsOpen(false);
     }
     if (isOpen) {
       document.addEventListener('mousedown', handleClickOutside);
@@ -103,12 +109,21 @@ export default function NotificationBell() {
   }, [isOpen]);
 
   const handleMarkAllRead = async () => {
-    const updated = await markNotificationsRead().catch(() => 0);
+    setMarkAllError(false);
+    let updated: number;
+    try {
+      updated = await markNotificationsRead();
+    } catch {
+      setMarkAllError(true);
+      return;
+    }
     if (updated > 0) {
       setNotifications((prev) =>
         prev.map((n) => ({ ...n, read_at: n.read_at || new Date().toISOString() }))
       );
       clear();
+      // "Mark all read" unmounts once nothing is unread; keep focus off <body> (F59).
+      buttonRef.current?.focus();
     }
   };
 
@@ -136,6 +151,7 @@ export default function NotificationBell() {
   return (
     <div className="relative" ref={bellRef}>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setIsOpen((open) => !open)}
         aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
@@ -172,6 +188,15 @@ export default function NotificationBell() {
               </button>
             )}
           </div>
+
+          {/* Persistent live region, mounted for the dropdown's whole open life. */}
+          <p
+            role="status"
+            aria-live="polite"
+            className={markAllError ? 'px-4 py-2 text-sm text-error' : 'sr-only'}
+          >
+            {markAllError ? "Couldn't mark notifications read." : ''}
+          </p>
 
           <div className="max-h-96 overflow-y-auto">
             {isLoadingList && <p className="px-4 py-3 text-sm text-ink-3">Loading…</p>}

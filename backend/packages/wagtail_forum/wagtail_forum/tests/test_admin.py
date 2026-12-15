@@ -551,7 +551,7 @@ REPORT_HEADINGS = [
 TOPIC_HEADINGS = [
     "ID",
     "Title",
-    "Board",
+    "Forum",
     "Author",
     "Live",
     "Pinned",
@@ -983,3 +983,138 @@ def test_an_unrelated_profile_edit_leaves_the_trust_level_alone(client):
     assert profile.trust_level_override is None
     # One control: the derived level is shown, not edited.
     assert "trust_level" not in form.fields
+
+
+def _forum_search_link(user):
+    """Whether Wagtail's admin search offers ``user`` the forum area (the
+    pages search page itself needs page permissions these users lack)."""
+    from django.test import RequestFactory
+    from wagtail.admin.search import admin_search_areas
+
+    request = RequestFactory().get("/cms/")
+    request.user = user
+    return "forum" in {
+        area.name for area in admin_search_areas.search_items_for_request(request)
+    }
+
+
+@pytest.mark.django_db
+def test_forum_search_area_is_hidden_from_an_admin_without_forum_permissions():
+    """The search area links to the Topic listing, which such a user cannot
+    open (audit 2026-11-24 F11)."""
+    from django.contrib.auth.models import Permission
+
+    user = User.objects.create_user(username="editor")
+    user.user_permissions.set(Permission.objects.filter(codename="access_admin"))
+
+    assert not _forum_search_link(User.objects.get(pk=user.pk))
+
+
+@pytest.mark.django_db
+def test_forum_search_area_is_shown_to_a_forum_moderator():
+    from django.contrib.auth.models import Permission
+    from wagtail_forum.models import ForumModerator
+
+    user = User.objects.create_user(username="fern-mod")
+    user.user_permissions.set(Permission.objects.filter(codename="access_admin"))
+    ForumModerator.objects.create(
+        forum=make_forum(name="Ferns", slug="ferns"), user=user
+    )
+
+    assert _forum_search_link(User.objects.get(pk=user.pk))
+
+
+@pytest.mark.django_db
+def test_report_edit_form_shows_resolution_fields_without_inputs(client):
+    """resolved_at/resolved_by are a record of the decision, not raw inputs
+    (audit 2026-11-24 F67): shown, never posted."""
+    from django.urls import reverse
+    from django.utils import timezone
+    from wagtail_forum.models import Report
+
+    before = timezone.now()
+
+    report = _post_report()
+    url = reverse(Report.snippet_viewset.get_url_name("edit"), args=[report.pk])
+    admin = _admin_client(client)
+
+    resp = admin.get(url)
+
+    assert resp.status_code == 200
+    html = resp.content.decode()
+    assert 'name="resolved_at"' not in html
+    assert 'name="resolved_by"' not in html
+    assert "Resolved at" in html  # still displayed, read-only
+    assert 'name="status"' in html  # the decision itself stays editable
+
+    other = User.objects.create_user(username="someone")
+    form = resp.context["form"]
+    data = {
+        name: form[name].value() if form[name].value() is not None else ""
+        for name in form.fields
+    }
+    original = (report.reporter_id, report.reason, report.detail)
+    data.update(
+        status=Report.DISMISSED,
+        resolved_at="2020-01-01 00:00",
+        resolved_by=str(other.pk),
+        reporter=str(other.pk),
+        reason="other",
+        detail="rewritten by a moderator",
+    )
+    resp = admin.post(url, data)
+
+    assert resp.status_code == 302, resp.content.decode()[:2000]
+    report.refresh_from_db()
+    assert report.status == Report.DISMISSED
+    # Closing the report records who closed it and when.
+    assert report.resolved_by_id == resp.wsgi_request.user.pk
+    assert report.resolved_at is not None and report.resolved_at >= before
+    # What the reporter said cannot be rewritten once the report exists.
+    assert (report.reporter_id, report.reason, report.detail) == original
+
+
+@pytest.mark.django_db
+def test_topic_admin_names_the_board_a_forum(client):
+    """Every other admin screen says "forum"; the Topic form, listing and
+    inspect view said "Board" (audit 2026-11-24 F74)."""
+    from django.urls import reverse
+    from wagtail_forum.models import Topic
+
+    report = _post_report()
+    admin = _admin_client(client)
+
+    assert str(Topic._meta.get_field("board").verbose_name) == "forum"
+    for view, args in (
+        ("list", []),
+        ("edit", [report.post.topic_id]),
+        ("inspect", [report.post.topic_id]),
+    ):
+        html = admin.get(
+            reverse(Topic.snippet_viewset.get_url_name(view), args=args)
+        ).content.decode()
+        assert ">Board<" not in html and "Board\n" not in html, view
+        assert "Forum" in html, view
+
+
+@pytest.mark.django_db
+def test_homepage_summary_line_is_translatable(client):
+    """The summary line goes through ngettext, so a locale can translate it
+    and its plural (audit 2026-11-24 F74)."""
+    from unittest import mock
+
+    from django.template.loader import render_to_string
+    from django.utils import translation
+
+    with mock.patch.object(
+        translation, "ngettext", wraps=translation.ngettext
+    ) as ngettext:
+        html = render_to_string(
+            "wagtail_forum/homepage/site_summary_moderation.html",
+            {"count": 2, "moderation_url": "/x/"},
+        )
+
+    assert "2 Forum posts awaiting moderation" in html
+    assert any(
+        "awaiting moderation" in str(call.args[0]) for call in ngettext.call_args_list
+    )

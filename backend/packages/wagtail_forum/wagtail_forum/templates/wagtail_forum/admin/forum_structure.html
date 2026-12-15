@@ -21,7 +21,11 @@
                 {% trans "Categories in display order, each with its forums." %}
             {% endif %}
         </p>
-        <div id="wf-structure-status" class="wf-structure__status" role="status" aria-live="polite"></div>
+        {# Progress and success are polite; a refused or failed move goes to the alert region so it interrupts (forum audit F72). #}
+        <div class="wf-structure__status">
+            <div id="wf-structure-status" role="status" aria-live="polite"></div>
+            <div id="wf-structure-error" class="wf-structure__status--error" role="alert"></div>
+        </div>
 
         {% if not tree %}
             <p>{% trans "No categories yet." %}{% if can_add %} <a href="{{ add_url }}?forum_type=category">{% trans "Add the first category" %}</a>{% endif %}</p>
@@ -39,9 +43,9 @@
                             <span class="w-status">{% trans "Category" %}</span>
                             <span class="w-status w-status--label" {% if not category.is_hidden %}hidden{% endif %}>{% trans "Hidden" %}</span>
                             <span class="wf-structure__actions">
-                                {% if can_change %}<a class="button button-small button-secondary" href="{% url edit_url_name category.pk %}">{% trans "Edit" %}<span class="visuallyhidden"> {{ category.name }}</span></a>{% endif %}
-                                {% if can_add %}<a class="button button-small button-secondary" href="{{ add_url }}?forum_type={{ forum_type_forum }}&amp;parent={{ category.pk }}">{% trans "Add forum" %}<span class="visuallyhidden"> {% blocktrans with name=category.name %}to {{ name }}{% endblocktrans %}</span></a>{% endif %}
-                                {% if can_delete %}<a class="button button-small button-secondary no" href="{% url delete_url_name category.pk %}">{% trans "Delete" %}<span class="visuallyhidden"> {{ category.name }}</span></a>{% endif %}
+                                {% if can_change %}<a class="button button-small button-secondary" href="{% url edit_url_name category.pk %}">{% trans "Edit" %}<span class="w-sr-only"> {{ category.name }}</span></a>{% endif %}
+                                {% if can_add %}<a class="button button-small button-secondary" href="{{ add_url }}?forum_type={{ forum_type_forum }}&amp;parent={{ category.pk }}">{% trans "Add forum" %}<span class="w-sr-only"> {% blocktrans with name=category.name %}to {{ name }}{% endblocktrans %}</span></a>{% endif %}
+                                {% if can_delete %}<a class="button button-small button-secondary no" href="{% url delete_url_name category.pk %}">{% trans "Delete" %}<span class="w-sr-only"> {{ category.name }}</span></a>{% endif %}
                             </span>
                             {% if can_change %}
                                 <span class="wf-structure__moves">
@@ -61,8 +65,8 @@
                                             <span class="w-status">{{ forum.get_forum_type_display }}</span>
                                             <span class="w-status w-status--label" data-hidden-badge {% if not forum.is_hidden %}hidden{% endif %}>{% trans "Hidden" %}</span>
                                             <span class="wf-structure__actions">
-                                                {% if can_change %}<a class="button button-small button-secondary" href="{% url edit_url_name forum.pk %}">{% trans "Edit" %}<span class="visuallyhidden"> {{ forum.name }}</span></a>{% endif %}
-                                                {% if can_delete %}<a class="button button-small button-secondary no" href="{% url delete_url_name forum.pk %}">{% trans "Delete" %}<span class="visuallyhidden"> {{ forum.name }}</span></a>{% endif %}
+                                                {% if can_change %}<a class="button button-small button-secondary" href="{% url edit_url_name forum.pk %}">{% trans "Edit" %}<span class="w-sr-only"> {{ forum.name }}</span></a>{% endif %}
+                                                {% if can_delete %}<a class="button button-small button-secondary no" href="{% url delete_url_name forum.pk %}">{% trans "Delete" %}<span class="w-sr-only"> {{ forum.name }}</span></a>{% endif %}
                                             </span>
                                             {% if can_change %}
                                                 <span class="wf-structure__moves">
@@ -71,13 +75,13 @@
                                                         <form class="wf-structure__move" method="post" action="{{ move_url }}" data-move="to">
                                                             {% csrf_token %}
                                                             <input type="hidden" name="forum_id" value="{{ forum.pk }}">
-                                                            <label class="visuallyhidden" for="move-to-{{ forum.pk }}">{% blocktrans with name=forum.name %}Move {{ name }} to category{% endblocktrans %}</label>
+                                                            <label class="w-sr-only" for="move-to-{{ forum.pk }}">{% blocktrans with name=forum.name %}Move {{ name }} to category{% endblocktrans %}</label>
                                                             <select id="move-to-{{ forum.pk }}" name="parent_id">
                                                                 {% for other in categories %}
                                                                     <option value="{{ other.pk }}"{% if other.pk == category.pk %} disabled{% endif %}>{{ other.name }}</option>
                                                                 {% endfor %}
                                                             </select>
-                                                            <button type="submit" class="button button-small button-secondary">{% trans "Move" %}<span class="visuallyhidden"> {{ forum.name }}</span></button>
+                                                            <button type="submit" class="button button-small button-secondary">{% trans "Move" %}<span class="w-sr-only"> {{ forum.name }}</span></button>
                                                         </form>
                                                     {% endif %}
                                                 </span>
