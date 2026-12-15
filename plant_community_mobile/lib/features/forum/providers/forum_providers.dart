@@ -284,6 +284,21 @@ class BoardTopics extends _$BoardTopics {
       state = AsyncData(
         PagedList(items: [...latest.items, ...page.items], nextUrl: page.next),
       );
+    } on ApiException catch (e) {
+      if (superseded()) return;
+      // A 404 means the server no longer accepts this cursor: it was minted
+      // before a paging change (#1485), or the forum's default sort changed
+      // since. Retrying it can never work, so start the list again from page
+      // 1 instead of leaving "Load more" failing until the screen is reopened.
+      if (e.statusCode == 404) {
+        ref.invalidateSelf();
+        return;
+      }
+      final latest = state.asData?.value ?? current;
+      state = AsyncData(
+        PagedList(items: latest.items, nextUrl: latest.nextUrl),
+      );
+      rethrow;
     } catch (_) {
       if (superseded()) return;
       final latest = state.asData?.value ?? current;

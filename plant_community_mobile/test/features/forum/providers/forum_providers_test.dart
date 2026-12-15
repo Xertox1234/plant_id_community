@@ -230,6 +230,63 @@ void main() {
     });
   });
 
+  group('BoardTopics stale cursor', () {
+    test('a loadMore cursor the server 404s reloads page 1', () async {
+      final api = _StaleCursorTopicsApi()
+        ..topics = CursorPage(
+          items: [topic(id: 1)],
+          next: 'https://api/forum/boards/b/topics/?cursor=old',
+        );
+      final container = ProviderContainer(
+        overrides: [forumApiProvider.overrideWithValue(api)],
+      );
+      addTearDown(container.dispose);
+      container.listen(boardTopicsProvider('b', null), (_, _) {});
+      await container.read(boardTopicsProvider('b', null).future);
+
+      api.topics = CursorPage(items: [topic(id: 9)]);
+      // Completes without throwing: the dead cursor is not the user's error.
+      await container.read(boardTopicsProvider('b', null).notifier).loadMore();
+      final result = await container.read(
+        boardTopicsProvider('b', null).future,
+      );
+
+      expect(result.items.map((t) => t.id), [9]);
+      expect(result.hasMore, isFalse);
+      expect(api.cursorUrls, [
+        null,
+        'https://api/forum/boards/b/topics/?cursor=old',
+        null,
+      ]);
+    });
+
+    test('a loadMore that fails another way still rethrows', () async {
+      final api = _StaleCursorTopicsApi(cursorStatus: 500)
+        ..topics = CursorPage(
+          items: [topic(id: 1)],
+          next: 'https://api/forum/boards/b/topics/?cursor=p2',
+        );
+      final container = ProviderContainer(
+        overrides: [forumApiProvider.overrideWithValue(api)],
+      );
+      addTearDown(container.dispose);
+      container.listen(boardTopicsProvider('b', null), (_, _) {});
+      await container.read(boardTopicsProvider('b', null).future);
+
+      await expectLater(
+        container.read(boardTopicsProvider('b', null).notifier).loadMore(),
+        throwsA(isA<ApiException>()),
+      );
+      final result = container
+          .read(boardTopicsProvider('b', null))
+          .asData!
+          .value;
+      expect(result.items.map((t) => t.id), [1]);
+      expect(result.hasMore, isTrue);
+      expect(result.isLoadingMore, isFalse);
+    });
+  });
+
   // Forum audit F19: the supersede/mounted guard BoardTopics.loadMore got in
   // todo 460.
   group('TopicPosts superseded pages', () {
@@ -977,6 +1034,29 @@ void main() {
       },
     );
   });
+}
+
+/// [FakeForumApi] whose [fetchTopics] answers a first page from `topics` and
+/// fails every cursor request with [cursorStatus], recording each cursor.
+class _StaleCursorTopicsApi extends FakeForumApi {
+  _StaleCursorTopicsApi({this.cursorStatus = 404});
+
+  final int cursorStatus;
+  final List<String?> cursorUrls = [];
+
+  @override
+  Future<CursorPage<ForumTopicListItem>> fetchTopics({
+    required String boardSlug,
+    String? sort,
+    String? tag,
+    String? cursorUrl,
+  }) async {
+    cursorUrls.add(cursorUrl);
+    if (cursorUrl != null) {
+      throw ApiException('Invalid cursor', statusCode: cursorStatus);
+    }
+    return topics;
+  }
 }
 
 /// [FakeForumApi] whose Nth [fetchPosts] call (1-indexed) waits for

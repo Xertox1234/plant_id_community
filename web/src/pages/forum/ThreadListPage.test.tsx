@@ -441,6 +441,35 @@ describe('ThreadListPage', () => {
     expect(screen.queryByText(/Failed to load more threads/)).not.toBeInTheDocument();
   });
 
+  it('reloads page 1 when Load More gets a 404 for a stale cursor', async () => {
+    vi.spyOn(forumService, 'fetchForum').mockResolvedValue(createMockForum({ slug: 'plant-care' }));
+    const fetchThreadsSpy = vi
+      .spyOn(forumService, 'fetchThreads')
+      .mockResolvedValueOnce({
+        items: [createMockThread({ id: 'old', title: 'Old first page' })],
+        meta: { count: 0, next: 'http://api/stale-cursor', previous: null },
+      })
+      // The automocked class's constructor sets nothing, so give it the status.
+      .mockRejectedValueOnce(
+        Object.assign(new forumService.ForumApiError('Invalid cursor', 404), { status: 404 })
+      )
+      .mockResolvedValueOnce({
+        items: [createMockThread({ id: 'fresh', title: 'Fresh first page' })],
+        meta: { count: 0, next: null, previous: null },
+      });
+
+    renderThreadListPage();
+    await userEvent.click(await screen.findByRole('button', { name: /Load More/ }));
+
+    expect(await screen.findByText('Fresh first page')).toBeInTheDocument();
+    expect(screen.queryByText('Old first page')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load more threads/)).not.toBeInTheDocument();
+    // The reload asks for page 1 again (no cursor), and the dead cursor is gone.
+    expect(fetchThreadsSpy).toHaveBeenCalledTimes(3);
+    expect(fetchThreadsSpy.mock.calls[2][0]).not.toHaveProperty('cursor');
+    expect(screen.queryByRole('button', { name: /Load More/ })).not.toBeInTheDocument();
+  });
+
   describe('first-page request does not wait for the board list (F203)', () => {
     const page = {
       items: [createMockThread({ id: 'row', title: 'A row' })],

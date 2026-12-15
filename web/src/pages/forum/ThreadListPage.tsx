@@ -1,7 +1,12 @@
 import { useState, useEffect, useCallback, useRef, useContext, useId, FormEvent } from 'react';
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { Info, Lock, ScrollText } from 'lucide-react';
-import { fetchThreads, fetchForum, markForumRead } from '../../services/forumService';
+import {
+  fetchThreads,
+  fetchForum,
+  markForumRead,
+  ForumApiError,
+} from '../../services/forumService';
 import { parseLeadingId } from '../../utils/forumUrls';
 import { useForumCategory } from '../../hooks/useForumCategory';
 import { AuthContext } from '../../contexts/AuthContext';
@@ -249,6 +254,15 @@ export default function ThreadListPage() {
       setNextCursor(threadsData.meta.next ?? null);
     } catch (err) {
       if (loadGenRef.current !== gen) return;
+      // A 404 means the server no longer accepts this cursor: it was minted
+      // before a paging change (#1485), or the forum's default sort changed
+      // since. Retrying it can never work, so start the list again from page 1
+      // instead of leaving Load More broken until a full reload.
+      if (err instanceof ForumApiError && err.status === 404) {
+        setNextCursor(null);
+        setReloadKey((k) => k + 1);
+        return;
+      }
       logger.error('Error loading more threads', {
         component: 'ThreadListPage',
         error: err,
