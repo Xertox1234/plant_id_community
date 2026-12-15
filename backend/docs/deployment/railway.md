@@ -337,6 +337,11 @@ run that doesn't terminate skips the next one). Config lives in the
 `restartPolicyType: NEVER` (a failed prune waits for tomorrow, it does not
 crash-loop).
 
+The same nightly start command also runs `prune_forum_notifications` (audit
+F108), after `prune_forums` and before `flushexpiredtokens`: it deletes in-app
+notifications older than `WAGTAILFORUM_NOTIFICATION_RETENTION_DAYS` (90 days),
+read or unread, and exits 0 when retention is off.
+
 **Status: LIVE in `production` since 2026-07-26** as service
 `forum-prune-cron`, verified pruning on schedule (evidence below).
 

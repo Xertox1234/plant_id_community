@@ -66,6 +66,11 @@ DEFAULTS: dict[str, Any] = {
     # A mobile client that hasn't synced in longer than this window will miss
     # some deletions and should fall back to a full resync.
     "SYNC_TOMBSTONE_RETENTION_DAYS": 30,
+    # How long in-app notifications (Notification rows) are kept, read or
+    # unread (audit F108, owner decision). prune_forum_notifications deletes
+    # older rows. Anything but a positive int (None, 0, a negative number) keeps
+    # them forever and the command does nothing.
+    "NOTIFICATION_RETENTION_DAYS": 90,
     # Distinct open reports on a single post before it is auto-unpublished
     # pending moderator review (audit 2026-07-11 C1, todo 254).
     "REPORT_AUTO_HIDE_THRESHOLD": 3,
