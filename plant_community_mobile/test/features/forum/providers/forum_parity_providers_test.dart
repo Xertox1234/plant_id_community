@@ -253,6 +253,27 @@ void main() {
     );
   });
 
+  test(
+    'a successful mark drops its idempotency key, so re-marking the same '
+    'post after a clear is a new request, not a replay (audit F205)',
+    () async {
+      final api = FakeForumApi()..topicDetail = topicDetail(id: 10);
+      final container = _container(api);
+      container.listen(topicDetailProvider(10, _viewer), (_, _) {});
+      await container.read(topicDetailProvider(10, _viewer).future);
+      final notifier = container.read(
+        topicDetailProvider(10, _viewer).notifier,
+      );
+
+      await notifier.markSolution(5);
+      await notifier.clearSolution();
+      await notifier.markSolution(5);
+
+      expect(api.markSolutionKeys.length, 2);
+      expect(api.markSolutionKeys[1], isNot(api.markSolutionKeys[0]));
+    },
+  );
+
   group('TopicPosts.reportPost (todo 341)', () {
     test('reuses the key for a same-report retry and rotates when the report '
         'changes', () async {
@@ -283,6 +304,25 @@ void main() {
       expect(api.reportPostKeys[2], isNot(api.reportPostKeys[1]));
     });
   });
+
+  test(
+    'a successful report drops its idempotency key, so an identical '
+    'report afterwards is a new request, not a replay (audit F205)',
+    () async {
+      final api = FakeForumApi()
+        ..posts = CursorPage(items: [post(id: 2, canReport: true)]);
+      final container = _container(api);
+      container.listen(topicPostsProvider(10, _viewer), (_, _) {});
+      await container.read(topicPostsProvider(10, _viewer).future);
+      final notifier = container.read(topicPostsProvider(10, _viewer).notifier);
+
+      await notifier.reportPost(postId: 2, reason: 'spam');
+      await notifier.reportPost(postId: 2, reason: 'spam');
+
+      expect(api.reportPostKeys.length, 2);
+      expect(api.reportPostKeys[1], isNot(api.reportPostKeys[0]));
+    },
+  );
 
   group('Blocking an author (todo 341)', () {
     test('a block change collapses that author\'s posts on every loaded page '

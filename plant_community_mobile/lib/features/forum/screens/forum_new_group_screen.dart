@@ -90,6 +90,35 @@ class _ForumNewGroupScreenState extends ConsumerState<ForumNewGroupScreen> {
       _members.length <= forumGroupMaxOthers &&
       _bodyController.text.trim().isNotEmpty;
 
+  /// What a back gesture would silently throw away (audit F32).
+  bool get _hasUnsentInput =>
+      _titleController.text.trim().isNotEmpty ||
+      _members.isNotEmpty ||
+      _bodyController.text.trim().isNotEmpty;
+
+  Future<bool> _confirmDiscard() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Discard group?'),
+        content: const Text(
+          'The group name, members and first message will be lost.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    return discard ?? false;
+  }
+
   void _addMember(String raw) {
     final username = _normalize(raw);
     if (username.isEmpty || _atCapacity) return;
@@ -189,122 +218,134 @@ class _ForumNewGroupScreenState extends ConsumerState<ForumNewGroupScreen> {
         : 'Add $forumGroupMinOthers to $forumGroupMaxOthers members '
               '(${_members.length} added).';
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('New group')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          children: [
-            TextField(
-              controller: _titleController,
-              maxLength: forumGroupTitleMaxChars,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Group name',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'Members',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (_members.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xs,
-                children: [
-                  for (final username in _members)
-                    InputChip(
-                      label: Text('@$username'),
-                      onDeleted: _submitting
-                          ? null
-                          : () => _removeMember(username),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: AppSpacing.sm),
-            TextField(
-              controller: _memberController,
-              enabled: !_atCapacity && !_submitting,
-              autocorrect: false,
-              textInputAction: TextInputAction.done,
-              onSubmitted: _addMember,
-              decoration: InputDecoration(
-                labelText: 'Add member',
-                prefixText: '@',
-                errorText: _memberNotice,
-                helperText: memberHint,
-                helperMaxLines: 2,
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  tooltip: 'Add',
-                  onPressed: _atCapacity || _submitting
-                      ? null
-                      : () => _addMember(_memberController.text),
-                  icon: const Icon(LucideIcons.plus),
+    // Back with anything typed asks first (audit F32), as the composer does.
+    // `canPop` governs maybePop only, so the `pushReplacementNamed` after a
+    // created group is unaffected. Back while the create is in flight does
+    // nothing: the group is being made, and the screen leaves when it is.
+    return PopScope(
+      canPop: !_submitting && !_hasUnsentInput,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _submitting) return;
+        final discard = await _confirmDiscard();
+        if (discard && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('New group')),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            children: [
+              TextField(
+                controller: _titleController,
+                maxLength: forumGroupTitleMaxChars,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Group name',
+                  border: OutlineInputBorder(),
                 ),
               ),
-            ),
-            if (suggestions.isActive && visibleSuggestions.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.sm),
-                child: Material(
-                  color: theme.colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(AppSpacing.rSm),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final user in visibleSuggestions)
-                        ListTile(
-                          dense: true,
-                          minTileHeight: 48,
-                          leading: const Icon(LucideIcons.atSign, size: 18),
-                          title: Text('@${user.username}'),
-                          subtitle: user.displayName != user.username
-                              ? Text(user.displayName)
-                              : null,
-                          onTap: () => _addMember(user.username),
-                        ),
-                    ],
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                'Members',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (_members.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final username in _members)
+                      InputChip(
+                        label: Text('@$username'),
+                        onDeleted: _submitting
+                            ? null
+                            : () => _removeMember(username),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              TextField(
+                controller: _memberController,
+                enabled: !_atCapacity && !_submitting,
+                autocorrect: false,
+                textInputAction: TextInputAction.done,
+                onSubmitted: _addMember,
+                decoration: InputDecoration(
+                  labelText: 'Add member',
+                  prefixText: '@',
+                  errorText: _memberNotice,
+                  helperText: memberHint,
+                  helperMaxLines: 2,
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    tooltip: 'Add',
+                    onPressed: _atCapacity || _submitting
+                        ? null
+                        : () => _addMember(_memberController.text),
+                    icon: const Icon(LucideIcons.plus),
                   ),
                 ),
               ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: _bodyController,
-              enabled: !_submitting,
-              minLines: 3,
-              maxLines: 8,
-              maxLength: forumMessageMaxChars,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'First message',
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(),
+              if (suggestions.isActive && visibleSuggestions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  child: Material(
+                    color: theme.colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(AppSpacing.rSm),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final user in visibleSuggestions)
+                          ListTile(
+                            dense: true,
+                            minTileHeight: 48,
+                            leading: const Icon(LucideIcons.atSign, size: 18),
+                            title: Text('@${user.username}'),
+                            subtitle: user.displayName != user.username
+                                ? Text(user.displayName)
+                                : null,
+                            onTap: () => _addMember(user.username),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _bodyController,
+                enabled: !_submitting,
+                minLines: 3,
+                maxLines: 8,
+                maxLength: forumMessageMaxChars,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'First message',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(),
+                ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            SizedBox(
-              height: 48,
-              child: FilledButton.icon(
-                onPressed: _canSubmit ? _submit : null,
-                icon: _submitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(LucideIcons.userPlus),
-                label: const Text('Create group'),
+              const SizedBox(height: AppSpacing.md),
+              SizedBox(
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: _canSubmit ? _submit : null,
+                  icon: _submitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(LucideIcons.userPlus),
+                  label: const Text('Create group'),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

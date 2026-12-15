@@ -28,7 +28,17 @@ class ForumBookmarksScreen extends ConsumerWidget {
         child: RefreshIndicator(
           // The screen's OWN feed — a pull-to-refresh is the one place a
           // reset to page 1 is what the user asked for.
-          onRefresh: () async => ref.invalidate(feed),
+          // Awaits the refetch so the spinner stays up until it lands
+          // (audit F20), as the conversations screen does.
+          onRefresh: () async {
+            ref.invalidate(feed);
+            try {
+              await ref.read(feed.future);
+            } catch (_) {
+              // The provider holds the error and the `error` branch renders
+              // Retry; the rejected future must not escape RefreshIndicator.
+            }
+          },
           child: feedAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, _) => _ErrorRetry(

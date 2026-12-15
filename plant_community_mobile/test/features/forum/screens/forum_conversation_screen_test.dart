@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/forum/models/models.dart';
@@ -252,6 +253,60 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Say hello to bob'), findsOneWidget);
+    });
+
+    // Audit F34: the profile link is a full 48dp target, and reporting is
+    // reachable without a long-press (a named screen-reader action).
+    testWidgets('the app-bar profile link is at least 48dp tall', (
+      tester,
+    ) async {
+      final api = FakeForumApi()
+        ..conversationWith = conversation(
+          id: 7,
+          otherUsername: 'bob',
+          otherDisplayName: 'Bob Fern',
+        );
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+
+      final link = find.ancestor(
+        of: find.text('Bob Fern'),
+        matching: find.byType(InkWell),
+      );
+      expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
+    });
+
+    testWidgets('the other member\'s message carries a named "Report message" '
+        'screen-reader action that opens the report sheet; mine does not', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final api = FakeForumApi()
+        ..conversationWith = conversation(id: 7)
+        ..messages = [
+          directMessage(id: 2, senderUsername: 'me', body: 'mine'),
+          directMessage(id: 1, senderUsername: 'bob', body: 'buy now!!!'),
+        ];
+      await tester.pumpWidget(_wrap(api));
+      await tester.pumpAndSettle();
+
+      const report = CustomSemanticsAction(label: 'Report message');
+      expect(
+        tester.getSemantics(find.text('mine')),
+        isNot(isSemantics(customActions: [report])),
+      );
+      final theirs = tester.getSemantics(find.text('buy now!!!'));
+      expect(
+        theirs,
+        isSemantics(customActions: [report], onLongPressHint: 'Report message'),
+      );
+      tester.semantics.customAction(
+        find.semantics.byPredicate((node) => node.id == theirs.id),
+        report,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Report message'), findsOneWidget);
+      handle.dispose();
     });
   });
 }

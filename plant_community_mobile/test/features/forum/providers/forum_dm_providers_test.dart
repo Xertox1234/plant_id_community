@@ -243,6 +243,23 @@ void main() {
       expect(api.sendMessageKeys[2], isNot(api.sendMessageKeys[1]));
     });
 
+    test('a successful send drops its idempotency key, so sending the same '
+        'body again is a new message, not a replay (audit F205)', () async {
+      final api = FakeForumApi()..conversationWith = conversation(id: 7);
+      final container = _container(api);
+      container.listen(conversationThreadProvider('bob', _viewer), (_, _) {});
+      await container.read(conversationThreadProvider('bob', _viewer).future);
+      final notifier = container.read(
+        conversationThreadProvider('bob', _viewer).notifier,
+      );
+
+      await notifier.send('hello');
+      await notifier.send('hello');
+
+      expect(api.sendMessageKeys.length, 2);
+      expect(api.sendMessageKeys[1], isNot(api.sendMessageKeys[0]));
+    });
+
     test('reading the thread refreshes the unread badge', () async {
       final api = FakeForumApi()
         ..conversationWith = conversation(id: 7)

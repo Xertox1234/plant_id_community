@@ -458,6 +458,10 @@ class FakeForumApi implements ForumApi {
   /// When set, [fetchBookmarks] throws it.
   ApiException? failBookmarksWith;
 
+  /// When set, [fetchBookmarks] awaits it before answering (holds a
+  /// pull-to-refresh in flight).
+  Completer<void>? fetchBookmarksGate;
+
   /// [fetchPostRevisions]/[fetchPostRevision] fixtures — a single list and
   /// a map by revision id, both ignoring the `postId` argument (like
   /// [profile]). Unset detail ids throw a 404.
@@ -1210,6 +1214,7 @@ class FakeForumApi implements ForumApi {
     String? cursorUrl,
   }) async {
     fetchBookmarksCalls.add(cursorUrl);
+    await fetchBookmarksGate?.future;
     if (failBookmarksWith != null) throw failBookmarksWith!;
     if (bookmarkPages.isEmpty) {
       return CursorPage(items: bookmarks);

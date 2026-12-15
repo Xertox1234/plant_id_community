@@ -215,6 +215,26 @@ void main() {
       );
     });
 
+    test('a successful send drops its idempotency key, so sending the same '
+        'body again is a new message, not a replay (audit F205)', () async {
+      final api = FakeForumApi()..conversations = [groupConversation(id: 12)];
+      final container = _container(api);
+      container.listen(groupConversationThreadProvider(12, _viewer), (_, _) {});
+      await container.read(groupConversationThreadProvider(12, _viewer).future);
+      final notifier = container.read(
+        groupConversationThreadProvider(12, _viewer).notifier,
+      );
+
+      await notifier.send('hello');
+      await notifier.send('hello');
+
+      expect(api.sendConversationMessageKeys.length, 2);
+      expect(
+        api.sendConversationMessageKeys[1],
+        isNot(api.sendConversationMessageKeys[0]),
+      );
+    });
+
     test('loadOlder prepends the older page via the verbatim cursor', () async {
       final page1 = CursorPage(
         items: [
