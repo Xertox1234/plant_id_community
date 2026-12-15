@@ -25,7 +25,14 @@ class NotificationVerb(models.TextChoices):
     # A new topic in a forum the member watches (todo 672). Carries `post`
     # (the opening post), so the (recipient, verb, post) dedupe holds.
     NEW_TOPIC = "new_topic", _("New topic")
-    # moderation/subscription verbs are added by later slices of todo 253.
+    # A moderator decided the recipient's held post on the admin's
+    # pending-content page (owner decision 2026-12-15). System notices: no
+    # actor (the moderator stays anonymous). APPROVED carries `post` and
+    # `topic`. REJECTED has no `post` (the rejection deleted it); a rejected
+    # reply keeps its `topic`, and a rejected new topic, deleted with its
+    # opening post, keeps only `subject_title`.
+    POST_APPROVED = "post_approved", _("Post approved")
+    POST_REJECTED = "post_rejected", _("Post not approved")
 
 
 class Notification(models.Model):
@@ -67,6 +74,16 @@ class Notification(models.Model):
         null=True,
         blank=True,
         related_name="+",
+    )
+    # The title of a topic that no longer exists: set only on a rejected new
+    # topic's row, which has no topic to read it from. NULL on every other
+    # row, which reads the live `topic.title` (never a snapshot of someone
+    # else's title, so a rename or an erasure reaches it). NULL, not
+    # "", so every other row stays as narrow as before: the bell list's plan
+    # guard (tests/test_index_plans.py) sits close enough to its cost margin
+    # that a wider row tipped it into a primary-key scan.
+    subject_title = models.CharField(  # noqa: DJ001 - NULL keeps other rows narrow
+        max_length=255, null=True, blank=True
     )
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

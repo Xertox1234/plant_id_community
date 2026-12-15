@@ -22,7 +22,16 @@ import type { ForumNotification } from '../../types/notifications';
 function notificationLabel(notification: ForumNotification): string {
   const actorName = notification.actor?.display_name || notification.actor?.username || 'Someone';
   const topicTitle = notification.topic?.title || 'your topic';
+  // A moderator's decision (2026-12-15): no actor named. The live topic's
+  // title wins; only a rejected new topic, whose topic is gone, falls back to
+  // the title captured when the row was written.
+  const decidedTitle = notification.topic ? notification.topic.title : notification.subject_title;
+  const decidedPost = decidedTitle ? `Your post in "${decidedTitle}"` : 'Your post';
   switch (notification.verb) {
+    case 'post_approved':
+      return `${decidedPost} was approved`;
+    case 'post_rejected':
+      return `${decidedPost} was not approved`;
     case 'mention':
       return `${actorName} mentioned you in "${topicTitle}"`;
     case 'quote':
@@ -135,7 +144,8 @@ export default function NotificationBell() {
       });
       decrement();
     }
-    if (notification.topic) {
+    // A rejected post is deleted: its row has no topic, and opens nothing.
+    if (notification.topic && notification.verb !== 'post_rejected') {
       const { topic } = notification;
       navigate(
         threadPath(

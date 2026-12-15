@@ -1167,6 +1167,10 @@ WAGTAILFORUM_AUTHOR_AVATAR_FALLBACK = "apps.forum_host.avatars.account_avatar_ur
 # (the rate limiter's resolver), not REMOTE_ADDR, which behind Cloudflare and
 # Railway is the proxy's (todo 730, audit 2026-11-21 L15).
 WAGTAILFORUM_VIEW_COUNT_CLIENT_RESOLVER = "apps.core.ratelimit.request_client_id"
+# This host tells an author when a moderator approves or rejects their held
+# post (owner decision 2026-12-15, apps.forum_host.notifications), so the
+# package offers those two rows in the notification preferences.
+WAGTAILFORUM_MODERATION_DECISION_NOTICES = True
 # This API's own public origin (e.g. https://api.houseplant-md.com). SITE_URL
 # is the WEB app's. Set, every list email carries an RFC 8058 one-click
 # List-Unsubscribe URL on this origin plus List-Unsubscribe-Post; unset, the

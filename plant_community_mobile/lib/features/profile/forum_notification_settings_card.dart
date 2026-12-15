@@ -100,6 +100,10 @@ const forumNotificationVerbLabels = <String, String>{
   'solution': 'Answer accepted',
   // Todo 672 (owner decision 2026-11-01): push only, no email cell.
   'new_topic': 'New topics in forums you watch',
+  // A moderator's decision on your held post (owner decision 2026-12-15):
+  // push only. Shown only when the server sends the cell.
+  'post_approved': 'Your post was approved',
+  'post_rejected': 'Your post was not approved',
 };
 
 const forumNotificationChannelLabels = <String, String>{

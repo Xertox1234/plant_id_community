@@ -33,10 +33,12 @@ class ForumNotificationTopicRef {
 
 /// A single notification row. Mirrors the backend `NotificationSerializer`.
 ///
-/// [topic] is `null` for a future non-topic-scoped verb (see the backend's
+/// [topic] is `null` for a non-topic-scoped verb (see the backend's
 /// `_visible_notifications` docstring) — never treat a null topic as "the
 /// topic was deleted"; a since-unpublished topic's notifications are excluded
-/// server-side entirely, not nulled out.
+/// server-side entirely, not nulled out. The one verb written without a
+/// topic on purpose is a `post_rejected` for a new topic, deleted with its
+/// opening post (a rejected reply keeps its topic).
 class ForumNotification {
   const ForumNotification({
     required this.id,
@@ -45,6 +47,7 @@ class ForumNotification {
     this.topic,
     this.postId,
     this.quotedPostId,
+    this.subjectTitle = '',
     this.createdAt,
     this.readAt,
   });
@@ -65,6 +68,12 @@ class ForumNotification {
   /// `quote` only (todo 342): the recipient's own post that was quoted.
   /// `null` for every other verb.
   final int? quotedPostId;
+
+  /// The title of a topic that no longer exists: set only on a rejected new
+  /// topic's row, whose [topic] is null; empty otherwise (and from an older
+  /// backend). Read only when [topic] is null, so a live topic's rename or
+  /// erasure always reaches the row.
+  final String subjectTitle;
   final DateTime? createdAt;
   final DateTime? readAt;
 
@@ -84,6 +93,7 @@ class ForumNotification {
             ),
       postId: json['post_id'] as int?,
       quotedPostId: json['quoted_post_id'] as int?,
+      subjectTitle: json['subject_title'] as String? ?? '',
       createdAt: _parseDate(json['created_at']),
       readAt: _parseDate(json['read_at']),
     );
@@ -100,6 +110,7 @@ class ForumNotification {
       topic: topic,
       postId: postId,
       quotedPostId: quotedPostId,
+      subjectTitle: subjectTitle,
       createdAt: createdAt,
       readAt: readAt,
     );

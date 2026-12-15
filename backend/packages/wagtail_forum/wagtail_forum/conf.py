@@ -277,6 +277,13 @@ DEFAULTS: dict[str, Any] = {
     # overrides always win.
     # Group DMs (todo 350): members per conversation INCLUDING the creator.
     "DM_GROUP_MAX_PARTICIPANTS": 8,
+    # Whether the host tells an author about a moderator's decision on their
+    # held post (the ``post_approved``/``post_rejected`` verbs). The package
+    # only signals the decision (``moderation_decided`` with ``moderator=``);
+    # a host that writes those rows and pushes turns this on, and only then
+    # are the two rows offered in the preference matrix, so no other host
+    # shows a toggle nothing obeys.
+    "MODERATION_DECISION_NOTICES": False,
     "NOTIFICATION_DEFAULTS": {
         "reply": {"push": True, "email": True},
         # Important-event email (todo 624): off until the member turns it
@@ -286,6 +293,9 @@ DEFAULTS: dict[str, Any] = {
         "solution": {"push": True, "email": False},
         # Todo 672: push on; no email arm (owner decision 2026-11-01).
         "new_topic": {"push": True},
+        # A moderator's decision on the member's held post (2026-12-15).
+        "post_approved": {"push": True},
+        "post_rejected": {"push": True},
     },
 }
 

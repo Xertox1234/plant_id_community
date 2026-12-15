@@ -6,7 +6,9 @@ where an email arm exists — by ``email``. In-app notifications are always on
 exactly the (event, channel) cells that have a delivery path: a cell that
 nothing sends is not offered, so a stored preference can never be inert. The
 tray-silent ``moderation_decided`` push is a client sync signal with no
-in-app row, so it is not an event here and stays ungated.
+in-app row, so it is not an event here and stays ungated; a moderator's
+decision on a held post is told by its own events, ``post_approved`` and
+``post_rejected``, which are.
 
 Storage is a SPARSE overrides map on ``ForumProfile``; the effective matrix is
 the host's ``NOTIFICATION_DEFAULTS`` deep-merged with the overrides (each
@@ -40,8 +42,30 @@ NOTIFICATION_MATRIX: dict[str, tuple[str, ...]] = {
     # A new topic in a forum the member watches (todo 672): push only, and
     # in-app always (owner decision 2026-11-01: no new email).
     "new_topic": ("push",),
+    # A moderator approved, or did not approve, the member's held post
+    # (owner decision 2026-12-15): push and in-app, no email arm.
+    "post_approved": ("push",),
+    "post_rejected": ("push",),
 }
 NOTIFICATION_VERBS: tuple[str, ...] = tuple(NOTIFICATION_MATRIX)
+# Rows that exist only when the host delivers them: verb -> the boolean
+# setting that turns them on. Off, the row is neither offered, resolved nor
+# accepted, and its events are not gated (nothing sends them).
+OPTIONAL_VERBS: dict[str, str] = {
+    "post_approved": "MODERATION_DECISION_NOTICES",
+    "post_rejected": "MODERATION_DECISION_NOTICES",
+}
+
+
+def active_matrix() -> dict[str, tuple[str, ...]]:
+    """``NOTIFICATION_MATRIX`` without the optional rows this host has off."""
+    return {
+        verb: channels
+        for verb, channels in NOTIFICATION_MATRIX.items()
+        if verb not in OPTIONAL_VERBS or bool(get_setting(OPTIONAL_VERBS[verb]))
+    }
+
+
 NOTIFICATION_CHANNELS: tuple[str, ...] = ("push", "email")
 
 # Fan-out event name -> preference verb. Batch pushes for mentions/quotes are
@@ -54,6 +78,8 @@ EVENT_VERBS: dict[str, str] = {
     "answer_accepted": "solution",
     "solution": "solution",
     "new_topic": "new_topic",
+    "post_approved": "post_approved",
+    "post_rejected": "post_rejected",
 }
 
 
@@ -69,7 +95,7 @@ def default_preferences() -> dict[str, dict[str, bool]]:
     configured = configured if isinstance(configured, dict) else {}
     package = DEFAULTS["NOTIFICATION_DEFAULTS"]
     matrix: dict[str, dict[str, bool]] = {}
-    for verb, channels in NOTIFICATION_MATRIX.items():
+    for verb, channels in active_matrix().items():
         row = configured.get(verb)
         row = row if isinstance(row, dict) else {}
         matrix[verb] = {
@@ -100,7 +126,8 @@ def wants_channel(overrides, event: str, channel: str) -> bool:
     """Whether a member with these overrides wants *event* on *channel*.
     Unmapped events and cells outside the matrix are not gated (True)."""
     verb = EVENT_VERBS.get(str(event))
-    if verb is None or channel not in NOTIFICATION_MATRIX[verb]:
+    matrix = active_matrix()
+    if verb not in matrix or channel not in matrix[verb]:
         return True
     return resolve_preferences(overrides)[verb][channel]
 
@@ -110,16 +137,17 @@ def validate_preferences(payload) -> dict[str, dict[str, bool]]:
     wired cells or non-boolean values."""
     if not isinstance(payload, dict):
         raise InvalidPreferences("Notification preferences must be an object.")
+    matrix = active_matrix()
     cleaned: dict[str, dict[str, bool]] = {}
     for verb, row in payload.items():
-        if verb not in NOTIFICATION_MATRIX:
+        if verb not in matrix:
             raise InvalidPreferences(f"Unknown notification event: {verb}")
         if not isinstance(row, dict):
             raise InvalidPreferences(f"Preferences for {verb} must be an object.")
         for channel, value in row.items():
             if channel not in NOTIFICATION_CHANNELS:
                 raise InvalidPreferences(f"Unknown notification channel: {channel}")
-            if channel not in NOTIFICATION_MATRIX[verb]:
+            if channel not in matrix[verb]:
                 raise InvalidPreferences(
                     f"{channel.capitalize()} is not available for {verb}."
                 )

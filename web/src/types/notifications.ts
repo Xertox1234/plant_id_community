@@ -23,9 +23,12 @@ export interface NotificationTopicRef {
 /**
  * 'mention' added in slice 4; 'quote' in todo 342 (someone quoted your post);
  * 'solution' when your reply is accepted as the answer (backend
- * NotificationVerb.SOLUTION). Later slices add moderation/subscription.
+ * NotificationVerb.SOLUTION). 'post_approved'/'post_rejected': a moderator
+ * decided your held post (2026-12-15); no actor. A rejected reply keeps its
+ * topic (no post); a rejected new topic has neither, only `subject_title`.
  */
-export type ForumNotificationVerb = 'reply' | 'mention' | 'quote' | 'solution' | 'new_topic';
+export type ForumNotificationVerb =
+  'reply' | 'mention' | 'quote' | 'solution' | 'new_topic' | 'post_approved' | 'post_rejected';
 
 export interface ForumNotification {
   id: number;
@@ -37,6 +40,11 @@ export interface ForumNotification {
   post_id: number | null;
   /** For `quote`: the post of yours that was quoted (todo 342); null otherwise. */
   quoted_post_id: number | null;
+  /** The title of a topic that no longer exists: set only on a rejected new
+   * topic's row (its `topic` is null), '' otherwise. Read only when `topic` is
+   * null: a live topic's title always comes from `topic`, so a rename or an
+   * erasure reaches the row. Optional because an older backend omits it. */
+  subject_title?: string;
   created_at: string;
   read_at: string | null;
 }

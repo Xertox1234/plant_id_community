@@ -533,3 +533,48 @@ def test_mark_read_rejects_a_non_object_body(body):
     resp = client.post("/forum/notifications/mark-read/", body, format="json")
 
     assert resp.status_code == 400
+
+
+# ---- moderation decisions (owner decision 2026-12-15) -------------------------
+
+
+@pytest.mark.django_db
+def test_a_rejection_row_with_no_topic_or_post_is_listed_with_its_title():
+    """A post_rejected row outlives the deleted post and topic: no topic, no
+    post, no actor, only the title captured before the delete. It is listed
+    and counted, and the list's query count is unchanged."""
+    recipient = User.objects.create_user(username="rejected-member")
+    row = Notification.objects.create(
+        recipient=recipient,
+        verb=NotificationVerb.POST_REJECTED,
+        subject_title="Held topic",
+    )
+
+    client = APIClient()
+    client.force_authenticate(recipient)
+    with CaptureQueriesContext(connection) as ctx:
+        resp = client.get("/forum/notifications/")
+
+    assert resp.status_code == 200
+    assert [n["id"] for n in resp.data["results"]] == [row.pk]
+    item = resp.data["results"][0]
+    assert item["verb"] == "post_rejected"
+    assert item["topic"] is None
+    assert item["post_id"] is None
+    assert item["subject_title"] == "Held topic"
+    assert len(ctx.captured_queries) == 4  # the list pin above
+    assert client.get("/forum/notifications/unread-count/").data == {"count": 1}
+
+
+@pytest.mark.django_db
+def test_every_row_serializes_subject_title_blank_when_unset():
+    recipient = User.objects.create_user(username="plain-member")
+    actor = User.objects.create_user(username="plain-actor")
+    topic, post = _topic_and_post(_board("plain"), recipient, actor)
+    _notify(recipient, actor, topic, post)
+
+    client = APIClient()
+    client.force_authenticate(recipient)
+    resp = client.get("/forum/notifications/")
+
+    assert resp.data["results"][0]["subject_title"] == ""

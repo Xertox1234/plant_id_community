@@ -236,7 +236,9 @@ def _notification_content(event: str, data: dict) -> tuple[str, str] | None:
     cosmetics). Event values arrive as plain strings (Celery JSON-serializes
     NotificationVerb.MENTION to "mention" through the broker).
 
-    Only reply_added, mention, quote and answer_accepted render a tray entry. moderation_decided is
+    Only reply_added, mention, quote, answer_accepted, new_topic and the
+    moderator-decision notices post_approved/post_rejected (sent as their own
+    events, 2026-12-15) render a tray entry. moderation_decided is
     deliberately None: workflow.py fires it with status="published" on EVERY
     routine trust-autopublished post/reply/edit, so a visible block would
     tray-popup "Your post was published" at users for their own ordinary
@@ -1047,11 +1049,19 @@ def send_forum_web_push_batch(
         content = _notification_content(event, send_data)
         assert content is not None  # the event passed the copy check above
         title, body = content
+        # A rejection carries no topic or post (its push opens nothing in
+        # the app), so its browser notification opens /forum, the forum
+        # home: acceptable, as the bell there shows the row.
         url = _web_topic_path(send_data.get("topic_id"), send_data.get("post_id"))
-        tag = (
-            f"forum-{event}-"
-            f"{send_data.get('post_id') or send_data.get('topic_id') or ''}"
-        )
+        if send_data.get("notification_id"):
+            # A moderator's decision is tagged by its bell row: two rejections
+            # (which share an empty post and topic) are two notifications.
+            tag = f"forum-{event}-n{send_data['notification_id']}"
+        else:
+            tag = (
+                f"forum-{event}-"
+                f"{send_data.get('post_id') or send_data.get('topic_id') or ''}"
+            )
         rendered[pk] = (title, body, url, tag)
 
     # One session for the whole batch, so every send to a push service reuses

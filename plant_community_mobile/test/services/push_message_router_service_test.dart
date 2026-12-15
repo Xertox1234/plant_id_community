@@ -916,6 +916,66 @@ void main() {
           await _drainSplashTimer(tester);
         },
       );
+
+      testWidgets(
+        'a post_rejected tap (empty topic_id: the thread was deleted) opens '
+        'nothing (2026-12-15)',
+        (tester) async {
+          final container = ProviderContainer(
+            overrides: [
+              authServiceProvider.overrideWithValue(const AuthState()),
+              forumApiProvider.overrideWithValue(FakeForumApi()),
+              forumSyncStoreProvider.overrideWithValue(
+                InMemoryForumSyncStore(),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+          final router = container.read(appRouterProvider);
+          container.listen(appRouterProvider, (_, _) {});
+
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp.router(routerConfig: router),
+            ),
+          );
+          await tester.pump();
+
+          final service = _TestablePushMessageRouterService(
+            () => router,
+            _FakeMessaging(),
+          );
+          addTearDown(service.detach);
+          final before = router.routerDelegate.currentConfiguration.uri;
+          var navigations = 0;
+          void countNavigation() => navigations++;
+          router.routerDelegate.addListener(countNavigation);
+          addTearDown(
+            () => router.routerDelegate.removeListener(countNavigation),
+          );
+
+          FirebaseMessagingPlatform.onMessageOpenedApp.add(
+            const RemoteMessage(
+              data: {
+                'event': 'post_rejected',
+                'topic_id': '',
+                'post_id': '',
+                'topic_title': 'Held topic',
+              },
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+
+          // No navigation at all: not to a thread, not anywhere.
+          expect(navigations, 0);
+          expect(router.routerDelegate.currentConfiguration.uri, before);
+          expect(find.byType(ForumThreadScreen), findsNothing);
+
+          await _drainSplashTimer(tester);
+        },
+      );
     });
   });
 
