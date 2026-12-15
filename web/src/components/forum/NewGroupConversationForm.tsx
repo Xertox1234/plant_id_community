@@ -101,6 +101,9 @@ function MemberPicker({
       try {
         const results = await searchForumUsers(query, controller.signal);
         if (controller.signal.aborted) return;
+        // A replaced list starts unhighlighted: an old index could point past
+        // its end (audit F12).
+        setActiveIndex(-1);
         setSuggestions(results);
       } catch {
         // A failed lookup shows no suggestions — typing a username still works.
@@ -186,7 +189,10 @@ function MemberPicker({
           ref={inputRef}
           type="text"
           value={draft}
-          onChange={(event) => onDraftChange(event.target.value)}
+          onChange={(event) => {
+            setActiveIndex(-1);
+            onDraftChange(event.target.value);
+          }}
           onKeyDown={handleKeyDown}
           readOnly={atCap || disabled}
           aria-disabled={atCap || disabled || undefined}
@@ -224,6 +230,7 @@ function MemberPicker({
               id={`${suggestionsId}-${index}`}
               role="option"
               aria-selected={index === activeIndex}
+              className={index === activeIndex ? 'bg-surface-3' : undefined}
             >
               <button
                 type="button"

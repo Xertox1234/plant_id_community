@@ -10,7 +10,7 @@ export default function LiveUpdatesSection() {
   const [enabled, setEnabled] = useLiveUpdatesEnabled();
   return (
     <section className="p-screen" aria-label="Live updates">
-      <Eyebrow>Live updates</Eyebrow>
+      <Eyebrow as="h2">Live updates</Eyebrow>
       <label className="mt-3 flex min-h-11 items-start gap-3">
         <input
           type="checkbox"

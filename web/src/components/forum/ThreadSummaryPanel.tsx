@@ -208,7 +208,7 @@ export default function ThreadSummaryPanel({ topicId, postCount }: ThreadSummary
             className="ml-auto"
             loading={busy}
             loadingText="Summarizing…"
-            disabled={busy || threadGone}
+            disabled={threadGone}
             onClick={() => void summarize()}
           >
             Summarize thread

@@ -328,6 +328,98 @@ describe('SettingsPage muted users (todo 347)', () => {
   });
 });
 
+describe('SettingsPage blocked/muted load failure (audit F133)', () => {
+  beforeEach(() => {
+    vi.mocked(forumService.fetchMyForumProfile).mockResolvedValue({ ...myProfile });
+  });
+
+  it.each([
+    {
+      label: 'blocked',
+      fetch: () => vi.mocked(forumService.fetchBlockedUsers),
+      other: () => vi.mocked(forumService.fetchMutedUsers),
+      message: 'Failed to load blocked users',
+      empty: "You haven't blocked anyone.",
+    },
+    {
+      label: 'muted',
+      fetch: () => vi.mocked(forumService.fetchMutedUsers),
+      other: () => vi.mocked(forumService.fetchBlockedUsers),
+      message: 'Failed to load muted users',
+      empty: "You haven't muted anyone.",
+    },
+  ])('a failed $label load shows the error with Retry, not Loading forever', async (c) => {
+    c.other().mockResolvedValue([]);
+    c.fetch().mockRejectedValueOnce(new Error(c.message)).mockResolvedValue([]);
+
+    renderPage();
+
+    const errorLine = await screen.findByText(c.message);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(errorLine.parentElement).toContainElement(retry);
+    await userEvent.click(retry);
+
+    expect(await screen.findByText(c.empty)).toBeInTheDocument();
+    expect(screen.queryByText(c.message)).not.toBeInTheDocument();
+    expect(c.fetch()).toHaveBeenCalledTimes(2);
+  });
+
+  it('a later successful Unblock clears an earlier Unblock error', async () => {
+    vi.mocked(forumService.fetchMutedUsers).mockResolvedValue([]);
+    vi.mocked(forumService.fetchBlockedUsers).mockResolvedValue([
+      {
+        username: 'noisy-neighbor',
+        display_name: 'Noisy Neighbor',
+        avatar: null,
+        trust_level: 1,
+        title: '',
+        blocked_at: new Date('2026-08-01T00:00:00Z').toISOString(),
+      },
+    ]);
+    vi.mocked(forumService.unblockUser)
+      .mockRejectedValueOnce(new Error('Failed to unblock user'))
+      .mockResolvedValue(undefined);
+
+    renderPage();
+
+    await screen.findByText('Noisy Neighbor');
+    await userEvent.click(screen.getByRole('button', { name: /unblock/i }));
+    expect(await screen.findByText('Failed to unblock user')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /unblock/i }));
+    expect(await screen.findByText("You haven't blocked anyone.")).toBeInTheDocument();
+    expect(screen.queryByText('Failed to unblock user')).not.toBeInTheDocument();
+  });
+});
+
+describe('SettingsPage section headings (audit F135)', () => {
+  beforeEach(() => {
+    vi.mocked(forumService.fetchBlockedUsers).mockResolvedValue([]);
+    vi.mocked(forumService.fetchMutedUsers).mockResolvedValue([]);
+    vi.mocked(forumService.fetchMyForumProfile).mockResolvedValue({ ...myProfile });
+  });
+
+  it('every section title is an h2 that names its section landmark', async () => {
+    await renderPageSettled();
+    const titles = [
+      'Appearance',
+      'Density',
+      'Account-wide switches',
+      'Email digest',
+      'Notifications',
+      'Browser notifications',
+      'Live updates',
+      'Blocked users',
+      'Muted users',
+      'Your forum photos',
+      'Delete account',
+    ];
+    for (const title of titles) {
+      expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: title })).toBeInTheDocument();
+    }
+  });
+});
+
 // The two profile-backed sections are rendered STANDALONE below: each owns
 // its profile fetch, so the call counts and the `mockResolvedValueOnce`
 // chains are that section's alone and cannot depend on where it sits in the

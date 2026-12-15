@@ -157,6 +157,39 @@ describe('NewGroupConversationForm (todo 350)', () => {
     expect(messageService.createGroupConversation).not.toHaveBeenCalled();
   });
 
+  it('shows the keyboard-highlighted suggestion visually and drops the highlight when the query changes (audit F12)', async () => {
+    vi.mocked(forumService.searchForumUsers).mockImplementation(async (query: string) =>
+      [
+        { username: 'ada', display_name: '' },
+        { username: 'adele', display_name: '' },
+        { username: 'adrian', display_name: '' },
+      ].filter((u) => u.username.startsWith(query))
+    );
+    renderForm();
+    const box = screen.getByLabelText('Members');
+    await userEvent.type(box, 'ad');
+
+    const listbox = await screen.findByRole('listbox', { name: 'Suggested members' });
+    let options = within(listbox).getAllByRole('option');
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    // The highlighted row carries a visible fill, the others do not.
+    expect(options[2]).toHaveClass('bg-surface-3');
+    expect(options[0]).not.toHaveClass('bg-surface-3');
+
+    // A new query replaces the list: the old index 2 must not survive past
+    // the end of the one-row list and point at an option that is not there.
+    await userEvent.type(box, 'e');
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Add adrian' })).not.toBeInTheDocument()
+    );
+    options = within(screen.getByRole('listbox', { name: 'Suggested members' })).getAllByRole(
+      'option'
+    );
+    expect(options).toHaveLength(1);
+    expect(box).not.toHaveAttribute('aria-activedescendant');
+    expect(options[0]).toHaveAttribute('aria-selected', 'false');
+  });
+
   it('searches only once the query passes the minimum length, however long the debounce waits', async () => {
     // Waiting past the debounce on the REAL clock: the previous coverage
     // passed only because each keystroke cancelled the pending timer, never

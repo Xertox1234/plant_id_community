@@ -55,8 +55,10 @@ function ThemeControls() {
   const { density, mode, setDensity, toggleMode } = useTheme();
   return (
     <div className="space-y-8 p-screen">
-      <section>
-        <Eyebrow>Appearance</Eyebrow>
+      <section aria-labelledby="settings-appearance-heading">
+        <Eyebrow as="h2" id="settings-appearance-heading">
+          Appearance
+        </Eyebrow>
         <button
           onClick={toggleMode}
           className="mt-2 rounded-pill border border-line px-4 py-2 text-ink"
@@ -65,8 +67,10 @@ function ThemeControls() {
         </button>
       </section>
 
-      <section>
-        <Eyebrow>Density</Eyebrow>
+      <section aria-labelledby="settings-density-heading">
+        <Eyebrow as="h2" id="settings-density-heading">
+          Density
+        </Eyebrow>
         <div className="mt-2 inline-flex rounded-pill border border-line p-1">
           {DENSITIES.map((d) => (
             <button
@@ -226,8 +230,14 @@ export function AccountNotificationSwitchesSection() {
   const anyOff = switches.some((s) => !s.value && NOTIFICATION_SWITCHES.includes(s.field));
 
   return (
-    <section ref={sectionRef} className="p-screen">
-      <Eyebrow>Account-wide switches</Eyebrow>
+    <section
+      ref={sectionRef}
+      className="p-screen"
+      aria-labelledby="settings-account-switches-heading"
+    >
+      <Eyebrow as="h2" id="settings-account-switches-heading">
+        Account-wide switches
+      </Eyebrow>
       <p className="mt-1 text-sm text-ink-3">
         These apply on the web and in the app, above the digest and per-event choices below.
       </p>
@@ -383,8 +393,10 @@ export function EmailDigestSection() {
   };
 
   return (
-    <section className="p-screen">
-      <Eyebrow>Email digest</Eyebrow>
+    <section className="p-screen" aria-labelledby="settings-email-digest-heading">
+      <Eyebrow as="h2" id="settings-email-digest-heading">
+        Email digest
+      </Eyebrow>
       <p className="mt-1 text-sm text-ink-3">
         A weekly email with new replies on topics you follow and the most active topics you have not
         seen. Off by default.
@@ -796,8 +808,10 @@ export function NotificationPreferencesSection() {
       : null);
 
   return (
-    <section ref={sectionRef} className="p-screen">
-      <Eyebrow>Notifications</Eyebrow>
+    <section ref={sectionRef} className="p-screen" aria-labelledby="settings-notifications-heading">
+      <Eyebrow as="h2" id="settings-notifications-heading">
+        Notifications
+      </Eyebrow>
       <p className="mt-1 text-sm text-ink-3">
         In-app notifications are always on. Choose which events also reach you by push or email.
       </p>
@@ -915,6 +929,11 @@ export function NotificationPreferencesSection() {
 
 function BlockedUsersSection() {
   const [blocked, setBlocked] = useState<BlockedUser[] | null>(null);
+  // A failed LOAD (shown with Retry in place of the list) is kept apart from a
+  // failed Unblock (shown above the list, cleared by the next attempt): F133.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Bumped by Retry so the load effect re-runs.
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   // Per-row pending state (username -> in flight) so unblocking one row
   // doesn't disable every other row's button.
@@ -927,14 +946,21 @@ function BlockedUsersSection() {
         if (active) setBlocked(data);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load blocked users');
+        if (active)
+          setLoadError(err instanceof Error ? err.message : 'Failed to load blocked users');
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadAttempt]);
+
+  const retry = () => {
+    setLoadError(null);
+    setLoadAttempt((n) => n + 1);
+  };
 
   const handleUnblock = async (username: string) => {
+    setError(null);
     setPending((prev) => ({ ...prev, [username]: true }));
     try {
       await unblockUser(username);
@@ -958,11 +984,32 @@ function BlockedUsersSection() {
   };
 
   return (
-    <section className="p-screen">
-      <Eyebrow>Blocked users</Eyebrow>
-      {error && <p className="mt-2 text-sm text-error">{error}</p>}
+    <section className="p-screen" aria-labelledby="settings-blocked-heading">
+      <Eyebrow as="h2" id="settings-blocked-heading">
+        Blocked users
+      </Eyebrow>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-error">
+          {error}
+        </p>
+      )}
       {blocked === null ? (
-        <p className="mt-2 text-sm text-ink-3">Loading…</p>
+        loadError ? (
+          <div className="mt-2">
+            <p role="alert" className="text-sm text-error">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              onClick={retry}
+              className="mt-1 min-h-11 px-3 py-1 text-sm text-primary hover:bg-primary/10 rounded-pill"
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-ink-3">Loading…</p>
+        )
       ) : blocked.length === 0 ? (
         <p className="mt-2 text-sm text-ink-3">You haven't blocked anyone.</p>
       ) : (
@@ -993,6 +1040,11 @@ function MutedUsersSection() {
   // Mirror of BlockedUsersSection (todo 347): same per-row pending state,
   // same local removal without a refetch.
   const [muted, setMuted] = useState<MutedUser[] | null>(null);
+  // A failed LOAD (shown with Retry in place of the list) is kept apart from a
+  // failed Unmute (shown above the list, cleared by the next attempt): F133.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Bumped by Retry so the load effect re-runs.
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, boolean>>({});
 
@@ -1003,14 +1055,20 @@ function MutedUsersSection() {
         if (active) setMuted(data);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load muted users');
+        if (active) setLoadError(err instanceof Error ? err.message : 'Failed to load muted users');
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadAttempt]);
+
+  const retry = () => {
+    setLoadError(null);
+    setLoadAttempt((n) => n + 1);
+  };
 
   const handleUnmute = async (username: string) => {
+    setError(null);
     setPending((prev) => ({ ...prev, [username]: true }));
     try {
       await unmuteUser(username);
@@ -1032,15 +1090,36 @@ function MutedUsersSection() {
   };
 
   return (
-    <section className="p-screen">
-      <Eyebrow>Muted users</Eyebrow>
+    <section className="p-screen" aria-labelledby="settings-muted-heading">
+      <Eyebrow as="h2" id="settings-muted-heading">
+        Muted users
+      </Eyebrow>
       <p className="mt-1 text-sm text-ink-3">
         Muting hides a member's posts and notifications from you only — they can still see and
         message you. Block for the stronger, two-way version.
       </p>
-      {error && <p className="mt-2 text-sm text-error">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-error">
+          {error}
+        </p>
+      )}
       {muted === null ? (
-        <p className="mt-2 text-sm text-ink-3">Loading…</p>
+        loadError ? (
+          <div className="mt-2">
+            <p role="alert" className="text-sm text-error">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              onClick={retry}
+              className="mt-1 min-h-11 px-3 py-1 text-sm text-primary hover:bg-primary/10 rounded-pill"
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-ink-3">Loading…</p>
+        )
       ) : muted.length === 0 ? (
         <p className="mt-2 text-sm text-ink-3">You haven't muted anyone.</p>
       ) : (
@@ -1181,8 +1260,10 @@ export function MyForumImagesSection() {
   };
 
   return (
-    <section className="p-screen">
-      <Eyebrow>Your forum photos</Eyebrow>
+    <section className="p-screen" aria-labelledby="settings-forum-photos-heading">
+      <Eyebrow as="h2" id="settings-forum-photos-heading">
+        Your forum photos
+      </Eyebrow>
       {error && <p className="mt-2 text-sm text-error">{error}</p>}
       {images === null ? (
         <p className="mt-2 text-sm text-ink-3">Loading…</p>
