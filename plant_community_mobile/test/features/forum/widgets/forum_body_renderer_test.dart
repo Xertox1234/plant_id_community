@@ -115,6 +115,57 @@ void main() {
     expect(find.text('https://vimeo.com/148751763'), findsNothing);
   });
 
+  // Audit F112: the embed thumbnail decodes at the width it is drawn.
+  testWidgets('an embed thumbnail is decoded at its drawn width', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    await _pump(tester, const [
+      EmbedBlock(
+        url: 'https://youtu.be/dQw4w9WgXcQ',
+        providerName: 'YouTube',
+        title: 'Repotting a monstera',
+        thumbnailUrl: 'https://i.ytimg.com/t.jpg',
+      ),
+    ]);
+
+    final image = tester.widget<CachedNetworkImage>(
+      find.byType(CachedNetworkImage),
+    );
+    expect(image.memCacheWidth, 288); // 96pt at 3x
+    expect(image.memCacheHeight, isNull, reason: 'aspect ratio kept');
+  });
+
+  testWidgets('a compact embed row thumbnail is decoded at its drawn height', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    // Two adjacent embeds are a run: the second is a compact row.
+    await _pump(tester, const [
+      EmbedBlock(
+        url: 'https://youtu.be/one',
+        providerName: 'YouTube',
+        title: 'First',
+        thumbnailUrl: 'https://i.ytimg.com/1.jpg',
+      ),
+      EmbedBlock(
+        url: 'https://youtu.be/two',
+        providerName: 'YouTube',
+        title: 'Second',
+        thumbnailUrl: 'https://i.ytimg.com/2.jpg',
+      ),
+    ]);
+
+    final row = tester
+        .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
+        .firstWhere((i) => i.imageUrl == 'https://i.ytimg.com/2.jpg');
+    // Wide sources (video, link images) fill the 72x48 slot by height.
+    expect(row.memCacheHeight, 144); // 48pt at 3x
+    expect(row.memCacheWidth, isNull, reason: 'aspect ratio kept');
+  });
+
   // Todo 563, finding 1 (owner decision 2026-10-11): untitled videos that
   // would share a name in one body each carry an ordinal, on full cards and
   // rows alike. The web pins the same names (embedDisplay.test.ts).

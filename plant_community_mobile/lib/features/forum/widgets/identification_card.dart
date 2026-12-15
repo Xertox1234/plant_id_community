@@ -142,6 +142,9 @@ class _Photo extends StatelessWidget {
           child: CachedNetworkImage(
             imageUrl: image.url,
             fit: BoxFit.cover,
+            // Decode at the size drawn, not the size sent.
+            memCacheWidth: (96 * MediaQuery.devicePixelRatioOf(context))
+                .round(),
             placeholder: (context, _) => ColoredBox(
               color: Theme.of(context).colorScheme.surfaceContainerHigh,
             ),

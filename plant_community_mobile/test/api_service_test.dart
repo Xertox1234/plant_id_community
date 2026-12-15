@@ -1003,60 +1003,7 @@ void main() {
       expect(other.message, 'Request was cancelled');
     });
   });
-
-  group('Integration Tests', () {
-    // NOTE: Integration tests require a running Django backend
-    // To run these tests:
-    // 1. Start the Django backend: cd backend && python manage.py runserver
-    // 2. Run tests: flutter test test/api_service_test.dart
-    //
-    // These tests are skipped by default to allow unit tests to pass in CI
-    // without requiring backend infrastructure.
-
-    test('should successfully call backend health check endpoint', () async {
-      // Placeholder for future integration test
-    }, skip: 'Requires running Django backend');
-
-    test('should handle authentication with JWT token', () async {
-      // Placeholder for future integration test
-    }, skip: 'Requires running Django backend');
-
-    test('should upload file to backend', () async {
-      // Placeholder for future integration test
-    }, skip: 'Requires running Django backend');
-  });
 }
-
-/// INTEGRATION TESTING GUIDE:
-///
-/// For comprehensive integration testing with the Django backend:
-/// 1. Ensure Django backend is running on localhost:8000
-/// 2. Create a test user and obtain JWT token
-/// 3. Test plant identification endpoint:
-///    - Upload a test image
-///    - Verify response structure
-///    - Check for proper error handling
-/// 4. Test rate limiting behavior
-/// 5. Test authentication token refresh
-///
-/// Example integration test (to be added when backend is stable):
-/// ```dart
-/// test('full plant identification flow', () async {
-///   final apiService = ApiService(
-///     baseUrl: 'http://localhost:8000/api/v1',
-///     authToken: testJwtToken,
-///   );
-///
-///   // Upload test image
-///   final response = await apiService.uploadFile(
-///     '/plant-identification/identify/',
-///     filePath: 'test_assets/plant.jpg',
-///   );
-///
-///   expect(response.statusCode, 200);
-///   expect(response.data['species'], isNotNull);
-/// });
-/// ```
 
 class _SeenRequest {
   _SeenRequest(this.method, this.path, this.auth, this.body);

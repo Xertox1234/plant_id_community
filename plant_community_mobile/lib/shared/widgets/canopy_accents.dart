@@ -158,6 +158,51 @@ class CanopyGroupedCard extends StatelessWidget {
   }
 }
 
+/// [CanopyGroupedCard] as a sliver, for a list long enough that its rows
+/// should be built as they scroll in rather than all at once. The same
+/// material as [CanopyCard] at elevation 1: the fill, border and shadow, the
+/// sweep over them, and the first and last rows clipped to the corners (the
+/// card's own clip, applied per row).
+class SliverCanopyGroupedCard extends StatelessWidget {
+  const SliverCanopyGroupedCard({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = context.canopy;
+    const corner = Radius.circular(AppSpacing.rMd);
+    return DecoratedSliver(
+      decoration: ext.cardDecoration(shadow: ext.shadow1),
+      sliver: DecoratedSliver(
+        decoration: ext.cardSweepDecoration(),
+        sliver: SliverList.separated(
+          itemCount: itemCount,
+          separatorBuilder: (_, _) => const CanopyGroupedCardDivider(),
+          itemBuilder: (context, i) {
+            final first = i == 0;
+            final last = i == itemCount - 1;
+            final row = itemBuilder(context, i);
+            if (!first && !last) return row;
+            return ClipRRect(
+              borderRadius: BorderRadius.vertical(
+                top: first ? corner : Radius.zero,
+                bottom: last ? corner : Radius.zero,
+              ),
+              child: row,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 /// The 1px `line` rule between [CanopyGroupedCard] rows.
 class CanopyGroupedCardDivider extends StatelessWidget {
   const CanopyGroupedCardDivider({super.key});

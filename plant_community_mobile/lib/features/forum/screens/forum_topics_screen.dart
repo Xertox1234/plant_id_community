@@ -157,116 +157,145 @@ class _ForumTopicsScreenState extends ConsumerState<ForumTopicsScreen> {
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () async => refresh(),
-          // Always a ListView, whatever the state, so pull-to-refresh works
-          // on the skeleton, the error and the empty board too.
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.xs,
-              AppSpacing.md,
-              // The last row ends clear of the "New topic" button.
-              AppSpacing.md + MainShell.fabClearance,
-            ),
-            children: [
-              // ONE Column child, not a section per ListView child (as on the
-              // forum home): a lazily built section is disposed off screen,
-              // which resets the carousel and refetches the sections under
-              // the list on the way back up.
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!locked)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                      child: ForumTipsCarousel(
-                        intro: board == null
-                            ? null
-                            : _BoardIntro(
+          // Always a scroll view, whatever the state, so pull-to-refresh
+          // works on the skeleton, the error and the empty board too.
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.xs,
+                  AppSpacing.md,
+                  // The last row ends clear of the "New topic" button.
+                  AppSpacing.md + MainShell.fabClearance,
+                ),
+                // Only the topic rows are built lazily. The sections above
+                // and below are each ONE box sliver, which stays mounted off
+                // screen: a lazily built section would be disposed, resetting
+                // the carousel and refetching the sections under the list on
+                // the way back up.
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!locked)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.xs,
+                              ),
+                              child: ForumTipsCarousel(
+                                intro: board == null
+                                    ? null
+                                    : _BoardIntro(
+                                        board: board,
+                                        identity: identity,
+                                        tone: tone,
+                                      ),
+                                tips: tips,
+                                onAction: (route) => context.pushNamed(route),
+                              ),
+                            )
+                          else if (board != null)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.sm,
+                              ),
+                              child: _BoardIntro(
                                 board: board,
                                 identity: identity,
                                 tone: tone,
                               ),
-                        tips: tips,
-                        onAction: (route) => context.pushNamed(route),
-                      ),
-                    )
-                  else if (board != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      child: _BoardIntro(
-                        board: board,
-                        identity: identity,
-                        tone: tone,
-                      ),
-                    ),
-                  if (!locked)
-                    _FilterBar(
-                      sortLabel: _sortOptions
-                          .firstWhere(
-                            (o) => o.$1 == sort,
-                            orElse: () => _sortOptions.first,
-                          )
-                          .$2,
-                      onSort: () => _chooseSort(context, sort, defaultSort),
-                      tags: tags,
-                      activeTag: filter.tag,
-                      onTag: (tag) =>
-                          ref.read(filterProvider.notifier).toggleTag(tag),
-                    ),
-                  topicsAsync.when(
-                    // A change of sort or tag keeps the old rows up until the
-                    // new ones land, as a refresh does.
-                    skipLoadingOnReload: true,
-                    loading: () => const _TopicsSkeleton(),
-                    error: (error, _) => locked
-                        ? _LockedState(
-                            tone: tone,
-                            // Replaces this list, so the unlock's own
-                            // replacement leaves one forum page, not two.
-                            onUnlock: () => context.pushReplacementNamed(
-                              'forumUnlock',
-                              pathParameters: {'slug': _slug},
-                              extra: widget.boardTitle,
                             ),
-                          )
-                        : _ErrorRetry(
-                            message: 'Could not load topics.',
-                            onRetry: refresh,
-                          ),
-                    data: (paged) => _TopicsList(
-                      paged: paged,
-                      emptyIcon: identity.icon,
-                      emptyTone: tone,
-                      activeTag: filter.tag,
-                      onOpenTopic: (topic) => context.pushNamed(
-                        'forumTopic',
-                        pathParameters: {'id': '${topic.id}'},
-                        extra: topic.title,
+                          if (!locked)
+                            _FilterBar(
+                              sortLabel: _sortOptions
+                                  .firstWhere(
+                                    (o) => o.$1 == sort,
+                                    orElse: () => _sortOptions.first,
+                                  )
+                                  .$2,
+                              onSort: () =>
+                                  _chooseSort(context, sort, defaultSort),
+                              tags: tags,
+                              activeTag: filter.tag,
+                              onTag: (tag) => ref
+                                  .read(filterProvider.notifier)
+                                  .toggleTag(tag),
+                            ),
+                        ],
                       ),
-                      onLoadMore: () =>
-                          ref.read(topicsProvider.notifier).loadMore(),
                     ),
-                  ),
-                  // Under the topics: who posts most here, what is active in
-                  // the other forums, who is online (each absent until it has
-                  // something to show), then the closing mark.
-                  if (!locked) ...[
-                    ForumTopContributors(boardSlug: _slug),
-                    ForumActiveDiscussions(boardSlug: _slug),
+                    topicsAsync.when(
+                      // A change of sort or tag keeps the old rows up until
+                      // the new ones land, as a refresh does.
+                      skipLoadingOnReload: true,
+                      loading: () =>
+                          const SliverToBoxAdapter(child: _TopicsSkeleton()),
+                      error: (error, _) => SliverToBoxAdapter(
+                        child: locked
+                            ? _LockedState(
+                                tone: tone,
+                                // Replaces this list, so the unlock's own
+                                // replacement leaves one forum page, not two.
+                                onUnlock: () => context.pushReplacementNamed(
+                                  'forumUnlock',
+                                  pathParameters: {'slug': _slug},
+                                  extra: widget.boardTitle,
+                                ),
+                              )
+                            : _ErrorRetry(
+                                message: 'Could not load topics.',
+                                onRetry: refresh,
+                              ),
+                      ),
+                      data: (paged) => _TopicsList(
+                        paged: paged,
+                        emptyIcon: identity.icon,
+                        emptyTone: tone,
+                        activeTag: filter.tag,
+                        onOpenTopic: (topic) => context.pushNamed(
+                          'forumTopic',
+                          pathParameters: {'id': '${topic.id}'},
+                          extra: topic.title,
+                        ),
+                        onLoadMore: () =>
+                            ref.read(topicsProvider.notifier).loadMore(),
+                      ),
+                    ),
+                    // Under the topics: who posts most here, what is active
+                    // in the other forums, who is online (each absent until
+                    // it has something to show), then the closing mark.
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!locked) ...[
+                            ForumTopContributors(boardSlug: _slug),
+                            ForumActiveDiscussions(boardSlug: _slug),
+                          ],
+                          if (!locked)
+                            const Padding(
+                              padding: EdgeInsets.only(top: forumSectionGap),
+                              child: ForumWhosOnline(),
+                            ),
+                          const ForumHomeFooter(),
+                        ],
+                      ),
+                    ),
                   ],
-                  if (!locked)
-                    const Padding(
-                      padding: EdgeInsets.only(top: forumSectionGap),
-                      child: ForumWhosOnline(),
-                    ),
-                  const ForumHomeFooter(),
-                ],
+                ),
               ),
             ],
           ),
         ),
       ),
-      floatingActionButton: isAuthenticated && !locked
+      // Not where the member cannot post (a closed or read-only forum; the
+      // server folds moderator access into `can_post`). While the forum is
+      // unknown the button stays, and the server decides on send.
+      floatingActionButton:
+          isAuthenticated && !locked && (board == null || board.canPost)
           ? FloatingActionButton.extended(
               onPressed: () => _openComposer(
                 context,
@@ -731,44 +760,52 @@ class _TopicsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (paged.items.isEmpty && activeTag != null) {
-      return ForumEmptyState(
-        icon: LucideIcons.tag,
-        tone: emptyTone,
-        title: 'No topics tagged #$activeTag',
-        body: 'Tap the tag again to see every topic.',
+      return SliverToBoxAdapter(
+        child: ForumEmptyState(
+          icon: LucideIcons.tag,
+          tone: emptyTone,
+          title: 'No topics tagged #$activeTag',
+          body: 'Tap the tag again to see every topic.',
+        ),
       );
     }
     if (paged.items.isEmpty) {
-      return ForumEmptyState(
-        icon: emptyIcon,
-        tone: emptyTone,
-        title: 'No topics yet',
-        body: 'Be the first to post.',
+      return SliverToBoxAdapter(
+        child: ForumEmptyState(
+          icon: emptyIcon,
+          tone: emptyTone,
+          title: 'No topics yet',
+          body: 'Be the first to post.',
+        ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        CanopyGroupedCard(
-          rows: [
-            for (final topic in paged.items)
-              TopicRow(
-                key: ValueKey(topic.id),
-                topic: topic,
-                onTap: () => onOpenTopic(topic),
-                onAuthorTap: () => context.pushNamed(
-                  'forumUserProfile',
-                  pathParameters: {'username': topic.author.username},
-                ),
+    // A sliver, so each "Load more" adds rows that are built only as they
+    // scroll in, not one long Column rebuilt whole.
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverCanopyGroupedCard(
+          itemCount: paged.items.length,
+          itemBuilder: (context, i) {
+            final topic = paged.items[i];
+            return TopicRow(
+              key: ValueKey(topic.id),
+              topic: topic,
+              onTap: () => onOpenTopic(topic),
+              onAuthorTap: () => context.pushNamed(
+                'forumUserProfile',
+                pathParameters: {'username': topic.author.username},
               ),
-          ],
+            );
+          },
         ),
         if (paged.hasMore)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm),
-            child: _LoadMoreButton(
-              isLoading: paged.isLoadingMore,
-              onLoadMore: onLoadMore,
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: _LoadMoreButton(
+                isLoading: paged.isLoadingMore,
+                onLoadMore: onLoadMore,
+              ),
             ),
           ),
       ],
