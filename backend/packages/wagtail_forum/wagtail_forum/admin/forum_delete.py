@@ -39,7 +39,7 @@ from wagtail.log_actions import log
 from ..models import Forum, ForumSubscription, Topic
 from ..models.boards import LINK_URL_SCHEMES
 from ..services import forum_structure
-from .forum_row_page import ForumRowPageMixin
+from .forum_row_page import ForumRowChoiceField, ForumRowPageMixin
 
 # The log action of a type change (registered in ``wagtail_hooks``, todo 729).
 CHANGE_TYPE_LOG_ACTION = "wagtail_forum.forum.change_type"
@@ -63,28 +63,50 @@ class _ForumRowForm(forms.Form):
         self.child_count = Forum.objects.filter(parent=forum).count()
         # Members with a watch level here; the rows cascade with the forum.
         self.subscriber_count = ForumSubscription.objects.filter(forum=forum).count()
+        # Why the form cannot be submitted at all: a target it needs does not
+        # exist, so the page says what to add instead of offering an empty
+        # select (forum audit F71).
+        self.blocked: str | None = None
         if forum.forum_type == Forum.FORUM and self.topic_count:
+            targets = (
+                Forum.objects.filter(forum_type=Forum.FORUM)
+                .exclude(pk=forum.pk)
+                .select_related("parent")
+                .order_by("parent__position", "position", "pk")
+            )
+            can_move = targets.exists()
+            # Without the delete permission only "move" is offered, so a
+            # posted "delete" is an invalid choice; without another forum
+            # "move" is not offered.
+            choices = [
+                choice
+                for choice in TOPICS_ACTION_CHOICES
+                if (choice[0] == forum_structure.MOVE and can_move)
+                or (choice[0] == forum_structure.DELETE and can_delete_topics)
+            ]
+            if not choices:
+                self.blocked = str(
+                    _(
+                        "There is no other forum to move the topics to. "
+                        "Add another forum first."
+                    )
+                )
             self.fields["topics_action"] = forms.ChoiceField(
                 label=_("Topics"),
-                # Without the delete permission only "move" is offered, so a
-                # posted "delete" is an invalid choice.
-                choices=(
-                    TOPICS_ACTION_CHOICES
-                    if can_delete_topics
-                    else TOPICS_ACTION_CHOICES[:1]
-                ),
+                choices=choices,
                 widget=forms.RadioSelect,
             )
-            self.fields["target"] = forms.ModelChoiceField(
-                label=_("Move the topics to"),
-                queryset=Forum.objects.filter(forum_type=Forum.FORUM)
-                .exclude(pk=forum.pk)
-                .order_by("parent__position", "position", "pk"),
-                required=False,
-            )
+            if can_move:
+                self.fields["target"] = ForumRowChoiceField(
+                    label=_("Move the topics to"),
+                    queryset=targets,
+                    required=False,
+                )
 
     def clean(self) -> dict[str, Any]:
         cleaned: dict[str, Any] = super().clean() or {}
+        if self.blocked:
+            raise ValidationError(self.blocked)
         if (
             cleaned.get("topics_action") == forum_structure.MOVE
             and not cleaned.get("target")
@@ -93,12 +115,16 @@ class _ForumRowForm(forms.Form):
             self.add_error("target", _("Choose the forum to move the topics to."))
         return cleaned
 
-    def _add_category_target(self, label: Any) -> None:
-        self.fields["target_category"] = forms.ModelChoiceField(
-            label=label,
-            queryset=Forum.objects.filter(forum_type=Forum.CATEGORY)
+    def _add_category_target(self, label: Any, blocked: Any) -> None:
+        queryset = (
+            Forum.objects.filter(forum_type=Forum.CATEGORY)
             .exclude(pk=self.forum.pk)
-            .order_by("position", "pk"),
+            .order_by("position", "pk")
+        )
+        if not queryset.exists():
+            self.blocked = str(blocked)
+        self.fields["target_category"] = forms.ModelChoiceField(
+            label=label, queryset=queryset
         )
 
 
@@ -106,7 +132,13 @@ class ForumDeleteForm(_ForumRowForm):
     def __init__(self, *args: Any, forum: Forum, **kwargs: Any) -> None:
         super().__init__(*args, forum=forum, **kwargs)
         if forum.forum_type == Forum.CATEGORY and self.child_count:
-            self._add_category_target(_("Move its forums to"))
+            self._add_category_target(
+                _("Move its forums to"),
+                _(
+                    "There is no other category for its forums to move to. "
+                    "Add another category first."
+                ),
+            )
 
 
 # The type a row becomes when the form names none: the conversion todo 667
@@ -136,7 +168,13 @@ class ForumChangeTypeForm(_ForumRowForm):
         # The new type first: the fields after it depend on it.
         self.order_fields(["to_type"])
         if forum.forum_type == Forum.CATEGORY:
-            self._add_category_target(_("Category the forum or link belongs to"))
+            self._add_category_target(
+                _("Category the forum or link belongs to"),
+                _(
+                    "A forum or a link belongs to a category, and there is no "
+                    "other category. Add another category first."
+                ),
+            )
         self.fields["link_url"] = forms.URLField(
             label=_("Link URL"),
             required=False,
@@ -162,7 +200,8 @@ class ForumChangeTypeForm(_ForumRowForm):
         )
 
     def clean(self) -> dict[str, Any]:
-        cleaned = super().clean()
+        # Before the base clean: a category that holds forums is refused
+        # with this, not with "add another category".
         if self.forum.forum_type == Forum.CATEGORY and self.child_count:
             raise ValidationError(
                 _(
@@ -170,6 +209,7 @@ class ForumChangeTypeForm(_ForumRowForm):
                     "before changing its type."
                 )
             )
+        cleaned = super().clean()
         if (
             cleaned.get("to_type") == Forum.LINK
             and not cleaned.get("link_url")

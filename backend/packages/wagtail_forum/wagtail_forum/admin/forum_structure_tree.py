@@ -180,9 +180,14 @@ class ForumMoveView(PermissionCheckedMixin, View):
                         },
                     )
         except Forum.DoesNotExist:
-            return self._refused(
-                request, wants_json, _("That row no longer exists."), 404
-            )
+            message = _("That row no longer exists.")
+            if wants_json:
+                # The tree on screen is out of date; the no-JavaScript
+                # redirect already reloads it (forum audit F72).
+                message = (
+                    f"{message} {_('Reload the page to see the current structure.')}"
+                )
+            return self._refused(request, wants_json, message, 404)
         except ValidationError as error:
             return self._refused(request, wants_json, " ".join(error.messages), 400)
         message = _("“%(name)s” moved.") % {"name": forum.name}

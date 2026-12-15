@@ -22,12 +22,15 @@
   var csrfInput = root.querySelector("input[name=csrfmiddlewaretoken]");
   var csrf = csrfInput ? csrfInput.value : "";
   var status = document.getElementById("wf-structure-status");
+  var alertRegion = document.getElementById("wf-structure-error");
   var sortables = [];
   var busy = false;
 
+  // An error goes to the role=alert region, everything else to the polite
+  // status line; each clears the other (forum audit F72).
   function say(message, isError) {
-    status.textContent = message || "";
-    status.classList.toggle("wf-structure__status--error", Boolean(isError));
+    status.textContent = isError ? "" : message || "";
+    alertRegion.textContent = isError ? message || "" : "";
   }
 
   function setBusy(value) {
@@ -51,19 +54,26 @@
       credentials: "same-origin",
       headers: { "X-CSRFToken": csrf, "X-Requested-With": "XMLHttpRequest" },
     })
-      .then(function (response) {
-        return response
-          .json()
-          .catch(function () {
-            return {};
-          })
-          .then(function (data) {
-            if (!response.ok) {
-              throw new Error(data.message || root.dataset.msgFailed);
-            }
-            return data;
-          });
-      })
+      .then(
+        function (response) {
+          return response
+            .json()
+            .catch(function () {
+              return {};
+            })
+            .then(function (data) {
+              if (!response.ok) {
+                throw new Error(data.message || root.dataset.msgFailed);
+              }
+              return data;
+            });
+        },
+        function () {
+          // No response at all (offline, timeout): say so in our words, not
+          // the browser's raw "Failed to fetch".
+          throw new Error(root.dataset.msgFailed);
+        },
+      )
       .finally(function () {
         setBusy(false);
       });

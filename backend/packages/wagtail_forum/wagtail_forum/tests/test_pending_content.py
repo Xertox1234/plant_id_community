@@ -1049,7 +1049,7 @@ def test_a_forum_moderator_clicks_through_the_title_and_reject_links(client):
     title_href = row.find("a", href=_post_edit_url(opening))["href"]
     assert client.get(title_href).status_code == 200
 
-    reject_href = row.find("a", string="Reject")["href"]
+    reject_href = row.find("a", class_="no")["href"]
     confirm = client.get(reject_href)
     assert confirm.status_code == 200
     form = BeautifulSoup(confirm.content, "html.parser").find(
@@ -1749,3 +1749,30 @@ def test_approve_without_a_revision_says_so(client):
     assert not any("changed after" in m for m in _messages(resp))
     post.refresh_from_db()
     assert post.live is False
+
+
+def test_approve_and_reject_name_their_row_for_assistive_tech(client):
+    # F69: every row's controls were just "Approve" / "Reject"; a screen
+    # reader tabbing through the buttons could not tell which post each acts
+    # on. Each now carries the row's excerpt as visually hidden text.
+    from bs4 import BeautifulSoup
+
+    board = _board()
+    author = _member("newbie")
+    _topic, opening = _pending_topic(author, board, "Held topic")
+    live_topic, _live_opening = _live_topic(author, board, "Live topic")
+    reply = _pending_reply(author, live_topic, "held reply")
+    client.force_login(_moderator())
+    html = client.get(_page_url()).content.decode()
+
+    for post, excerpt in ((opening, "Held topic body"), (reply, "held reply")):
+        row = BeautifulSoup(_row(html, post)["_html"], "html.parser")
+        approve = row.find("form").find("button")
+        reject = row.find("a", class_="no")
+        for control in (approve, reject):
+            # w-sr-only, not visuallyhidden: Wagtail 8.1 styles only the
+            # former, so the latter would print the excerpt on the button.
+            assert control.find(class_="visuallyhidden") is None
+            hidden = control.find(class_="w-sr-only")
+            assert hidden is not None, f"{control.get_text()!r} names no row"
+            assert excerpt in hidden.get_text()
