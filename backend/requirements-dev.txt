@@ -785,7 +785,7 @@ typing-inspection==0.4.5
     # via
     #   -r requirements.txt
     #   pydantic
-tzdata==2025.2
+tzdata==2026.6
     # via -r requirements.txt
 tzlocal==5.4.5
     # via
