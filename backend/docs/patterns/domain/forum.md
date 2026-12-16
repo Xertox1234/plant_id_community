@@ -170,6 +170,23 @@ deleted last-poster: the denormalized Topic fields can't tell "no posts yet" fro
 "last poster's account gone" without a live-post existence query that would break
 the pin. See `docs/LEARNINGS.md` 2026-07-24.
 
+## Renditions on demand, not at publish (audit F106)
+
+`GET topics/recent/` makes its thumbnails with `get_rendition()` at read time:
+`fill-80x80`, `fill-720x400` and `fill-160x160` for a topic's opening image, and
+`fill-160x160` for each further picture in its stack. The first reader of a new
+image pays for creating them inline. After that Wagtail keeps the rendition
+rows, and `prefetch_renditions()` loads every row's renditions in one batched
+query, so later reads add no per-image work.
+
+Pre-generating them when the post is published, or from a background task, was
+considered and declined on 2026-12-15: it is a one-time cost per image, and a
+task runner would be a new requirement on every host of the package. Keep it
+that way unless a measured read is slow: do not add a publish hook or a task for
+renditions. The `OSError` guard in `rendition_url` (a missing source file omits
+that thumbnail instead of failing the endpoint) is the only error handling this
+path needs.
+
 ## Public read-only profile endpoint (todo 257 H7)
 
 `GET /forum/users/<username>/` (`PublicProfileView`, `AllowAny`) returns a user's

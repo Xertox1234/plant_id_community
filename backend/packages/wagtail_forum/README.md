@@ -649,6 +649,17 @@ Things worth knowing before changing this:
 | `WAGTAILFORUM_MAX_LINK_PREVIEWS_PER_BODY` | `5` | Distinct links per body that become cards, counted separately from `MAX_EMBED_URLS_PER_BODY`. Links past it are never fetched and stay links. |
 | `WAGTAILFORUM_LINK_PREVIEW_IMAGE_PREFIX` | `"forum/link-previews/"` | Storage prefix of the host's cached preview images. A card serves `image_url` only for a stored name under it with a sha256 stem and a `.jpg`/`.webp` suffix. |
 
+**Thumbnail renditions are made on demand.** `GET topics/recent/` crops each
+row's uploaded pictures through Wagtail's `get_rendition()`: the opening image
+as `fill-80x80`, `fill-720x400` and `fill-160x160`, and any further pictures in
+the stack as `fill-160x160`. The first response to show a new image creates
+those renditions inline, so that one response is slower. Wagtail stores each
+rendition, and later reads load them all in one batched query
+(`prefetch_renditions`). The package does not create them when the post is
+published or from a background task, by design: it is a one-time cost per
+image, and a task runner would be a new requirement on every host of the
+package. Link-card images are the host's cached files and are not renditions.
+
 ## Embeds
 
 Forum bodies may carry an `embed` block — a video URL (todo 344). It is
