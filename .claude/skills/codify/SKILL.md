@@ -47,11 +47,18 @@ changed files), output "Nothing to codify — no changes on this branch." and st
 
 ## Step 2 — Review the branch diff
 
-Invoke the `code-review-orchestrator` agent on the branch diff, using the same
-diff base (`main` or `origin/main`) determined in Step 1 (the owner's review
-policy for diffs, todo 738; CLAUDE.md, "Which review tool when").
+Review the branch diff with the subagent review setup (the owner's review policy
+for diffs, todo 738; CLAUDE.md, "Which review tool when"):
 
-**Store its findings in working context as `review_output`.** Also union in any
+1. Invoke the `code-review-orchestrator` agent and give it the branch's changed
+   files, `git diff <main-or-origin/main>...HEAD --name-only` with the base from
+   Step 1, as its file list. On its own it reads only `git diff HEAD` (or
+   `HEAD~1`), which misses earlier commits on the branch.
+2. Invoked as a subagent, it returns only the `agents_to_invoke` routing JSON.
+   Dispatch each listed reviewer yourself, in parallel, with the same file
+   list, and collect their findings.
+
+**Store those findings in working context as `review_output`.** Also union in any
 review findings that already appeared earlier in this session (an orchestrator
 or `/code-review` run on the same work).
 

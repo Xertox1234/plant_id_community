@@ -3,11 +3,11 @@
 
 Single source of truth = docs/rules/routing.json. This is the one matcher shared
 by .claude/hooks/inject-patterns.sh (edit-time) and .claude/skills/codify/SKILL.md
-Step 1. Adding/renaming a domain
-means editing routing.json only — never this script.
+Step 1. Adding/renaming a domain means editing routing.json only — never this
+script.
 
-Input : repo-relative paths, one per line on stdin (or as argv). kimi passes the
-        whole staged file list; inject passes a single path.
+Input : repo-relative paths, one per line on stdin (or as argv). codify passes
+        the branch's changed files; inject passes a single path.
 Output : the deduped union of matched domains, comma-joined, on one line.
         Empty output when nothing matches.
 

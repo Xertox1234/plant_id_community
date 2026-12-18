@@ -18,7 +18,7 @@ python3 scripts/inject/test_capture_trigger.py && \
 python3 scripts/inject/test_capture_from_review.py
 ```
 
-No package installs needed — all tests use the stdlib and the vendored scripts.
+No package installs needed — all tests use the stdlib and the repo's own scripts.
 
 ## What is tested
 

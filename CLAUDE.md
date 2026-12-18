@@ -88,9 +88,9 @@ instead of a third round. File a follow-up todo only for a P0–P2 finding: fili
 every PR's lows as new P4s made sweeps create almost as many todos as they
 closed (owner decision 2026-10-12; `docs/LEARNINGS.md` 2026-10-13). Review Doc Tracking (below)
 is a different, narrower convention for `docs/reviews/*.md` findings
-specifically, not for interactive review rounds. The todo engine has one owner-only exception: a round 3 the owner
-approves for a PR that round 2 blocked (`state.py hand-round`, todo 542). There
-is never a round 4.
+specifically, not for interactive review rounds. The todo engine has one
+owner-only exception: a round 3 the owner approves for a PR that round 2
+blocked (`state.py hand-round`, todo 542). There is never a round 4.
 
 **Merge gate and CodeQL.** CodeQL is part of the merge gate on `main`, through
 the `code_scanning` rule of branch ruleset 9138781 at the **critical** security

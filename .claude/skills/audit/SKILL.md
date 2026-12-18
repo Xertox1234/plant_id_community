@@ -141,10 +141,13 @@ For **each** finding the user wants fixed:
 3. Run the targeted tests for the affected files; fix until they pass.
 4. **Verify** the fix landed — re-read/grep the changed code; run the specific
    test file(s).
-5. **Review the fix's diff** with the subagent review setup: invoke the
-   `code-review-orchestrator` agent on it (the owner's review policy, todo 738;
-   CLAUDE.md, "Which review tool when"). Nothing reviews a commit automatically,
-   so this step is the review.
+5. **Review the fix's diff** with the subagent review setup (the owner's review
+   policy, todo 738; CLAUDE.md, "Which review tool when"): invoke the
+   `code-review-orchestrator` agent with the fixed files as its file list.
+   Invoked as a subagent, it returns only the `agents_to_invoke` routing JSON;
+   dispatch each listed reviewer yourself, in parallel, with the same files,
+   and act on their findings. Nothing reviews a commit automatically, so this
+   step is the review.
 
    - **Critical or high**: stop the loop, surface to the user — do not mark
      `verified` until resolved.
