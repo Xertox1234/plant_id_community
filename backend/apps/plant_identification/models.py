@@ -1588,4 +1588,5 @@ class PlantIdentificationVote(models.Model):
         return f"{self.user.username} voted {self.vote_type} on result {self.result.id}"
 
 
+from .care_profile_models import SpeciesCareProfile  # noqa: E402,F401
 from .scan_models import ScanJob, ScanJobImage  # noqa: E402,F401

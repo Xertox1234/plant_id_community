@@ -135,6 +135,26 @@ HEALTH_STATUS_CHOICES = [
 
 HEALTH_STATUS_DEFAULT = "healthy"
 
+# My Plants: the four states an owner can set by hand, and the one label each
+# stored status shows under.
+MY_PLANTS_HAND_HEALTH = ("thriving", "healthy", "fair", "struggling")
+HEALTH_LABELS_MY_PLANTS = {
+    "thriving": "Thriving",
+    "healthy": "Healthy",
+    "fair": "Needs attention",
+    "struggling": "Struggling",
+    "diseased": "Needs attention",
+    "pest_damage": "Needs attention",
+    "dying": "Struggling",
+    "dead": "Struggling",
+}
+
+HEALTH_SOURCE_CHOICES = [
+    ("default", "Default"),
+    ("scan", "Scan"),
+    ("manual", "Set by owner"),
+]
+
 # Health status colors for UI (hex codes)
 HEALTH_STATUS_COLORS = {
     "thriving": "#10B981",  # Green

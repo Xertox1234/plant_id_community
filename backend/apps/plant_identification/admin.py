@@ -12,6 +12,7 @@ from .models import (
     PlantSpecies,
     ScanJob,
     ScanJobImage,
+    SpeciesCareProfile,
     UserPlant,
 )
 
@@ -367,3 +368,25 @@ class ScanJobAdmin(admin.ModelAdmin):
         actions = super().get_actions(request, action_location=action_location)
         actions.pop("delete_selected", None)
         return actions
+
+
+@admin.register(SpeciesCareProfile)
+class SpeciesCareProfileAdmin(admin.ModelAdmin):
+    """The owner reviews and corrects AI-written care profiles here."""
+
+    list_display = (
+        "species",
+        "watering_days",
+        "fertilizing_days",
+        "source",
+        "generated_at",
+    )
+    list_filter = ("source",)
+    search_fields = ("species__scientific_name", "species__common_names")
+    autocomplete_fields = ("species",)
+    readonly_fields = ("generated_at",)
+
+    def save_model(self, request, obj, form, change):
+        # A save through the admin is a human edit, whoever wrote it first.
+        obj.source = "edited"
+        super().save_model(request, obj, form, change)
