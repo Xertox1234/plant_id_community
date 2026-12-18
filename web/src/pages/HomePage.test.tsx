@@ -1,6 +1,6 @@
 // web/src/pages/HomePage.test.tsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import HomePage from './HomePage';
 import { useAuth } from '../contexts/AuthContext';
@@ -62,31 +62,74 @@ describe('HomePage', () => {
     vi.mocked(forumService.fetchRecentTopics).mockResolvedValue([recentTopic]);
   });
 
-  it('renders the hero headline and CTA links', () => {
+  it('renders the hero headline and its two CTA links', () => {
     renderHome();
     expect(
-      screen.getByRole('heading', { level: 2, name: /discover the world of plants/i })
+      screen.getByRole('heading', { level: 1, name: /bring your plant to the clinic/i })
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toHaveClass('sr-only');
 
-    const getStarted = screen.getByRole('link', { name: /get started/i });
-    expect(getStarted).toHaveAttribute('href', '/identify');
-    const joinCommunity = screen.getByRole('link', { name: /join community/i });
-    expect(joinCommunity).toHaveAttribute('href', '/forum');
-  });
-
-  it('renders the three feature cards as links to their pages', () => {
-    renderHome();
-
-    expect(screen.getByRole('link', { name: /ai plant identification/i })).toHaveAttribute(
+    const hero = screen.getByRole('region', { name: /bring your plant to the clinic/i });
+    expect(within(hero).getByRole('link', { name: 'Identify a plant' })).toHaveAttribute(
       'href',
       '/identify'
     );
-    expect(screen.getByRole('link', { name: /discussion forum/i })).toHaveAttribute(
+    expect(within(hero).getByRole('link', { name: 'Ask the forum' })).toHaveAttribute(
       'href',
       '/forum'
     );
-    expect(screen.getByRole('link', { name: /plant blog/i })).toHaveAttribute('href', '/blog');
+    // Identify needs an account, so an anonymous visitor is told up front.
+    expect(within(hero).getByText(/needs a free account/i)).toBeInTheDocument();
+  });
+
+  it('labels the example case file as an example', () => {
+    renderHome();
+    const card = screen.getByRole('figure');
+    expect(within(card).getByText('Example')).toBeInTheDocument();
+    expect(within(card).getByText('Monstera deliciosa')).toBeInTheDocument();
+  });
+
+  it('walks the visit stages, each linking to the page that does it', () => {
+    renderHome();
+    const visit = screen.getByRole('region', { name: /what a visit looks like/i });
+    expect(within(visit).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(visit).getByRole('link', { name: /identify a plant/i })).toHaveAttribute(
+      'href',
+      '/identify'
+    );
+    expect(within(visit).getByRole('link', { name: /browse the forum/i })).toHaveAttribute(
+      'href',
+      '/forum'
+    );
+    expect(within(visit).getByRole('link', { name: /read the blog/i })).toHaveAttribute(
+      'href',
+      '/blog'
+    );
+    // The Name stage is the result of Intake, not a page, so it links nowhere.
+    expect(within(visit).getAllByRole('link')).toHaveLength(3);
+  });
+
+  it('offers sign-up and log-in to an anonymous visitor at the end', () => {
+    renderHome();
+    const close = screen.getByRole('region', { name: /got a plant that needs looking at/i });
+    expect(within(close).getByRole('link', { name: 'Create an account' })).toHaveAttribute(
+      'href',
+      '/signup'
+    );
+    expect(within(close).getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+  });
+
+  it('offers a signed-in visitor Identify instead of sign-up at the end', () => {
+    vi.mocked(useAuth).mockReturnValue(mockAuth(true));
+    renderHome();
+    const close = screen.getByRole('region', { name: /got a plant that needs looking at/i });
+    expect(
+      within(close).queryByRole('link', { name: 'Create an account' })
+    ).not.toBeInTheDocument();
+    expect(within(close).getByRole('link', { name: 'Identify a plant' })).toHaveAttribute(
+      'href',
+      '/identify'
+    );
+    expect(screen.queryByText(/needs a free account/i)).not.toBeInTheDocument();
   });
 
   describe('activity feed (todo 315)', () => {
@@ -97,8 +140,10 @@ describe('HomePage', () => {
       expect(await screen.findByRole('heading', { name: 'Your season' })).toBeInTheDocument();
       expect(await screen.findByRole('heading', { name: 'Active now' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: /monstera leaf curl/i })).toBeInTheDocument();
-      // The evergreen marketing row stays for members too.
-      expect(screen.getByRole('link', { name: /ai plant identification/i })).toBeInTheDocument();
+      // The evergreen visit section stays for members too.
+      expect(
+        screen.getByRole('heading', { level: 2, name: /what a visit looks like/i })
+      ).toBeInTheDocument();
     });
 
     it('renders no activity feed and issues no requests for an anonymous visitor', async () => {
@@ -106,7 +151,9 @@ describe('HomePage', () => {
 
       // Give any errant effect a tick to fire before asserting the negative.
       await waitFor(() =>
-        expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
+        expect(
+          screen.getByRole('heading', { level: 1, name: /bring your plant to the clinic/i })
+        ).toBeInTheDocument()
       );
       expect(screen.queryByRole('heading', { name: 'Your season' })).not.toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Active now' })).not.toBeInTheDocument();
@@ -126,7 +173,9 @@ describe('HomePage', () => {
       renderHome();
 
       await waitFor(() =>
-        expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
+        expect(
+          screen.getByRole('heading', { level: 1, name: /bring your plant to the clinic/i })
+        ).toBeInTheDocument()
       );
       expect(screen.queryByRole('heading', { name: 'Your season' })).not.toBeInTheDocument();
       expect(forumService.fetchMyStats).not.toHaveBeenCalled();
