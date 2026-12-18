@@ -224,15 +224,6 @@ def recorded_worktrees(run):
     return out
 
 
-def kimi_skipped_groups(run):
-    """The groups a DIRTY recovery committed with the kimi gate skipped (`annotate … --field
-    kimi_recovery=skipped`, SKILL.md DIRTY recovery step 6), each once however many todos it holds. Todo 647
-    #2/#3 (owner decision 2026-10-12): `finish` prints them before it deletes the run file, the only record of
-    them, so the wrap-up's `kimi: skipped` count reads them from state.py, not from the run file by hand."""
-    return sorted({entry.get("group") or todo_id for todo_id, entry in run["todos"].items()
-                   if entry.get("kimi_recovery") == "skipped"})
-
-
 def is_complete(run):
     return all(entry["stage"] in TERMINAL for entry in run["todos"].values())
 
@@ -1184,9 +1175,6 @@ def annotate(run, gid, **fields):
     for name in ("stage", "attempts", "group"):
         if name in fields:
             raise TransitionError(f"{gid}: {name} cannot be set via annotate")
-    # Todo 647 #2/#3: kimi_skipped_groups counts only `skipped`, so a mistyped value would under-report silently.
-    if "kimi_recovery" in fields and fields["kimi_recovery"] != "skipped":
-        raise TransitionError(f"{gid}: kimi_recovery takes only `skipped`, not {fields['kimi_recovery']!r}")
     for _, entry in _group_entries(run, gid):
         entry.update(fields)
 
@@ -2269,7 +2257,7 @@ def _parse_fields(pairs):
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("show", "accept-ready", "questions", "finish", "worktrees", "kimi-skipped"):
+    for name in ("show", "accept-ready", "questions", "finish", "worktrees"):
         sub.add_parser(name).add_argument("runfile")
     p = sub.add_parser("triage-args")
     p.add_argument("runfile")
@@ -2374,13 +2362,7 @@ def main(argv=None):
         if args.cmd == "worktrees":
             print(json.dumps(recorded_worktrees(run), indent=1))
             return 0
-        if args.cmd == "kimi-skipped":
-            print(json.dumps(kimi_skipped_groups(run)))
-            return 0
         if args.cmd == "finish":
-            skipped = kimi_skipped_groups(run)
-            # Todo 647 #2/#3: printed first, so it is out before the run file (its only record) is removed.
-            print(f"kimi_recovery=skipped: {len(skipped)} group(s){': ' + ', '.join(skipped) if skipped else ''}")
             held = held_groups(run)
             if held:
                 # Todo 482: clear-hold needs the run file, and the owner must not have to merge by hand.

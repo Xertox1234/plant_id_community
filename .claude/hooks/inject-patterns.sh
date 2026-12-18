@@ -10,7 +10,7 @@
 # Tests: .claude/hooks/test-inject-patterns.sh
 set -uo pipefail
 
-# (1) Kill switch: instant disable with no commit (mirrors SKIP_KIMI_REVIEW=1).
+# (1) Kill switch: instant disable with no commit.
 [[ -n "${INJECT_PATTERNS_DISABLE:-}" ]] && exit 0
 
 INPUT=$(cat)
@@ -69,9 +69,9 @@ if [ -n "$PROJECT_ROOT_PHYS" ]; then
 fi
 
 # Map file path to docs/rules/ domains via the shared matcher. Single source of
-# truth: docs/rules/routing.json (also consumed by kimi-review.sh and the codify
-# skill). Fail-open: missing python3 or unreadable routing → empty DOMAINS, so the
-# hook still emits the discipline floor + any matched triggers below.
+# truth: docs/rules/routing.json (also consumed by the codify skill). Fail-open:
+# missing python3 or unreadable routing → empty DOMAINS, so the hook still emits
+# the discipline floor + any matched triggers below.
 DOMAINS=""
 if command -v python3 >/dev/null 2>&1; then
   DOMAINS=$(printf '%s\n' "$REL" \

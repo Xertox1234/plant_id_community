@@ -1,8 +1,8 @@
 {
   "_comment": [
     "Single source of truth for path -> docs/rules/<domain> routing.",
-    "Consumers: .claude/hooks/inject-patterns.sh (edit-time), .claude/hooks/kimi-review.sh",
-    "(commit gate), and .claude/skills/codify/SKILL.md Step 1 \u2014 all via",
+    "Consumers: .claude/hooks/inject-patterns.sh (edit-time) and",
+    ".claude/skills/codify/SKILL.md Step 1 \u2014 both via",
     "scripts/inject/route_domains.py. Adding/renaming a domain = edit THIS file only.",
     "",
     "ORDER IS LOAD-BEARING. Rules are evaluated top-to-bottom per path:",

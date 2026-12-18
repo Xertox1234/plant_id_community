@@ -36,8 +36,8 @@ COMMAND=$(printf '%s' "$INPUT" | jq -re '.tool_input.command' 2>/dev/null) || ex
 #    is rejected, with a trailing ([[:space:]]|$) so `manage.py testfoo` and
 #    `pytest.ini` are rejected too. Allows leading VAR=val env prefixes and the
 #    `cd <dir> && ` chain this repo uses constantly, plus a path prefix so
-#    `venv/bin/python -m pytest` matches. Same shape as kimi-review.sh's
-#    GIT_COMMIT_RE; note the RHS of =~ must stay unquoted.
+#    `venv/bin/python -m pytest` matches. Note the RHS of =~ must stay
+#    unquoted.
 TEST_CMD_RE='^([[:space:]]*[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]+[[:space:]]+)*([[:space:]]*cd[[:space:]]+[^&;|]+&&[[:space:]]*)*[[:space:]]*([^[:space:];|&]*/)?(python[0-9.]*[[:space:]]+-m[[:space:]]+pytest|pytest|python[0-9.]*[[:space:]]+manage\.py[[:space:]]+test)([[:space:]]|$)'
 [[ "$COMMAND" =~ $TEST_CMD_RE ]] || exit 0
 

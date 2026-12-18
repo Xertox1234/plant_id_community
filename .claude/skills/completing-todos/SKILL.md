@@ -41,7 +41,7 @@ so when an armed PR's CodeQL check reports new alerts, read them and report any 
 
 ## Sandbox
 
-The spec §11 settings are applied: `gh`, `git push` and the kimi gate run sandboxed. Never `push -u`:
+The spec §11 settings are applied: `gh` and `git push` run sandboxed. Never `push -u`:
 the upstream write to `.git/config` is denied. Workers' pytest reaches Postgres and Redis over the Unix
 sockets in `sandbox.network.allowUnixSockets` through `slot_env.py` (spec §7.3), so no worker or verifier
 needs the sandbox off. A worker that blocks on "no database" means a socket is missing:
@@ -213,11 +213,6 @@ Steps 1–8 run with the sandbox off (see **Sandbox**).
    `<type>/<id>-<slug>-<n>` instead, with `<n>` = the todo's attempts so far + 1 (the first free one), and name
    the old branch and its worktree in the wrap-up.
 6. Commit the index only (never `-a`): `/usr/bin/git -C $WT commit -m "<type>(<scope>): <summary> (todo <id>)" -m "<2–4 bullets from the WORKER summary>" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`.
-   If the kimi gate prints `timed out; skipping gate` (inside a `KIMI-REVIEW SKIPPED` block, which also logs it to
-   `<git-common-dir>/kimi-review-skips.log`; todo 735), record `kimi: skipped` (never "passed"). The pre-commit
-   gate (`scripts/kimi-precommit.sh`) may take up to 450 s on a large diff, so give this Bash call `timeout: 600000`. The
-   PreToolUse kimi hook is capped at 300 s too, but it matches only a command that starts `git commit`, so it
-   does not run on this `/usr/bin/git -C` commit.
    If a pre-commit fixer rewrote files, the commit aborted and the rewrites sit unstaged, so `ensure-worktree`
    refuses them. Stage exactly the paths it rewrote, NUL-separated so git never C-quotes a path (todo 514):
    `/usr/bin/git -C $WT diff --name-only -z | xargs -0 /usr/bin/git -C $WT add --`, then re-run step 1 and
@@ -235,7 +230,7 @@ Steps 1–8 run with the sandbox off (see **Sandbox**).
    `state.py annotate $RUN G --field tree_id=$(/usr/bin/git -C $WT write-tree)`.
 8. Re-run step 1 right before the push: `ensure-worktree` runs before every commit and every push.
 9. `/usr/bin/git -C $WT push origin <branch>` (no `-u`) → `gh pr create --head <branch> --title … --body …`. The body gives
-   the todo ids, the WORKER summary, verification counts, flagged test edits, the `kimi:` status and the Claude Code footer.
+   the todo ids, the WORKER summary, verification counts, flagged test edits and the Claude Code footer.
    Then `state.py set-group $RUN G pr_open --field pr=<n>`.
 
 ## Stage C — Review (per wave, after its PRs are open)
@@ -380,7 +375,7 @@ fixer-only edit through, and the commit would push it unreviewed; if it fails, s
 `/usr/bin/git -C $WT commit --allow-empty -m "ci: restart a wedged check run (todo <id>)"` → check that
 `/usr/bin/git -C $WT rev-parse HEAD^{tree}` and `/usr/bin/git -C $WT rev-parse HEAD~1^{tree}` print the same
 tree → `ensure-worktree` again → `/usr/bin/git -C $WT push origin <branch>`. The tree is unchanged, so
-`ensure-worktree` accepts it exactly as before and the reviews still hold; both kimi gates skip an empty diff. Then check that auto-merge
+`ensure-worktree` accepts it exactly as before and the reviews still hold. Then check that auto-merge
 is still armed (`gh pr view <n> --repo $GH_REPO --json autoMergeRequest`) and arm it again if not.
 
 **Waiting on an armed PR** (todo 601). A merge conflict is not a check: when a peer PR merges first and
@@ -426,7 +421,7 @@ Treat `DIRTY` as a stop, never as "still waiting", and recover it as below.
    the PR in the wrap-up as blocked with auto-merge disarmed. Never resolve a source conflict by hand.
 4. Re-run the group's gates on the merged tree: the non-empty `command` of every criterion in its `ac.json`
    (a criterion does not name the files it covers, so run them all), and `pre-commit run --files <resolved
-   paths>` (`SKIP=kimi-review`). `pre-commit` also exits 1 when a fixer (`trailing-whitespace`,
+   paths>`. `pre-commit` also exits 1 when a fixer (`trailing-whitespace`,
    `end-of-file-fixer`) only rewrote a resolved file, which is not a failure: stage the paths it rewrote
    (`/usr/bin/git -C $WT add -- <rewritten paths>`) and run it again. It fails only when a hook still fails on
    that second run with nothing left to rewrite (todo 637). If any gate fails, the merge broke the group: never
@@ -435,18 +430,10 @@ Treat `DIRTY` as a stop, never as "still waiting", and recover it as below.
    command in `reason`.
 5. `/usr/bin/git -C $WT add -- <resolved paths>`, then record the merged tree before anything checks it:
    `state.py annotate $RUN G --field tree_id=$(/usr/bin/git -C $WT write-tree)`.
-6. Commit the merge with the kimi gate skipped, and record it: `state.py annotate $RUN G --field
-   kimi_recovery=skipped` (no other value is accepted), which `finish` reports once per group for the wrap-up's
-   `kimi: skipped` total (todo 647), since the PR body is already
-   written (owner decision 2026-10-11, todo 616): mid-merge the staged diff is everything origin/main brought
-   in, already reviewed in its own PRs, so a CRITICAL or a timeout there would block the recovery on code this
-   PR never wrote. The skip also covers the hunks resolved by hand in step 3 (the `todos/` rebuilds, the
-   `.secrets.baseline` line numbers, todo 637): those follow the fixed rules of step 3, and detect-secrets and
-   the other hooks still run on them.
-   `SKIP_KIMI_REVIEW=1 /usr/bin/git -C $WT commit --no-edit` (`timeout: 600000`, as in Stage D step 6). The
-   other pre-commit hooks still run. If a fixer rewrote files, the commit aborted: stage exactly the paths it
-   rewrote (as in Stage D step 6), re-run the gates (step 4) and record the tree again (step 5), then commit
-   again. A hook failure no fixer resolves stops the group as in step 4.
+6. Commit the merge: `/usr/bin/git -C $WT commit --no-edit`. The pre-commit hooks run. If a fixer rewrote
+   files, the commit aborted: stage exactly the paths it rewrote (as in Stage D step 6), re-run the gates
+   (step 4) and record the tree again (step 5), then commit again. A hook failure no fixer resolves stops the
+   group as in step 4.
 7. `ensure-worktree` again, then `/usr/bin/git -C $WT push origin <branch>` (no `-u`, no `--force`).
 8. Confirm auto-merge is still armed (`gh pr view <n> --repo $GH_REPO --json autoMergeRequest,mergeStateStatus`)
    and arm it again if not (see **Arming auto-merge**). Then go back to waiting.
@@ -457,15 +444,12 @@ Treat `DIRTY` as a stop, never as "still waiting", and recover it as below.
    earlier blocked attempts included, and a landed todo's earlier blocked attempts too (todo 473: cleanup
    removes only the worktree that landed; the others are left for the owner). Put each in the summary.
    `finish` deletes RUN, and with it the only record of where that staged work is.
-2. `python3 scripts/todos/state.py finish $RUN` first prints `kimi_recovery=skipped: N group(s): …`, each group
-   annotated `kimi_recovery=skipped` once (todo 647; `state.py kimi-skipped $RUN` prints the same list as JSON
-   without finishing). It then removes the run file only when every todo is terminal, and
+2. `python3 scripts/todos/state.py finish $RUN` removes the run file only when every todo is terminal, and
    refuses (exit 1, naming them) while any group is held for the owner (todo 482): `clear-hold` needs the run
    file. Leave it in place and report the held PRs.
 
 The summary lists: merged PRs, blocked todos with reasons, skipped todos, the worktrees from step 1,
-owner hand-offs (prod, device and vendor steps are never attempted), the `kimi: skipped` count (Stage D
-step 6 timeouts plus the N groups annotated `kimi_recovery=skipped` by a DIRTY recovery, as `finish` printed them),
+owner hand-offs (prod, device and vendor steps are never attempted),
 findings the refuters dismissed (per PR), deferred groups (`--limit`), and the follow-ups PR.
 
 ## Safety rails

@@ -2,8 +2,8 @@
 """Resolve repo-relative paths to docs/rules/ domain labels.
 
 Single source of truth = docs/rules/routing.json. This is the one matcher shared
-by .claude/hooks/inject-patterns.sh (edit-time), .claude/hooks/kimi-review.sh
-(commit gate), and .claude/skills/codify/SKILL.md Step 1. Adding/renaming a domain
+by .claude/hooks/inject-patterns.sh (edit-time) and .claude/skills/codify/SKILL.md
+Step 1. Adding/renaming a domain
 means editing routing.json only — never this script.
 
 Input : repo-relative paths, one per line on stdin (or as argv). kimi passes the
