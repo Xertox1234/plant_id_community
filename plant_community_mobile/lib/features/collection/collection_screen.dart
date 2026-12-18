@@ -70,6 +70,7 @@ class CollectionScreen extends ConsumerWidget {
                   ext: ext,
                   action: ClayButton(
                     label: 'Sign in',
+                    icon: LucideIcons.logIn,
                     onPressed: () => context.push(AppRoutes.login),
                   ),
                 ),
@@ -645,15 +646,18 @@ class _PlantCard extends StatelessWidget {
     return _pad * 2 +
         line(_nameStyle) +
         AppSpacing.xs +
-        line(AppTypography.bodySm) +
+        line(_latinStyle) +
         AppSpacing.xs +
         line(_dateStyle) +
         // Slack for the text engine's line-height rounding.
         2;
   }
 
+  /// One step under the name, so each card has a single title.
+  static final _latinStyle = AppTypography.bodySm.copyWith(fontSize: 12.5);
+
   /// One step under the scientific name, so line 3 reads as a footnote.
-  static final _dateStyle = AppTypography.meta.copyWith(fontSize: 11.5);
+  static final _dateStyle = AppTypography.meta.copyWith(fontSize: 11);
 
   static final _nameStyle = AppTypography.body.copyWith(
     fontWeight: FontWeight.w600,
@@ -750,7 +754,7 @@ class _PlantCard extends StatelessWidget {
                   latin ?? 'No common name',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTypography.bodySm.copyWith(
+                  style: _latinStyle.copyWith(
                     color: latin == null ? ext.ink3 : ext.ink2,
                   ),
                 ),
@@ -785,11 +789,11 @@ class _PlantCard extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.13 : 0.26),
+              ext.leaf.withValues(alpha: dark ? 0.09 : 0.26),
               base,
             ),
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.08 : 0.20),
+              ext.leaf.withValues(alpha: dark ? 0.05 : 0.20),
               base,
             ),
           ],
@@ -800,7 +804,7 @@ class _PlantCard extends StatelessWidget {
           child: Icon(
             LucideIcons.leaf,
             size: box.maxHeight * 0.2,
-            color: ext.leaf.withValues(alpha: dark ? 0.4 : 0.45),
+            color: ext.leaf.withValues(alpha: dark ? 0.3 : 0.45),
           ),
         ),
       ),
@@ -905,19 +909,15 @@ class _AddCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(AppSpacing.rMd);
 
     // A slot the size of a plant card, on the lowest surface with a thin
     // edge and no photo, so it never reads as one more plant.
     return Material(
-      color: Color.alphaBlend(
-        ext.surface2.withValues(alpha: 0.6),
-        Theme.of(context).scaffoldBackgroundColor,
-      ),
+      color: ext.surface2,
       shape: RoundedRectangleBorder(
         borderRadius: radius,
-        side: BorderSide(color: ext.line2),
+        side: BorderSide(color: ext.line),
       ),
       child: InkWell(
         onTap: () => context.push(AppRoutes.camera),
@@ -939,7 +939,7 @@ class _AddCard extends StatelessWidget {
                     shape: BoxShape.circle,
                     color: ext.leaf.withValues(alpha: 0.16),
                   ),
-                  child: Icon(LucideIcons.camera, size: 22, color: ext.leaf),
+                  child: Icon(LucideIcons.camera, size: 22, color: ext.ink2),
                 ),
               ),
             ),
@@ -951,7 +951,7 @@ class _AddCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: _PlantCard._nameStyle.copyWith(
-                  color: cs.onSurface,
+                  color: ext.leaf,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -1008,30 +1008,33 @@ class _Message extends StatelessWidget {
       alignment: const Alignment(0, -0.5),
       child: SingleChildScrollView(
         padding: EdgeInsets.all(ext.padScreen),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _EmptyMark(icon: icon, ext: ext),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: AppTypography.h2.copyWith(color: cs.onSurface),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 280),
-              child: Text(
-                body,
-                textAlign: TextAlign.center,
-                style: AppTypography.body.copyWith(color: ext.ink2),
-              ),
-            ),
-            if (action != null) ...[
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 300),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _EmptyMark(icon: icon, ext: ext),
               const SizedBox(height: AppSpacing.lg),
-              action!,
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: AppTypography.h2.copyWith(color: cs.onSurface),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 280),
+                child: Text(
+                  body,
+                  textAlign: TextAlign.center,
+                  style: AppTypography.body.copyWith(color: ext.ink2),
+                ),
+              ),
+              if (action != null) ...[
+                const SizedBox(height: AppSpacing.lg),
+                action!,
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
