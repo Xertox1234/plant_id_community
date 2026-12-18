@@ -93,7 +93,9 @@ def apply_profile_to_plants(species: PlantSpecies) -> int:
                 is_active=True,
                 garden_bed__isnull=True,
                 schedule_edited_by_owner=False,
-            ).values_list("pk", flat=True)
+            )
+            .order_by("pk")  # a fixed lock order across concurrent applies
+            .values_list("pk", flat=True)
         )
         for pk in candidates:
             plant = (
