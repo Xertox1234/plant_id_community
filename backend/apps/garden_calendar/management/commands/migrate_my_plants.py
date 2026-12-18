@@ -22,11 +22,19 @@ def _describe(candidate: Candidate) -> str:
     text = candidate.common_name
     if candidate.scientific_name:
         text += f" ({candidate.scientific_name})"
-    source = "phone" if candidate.source == "firestore" else "web UserPlant"
-    text += f" [from {source} {candidate.source_id}]"
+    text += f" {_origin(candidate)}"
     if candidate.had_image:
         text += " — photo not copied"
+    if candidate.new_species:
+        text += " — new species, AI care profile will be generated"
     return text
+
+
+def _origin(candidate: Candidate) -> str:
+    if candidate.doc_name:
+        return f'[phone doc "{candidate.doc_name}"]'
+    source = "phone" if candidate.source == "firestore" else "web UserPlant"
+    return f"[from {source} {candidate.source_id}]"
 
 
 class Command(BaseCommand):
@@ -60,8 +68,18 @@ class Command(BaseCommand):
             )
         if dry_run:
             self.stdout.write("DRY RUN — nothing is written.")
+        new_species = 0
         for user in users.iterator():
             plan = plan_user(user)
+            if not dry_run and user.firebase_uid and not plan.firestore_read:
+                # A real run without the phone plants would let web plants win
+                # their duplicates and need a second run; do neither.
+                self.stdout.write(
+                    f"user {user.pk}: SKIPPED — Firestore plants could not be "
+                    "read; rerun when Firestore is reachable"
+                )
+                continue
+            new_species += len(plan.new_species)
             self._print_plan(user, plan)
             if dry_run:
                 self.stdout.write(
@@ -75,6 +93,10 @@ class Command(BaseCommand):
                 f"  {counts['created']} created, {counts['linked']} linked, "
                 f"{counts['merged']} merged, {counts['hidden']} hidden"
             )
+        verb = "will be generated" if dry_run else "queued"
+        self.stdout.write(
+            f"new species (AI care profile {verb}): {new_species} in total"
+        )
 
     def _print_plan(self, user: Any, plan: MigrationPlan) -> None:
         write = self.stdout.write
@@ -86,7 +108,8 @@ class Command(BaseCommand):
         for candidate in plan.link_scan:
             write(f"  link scan {candidate.scan_id}: {_describe(candidate)}")
         for candidate, winner in plan.merge_skip:
-            write(f"  merge: {candidate.common_name} → {winner}")
+            origin = f" {_origin(candidate)}" if candidate.doc_name else ""
+            write(f"  merge: {candidate.common_name}{origin} → {winner}")
         for plant in plan.hidden_bed:
             write(f"  hidden (in a garden bed, not touched): {plant.common_name}")
         for note in plan.skipped:

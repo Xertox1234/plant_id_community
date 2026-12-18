@@ -51,6 +51,11 @@ class Candidate:
     scan_id: str | None
     # The old record had a photo; photos are not copied, the output says so.
     had_image: bool = False
+    # A scan link: the phone doc's own name (the plant is named from the scan).
+    doc_name: str = ""
+    # A scan link whose species does not exist yet: keeping it creates the
+    # species and queues a billed AI care profile, as keeping a scan does.
+    new_species: bool = False
 
     @property
     def label(self) -> str:
@@ -70,6 +75,8 @@ class MigrationPlan:
     firestore_read: bool = False
     # Why the Firestore plants were not read, when they were not.
     firestore_note: str = ""
+    # Casefolded scientific names a scan link will create (one profile each).
+    new_species: set[str] = field(default_factory=set)
 
 
 def _clip(value: Any) -> str:
@@ -157,24 +164,48 @@ def _plan_firestore(
                     f"{candidate.label}: its plant was removed, not re-created"
                 )
             continue
-        key = dedup_key(candidate.common_name, candidate.scientific_name)
-        if key in taken:
-            plan.merge_skip.append((candidate, taken[key]))
-            continue
-        taken[key] = candidate.label
+        doc_key = dedup_key(candidate.common_name, candidate.scientific_name)
         if job is not None and job.decision == "kept" and job.status == "done":
-            plan.link_scan.append(candidate)
-            # The plant is named from the scan's result, which may differ.
-            result = job.result or {}
-            scan_scientific = _clip(result.get("scientific_name"))
-            scan_common = _clip(result.get("plant_name")) or scan_scientific
-            if scan_common:
-                taken.setdefault(
-                    dedup_key(scan_common, scan_scientific), candidate.label
-                )
-        else:
-            candidate.scan_id = None
-            plan.create.append(candidate)
+            _plan_link(plan, taken, candidate, job, doc_key)
+            continue
+        if doc_key in taken:
+            plan.merge_skip.append((candidate, taken[doc_key]))
+            continue
+        taken[doc_key] = candidate.label
+        candidate.scan_id = None
+        plan.create.append(candidate)
+
+
+def _plan_link(
+    plan: MigrationPlan,
+    taken: dict[tuple[str, str], str],
+    candidate: Candidate,
+    job: ScanJob,
+    doc_key: tuple[str, str],
+) -> None:
+    """A doc with a kept scan. ``plant_from_kept_scan`` names the plant from
+    the scan's result, so that name is what is matched and printed; a match
+    leaves the scan unlinked."""
+    result = job.result or {}
+    scientific = _clip(result.get("scientific_name"))
+    common = _clip(result.get("plant_name")) or scientific or "My plant"
+    candidate.doc_name = candidate.common_name
+    candidate.common_name, candidate.scientific_name = common, scientific
+    key = dedup_key(common, scientific)
+    if key in taken:
+        plan.merge_skip.append((candidate, taken[key]))
+        return
+    taken[key] = candidate.label
+    taken.setdefault(doc_key, candidate.label)
+    if scientific:
+        folded = scientific.casefold()
+        exists = PlantSpecies.objects.filter(
+            scientific_name__iexact=scientific
+        ).exists()
+        if not exists and folded not in plan.new_species:
+            candidate.new_species = True
+            plan.new_species.add(folded)
+    plan.link_scan.append(candidate)
 
 
 def _plan_user_plants(

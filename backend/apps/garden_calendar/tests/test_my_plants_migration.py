@@ -344,13 +344,81 @@ def test_user_without_firebase_uid_uses_user_plants_only():
     assert [c.source for c in plan.create] == ["user_plant"]
 
 
-def test_firestore_unavailable_still_migrates_user_plants(user):
+def test_firestore_unavailable_dry_run_still_reports_user_plants(user):
     _user_plant(user, nickname="Wax")
     out = StringIO()
-    with patch(CLIENT_PATH, return_value=None), patch(REBUILD_PATH):
-        call_command("migrate_my_plants", "--user", str(user.pk), stdout=out)
-    assert Plant.objects.filter(owner=user, common_name="Wax").exists()
+    with patch(CLIENT_PATH, return_value=None):
+        call_command(
+            "migrate_my_plants", "--user", str(user.pk), "--dry-run", stdout=out
+        )
     assert "Firestore plants were NOT read" in out.getvalue()
+    assert "create: Wax" in out.getvalue()
+
+
+@pytest.mark.parametrize("broken", ["no_client", "error"])
+def test_real_run_skips_user_whose_firestore_could_not_be_read(user, broken):
+    _user_plant(user, nickname="Wax")
+    other = _user(name="web-only", uid="")
+    _user_plant(other, nickname="Fern")
+    if broken == "no_client":
+        client = None
+    else:
+        client = _client([])
+        plants = client.collection.return_value.document.return_value.collection
+        plants.return_value.stream.side_effect = ServiceUnavailable("down")
+    out = StringIO()
+    with patch(CLIENT_PATH, return_value=client), patch(REBUILD_PATH) as rebuild:
+        call_command("migrate_my_plants", stdout=out)
+    assert not Plant.objects.filter(owner=user).exists()
+    assert Plant.objects.filter(owner=other, common_name="Fern").exists()
+    rebuild.assert_called_once_with(other.id)
+    assert (
+        f"user {user.pk}: SKIPPED — Firestore plants could not be read; "
+        "rerun when Firestore is reachable"
+    ) in out.getvalue()
+
+
+def test_link_named_and_deduped_by_the_scan_result(user):
+    garden = _garden_plant(user, "Swiss cheese plant", "Monstera deliciosa")
+    job = _kept_job(user, name="Swiss cheese plant")
+    doc = _doc(str(job.uuid), {"name": "Monty", "scientificName": "Monstera"})
+    plan = _plan(user, [doc])
+    assert plan.link_scan == []
+    assert [(c.doc_name, w) for c, w in plan.merge_skip] == [
+        ("Monty", f"existing {garden.common_name}")
+    ]
+    with patch(REBUILD_PATH):
+        apply_plan(user, plan)
+    job.refresh_from_db()
+    assert job.plant_id is None
+    assert Plant.objects.filter(owner=user).count() == 1
+
+
+def test_link_prints_the_name_the_plant_will_get(user):
+    PlantSpecies.objects.create(scientific_name="Monstera deliciosa")
+    job = _kept_job(user, name="Swiss cheese plant")
+    doc = _doc(str(job.uuid), {"name": "Monty", "scientificName": "Monstera"})
+    out = _run(user, [doc], "--dry-run")
+    assert (
+        f"link scan {job.uuid}: Swiss cheese plant (Monstera deliciosa) "
+        '[phone doc "Monty"]'
+    ) in out
+    assert "— new species" not in out
+    assert "new species (AI care profile will be generated): 0 in total" in out
+    with patch(REBUILD_PATH):
+        _run(user, [doc])
+    assert Plant.objects.get(owner=user).common_name == "Swiss cheese plant"
+
+
+def test_dry_run_flags_link_that_creates_a_species(user):
+    job = _kept_job(user, name="Bird of paradise", scientific="Strelitzia nicolai")
+    doc = _doc(str(job.uuid), {"name": "Bird", "scientificName": "Strelitzia"})
+    out = _run(user, [doc], "--dry-run")
+    assert "— new species, AI care profile will be generated" in out
+    assert "new species (AI care profile will be generated): 1 in total" in out
+    assert not PlantSpecies.objects.filter(
+        scientific_name="Strelitzia nicolai"
+    ).exists()
 
 
 def test_firestore_error_treated_as_unavailable(user):
