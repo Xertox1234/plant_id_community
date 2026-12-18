@@ -17,6 +17,13 @@ from typing import Any, Dict
 
 from apps.core.exceptions import get_request_id
 from apps.core.ratelimit import ratelimit
+from apps.garden_calendar.services.my_plants import (
+    PlantGone,
+    apply_kept_diagnosis,
+    link_rescan,
+    my_plants_queryset,
+    plant_from_kept_scan,
+)
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import FileResponse, Http404
@@ -120,6 +127,7 @@ ERROR_INVALID = _error_schema(
     errors=serializers.DictField(required=False),
 )
 ERROR_NOT_FOUND = _error_schema("ScanNotFoundError", "not_found")
+ERROR_PLANT_NOT_FOUND = _error_schema("ScanPlantNotFoundError", "plant_not_found")
 ERROR_IN_PROGRESS = _error_schema(
     "ScanInProgressError",
     "scan_in_progress: another scan is still running.",
@@ -182,6 +190,15 @@ def _error(
     if request_id:
         body["request_id"] = request_id
     return Response(body, status=status_code)
+
+
+def _plant_not_found(request: Request) -> Response:
+    return _error(
+        request,
+        status.HTTP_404_NOT_FOUND,
+        "plant_not_found",
+        "That plant was not found.",
+    )
 
 
 def _validated_photos(request: Request, mode: str) -> Dict[str, Any]:
@@ -286,7 +303,7 @@ class ScanJobViewSet(GenericViewSet):
         # remove answer them as an idempotent 204.
         if self.action not in ("dismiss", "remove"):
             jobs = jobs.exclude(decision__in=ScanJob.ERASED_DECISIONS)
-        return jobs.prefetch_related("images")
+        return jobs.select_related("plant").prefetch_related("images")
 
     def get_object(self) -> ScanJob:
         # A missing job and another user's job raise the same DRF NotFound,
@@ -297,8 +314,18 @@ class ScanJobViewSet(GenericViewSet):
             raise NotFound("Scan not found.") from None
         return job
 
-    def _job_response(self, job: ScanJob, status_code: int = 200) -> Response:
-        job = self.get_queryset().get(pk=job.pk)
+    def _job_response(
+        self, job: ScanJob, status_code: int = 200, include_erased: bool = False
+    ) -> Response:
+        if include_erased:
+            job = (
+                ScanJob.objects.filter(user=self.request.user)
+                .select_related("plant")
+                .prefetch_related("images")
+                .get(pk=job.pk)
+            )
+        else:
+            job = self.get_queryset().get(pk=job.pk)
         data = ScanJobSerializer(job, context=self.get_serializer_context()).data
         return Response(data, status=status_code)
 
@@ -353,6 +380,7 @@ class ScanJobViewSet(GenericViewSet):
         responses={
             201: ScanJobSerializer,
             400: ERROR_INVALID,
+            404: ERROR_PLANT_NOT_FOUND,
             409: ERROR_IN_PROGRESS,
             429: ERROR_CREATE_429,
             503: ERROR_BUSY,
@@ -404,6 +432,20 @@ class ScanJobViewSet(GenericViewSet):
         except ValueError:
             retry_of = None
 
+        # A re-scan names its plant. Checked before any allowance is looked at
+        # or reserved: a missing, malformed, foreign or removed plant is one 404.
+        plant = None
+        raw_plant = request.data.get("plant")
+        if raw_plant not in (None, ""):
+            try:
+                plant_uuid = uuid_module.UUID(str(raw_plant))
+            except ValueError:
+                plant_uuid = None
+            if plant_uuid is not None:
+                plant = my_plants_queryset(request.user).filter(uuid=plant_uuid).first()
+            if plant is None:
+                return _plant_not_found(request)
+
         refused = self._refusal(request, request.user, mode)
         if refused is not None:
             return refused
@@ -426,6 +468,10 @@ class ScanJobViewSet(GenericViewSet):
                     utc_offset_minutes=offset,
                     decision=decision,
                 )
+                if plant is not None:
+                    # Locks the plant and re-checks it: removed between the
+                    # lookup above and now rolls the whole create back (404).
+                    link_rescan(job, plant)
                 if retry_of is not None:
                     # Try again on a degraded scan: refund its identify charge.
                     # Inside the lock and after the refusal re-check, so a
@@ -446,6 +492,8 @@ class ScanJobViewSet(GenericViewSet):
                         written.append(image.image.name)
                 job_id = job.pk
                 transaction.on_commit(lambda: _enqueue_scan_job(job_id))
+        except PlantGone:
+            return _plant_not_found(request)
         except Exception:
             # The rows rolled back, but photos already written to storage did
             # not, and with no row nothing would ever delete them.
@@ -568,7 +616,26 @@ class ScanJobViewSet(GenericViewSet):
                 )
         else:
             logger.info("[SCAN] job=%s kept by user=%s", job.pk, request.user.pk)
-        return self._job_response(job)
+        # After the decision stands, also on a repeat keep: the service calls
+        # are idempotent, so a keep whose first attempt died here is repaired.
+        self._apply_keep_to_plant(job)
+        return self._job_response(job, include_erased=True)
+
+    @staticmethod
+    def _apply_keep_to_plant(job: ScanJob) -> None:
+        """Create the My Plants record, or take the kept diagnosis as health."""
+        job = ScanJob.objects.select_related("plant").get(pk=job.pk)
+        plant = job.plant
+        if plant is None:
+            plant_from_kept_scan(job)
+        elif plant.is_active:
+            if plant.owner_id == job.user_id:
+                apply_kept_diagnosis(plant, job)
+        else:
+            # The plant was removed since this re-scan started: the keep
+            # stands but changes nothing on the plant, and with no plant to
+            # show it the scan's photos and result are erased.
+            erase_scan(job.pk, "removed", from_decisions=("kept",))
 
     def _erase(
         self, request: Request, job: ScanJob, decision: str, from_decisions
