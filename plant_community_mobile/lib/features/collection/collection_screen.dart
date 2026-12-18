@@ -10,6 +10,8 @@ import '../../core/constants/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/api_image.dart';
 import '../../shared/widgets/canopy_surfaces.dart';
+import '../../shared/widgets/clay_button.dart';
+import '../../core/theme/canopy_palette.dart';
 import '../../core/routing/app_router.dart';
 import '../../core/theme/green_thumb_extension.dart';
 import '../../models/plant.dart';
@@ -51,7 +53,7 @@ class CollectionScreen extends ConsumerWidget {
     final uid = ref.watch(currentUserIdProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('My Collection'), centerTitle: true),
+      appBar: AppBar(title: const Text('My Plants'), centerTitle: true),
       body: SafeArea(
         // `/collection` is not auth-guarded, so the uid can be null. Branch on
         // it rather than passing an empty string into the provider (which would
@@ -122,9 +124,6 @@ class _CollectionBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plants = snapshot.plants;
-    final eyebrowStyle = Theme.of(
-      context,
-    ).textTheme.labelSmall?.copyWith(letterSpacing: 0.06 * 11, color: ext.ink3);
     // A fetch error (offline) hides the section; the kept grid still shows.
     // A refetch (after a dismiss) keeps the previous cards, no flicker.
     final undecidedAsync = ref.watch(undecidedScansProvider);
@@ -141,14 +140,35 @@ class _CollectionBody extends ConsumerWidget {
           // Pull to refresh works even when the content is short.
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            if (cards.isNotEmpty)
+            // The summary: how many plants, when the newest arrived, and the
+            // sync state. Quiet on purpose: the app bar already names the
+            // screen, and the photos below are the content.
+            if (plants.isNotEmpty || cards.isNotEmpty)
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
                   ext.padScreen,
+                  AppSpacing.sm,
                   ext.padScreen,
-                  ext.padScreen,
-                  0,
+                  ext.gapY,
                 ),
+                sliver: SliverToBoxAdapter(
+                  child: _Summary(
+                    plants: plants,
+                    snapshot: snapshot,
+                    ext: ext,
+                    now: now,
+                  ),
+                ),
+              ),
+            if (cards.isNotEmpty) ...[
+              _sectionHeader(
+                context,
+                'New scans',
+                count: '${cards.length}',
+                hint: 'Keep or dismiss',
+              ),
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: ext.padScreen),
                 sliver: SliverList.separated(
                   itemCount: cards.length,
                   separatorBuilder: (_, _) => SizedBox(height: ext.gapY),
@@ -159,51 +179,117 @@ class _CollectionBody extends ConsumerWidget {
                   ),
                 ),
               ),
-            SliverPadding(
-              padding:
-                  EdgeInsets.all(ext.padScreen) +
-                  MainShell.fabClearanceOf(context),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${plants.length} '
-                          '${plants.length == 1 ? "PLANT" : "PLANTS"} '
-                          'IDENTIFIED',
-                          style: eyebrowStyle,
-                        ),
-                      ),
-                      _SyncBadge(snapshot: snapshot, ext: ext),
-                    ],
-                  ),
-                  SizedBox(height: ext.gapY),
-                ]),
-              ),
-            ),
+              if (plants.isNotEmpty)
+                _sectionHeader(context, 'Kept', topGap: AppSpacing.lg),
+            ],
             if (plants.isEmpty && cards.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
-                child: _EmptyState(ext: ext),
+                child: Padding(
+                  padding: MainShell.fabClearanceOf(context),
+                  child: _EmptyState(ext: ext),
+                ),
               )
             else
+              // The FAB clearance belongs on the LAST sliver, so the last
+              // row scrolls clear of the floating button.
               SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: ext.padScreen),
-                sliver: SliverGrid(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: ext.gapY,
-                    crossAxisSpacing: ext.gapY,
-                    childAspectRatio: 0.8,
-                  ),
-                  delegate: SliverChildListDelegate([
-                    ...plants.map((p) => _PlantCard(plant: p, ext: ext)),
-                    _AddCard(ext: ext),
-                  ]),
+                padding:
+                    EdgeInsets.fromLTRB(
+                      ext.padScreen,
+                      cards.isEmpty ? 0 : ext.gapY,
+                      ext.padScreen,
+                      ext.padScreen,
+                    ) +
+                    MainShell.fabClearanceOf(context),
+                sliver: SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final gap = AppSpacing.sm + AppSpacing.xs;
+                    final cell = (constraints.crossAxisExtent - gap) / 2;
+                    return SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: gap,
+                        crossAxisSpacing: gap,
+                        // A square photo plus the text block, which grows
+                        // with the reader's text size.
+                        mainAxisExtent:
+                            cell / _PlantCard._photoAspect +
+                            _PlantCard.infoHeight(context),
+                      ),
+                      delegate: SliverChildListDelegate([
+                        for (final (i, p) in plants.indexed)
+                          _PlantCard(plant: p, ext: ext, now: now, index: i),
+                        _AddCard(ext: ext),
+                      ]),
+                    );
+                  },
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// A section title with its count, shown only when the screen has two
+  /// sections (new scans waiting for a decision, then the kept plants).
+  Widget _sectionHeader(
+    BuildContext context,
+    String title, {
+    String? count,
+    String? hint,
+    double topGap = 0,
+  }) {
+    final theme = Theme.of(context);
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(
+        ext.padScreen,
+        topGap,
+        ext.padScreen,
+        AppSpacing.sm + AppSpacing.xs,
+      ),
+      sliver: SliverToBoxAdapter(
+        child: Semantics(
+          header: true,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              // Title and count share the room; the hint gives way first,
+              // so a large text size wraps instead of overflowing.
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: title),
+                      if (count != null)
+                        TextSpan(
+                          text: '  $count',
+                          style: AppTypography.uiLabel.copyWith(
+                            color: ext.ink2,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                    ],
+                  ),
+                  style: AppTypography.h3.copyWith(
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ),
+              if (hint != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Text(
+                    hint,
+                    textAlign: TextAlign.end,
+                    style: AppTypography.meta.copyWith(color: ext.ink2),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -392,17 +478,142 @@ class _SyncBadge extends StatelessWidget {
   }
 }
 
-class _PlantCard extends StatelessWidget {
-  const _PlantCard({required this.plant, required this.ext});
+/// "4 plants · Last added Dec 3", with the sync badge at the end. The count
+/// and the date are the only facts the collection has about itself.
+class _Summary extends StatelessWidget {
+  const _Summary({
+    required this.plants,
+    required this.snapshot,
+    required this.ext,
+    required this.now,
+  });
 
-  final Plant plant;
+  final List<Plant> plants;
+  final PlantsSnapshot snapshot;
   final GreenThumbExtension ext;
+  final DateTime Function() now;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final hasImage = plant.imageUrl != null && plant.imageUrl!.isNotEmpty;
+    final count = '${plants.length} ${plants.length == 1 ? "plant" : "plants"}';
+    final newest = plants.isEmpty
+        ? null
+        : plants.map((p) => p.timestamp).reduce((a, b) => a.isAfter(b) ? a : b);
+    final style = AppTypography.uiLabel.copyWith(
+      color: ext.ink2,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: count,
+                  style: style.copyWith(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (newest != null)
+                  TextSpan(
+                    text: '  ·  Last added ${_addedLabel(newest, now())}',
+                  ),
+              ],
+            ),
+            style: style,
+            maxLines: 2,
+          ),
+        ),
+        _SyncBadge(snapshot: snapshot, ext: ext),
+      ],
+    );
+  }
+}
 
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// "today", "yesterday", "3 days ago", then "Dec 3" ("Dec 3, 2025" in
+/// another year). Never the ISO form.
+String _addedLabel(DateTime at, DateTime now) {
+  final local = at.toLocal();
+  final today = DateUtils.dateOnly(now.toLocal());
+  final days = today.difference(DateUtils.dateOnly(local)).inDays;
+  if (days <= 0) return 'today';
+  if (days == 1) return 'yesterday';
+  if (days < 7) return '$days days ago';
+  final label = '${_months[local.month - 1]} ${local.day}';
+  return local.year == today.year ? label : '$label, ${local.year}';
+}
+
+/// A kept plant: its photo, its name, and when it was added. Long-press
+/// (or the Remove semantics action) offers Remove.
+class _PlantCard extends StatelessWidget {
+  const _PlantCard({
+    required this.plant,
+    required this.ext,
+    required this.now,
+    required this.index,
+  });
+
+  final Plant plant;
+  final GreenThumbExtension ext;
+  final DateTime Function() now;
+
+  /// The card's place in the grid; picks the placeholder's accent so two
+  /// photo-less neighbours never wear the same colour.
+  final int index;
+
+  static const _pad = AppSpacing.sm + AppSpacing.xs;
+
+  /// 4:3, landscape: a phone photo of a pot crops well, and a missing
+  /// photo leaves a smaller gap than a square would.
+  static const _photoAspect = 4 / 3;
+
+  /// The text block under the photo: one line of name, one of scientific
+  /// name, one of date, at the reader's text size.
+  static double infoHeight(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    double line(TextStyle s) => scaler.scale(s.fontSize!) * (s.height ?? 1.3);
+    return _pad * 2 +
+        line(_nameStyle) +
+        2 +
+        line(AppTypography.bodySm) +
+        AppSpacing.sm +
+        line(AppTypography.meta);
+  }
+
+  static final _nameStyle = AppTypography.body.copyWith(
+    fontWeight: FontWeight.w600,
+    height: 1.3,
+  );
+
+  /// The scientific name, unless the plant has no common name and the two
+  /// are the same text.
+  String? get _latin {
+    final s = plant.scientificName.trim();
+    if (s.isEmpty || s.toLowerCase() == plant.name.trim().toLowerCase()) {
+      return null;
+    }
+    return s;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     void openActions() => unawaited(_showPlantActions(context, plant));
 
     // Remove is also a semantics action, so a screen reader reaches it
@@ -416,70 +627,65 @@ class _PlantCard extends StatelessWidget {
           Feedback.forLongPress(context);
           openActions();
         },
-        child: _card(context, cs, hasImage),
+        child: _card(context),
       ),
     );
   }
 
-  Widget _card(BuildContext context, ColorScheme cs, bool hasImage) {
+  Widget _card(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final url = plant.imageUrl;
+    final hasImage = url != null && url.isNotEmpty;
+    final latin = _latin;
+
     return CanopyCard(
       padding: EdgeInsets.zero,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 100,
-            width: double.infinity,
+          AspectRatio(
+            aspectRatio: _photoAspect,
             child: hasImage
                 ? ApiImage(
-                    url: plant.imageUrl!,
+                    url: url,
                     fit: BoxFit.cover,
-                    placeholder: (_, _) => _imagePlaceholder(cs),
-                    errorWidget: (_, _, _) => _imagePlaceholder(cs),
+                    placeholder: (_, _) => _placeholder(context),
+                    errorWidget: (_, _, _) => _placeholder(context),
                   )
-                : _imagePlaceholder(cs),
+                : _placeholder(context),
           ),
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  plant.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(_pad),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    plant.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _nameStyle.copyWith(color: cs.onSurface),
                   ),
-                ),
-                Text(
-                  plant.scientificName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontFamily: 'GeistMono',
-                    color: ext.ink2,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: ext.leaf,
-                    borderRadius: BorderRadius.circular(AppSpacing.rXs),
-                  ),
-                  child: Text(
-                    '✓ ID\'d',
-                    style: AppTypography.micro.copyWith(
-                      color: GreenThumbExtension.onLeaf,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(height: 2),
+                  if (latin != null)
+                    Text(
+                      latin,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodySm.copyWith(color: ext.ink2),
+                    ),
+                  const Spacer(),
+                  Text(
+                    'Added ${_addedLabel(plant.timestamp, now())}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.meta.copyWith(
+                      color: ext.ink2,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -487,15 +693,27 @@ class _PlantCard extends StatelessWidget {
     );
   }
 
-  Widget _imagePlaceholder(ColorScheme cs) => Container(
-    color: cs.surfaceContainerLow,
-    alignment: Alignment.center,
-    child: Icon(
-      LucideIcons.leaf,
-      size: 32,
-      color: cs.primary.withValues(alpha: 0.4),
-    ),
-  );
+  /// No photo (or one that failed): the plant's accent tile on a lifted
+  /// surface, so the gap reads as deliberate rather than broken.
+  Widget _placeholder(BuildContext context) {
+    final tones = CanopyTileTone.values;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [ext.surface3, ext.surface2],
+        ),
+        border: Border(bottom: BorderSide(color: ext.line)),
+      ),
+      child: Center(
+        child: CanopyTile(
+          icon: LucideIcons.leaf,
+          tone: tones[index % tones.length],
+        ),
+      ),
+    );
+  }
 }
 
 /// The long-press sheet of a kept plant: "Remove", then a confirmation.
@@ -598,28 +816,41 @@ class _AddCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(AppSpacing.rMd);
 
+    // An open slot the size of a plant card: a dashed edge, not a filled
+    // card, so it never reads as one more plant.
     return Material(
-      color: cs.surfaceContainerLow,
+      color: Colors.transparent,
       borderRadius: radius,
       child: InkWell(
         onTap: () => context.push(AppRoutes.camera),
         borderRadius: radius,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            border: Border.all(color: ext.line2, width: 2),
+        splashColor: ext.leaf.withValues(alpha: 0.10),
+        highlightColor: ext.leaf.withValues(alpha: 0.06),
+        child: CustomPaint(
+          painter: _DashedBorderPainter(
+            color: ext.line2,
+            radius: AppSpacing.rMd,
           ),
-          child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(LucideIcons.plus, color: ext.ink3, size: 28),
-                const SizedBox(height: 4),
+                const CanopyTile(icon: LucideIcons.camera),
+                const SizedBox(height: AppSpacing.sm + AppSpacing.xs),
                 Text(
                   'Identify a plant',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: ext.ink3),
+                  textAlign: TextAlign.center,
+                  style: AppTypography.uiLabel.copyWith(
+                    color: cs.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Adds it to My Plants',
+                  textAlign: TextAlign.center,
+                  style: AppTypography.meta.copyWith(color: ext.ink2),
                 ),
               ],
             ),
@@ -630,6 +861,40 @@ class _AddCard extends StatelessWidget {
   }
 }
 
+/// A 1.5px dashed rounded-rectangle edge for the "add" slot.
+class _DashedBorderPainter extends CustomPainter {
+  _DashedBorderPainter({required this.color, required this.radius});
+
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(0.75),
+          Radius.circular(radius),
+        ),
+      );
+    for (final metric in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < metric.length) {
+        canvas.drawPath(metric.extractPath(d, d + 6), paint);
+        d += 11;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedBorderPainter old) =>
+      old.color != color || old.radius != radius;
+}
+
 /// Empty state shown when the user has no identified plants yet.
 class _EmptyState extends StatelessWidget {
   const _EmptyState({required this.ext});
@@ -638,27 +903,43 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.all(ext.padScreen),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(LucideIcons.leaf, size: 48, color: ext.ink3),
-          SizedBox(height: ext.gapY),
-          Text('No plants yet', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            'Identify your first plant and it will appear here — even offline.',
-            textAlign: TextAlign.center,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: ext.ink3),
+          const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CanopyTile(icon: LucideIcons.leaf),
+              SizedBox(width: AppSpacing.sm),
+              CanopyTile(icon: LucideIcons.flower2, tone: CanopyTileTone.bloom),
+              SizedBox(width: AppSpacing.sm),
+              CanopyTile(icon: LucideIcons.sprout, tone: CanopyTileTone.pollen),
+            ],
           ),
-          SizedBox(height: ext.gapY),
-          FilledButton.icon(
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'No plants yet',
+            textAlign: TextAlign.center,
+            style: AppTypography.h2.copyWith(color: cs.onSurface),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 300),
+            child: Text(
+              'Photograph a plant and we will name it. Every plant you keep '
+              'shows up here, even offline.',
+              textAlign: TextAlign.center,
+              style: AppTypography.body.copyWith(color: ext.ink2),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          ClayButton(
+            label: 'Identify a plant',
+            icon: LucideIcons.camera,
             onPressed: () => context.push(AppRoutes.camera),
-            icon: const Icon(LucideIcons.camera),
-            label: const Text('Identify a plant'),
           ),
         ],
       ),
