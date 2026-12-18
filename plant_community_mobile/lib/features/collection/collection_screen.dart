@@ -243,7 +243,7 @@ class _CollectionBody extends ConsumerWidget {
                   context,
                   'Kept',
                   count: '${plants.length}',
-                  topGap: AppSpacing.lg,
+                  topGap: AppSpacing.lg + AppSpacing.sm,
                 ),
             ],
             if (plants.isEmpty && cards.isEmpty)
@@ -644,7 +644,7 @@ class _PlantCard extends StatelessWidget {
     double line(TextStyle s) => scaler.scale(s.fontSize!) * (s.height ?? 1.3);
     return _pad * 2 +
         line(_nameStyle) +
-        2 +
+        AppSpacing.xs +
         line(AppTypography.bodySm) +
         AppSpacing.xs +
         line(_dateStyle) +
@@ -653,7 +653,7 @@ class _PlantCard extends StatelessWidget {
   }
 
   /// One step under the scientific name, so line 3 reads as a footnote.
-  static final _dateStyle = AppTypography.meta.copyWith(fontSize: 12);
+  static final _dateStyle = AppTypography.meta.copyWith(fontSize: 11.5);
 
   static final _nameStyle = AppTypography.body.copyWith(
     fontWeight: FontWeight.w600,
@@ -696,61 +696,79 @@ class _PlantCard extends StatelessWidget {
     final hasImage = url != null && url.isNotEmpty;
     final latin = _latin;
 
+    // CanopyCard paints its edge under the content, so a full-bleed photo
+    // would cover it at the top and sides. Draw the same edge again on top.
     return CanopyCard(
       padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AspectRatio(
-            aspectRatio: _photoAspect,
-            child: hasImage
-                ? ApiImage(
-                    url: url,
-                    fit: BoxFit.cover,
-                    placeholder: (_, _) => _placeholder(context),
-                    errorWidget: (_, _, _) => _placeholder(context),
-                  )
-                : _placeholder(context),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(_pad),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    plant.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _nameStyle.copyWith(color: cs.onSurface),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppSpacing.rMd),
+          border: Border.all(color: ext.line),
+        ),
+        child: _cardBody(context, cs, hasImage ? url : null, latin),
+      ),
+    );
+  }
+
+  Widget _cardBody(
+    BuildContext context,
+    ColorScheme cs,
+    String? url,
+    String? latin,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AspectRatio(
+          aspectRatio: _photoAspect,
+          child: url != null
+              ? ApiImage(
+                  url: url,
+                  fit: BoxFit.cover,
+                  placeholder: (_, _) => _placeholder(context),
+                  errorWidget: (_, _, _) => _placeholder(context),
+                )
+              : _placeholder(context),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(_pad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  plant.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _nameStyle.copyWith(color: cs.onSurface),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                // Always two lines above the date, so every card in a row
+                // keeps the same rhythm.
+                Text(
+                  latin ?? 'No common name',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.bodySm.copyWith(
+                    color: latin == null ? ext.ink3 : ext.ink2,
                   ),
-                  const SizedBox(height: 2),
-                  // Always two lines above the date, so every card in a row
-                  // keeps the same rhythm.
-                  Text(
-                    latin ?? 'No common name',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.bodySm.copyWith(
-                      color: latin == null ? ext.ink3 : ext.ink2,
-                    ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Added ${_addedLabel(plant.timestamp, now())}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _dateStyle.copyWith(
+                    color: ext.ink3,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'Added ${_addedLabel(plant.timestamp, now())}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _dateStyle.copyWith(
-                      color: ext.ink3,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -767,11 +785,11 @@ class _PlantCard extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.13 : 0.13),
+              ext.leaf.withValues(alpha: dark ? 0.13 : 0.26),
               base,
             ),
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.08 : 0.08),
+              ext.leaf.withValues(alpha: dark ? 0.08 : 0.20),
               base,
             ),
           ],
