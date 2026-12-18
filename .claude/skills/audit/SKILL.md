@@ -141,39 +141,27 @@ For **each** finding the user wants fixed:
 3. Run the targeted tests for the affected files; fix until they pass.
 4. **Verify** the fix landed — re-read/grep the changed code; run the specific
    test file(s).
-5. **kimi-review** the fix from the worktree root — **unless the fix touches
-   authentication, permissions or visibility, input validation, privacy/PII,
-   secrets, migrations, or other security-sensitive logic.** The owner's
-   global rule (`~/.claude/CLAUDE.md`, "Cheap-Worker Scripts") keeps the cheap
-   workers off that code, absolute even inside a skill. For such a fix, run
-   the bundled `/security-review` or `/code-review` on its diff instead and
-   write "kimi skipped (security-class)" in the Verification column. The
-   commit's `kimi-review.sh` hook sends the WHOLE staged diff, so when it holds
-   such code ask the owner before committing with `SKIP_KIMI_REVIEW=1`
-   (2026-11-10 auth audit; 2026-11-21 forum audit, which missed this). Run
-   kimi with `timeout 900` and check its output is non-empty: a shorter
-   timeout killed one run silently.
+5. **Review the fix's diff** with the subagent review setup (the owner's review
+   policy, todo 738; CLAUDE.md, "Which review tool when"): invoke the
+   `code-review-orchestrator` agent with the fixed files as its file list.
+   Invoked as a subagent, it returns only the `agents_to_invoke` routing JSON;
+   dispatch each listed reviewer yourself, in parallel, with the same files,
+   and act on their findings. Nothing reviews a commit automatically, so this
+   step is the review, and an empty one does not count:
 
-   ```bash
-   kimi-review --scope "[one-line fix description]" --profile plant_id --rules [domain]
-   ```
+   - If `agents_to_invoke` is empty (a fix to a script, workflow, skill or doc
+     routes to no reviewer), run bundled `/code-review` on the fix's diff
+     instead.
+   - If the fix touches authentication, permissions or visibility, input
+     validation, privacy/PII, secrets or migrations, also run bundled
+     `/security-review` on its diff: the domain reviewers are checklists, not
+     a security pass.
 
-   The `kimi-review` binary may not be on `PATH` (it was not on 2026-09-04),
-   and the commit hook then no-ops **silently** (`command -v kimi-review ||
-   exit 0`) — so "the gate passed" proves nothing. Use the vendored canonical
-   copy instead, fed the fix's diff:
-
-   ```bash
-   git diff -- <fixed files> | python3 scripts/kimi-review --scope "[fix]" --profile plant_id --rules [domain]
-   ```
-
-   (`python3` must see the `openai` package — `backend/venv/bin/python` does.)
-
-   - **CRITICAL**: stop the loop, surface to the user — do not mark `verified`
-     until resolved.
-   - **WARNING**: fix inline when small and in-scope; otherwise record it in the
+   - **Critical or high**: stop the loop, surface to the user — do not mark
+     `verified` until resolved.
+   - **Medium**: fix inline when small and in-scope; otherwise record it in the
      manifest Verification column and create a deferred todo (Phase 4).
-   - **SUGGESTION**: proceed; note in the manifest if worth codifying.
+   - **Low**: proceed; note in the manifest if worth codifying.
 6. Manifest status → `verified`; Verification column → what you checked.
 
 **Critical rules:** one finding at a time, never batch; never mark `verified`
@@ -222,7 +210,7 @@ After fixes are committed, extract reusable knowledge. **Run the `codify` skill*
 (`.claude/skills/codify/SKILL.md`) — it routes findings to `docs/rules/<domain>.md`
 (one-line binding rules), the `*/docs/patterns/` libraries (multi-line patterns),
 `docs/LEARNINGS.md` (incidents), and the review agents (new checks). Codify the
-complete Phase 3 picture, including corrections triggered by kimi-review.
+complete Phase 3 picture, including corrections triggered by the step 5 review.
 Commit documentation separately: `docs: codify patterns and learnings from [scope] audit`.
 
 ## Rules
@@ -231,9 +219,8 @@ Commit documentation separately: `docs: codify patterns and learnings from [scop
 - **Zero open findings at close** — everything verified, deferred (with todo), or
   false-positive.
 - **No documentation during the fix phase** — codify only in Phase 8.
-- **kimi-review is not optional** — every Phase 3 fix passes it before `verified`,
-  except a security-class fix (Phase 3 step 5), which gets the bundled
-  security or code review instead.
+- **The diff review is not optional** — every Phase 3 fix passes the
+  `code-review-orchestrator` review (Phase 3 step 5) before `verified`.
 - **Deferred is not dropped** — every deferred item has a todo with priority and
   rationale.
 - **The changelog is append-only.**

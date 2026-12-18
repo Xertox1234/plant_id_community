@@ -88,11 +88,9 @@ instead of a third round. File a follow-up todo only for a P0–P2 finding: fili
 every PR's lows as new P4s made sweeps create almost as many todos as they
 closed (owner decision 2026-10-12; `docs/LEARNINGS.md` 2026-10-13). Review Doc Tracking (below)
 is a different, narrower convention for `docs/reviews/*.md` findings
-specifically, not for interactive review rounds. `kimi-review`'s commit-time
-gate is separate and unaffected — this budget is for the human-in-the-loop
-review tools. The todo engine has one owner-only exception: a round 3 the owner
-approves for a PR that round 2 blocked (`state.py hand-round`, todo 542). There
-is never a round 4.
+specifically, not for interactive review rounds. The todo engine has one
+owner-only exception: a round 3 the owner approves for a PR that round 2
+blocked (`state.py hand-round`, todo 542). There is never a round 4.
 
 **Merge gate and CodeQL.** CodeQL is part of the merge gate on `main`, through
 the `code_scanning` rule of branch ruleset 9138781 at the **critical** security
@@ -229,6 +227,16 @@ Previously, findings were converted to todos and completed without any trace in 
 
 ### Which review tool when
 
+**Review policy** (owner decision 2026-12-18, todo 738): "For diffs we use the
+subagent review setup. For PRs we use the built in code-review low for low and
+medium and code-review medium for high and critical." So:
+
+- **A diff** gets the `code-review-orchestrator` (the subagent reviewers below).
+- **A PR** gets bundled `/code-review low` when its todo is P4 (Low) or P3
+  (Medium), and `/code-review medium` when it is P2 (High) or P1 (Critical).
+- **Review is on demand.** Nothing reviews a commit automatically; Kimi no
+  longer reviews code at all.
+
 | Tool | Use for | Doesn't do |
 |------|---------|------------|
 | Bundled `/code-review` | Correctness bugs + cleanup on the working diff — the deep pass (multi-angle finders + adversarial verify; scales with effort) | Checklist compliance: coverage prescriptions, OpenAPI completeness, project conventions |
@@ -237,7 +245,7 @@ Previously, findings were converted to todos and completed without any trace in 
 | `full-review-orchestrator` | Whole-repository sweep in waves with a persistent report under `docs/reviews/` | Incremental diffs (use the orchestrator above) |
 | `/audit [scope]` | Structured 8-phase audit with manifest tracking and doc-research validation | Quick reviews |
 
-Both passes are complementary (trial evidence, todo 244): run bundled `/code-review` for bugs AND the orchestrator for checklist compliance on substantial diffs.
+The two passes are complementary (trial evidence, todo 244): the orchestrator covers checklist compliance on a diff, and the PR's bundled `/code-review` covers correctness bugs.
 
 Trigger a checklist review: ask Claude to invoke `.claude/agents/code-review-orchestrator.md`. It reads `git diff`, dispatches only the agents relevant to changed files in parallel, deduplicates findings, and returns results by severity.
 
@@ -264,7 +272,7 @@ Non-review agents (invoke directly for implementation tasks):
 
 ## Harness Automation
 
-The `.claude/` harness automates rule injection, commit-time review, and
+The `.claude/` harness automates rule injection, guard hooks, and
 knowledge capture. It is committed to the repo — `.claude/` changes on `main`
 reach only **new** worktrees; existing worktrees keep their setup until rebased.
 
@@ -300,9 +308,6 @@ reach only **new** worktrees; existing worktrees keep their setup until rebased.
   - a rule in the **middle** of a large file may not. If a rule must bind at the
     exact line, give it a `docs/rules/triggers.json` entry — the trigger tier is
     content-matched and is not subject to this budget.
-- **`kimi-review.sh`** — before a `git commit` Bash call, runs `kimi-review` on
-  the staged diff. A `[CRITICAL]` finding blocks the commit; `WARNING` is
-  surfaced as context. Bypass with `SKIP_KIMI_REVIEW=1`.
 - **`guard-worktree-isolation.sh`** — blocks a worktree session from editing
   files in the main checkout.
 - **`guard-todo-worker-edit.sh`** — for a `todo-worker` subagent only, blocks an
@@ -320,7 +325,7 @@ reach only **new** worktrees; existing worktrees keep their setup until rebased.
 Short, auto-injected "always/never" checklists, one file per domain (`security`,
 `database`, `api`, `caching`, `celery`, `wagtail`, `testing`, `react`,
 `typescript`, `flutter`, `firebase`). Long-form detail stays in the
-`*/docs/patterns/` libraries. `kimi-review --rules <domain>` also loads them.
+`*/docs/patterns/` libraries.
 
 ### Skills
 
@@ -380,9 +385,10 @@ never commit it).
 
 ## Cheap-Worker Delegation (Kimi K2.6)
 
-Five CLI tools delegate bulk I/O and review to a cheap worker model (Kimi K2.6
-via OpenRouter). Claude handles reasoning and architecture; the worker handles
-token-heavy reading/writing and first-pass review.
+Four CLI tools delegate bulk I/O and design pressure-tests to a cheap worker
+model (Kimi K2.6 via OpenRouter). Claude handles reasoning, architecture and
+code review (see "Which review tool when"); the worker handles token-heavy
+reading and writing.
 
 ### ask-kimi — bulk file reading
 
@@ -417,17 +423,6 @@ extract-chat <session.jsonl> -o /tmp/chat.txt
 
 Use before post-session doc updates: extract → ask-kimi to suggest changes → apply with Edit.
 
-### kimi-review — staged-diff code review
-
-Runs automatically as a commit gate (the `kimi-review.sh` hook and the
-`kimi-review` pre-commit hook). A `[CRITICAL]` finding blocks the commit;
-`WARNING` is surfaced but does not block. Bypass with `SKIP_KIMI_REVIEW=1`.
-Run it manually after a new component/viewset/migration:
-
-```bash
-kimi-review --base main --profile plant_id --rules <domain> --tiers CRITICAL,WARNING
-```
-
 ### kimi-challenge — adversarial design review
 
 Before committing to an architectural decision or choosing between two
@@ -444,5 +439,4 @@ Claude still makes the final call — kimi-challenge surfaces the weaknesses.
 The delegation philosophy (AUTO-delegate / NEVER-delegate / Ask-first tiers) is
 cross-project and lives in `~/.claude/CLAUDE.md` — not repeated here, to avoid
 loading the same guidance twice. The per-tool reference above is the
-project-specific layer (commands, the `kimi-review` commit gate, the `plant_id`
-profile).
+project-specific layer (commands).

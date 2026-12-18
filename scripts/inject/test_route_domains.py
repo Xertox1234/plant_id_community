@@ -101,7 +101,7 @@ class SubprocessTests(unittest.TestCase):
         self.assertEqual(set(filter(None, r.stdout.split(","))), {"security"})
 
     def test_union_across_multiple_paths(self):
-        # kimi passes the whole staged list in one call; per-path then unioned.
+        # A caller may pass a whole path list in one call; per-path then unioned.
         r = self._run("backend/apps/users/views.py\nweb/src/x.ts\n")
         self.assertEqual(r.returncode, 0)
         out = set(filter(None, r.stdout.split(",")))

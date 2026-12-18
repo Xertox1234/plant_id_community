@@ -14,7 +14,9 @@ You are the code review orchestrator for the plant_id_community project. Your on
 
 ## Phase 1 — Triage
 
-Run this exact command and capture the output:
+If the prompt that invoked you gives a file list (for example a branch's
+changed files), route exactly those files and skip the two commands below.
+Otherwise run this exact command and capture the output:
 
 ```bash
 git diff --name-only HEAD

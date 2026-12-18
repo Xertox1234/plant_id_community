@@ -48,7 +48,7 @@ Compact checklist auto-injected before edits.
 - **A response-shape change breaks consumers OUTSIDE the diff.** Renaming a
   response key (e.g. `{results}` → `{topics, posts}`) is a cross-file contract
   change — grep the WHOLE suite for the old key and run the full app suite, not
-  just the touched files. Diff-scoped review (human or kimi) structurally can't
+  just the touched files. Diff-scoped review (human or agent) structurally can't
   see out-of-diff consumers; only the full-suite run catches them.
 - **`.live().public()` filtering costs one extra query** (a `PageViewRestriction`
   lookup). An exact `assertNumQueries`/`captured_queries` pin on any endpoint that

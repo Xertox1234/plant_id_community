@@ -1470,8 +1470,9 @@ def runbook_tests():
     check("601: ... stopping even a clean merge before it commits",
           "merge --no-commit --no-ff origin/main" in dirty and "stops even a clean merge" in dirty, dirty)
     flat = " ".join(dirty.split())
-    check("616 #1/#5: the DIRTY merge commit skips kimi and records `kimi: skipped` (owner decision 2026-10-11)",
-          "SKIP_KIMI_REVIEW=1 /usr/bin/git -C $WT commit --no-edit" in dirty and "`kimi: skipped`" in dirty
+    # Todo 738: no Kimi review is left to skip, so the merge commit is a plain commit.
+    check("616 #5/738: the DIRTY merge commit is a plain commit; a fixer abort or a hook failure is handled",
+          "/usr/bin/git -C $WT commit --no-edit" in dirty and "kimi" not in dirty.lower()
           and "fixer rewrote files" in flat and "A hook failure no fixer resolves stops the group" in flat, dirty)
     check("616 #2: step 4 runs every criterion's command and stops the group, never pushing, when a gate fails",
           "whose files the merge touched" not in flat and "so run them all" in flat
@@ -1487,9 +1488,6 @@ def runbook_tests():
           and "show :2:<path>" not in dirty, dirty)
     check("637 #5: a fixer-only pre-commit rewrite in step 4 is staged and re-run, not a gate failure",
           "only rewrote a resolved file, which is not a failure" in flat and "run it again" in flat, dirty)
-    check("637 #3: the recovery's kimi skip has a recorded home the wrap-up counts, and names the hand-resolved hunks",
-          "--field kimi_recovery=skipped" in flat and "hunks resolved by hand" in flat
-          and "`kimi_recovery=skipped`" in " ".join(skill.split("## Wrap-up", 1)[1].split()), dirty)
     sandbox_off = skill.split("**Sandbox-off steps**", 1)[1].split("\n## ", 1)[0]
     check("601: the DIRTY recovery merge is listed among the sandbox-off steps", "`DIRTY`" in sandbox_off,
           sandbox_off)
@@ -1497,21 +1495,10 @@ def runbook_tests():
     check("513: Stage D step 6 says what to do when a fixer aborts the Land commit",
           "fixer" in step6 and "diff --name-only" in step6 and "re-run step 1" in step6, step6)
     root = Path(os.path.abspath(__file__)).parents[2]
-    gate = re.search(r"^GATE_TIMEOUT=(\d+)$", (root / "scripts" / "kimi-precommit.sh").read_text(), re.M)
-    hooks = [h for entry in json.loads((root / ".claude" / "settings.json").read_text())["hooks"]["PreToolUse"]
-             for h in entry["hooks"] if "kimi-review.sh" in h.get("command", "")]
-    # Todo 514 F9: equality (300 == 300) is intended, not a margin. GATE_TIMEOUT is the pre-commit gate's
-    # FLOOR since todo 735 (scripts/kimi-gate-lib.sh scales it with the diff to 450 s); the hook cannot follow
-    # it past 300 s without editing .claude/settings.json, so the floor is what the two must agree on.
-    check("513: the kimi-review PreToolUse hook's timeout is no shorter than the pre-commit gate's",
-          bool(gate and hooks) and all(h.get("timeout", 0) >= int(gate.group(1)) for h in hooks), (gate, hooks))
-    # Todo 735: the hook stops its own review (HOOK_TIMEOUT) BEFORE Claude Code's cap kills the hook, so it
-    # can still log the skip and print NOT REVIEWED. Killed at the cap, it printed nothing and the commit went
-    # ahead looking reviewed. Keep at least 15 s between the two for the record and the JSON.
-    inner = re.search(r"^HOOK_TIMEOUT=(\d+)$", (root / ".claude" / "hooks" / "kimi-review.sh").read_text(), re.M)
-    check("735: the hook's own review timeout leaves >= 15 s under its settings cap to report a skip",
-          bool(inner and hooks) and all(h.get("timeout", 0) - int(inner.group(1)) >= 15 for h in hooks),
-          (inner, hooks))
+    # Todo 738: Kimi no longer reviews commits, so no PreToolUse hook may still call it.
+    commands = [h.get("command", "") for entry in json.loads((root / ".claude" / "settings.json").read_text())
+                ["hooks"]["PreToolUse"] for h in entry["hooks"]]
+    check("738: no PreToolUse hook runs a kimi review", not any("kimi" in c for c in commands), commands)
 
 
 def residue_tests():
@@ -1818,34 +1805,6 @@ def bookkeeping_tests():
         out = subprocess.run([sys.executable, state.STATE_PY, "finish", str(runfile)], capture_output=True, text=True)
         check("482: finish still removes the run file when every todo is terminal and none is held",
               out.returncode == 0 and not runfile.exists(), (out.returncode, out.stdout, out.stderr))
-
-    # Todo 647 #2/#3 (owner decision 2026-10-12): state.py, not the model reading the run file, reports the groups a
-    # DIRTY recovery annotated kimi_recovery=skipped -- once per group -- and finish prints them before it deletes it.
-    with tempfile.TemporaryDirectory() as tmp:
-        run = {"run_id": "r", "groups": {"g1": {"ids": ["1", "2"]}, "g2": {"ids": ["3"]}, "g3": {"ids": ["4"]}},
-               "todos": {"1": {"stage": "archived", "group": "g1"}, "2": {"stage": "archived", "group": "g1"},
-                         "3": {"stage": "archived", "group": "g2"}, "4": {"stage": "blocked", "group": "g3"}}}
-        state.annotate(run, "g1", kimi_recovery="skipped")
-        state.annotate(run, "g3", kimi_recovery="skipped")
-        _, err = expect(lambda: state.annotate(run, "g2", kimi_recovery="skiped"))
-        check("647 #2: annotate refuses a kimi_recovery value other than `skipped` (a typo would under-report)",
-              "kimi_recovery takes only `skipped`" in str(err) and "kimi_recovery" not in run["todos"]["3"], err)
-        check("647 #2/#3: kimi_skipped_groups lists each annotated group once, however many todos it holds",
-              state.kimi_skipped_groups(run) == ["g1", "g3"], state.kimi_skipped_groups(run))
-        runfile = Path(tmp) / "run.json"
-        state.save(run, runfile)
-        out = subprocess.run([sys.executable, state.STATE_PY, "kimi-skipped", str(runfile)], capture_output=True,
-                             text=True)
-        check("647 #2/#3: `state.py kimi-skipped` prints the groups as JSON",
-              out.returncode == 0 and json.loads(out.stdout) == ["g1", "g3"], (out.returncode, out.stdout, out.stderr))
-        out = subprocess.run([sys.executable, state.STATE_PY, "finish", str(runfile)], capture_output=True, text=True)
-        check("647 #2/#3: finish prints the kimi_recovery=skipped groups, then removes the run file",
-              out.returncode == 0 and out.stdout.splitlines()[0] == "kimi_recovery=skipped: 2 group(s): g1, g3"
-              and "run file removed" in out.stdout and not runfile.exists(), (out.returncode, out.stdout, out.stderr))
-        state.save({"run_id": "r", "groups": {}, "todos": {"1": {"stage": "archived", "group": "g1"}}}, runfile)
-        out = subprocess.run([sys.executable, state.STATE_PY, "finish", str(runfile)], capture_output=True, text=True)
-        check("647 #2/#3: ... and says 0 when no group was annotated",
-              out.returncode == 0 and out.stdout.splitlines()[0] == "kimi_recovery=skipped: 0 group(s)", out.stdout)
 
     # Todo 473: a todo that landed after a blocked attempt still lists that attempt's worktree.
     run = {"todos": {"1": {"stage": "archived", "worktree": "/wt/landed", "previous": [{"worktree": "/wt/blocked"}]},

@@ -796,9 +796,9 @@ async function main() {
   // then writes the tree; the triager checks the relations of a model a todo deletes.
   const finish = workerDoc.slice(workerDoc.indexOf('## Finish'))
   const at = needle => finish.indexOf(needle)
-  check('540 AC1: todo-worker.md Finish runs pre-commit (kimi-review skipped) on the staged paths, after staging '
+  check('540 AC1: todo-worker.md Finish runs pre-commit on the staged paths, after staging '
     + 'and before write-tree, and re-stages what a fixer rewrote',
-  at('add -A') > 0 && at('SKIP=kimi-review') > at('add -A') && at('pre-commit run --files') > at('add -A')
+  at('add -A') > 0 && !finish.includes('kimi') && at('pre-commit run --files') > at('add -A')
     && at('re-stage them') > at('pre-commit run --files') && at('write-tree') > at('pre-commit run --files')
     && at('--diff-filter=d -z') > 0, finish.slice(0, 1200))
   const triagerDoc = fs.readFileSync(path.join(ROOT, '.claude', 'agents', 'todo-triager.md'), 'utf8')

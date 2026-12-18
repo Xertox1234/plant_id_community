@@ -1,5 +1,5 @@
 ---
-status: pending
+status: completed
 priority: p2
 issue_id: "738"
 tags: [harness, code-review, ci, kimi]
@@ -64,6 +64,8 @@ archived todos left out).
    anything still runs automatically at commit time (see Notes), then wire that,
    or nothing, in place of the kimi hook.
 2. **PRs:** turn on Claude's built-in code review for PRs on this repository.
+   *Superseded 2026-12-18:* the owner named the bundled `/code-review` at a
+   level, run on demand (see Owner decision), not a GitHub-side review.
 3. Remove the Kimi review surfaces: the CI workflow, the pre-commit hook, the
    Claude Code commit hook entry in `.claude/settings.json`, the engine and
    support scripts, their tests and harness-ci entries, and the
@@ -87,22 +89,32 @@ archived todos left out).
 
 ## Acceptance Criteria
 
-- [ ] `git grep -i -e kimi-review -e kimi_review` returns nothing outside
+- [x] `git grep -i -e kimi-review -e kimi_review` returns nothing outside
       `docs/` history (plans, specs, audits, reviews), `docs/LEARNINGS.md` and
       `todos/archive/`, except comments kept on purpose as history and named in
       the Work Log.
-- [ ] `.github/workflows/kimi-review.yml` is gone, and a new PR shows no
+- [x] `.github/workflows/kimi-review.yml` is gone, and a new PR shows no
       `kimi-review` check and no OPENROUTER warning annotation.
-- [ ] `.pre-commit-config.yaml` has no `kimi-review` hook and
+- [x] `.pre-commit-config.yaml` has no `kimi-review` hook and
       `.claude/settings.json` has no `kimi-review.sh` command; a commit runs
       without either.
-- [ ] Harness CI passes with the kimi tests removed.
-- [ ] CLAUDE.md names the Claude reviewer for local diffs and the built-in
+- [x] Harness CI passes with the kimi tests removed.
+- [x] CLAUDE.md names the Claude reviewer for local diffs and the built-in
       review for PRs, and the `audit`, `codify` and `completing-todos` skills
       describe that path.
-- [ ] Built-in Claude code review has run on a PR in this repository. Record
-      the date and the PR here before archiving.
-- [ ] `ask-kimi`, `kimi-write` and `kimi-challenge` are unchanged.
+- [x] Built-in Claude code review has run on a PR in this repository. Record
+      the date and the PR here before archiving. (2026-12-18: bundled
+      `/code-review medium` on PR #1497, the policy's level for a P2.)
+- [x] `ask-kimi`, `kimi-write` and `kimi-challenge` are unchanged.
+
+## Owner decision
+
+2026-12-18: "For diffs we use the subagent review setup. For PRs we use the
+built in code-review low for low and medium and code-review medium for high
+and critical." Then: "on-demand review is enough", so nothing replaces the
+commit-time gate. Recorded in CLAUDE.md as P4/P3 → `/code-review low` and
+P2/P1 → `/code-review medium`; reading the levels as todo priorities is the
+implementer's interpretation, flagged on PR #1497.
 
 ## Work Log
 
@@ -111,6 +123,41 @@ archived todos left out).
 - Filed after the `kimi-review` warning on PR #1494 turned out to be the inert
   CI workflow (no `OPENROUTER_API_KEY` secret). The owner chose to drop Kimi
   from code review rather than add the secret.
+
+### 2026-12-18 - Implemented (PR #1497)
+
+- Removed the CI workflow, pre-commit hook, Claude Code commit hook, engine,
+  support scripts, tests, harness-ci entries and the
+  `kimi-review-engine-drift-locked` trigger. Removed the todo engine's kimi
+  bookkeeping (`state.py` `kimi_recovery` / `kimi-skipped`) and its checks;
+  added a check that no PreToolUse hook runs a kimi review.
+- CLAUDE.md, completing-todos, audit, codify, todo-worker and the hook
+  comments updated. audit and codify review a diff with
+  `code-review-orchestrator`, dispatching the reviewers it lists.
+- All 31 harness-ci local commands pass.
+- Diff reviewed with the orchestrator setup: no critical/high; both mediums
+  (the orchestrator as a subagent returns only routing and reads only the
+  working diff) fixed in a043eac6; lows fixed or a false alarm.
+- Kept on purpose as history (they credit past findings, not instructions):
+  `backend/apps/forum_host/tests/test_signals.py`,
+  `backend/docs/patterns/architecture/services.md`,
+  `backend/packages/wagtail_forum/wagtail_forum/models/reports.py`, the
+  wagtail_forum tests `test_embeds_api.py`, `test_polls_api.py`,
+  `test_reports.py`, `test_admin.py`, and `docs/rules/database.md`,
+  `docs/rules/forum.md`.
+- Cost note superseded: `/code-review` runs in the session, not as a billed
+  GitHub check.
+- PR review, `/code-review medium` on #1497 (2026-12-18): 2 important, 4 nits,
+  all fixed in one pass. Important: the commit `timeout: 600000` instruction
+  had gone with the kimi text (restored in completing-todos Stage D step 6 and
+  DIRTY step 6, since pre-commit runs the staged test suites); an audit fix to
+  a script, workflow or doc routes to no reviewer (audit step 5 now falls back
+  to `/code-review`). Nits: security-class audit fixes also get
+  `/security-review`; CLAUDE.md's "both passes" line matched to the policy;
+  the orchestrator routes a file list it is given instead of only `git diff
+  HEAD`; `django-drf-reviewer.md:56` reworded.
+- #1497 shows no `kimi-review` check; harness CI ("Hook self-tests and Python
+  inject tests") passes there.
 
 ## Notes
 

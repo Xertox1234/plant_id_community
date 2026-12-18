@@ -652,9 +652,9 @@ if [ -n "$R" ] && git init -q "$R/main" && git -C "$R/main" -c user.email=t@t -c
     "$(cwd_event $W "$M" "/usr/bin/git -C $T rm --cached -q web/tsconfig.tsbuildinfo && mv $T/web/tsconfig.tsbuildinfo \$TMPDIR/")"
   assert_raw "618 real: git -C WT mv a b" allow "$(cwd_event $W "$M" "/usr/bin/git -C $T mv a.md todos/archive/a.md")"
   assert_raw "618 real: add, then pre-commit on the staged files" allow \
-    "$(cwd_event $W "$M" "/usr/bin/git -C $T add -A && /usr/bin/git -C $T diff --cached --name-only --diff-filter=d -z | (cd $T && SKIP=kimi-review xargs -0 pre-commit run --files) 2>&1 | grep -E \"Failed|modified\" | head")"
+    "$(cwd_event $W "$M" "/usr/bin/git -C $T add -A && /usr/bin/git -C $T diff --cached --name-only --diff-filter=d -z | (cd $T && xargs -0 pre-commit run --files) 2>&1 | grep -E \"Failed|modified\" | head")"
   assert_raw "618 real: a re-stage loop around pre-commit" allow \
-    "$(cwd_event $W "$M" "for i in 1 2 3 4 5; do /usr/bin/git -C $T add -A; /usr/bin/git -C $T diff --cached --name-only --diff-filter=d -z | (cd $T && SKIP=kimi-review xargs -0 pre-commit run --files) > \$TMPDIR/pc.log 2>&1 && break; done")"
+    "$(cwd_event $W "$M" "for i in 1 2 3 4 5; do /usr/bin/git -C $T add -A; /usr/bin/git -C $T diff --cached --name-only --diff-filter=d -z | (cd $T && xargs -0 pre-commit run --files) > \$TMPDIR/pc.log 2>&1 && break; done")"
   assert_raw "618 real: ls the evidence, then add" allow \
     "$(cwd_event $W "$M" "ls $T/.sweep-evidence/g1/; /usr/bin/git -C $T add -A")"
   assert_raw "618 real: the Finish checks" allow \

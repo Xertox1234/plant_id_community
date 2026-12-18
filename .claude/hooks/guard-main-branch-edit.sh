@@ -6,7 +6,7 @@
 # outside it (e.g. ~/.claude memory notes) are unaffected even while on main.
 #
 # Skip semantics (all early exit 0, silently):
-#   - $SKIP_MAIN_BRANCH_GUARD=1  → user opt-out (matches SKIP_KIMI_REVIEW)
+#   - $SKIP_MAIN_BRANCH_GUARD=1  → user opt-out
 #   - `jq` not on PATH           → cannot parse hook event or build JSON safely
 #   - any parse/git failure      → fails open
 #

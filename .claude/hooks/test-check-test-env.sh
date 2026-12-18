@@ -129,7 +129,7 @@ assert_empty "missing backend/venv is silent (worktrees)" "$OUT"
 
 # ---------- Skip semantics ----------
 # The env var must bind to the HOOK, not to printf — a common mistake this
-# repo has already made once in test-kimi-review.sh.
+# repo has already made once in a hook test.
 ROOT=$(make_root drift)
 OUT=$(printf '{"tool_input":{"command":"python -m pytest"}}' \
       | SKIP_ENV_CHECK=1 CHECK_TEST_ENV_ROOT="$ROOT" bash "$HOOK" 2>/dev/null)

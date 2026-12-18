@@ -34,7 +34,7 @@ git diff <main-or-origin/main>...HEAD --stat
 
 Derive the changed-file domains from the single source of truth
 (`docs/rules/routing.json`) with the shared matcher — the same one the
-`inject-patterns.sh` and `kimi-review.sh` hooks use. Do **not** keep a copy of the
+`inject-patterns.sh` hook uses. Do **not** keep a copy of the
 path→domain table here:
 
 ```bash
@@ -45,23 +45,22 @@ This prints the comma-separated domain labels (deduped, e.g. `api,security,datab
 which double as `docs/rules/<domain>` names. If the diff is empty (no output / no
 changed files), output "Nothing to codify — no changes on this branch." and stop.
 
-## Step 2 — Run kimi-review on the branch diff
+## Step 2 — Review the branch diff
 
-The domain labels from Step 1 double as `docs/rules/` names. Use the same
-diff base (`main` or `origin/main`) determined in Step 1. `kimi-review` may
-not be on `PATH` — the vendored, canonical copy is `scripts/kimi-review`
-(run it as `python3 scripts/kimi-review`, with the `openai` package
-available — e.g. via `backend/venv`). A large diff can take several
-minutes; don't assume a timeout means failure, retry with a longer one
-before concluding the tool is broken.
+Review the branch diff with the subagent review setup (the owner's review policy
+for diffs, todo 738; CLAUDE.md, "Which review tool when"):
 
-```bash
-git diff <main-or-origin/main>...HEAD | python3 scripts/kimi-review --scope "session: $(git branch --show-current)" --profile plant_id --rules <comma-separated-domains>
-```
+1. Invoke the `code-review-orchestrator` agent and give it the branch's changed
+   files, `git diff <main-or-origin/main>...HEAD --name-only` with the base from
+   Step 1, as its file list. On its own it reads only `git diff HEAD` (or
+   `HEAD~1`), which misses earlier commits on the branch.
+2. Invoked as a subagent, it returns only the `agents_to_invoke` routing JSON.
+   Dispatch each listed reviewer yourself, in parallel, with the same file
+   list, and collect their findings.
 
-**Store the full output in working context as `review_output`** — shell variables
-do not persist between Bash invocations. Also union in any kimi-review output that
-already appeared earlier in this session (the PreToolUse commit hook emits it).
+**Store those findings in working context as `review_output`.** Also union in any
+review findings that already appeared earlier in this session (an orchestrator
+or `/code-review` run on the same work).
 
 ## Step 3 — Apply codification criteria
 
@@ -70,14 +69,14 @@ already appeared earlier in this session (the PreToolUse commit hook emits it).
 - The diff contains a workaround or constraint not documented in `docs/rules/`,
   the `*/docs/patterns/` libraries, or `docs/LEARNINGS.md`.
 - The diff reveals a library gotcha or platform-specific behavior.
-- `review_output` contains a CRITICAL or WARNING finding — even if the fix is
+- `review_output` contains a critical, high or medium finding — even if the fix is
   already in the diff (a finding that required a repair is exactly the kind of
   rule worth preserving).
 
 **Skip if all are true:**
 
 - The diff is a straightforward application of existing documented patterns.
-- All `review_output` findings are SUGGESTION-only.
+- All `review_output` findings are low-only.
 - The only changes are UI text, config values, or copy with no structural lesson.
 
 If nothing qualifies, output "Nothing to codify from this session." and stop.
@@ -192,9 +191,9 @@ Rules:
 
 **Before finishing: confirm the rule can actually reach its target files.** A
 `docs/rules/<domain>.md` bullet only ships if `docs/rules/routing.json` routes
-those paths to that domain — both the inject hook and the kimi gate go through
-`route_domains.py`. A bullet written for files that route to no domain is inert
-and nothing will ever tell you. Verify with the matcher, not by eye:
+those paths to that domain — the inject hook goes through `route_domains.py`.
+A bullet written for files that route to no domain is inert and nothing will
+ever tell you. Verify with the matcher, not by eye:
 
 ```bash
 printf '%s\n' <one representative target path per rule> | python3 scripts/inject/route_domains.py
@@ -215,6 +214,5 @@ git add docs/rules/<domain>.md docs/LEARNINGS.md docs/rules/triggers.json .claud
 git commit -m "docs: codify findings from $(git branch --show-current)"
 ```
 
-The pre-commit `kimi-review` gate re-runs on the staged diff; resolve any
-CRITICAL finding before the commit lands. Per project policy, never push to
-`main` directly — codification commits ride the feature branch / PR.
+Per project policy, never push to `main` directly — codification commits ride
+the feature branch / PR.

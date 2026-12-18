@@ -109,19 +109,6 @@
     "severity": "warn"
   },
   {
-    "id": "kimi-review-engine-drift-locked",
-    "domains": [
-      "tooling"
-    ],
-    "path_glob": [
-      "scripts/kimi-review"
-    ],
-    "message": "scripts/kimi-review is a drift-checked vendored engine; editing it directly fails the pre-commit gate (check-kimi-engine.sh). Sync from canonical via scripts/sync-kimi-engine.sh instead.",
-    "source": "codify: chore/codify-harness-learnings",
-    "added": "2026-05-29",
-    "severity": "warn"
-  },
-  {
     "id": "celery-task-prefixed-decorator-option",
     "domains": [
       "celery"
