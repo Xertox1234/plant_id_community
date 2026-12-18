@@ -80,7 +80,7 @@ class RecentCareSerializer(serializers.ModelSerializer):
 class HealthHistorySerializer(serializers.Serializer):
     scan_uuid = serializers.UUIDField(allow_null=True, help_text="null for manual")
     finished_at = serializers.DateTimeField(allow_null=True)
-    status = serializers.CharField(allow_null=True)
+    status = serializers.CharField()
     summary = serializers.CharField(allow_blank=True)
     source = serializers.ChoiceField(choices=["scan", "manual"])
 
@@ -277,6 +277,8 @@ class MyPlantDetailSerializer(MyPlantCardSerializer):
             mode="diagnose", status="done", decision="kept"
         ).order_by("-finished_at", "-created_at")[:50]:
             status, summary = _health_from_scan(job)
+            if status is None:
+                continue
             entries.append(
                 {
                     "scan_uuid": job.uuid,
@@ -294,7 +296,7 @@ class MyPlantDetailSerializer(MyPlantCardSerializer):
                 {
                     "scan_uuid": None,
                     "finished_at": log.log_date,
-                    "status": log.notes[len("health:") :],
+                    "status": log.plant_health_after or log.notes[len("health:") :],
                     "summary": "",
                     "source": "manual",
                 }
@@ -307,9 +309,9 @@ class MyPlantDetailSerializer(MyPlantCardSerializer):
         return PendingRescanSerializer(
             [
                 {"scan_uuid": job.uuid, "created_at": job.created_at}
-                for job in plant.scans.filter(decision="undecided").order_by(
-                    "-created_at"
-                )
+                for job in plant.scans.filter(
+                    decision="undecided", status__in=("done", "degraded")
+                ).order_by("-created_at")
             ],
             many=True,
         ).data

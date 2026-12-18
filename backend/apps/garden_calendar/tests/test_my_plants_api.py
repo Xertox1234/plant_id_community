@@ -1,6 +1,6 @@
 """The My Plants API: list, detail, health, schedule, log, remove, edit."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from apps.garden_calendar.models import CareLog, CareTask, GardenBed, Plant
@@ -9,6 +9,7 @@ from apps.plant_identification.models import SpeciesCareProfile
 from apps.plant_identification.scan_models import ScanJob, ScanJobImage
 from django.contrib.auth import get_user_model
 from django.utils import timezone
+from freezegun import freeze_time
 from rest_framework.test import APIClient
 
 pytestmark = pytest.mark.django_db
@@ -94,32 +95,47 @@ def test_list_newest_first(client, user):
     ]
 
 
-def test_list_due_today_respects_offset(client, user):
-    plant = _plant(user)
-    task = CareTask.objects.get(plant=plant, task_type="watering")
-    now = timezone.now()
-    next_midnight = (now + timedelta(days=1)).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
+@pytest.mark.parametrize(
+    "now, task_at, due_utc, due_behind",
+    [
+        # 18:00 UTC: a UTC-14 client is at 04:00 the same date, so its day
+        # ends 14:00 UTC tomorrow; 02:00 UTC tomorrow is still its today.
+        ("2026-12-18 18:00:00+00:00", "2026-12-19 02:00:00+00:00", False, True),
+        # 03:00 UTC: a UTC-14 client is still on the previous date (13:00), so
+        # its day ends 14:00 UTC today; 20:00 UTC today is its tomorrow.
+        ("2026-12-18 03:00:00+00:00", "2026-12-18 20:00:00+00:00", True, False),
+    ],
+)
+def test_list_due_today_respects_offset(
+    client, user, now, task_at, due_utc, due_behind
+):
+    with freeze_time(now):
+        plant = _plant(user)
+        task = CareTask.objects.get(plant=plant, task_type="watering")
+        CareTask.objects.filter(pk=task.pk).update(
+            scheduled_date=datetime.fromisoformat(task_at)
+        )
 
-    # Due 2h after the next UTC midnight: tomorrow for a UTC client...
-    CareTask.objects.filter(pk=task.pk).update(
-        scheduled_date=next_midnight + timedelta(hours=2)
-    )
-    assert client.get(BASE, {"utc_offset_minutes": 0}).data["due_today"] == []
-    # ...but still today for a UTC-14 client (it is 12:00 local on that date).
-    behind = client.get(BASE, {"utc_offset_minutes": -840})
-    assert [t["task_uuid"] for t in behind.data["due_today"]] == [str(task.pk)]
-    row = behind.data["due_today"][0]
-    assert row["plant_uuid"] == str(plant.uuid)
-    assert row["plant_name"] == "Monty"
-    assert row["task_type"] == "watering"
+        def due(offset):
+            rows = client.get(BASE, {"utc_offset_minutes": offset}).data["due_today"]
+            return [r["task_uuid"] for r in rows]
 
-    # An overdue task is due today; one days away is not.
-    CareTask.objects.filter(pk=task.pk).update(scheduled_date=now - timedelta(days=2))
-    assert len(client.get(BASE).data["due_today"]) == 1
-    CareTask.objects.filter(pk=task.pk).update(scheduled_date=now + timedelta(days=3))
-    assert client.get(BASE).data["due_today"] == []
+        assert due(0) == ([str(task.pk)] if due_utc else [])
+        assert due(-840) == ([str(task.pk)] if due_behind else [])
+
+        # An overdue task is due today; one days away is not.
+        base = datetime.fromisoformat(now)
+        CareTask.objects.filter(pk=task.pk).update(
+            scheduled_date=base - timedelta(days=2)
+        )
+        rows = client.get(BASE).data["due_today"]
+        assert [r["plant_uuid"] for r in rows] == [str(plant.uuid)]
+        assert rows[0]["plant_name"] == "Monty"
+        assert rows[0]["task_type"] == "watering"
+        CareTask.objects.filter(pk=task.pk).update(
+            scheduled_date=base + timedelta(days=3)
+        )
+        assert due(0) == []
 
 
 def test_list_query_count_bounded(client, user, django_assert_max_num_queries):
@@ -334,3 +350,32 @@ def test_unauthenticated_401(user):
     assert anon.get(BASE).status_code == 401
     assert anon.get(_url(plant)).status_code == 401
     assert anon.post(_url(plant, "remove")).status_code == 401
+
+
+def test_history_skips_scans_without_a_health_state(client, user):
+    plant = _plant(
+        user, mode="diagnose", result={"diagnosis": {"state": "unavailable"}}
+    )
+    ScanJob.objects.filter(plant=plant).update(finished_at=timezone.now())
+    response = client.get(_url(plant))
+    assert response.data["health_history"] == []
+
+
+def test_pending_rescans_only_finished_scans(client, user):
+    plant = _plant(user)
+    done = _scan(user, mode="diagnose", status="done", decision="undecided")
+    failed = _scan(user, mode="diagnose", status="failed", decision="undecided")
+    ScanJob.objects.filter(pk__in=[done.pk, failed.pk]).update(plant=plant)
+    response = client.get(_url(plant))
+    assert [r["scan_uuid"] for r in response.data["pending_rescans"]] == [
+        str(done.uuid)
+    ]
+
+
+def test_remove_404_for_owners_bed_plant(client, user):
+    plant = _plant(user)
+    bed = GardenBed.objects.create(owner=user, name="Bed")
+    Plant.objects.filter(pk=plant.pk).update(garden_bed=bed)
+    assert client.post(_url(plant, "remove")).status_code == 404
+    plant.refresh_from_db()
+    assert plant.is_active is True
