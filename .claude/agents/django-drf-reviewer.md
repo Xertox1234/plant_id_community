@@ -53,7 +53,7 @@ Work through each item for every changed file. Emit findings in the structured f
   on_commit side-effect (e.g. a push notification for a row that was never
   persisted). Missed by this reviewer once already — the pass ran before the
   try/except existed in `forum_host/notifications.py`'s `reply_added` branch
-  (todo 253 slice 1); caught only by kimi-review's commit gate afterward. See
+  (todo 253 slice 1); caught only by a later commit-time review. See
   `backend/docs/patterns/architecture/services.md`.
 
 ### Forum notifications slice 5 additions (2026-07-16)

@@ -245,7 +245,7 @@ medium and code-review medium for high and critical." So:
 | `full-review-orchestrator` | Whole-repository sweep in waves with a persistent report under `docs/reviews/` | Incremental diffs (use the orchestrator above) |
 | `/audit [scope]` | Structured 8-phase audit with manifest tracking and doc-research validation | Quick reviews |
 
-Both passes are complementary (trial evidence, todo 244): run bundled `/code-review` for bugs AND the orchestrator for checklist compliance on substantial diffs.
+The two passes are complementary (trial evidence, todo 244): the orchestrator covers checklist compliance on a diff, and the PR's bundled `/code-review` covers correctness bugs.
 
 Trigger a checklist review: ask Claude to invoke `.claude/agents/code-review-orchestrator.md`. It reads `git diff`, dispatches only the agents relevant to changed files in parallel, deduplicates findings, and returns results by severity.
 

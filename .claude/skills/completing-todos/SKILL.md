@@ -213,6 +213,8 @@ Steps 1–8 run with the sandbox off (see **Sandbox**).
    `<type>/<id>-<slug>-<n>` instead, with `<n>` = the todo's attempts so far + 1 (the first free one), and name
    the old branch and its worktree in the wrap-up.
 6. Commit the index only (never `-a`): `/usr/bin/git -C $WT commit -m "<type>(<scope>): <summary> (todo <id>)" -m "<2–4 bullets from the WORKER summary>" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`.
+   Give this Bash call `timeout: 600000`: pre-commit runs the staged test suites (pytest, vitest, flutter
+   test) and the type checks, which can pass the default 2 minutes.
    If a pre-commit fixer rewrote files, the commit aborted and the rewrites sit unstaged, so `ensure-worktree`
    refuses them. Stage exactly the paths it rewrote, NUL-separated so git never C-quotes a path (todo 514):
    `/usr/bin/git -C $WT diff --name-only -z | xargs -0 /usr/bin/git -C $WT add --`, then re-run step 1 and
@@ -430,7 +432,8 @@ Treat `DIRTY` as a stop, never as "still waiting", and recover it as below.
    command in `reason`.
 5. `/usr/bin/git -C $WT add -- <resolved paths>`, then record the merged tree before anything checks it:
    `state.py annotate $RUN G --field tree_id=$(/usr/bin/git -C $WT write-tree)`.
-6. Commit the merge: `/usr/bin/git -C $WT commit --no-edit`. The pre-commit hooks run. If a fixer rewrote
+6. Commit the merge: `/usr/bin/git -C $WT commit --no-edit` (`timeout: 600000`, as in Stage D step 6). The
+   pre-commit hooks run. If a fixer rewrote
    files, the commit aborted: stage exactly the paths it rewrote (as in Stage D step 6), re-run the gates
    (step 4) and record the tree again (step 5), then commit again. A hook failure no fixer resolves stops the
    group as in step 4.

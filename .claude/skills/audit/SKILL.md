@@ -147,7 +147,15 @@ For **each** finding the user wants fixed:
    Invoked as a subagent, it returns only the `agents_to_invoke` routing JSON;
    dispatch each listed reviewer yourself, in parallel, with the same files,
    and act on their findings. Nothing reviews a commit automatically, so this
-   step is the review.
+   step is the review, and an empty one does not count:
+
+   - If `agents_to_invoke` is empty (a fix to a script, workflow, skill or doc
+     routes to no reviewer), run bundled `/code-review` on the fix's diff
+     instead.
+   - If the fix touches authentication, permissions or visibility, input
+     validation, privacy/PII, secrets or migrations, also run bundled
+     `/security-review` on its diff: the domain reviewers are checklists, not
+     a security pass.
 
    - **Critical or high**: stop the loop, surface to the user — do not mark
      `verified` until resolved.
