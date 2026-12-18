@@ -48,6 +48,9 @@ RATE_LIMIT_PLANT_CREATE = "100/day"  # Max 100 new plants per day
 RATE_LIMIT_PLANT_UPDATE = "200/hour"  # Frequent updates expected
 RATE_LIMIT_PLANT_DELETE = "50/hour"
 
+# My Plants writes (health, schedule, log, remove, edit), per user per action
+RATE_LIMIT_MY_PLANTS_WRITE = "60/h"
+
 # Care Task Operations
 RATE_LIMIT_CARE_TASK_CREATE = "100/day"
 RATE_LIMIT_CARE_TASK_COMPLETE = "500/hour"  # High limit for task completion

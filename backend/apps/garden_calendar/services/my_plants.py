@@ -333,17 +333,29 @@ def log_care(
 
 def remove_plant(plant: Plant, user) -> None:
     """Retire a plant: erase its scans' photos and results, drop its pending
-    tasks, and mark it removed."""
+    tasks, and mark it removed.
+
+    Locks the plant row first, the same lock the scan keep path takes, so a
+    keep and a removal serialise; removing a plant that is already removed
+    changes nothing.
+    """
     with transaction.atomic():
-        for job_id in list(plant.scans.values_list("id", flat=True)):
+        locked = Plant.objects.select_for_update().get(pk=plant.pk)
+        if not locked.is_active:
+            plant.is_active = False
+            return
+        for job_id in list(locked.scans.values_list("id", flat=True)):
             erase_scan(job_id, "removed", from_decisions=("kept", "undecided"))
-        CareTask.objects.filter(plant=plant, completed=False, skipped=False).delete()
-        plant.is_active = False
-        plant.removed_date = timezone.localdate()
-        plant.removal_reason = "removed_by_owner"
-        plant.save(
+        CareTask.objects.filter(plant=locked, completed=False, skipped=False).delete()
+        locked.is_active = False
+        locked.removed_date = timezone.localdate()
+        locked.removal_reason = "removed_by_owner"
+        locked.save(
             update_fields=["is_active", "removed_date", "removal_reason", "updated_at"]
         )
+        plant.is_active = locked.is_active
+        plant.removed_date = locked.removed_date
+        plant.removal_reason = locked.removal_reason
 
 
 def link_rescan(job: ScanJob, plant: Plant) -> None:

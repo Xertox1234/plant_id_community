@@ -22,6 +22,8 @@ from apps.garden_calendar.tasks import _due_tasks
 from apps.plant_identification.models import PlantSpecies, SpeciesCareProfile
 from apps.plant_identification.scan_models import ScanJob
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 pytestmark = pytest.mark.django_db
@@ -420,3 +422,28 @@ def test_species_lookup_ignores_case(user):
     other = plant_from_kept_scan(_scan(user, result={"scientific_name": SCI.upper()}))
     assert other.plant_species_id == first.plant_species_id
     assert PlantSpecies.objects.count() == 1
+
+
+def test_remove_plant_twice_is_a_no_op(user):
+    plant = _plant(user)
+    remove_plant(plant, user)
+    plant.refresh_from_db()
+    past = timezone.localdate() - timedelta(days=9)
+    Plant.objects.filter(pk=plant.pk).update(removed_date=past, removal_reason="kept")
+
+    remove_plant(plant, user)
+
+    plant.refresh_from_db()
+    assert plant.is_active is False
+    assert plant.removed_date == past
+    assert plant.removal_reason == "kept"
+
+
+def test_remove_plant_locks_the_plant_row(user):
+    plant = _plant(user)
+    with CaptureQueriesContext(connection) as queries:
+        remove_plant(plant, user)
+    assert any(
+        "FOR UPDATE" in q["sql"] and "garden_calendar_plant" in q["sql"]
+        for q in queries.captured_queries
+    )
