@@ -176,7 +176,10 @@ and a motion test, not by the tool.
   fire. No archive or restore. *(My call:)* the plant row may be soft-deleted
   (`is_active=False`) for the audit trail, but it holds no photos.
 - **Logging care.** "Log watering" writes a `CareLog`, completes the due task,
-  and schedules the next one **from the logged time**, not the old due date.
+  and schedules the next one from the **later of the due date and the logged
+  time** (owner decision 2026-10-10, todo 457, reconfirmed 2026-12-18): a late
+  watering doesn't leave you behind, and an early one doesn't pull the next
+  one earlier.
 - **One-time migration.** Existing Firestore `identified_plants` and any
   `UserPlant` rows for each user become garden plants (deduplicated by species +
   name per user), linked to their scans where the scan is known. Afterwards the
