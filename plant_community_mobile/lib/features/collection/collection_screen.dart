@@ -789,11 +789,11 @@ class _PlantCard extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.09 : 0.26),
+              ext.leaf.withValues(alpha: dark ? 0.09 : 0.18),
               base,
             ),
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.05 : 0.20),
+              ext.leaf.withValues(alpha: dark ? 0.05 : 0.13),
               base,
             ),
           ],
@@ -913,50 +913,54 @@ class _AddCard extends StatelessWidget {
 
     // A slot the size of a plant card, on the lowest surface with a thin
     // edge and no photo, so it never reads as one more plant.
-    return Material(
-      color: ext.surface2,
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: BorderSide(color: ext.line),
-      ),
-      child: InkWell(
-        onTap: () => context.push(AppRoutes.camera),
-        borderRadius: radius,
-        splashColor: ext.leaf.withValues(alpha: 0.10),
-        highlightColor: ext.leaf.withValues(alpha: 0.06),
-        // The same geometry as a plant card: the mark where a photo's leaf
-        // sits, the label where a name sits, so the row lines up.
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AspectRatio(
-              aspectRatio: _PlantCard._photoAspect,
-              child: Center(
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: ext.leaf.withValues(alpha: 0.16),
+    // The house card shadow, so the slot sits in the grid as a card.
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: ext.shadow1),
+      child: Material(
+        color: ext.surface2,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: ext.line),
+        ),
+        child: InkWell(
+          onTap: () => context.push(AppRoutes.camera),
+          borderRadius: radius,
+          splashColor: ext.leaf.withValues(alpha: 0.10),
+          highlightColor: ext.leaf.withValues(alpha: 0.06),
+          // The same geometry as a plant card: the mark where a photo's leaf
+          // sits, the label where a name sits, so the row lines up.
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AspectRatio(
+                aspectRatio: _PlantCard._photoAspect,
+                child: Center(
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: ext.leaf.withValues(alpha: 0.16),
+                    ),
+                    child: Icon(LucideIcons.camera, size: 22, color: ext.ink2),
                   ),
-                  child: Icon(LucideIcons.camera, size: 22, color: ext.ink2),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(_PlantCard._pad),
-              child: Text(
-                'Identify a plant',
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _PlantCard._nameStyle.copyWith(
-                  color: ext.leaf,
-                  fontWeight: FontWeight.w500,
+              Padding(
+                padding: const EdgeInsets.all(_PlantCard._pad),
+                child: Text(
+                  'Identify a plant',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _PlantCard._nameStyle.copyWith(
+                    color: ext.leaf,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
