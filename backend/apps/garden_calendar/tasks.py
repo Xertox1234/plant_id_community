@@ -23,9 +23,12 @@ from apps.core.fcm import (
 from apps.core.notification_ops import Outcome, log_outcomes, report_push_unconfigured
 from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import OperationalError, transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
+from google.api_core.exceptions import GoogleAPICallError
 
 from .constants import (
     CARE_REMINDER_BATCH_SIZE,
@@ -37,7 +40,9 @@ from .constants import (
     CARE_REMINDER_SWEEP_INTERVAL_MINUTES,
     CARE_REMINDER_TIME_LIMIT,
     CARE_REMINDER_TITLE_MAX_CHARS,
+    MIRROR_PENDING_KEY,
 )
+from .services.my_plants_mirror import MirrorUnavailable, rebuild_user_mirror
 
 logger = logging.getLogger(__name__)
 
@@ -587,3 +592,28 @@ def send_care_reminder_to_device(
         raise self.retry(
             exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
         ) from exc
+
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True)
+def rebuild_my_plants_mirror(self: Any, user_id: int) -> None:
+    """Rebuild one user's My Plants Firestore mirror (slice 2).
+
+    The pending key is deleted FIRST, so a change made while this runs
+    schedules another rebuild instead of being swallowed. Retried when Firestore
+    is unreachable or a call fails; a user deleted meanwhile is a no-op.
+    """
+    cache.delete(MIRROR_PENDING_KEY.format(user_id=user_id))
+    user = get_user_model().objects.filter(pk=user_id).first()
+    if user is None:
+        return
+    try:
+        rebuild_user_mirror(user)
+    except (MirrorUnavailable, GoogleAPICallError) as exc:
+        logger.warning(
+            "[FIREBASE] My Plants mirror rebuild failed (user=%s, task_id=%s): %s"
+            " — retrying",
+            user_id,
+            self.request.id,
+            exc,
+        )
+        raise self.retry(exc=exc) from exc

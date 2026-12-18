@@ -25,6 +25,8 @@ class GardenCalendarConfig(AppConfig):
         # module, so no garden model ever wrote a LogEntry.
         from django.conf import settings
 
+        from . import mirror_signals  # noqa: F401
+
         if "auditlog" in settings.INSTALLED_APPS:
             try:
                 import apps.garden_calendar.auditlog  # noqa: F401

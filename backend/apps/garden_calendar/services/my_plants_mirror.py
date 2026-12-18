@@ -10,18 +10,21 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, Iterable, List
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List
 
 from apps.core.firebase_config import get_firestore_client
 from apps.plant_identification.scan_models import ScanJob
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import Prefetch
+from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
 
 from ..api.my_plants_serializers import MyPlantDetailSerializer
 from ..constants import MIRROR_BATCH_SIZE, MIRROR_COLLECTION, MIRROR_SCHEMA_VERSION
 from ..models import CareLog, CareTask, Plant
 from .my_plants import my_plants_queryset
+
+if TYPE_CHECKING:
+    from apps.users.models import User
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +46,10 @@ def mirror_document(plant: Plant) -> Dict[str, Any]:
     return document
 
 
-def _mirror_queryset(user):
+def _mirror_queryset(user: "User") -> "QuerySet[Plant]":
     """Active plants with everything the detail serializer reads prefetched,
     so a rebuild costs a fixed number of queries however many plants exist."""
-    return (
+    queryset: "QuerySet[Plant]" = (
         my_plants_queryset(user)
         .select_related("plant_species__care_profile")
         .prefetch_related(
@@ -80,6 +83,7 @@ def _mirror_queryset(user):
         )
         .order_by("-created_at")
     )
+    return queryset
 
 
 def _commit_in_chunks(client: Any, operations: Iterable[Any]) -> None:
@@ -101,7 +105,7 @@ def _commit_in_chunks(client: Any, operations: Iterable[Any]) -> None:
         batch.commit()
 
 
-def rebuild_user_mirror(user) -> tuple[int, int]:
+def rebuild_user_mirror(user: "User") -> tuple[int, int]:
     """Make the user's Firestore mirror match Postgres.
 
     Writes every active My Plants plant, and deletes every document in the

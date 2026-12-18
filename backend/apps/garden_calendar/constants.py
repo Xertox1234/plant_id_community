@@ -430,3 +430,10 @@ MIRROR_COLLECTION = "my_plants"
 MIRROR_SCHEMA_VERSION = 1
 # Firestore caps a batch at 500 writes; chunk below it.
 MIRROR_BATCH_SIZE = 400
+# A burst of changes (log_care touches a log, two tasks and the plant) schedules
+# one rebuild: the first change claims the pending key, the rest see it taken.
+# The task deletes the key before it reads, so a change made while it runs
+# schedules the next rebuild. The TTL is the safety net if the task is lost.
+MIRROR_DEBOUNCE_SECONDS = 3
+MIRROR_PENDING_KEY = "my_plants:mirror:pending:{user_id}"
+MIRROR_PENDING_TTL_SECONDS = 60
