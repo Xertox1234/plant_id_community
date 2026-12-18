@@ -1341,6 +1341,13 @@ VAPID_CLAIMS_EMAIL = config(
 # /api/v1/email/webhooks/resend/. Empty = the webhook answers 503 and no
 # bounce or complaint is recorded. Policy: docs/operations/notification-baseline.md.
 RESEND_WEBHOOK_SECRET = config("RESEND_WEBHOOK_SECRET", default="")
+# A Resend API key with sending access (todo 740). Set, tracked email
+# (EmailService.send_email) goes through Resend's HTTP API so its webhook
+# events link back to their EmailNotification; empty (default), it goes
+# through the SMTP mailer above as before. Always empty under test runs, so a
+# key in a local backend/.env can never send real mail from pytest; a test
+# that wants the API overrides it and mocks the request.
+RESEND_API_KEY = "" if _IS_TEST_RUN else config("RESEND_API_KEY", default="")
 # First-party click attribution (owner decision 2026-10-12): forum email
 # content links go through a signed redirect on API_PUBLIC_URL. Off when
 # API_PUBLIC_URL is unset, or with this kill switch. Opens are never tracked.

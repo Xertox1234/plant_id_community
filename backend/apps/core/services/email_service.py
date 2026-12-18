@@ -13,7 +13,7 @@ import uuid
 from email.utils import parseaddr
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Union
 
-from apps.core import email_feedback
+from apps.core import email_feedback, resend_api
 from apps.core.constants import EMAIL_TRACKED_LINK_KEYS
 from apps.core.utils.pii_safe_logging import log_safe_email, log_safe_user_context
 from celery.exceptions import SoftTimeLimitExceeded
@@ -436,6 +436,23 @@ class EmailService:
             for attachment in attachments:
                 email.attach(*attachment)
 
+        # Through Resend's API when its key is set, so the provider's events
+        # link back to the row (todo 740). No caller passes attachments
+        # today; one that does keeps the SMTP path rather than an untested
+        # encoding.
+        if resend_api.enabled() and not attachments:
+            return self._send_through_api(
+                email,
+                notification_uuid=notification_uuid,
+                message_id=message_id,
+                email_type=email_type,
+                recipient_email=recipient_email,
+                user=user,
+                subject=subject,
+                template_name=template_name,
+                priority=priority,
+            )
+
         # Send email
         try:
             sent_count = email.send()
@@ -664,6 +681,112 @@ class EmailService:
         domain = sender.rpartition("@")[2].lower() or "localhost"
         return f"<hpmd.{notification_uuid.hex}@{domain}>"
 
+    def _send_through_api(
+        self,
+        email: EmailMultiAlternatives,
+        *,
+        notification_uuid: uuid.UUID,
+        message_id: str,
+        email_type: str,
+        recipient_email: str,
+        user: Optional[User],
+        subject: str,
+        template_name: str,
+        priority: str,
+    ) -> bool:
+        """Send ``email`` through Resend's HTTP API (todo 740).
+
+        The row is written PENDING before the request, so a webhook event
+        that beats the response still finds it by its tag; then it becomes
+        SENT with Resend's email id, or FAILED with the refusal's status. A
+        status the webhook already raised (delivered, bounced) is kept.
+        """
+        from apps.core.models import EmailNotification as N
+
+        if not email.recipients():
+            self.last_outcome = EmailOutcome.PERMANENT
+            return False
+        # The backstop the SMTP mailer applies to every message
+        # (``SuppressionFilterMixin``): an address suppressed after the check
+        # in send_email is still never sent to (todo 625).
+        if not email_feedback.filter_suppressed_messages([email]):
+            logger.warning(
+                f"[EMAIL] Email {email_type} to {log_safe_email(recipient_email)} "
+                "reached 0 recipients — not marking as sent"
+            )
+            self.last_outcome = EmailOutcome.SUPPRESSED
+            self.last_suppression_reason = SUPPRESSED_ADDRESS
+            return False
+
+        row = self._track_email_sent(
+            notification_uuid=notification_uuid,
+            message_id=message_id,
+            email_type=email_type,
+            recipient_email=recipient_email,
+            user=user,
+            subject=subject,
+            template_name=template_name,
+            priority=priority,
+            status=N.STATUS_PENDING,
+        )
+        try:
+            email_id = resend_api.send(
+                email,
+                notification_tag=notification_uuid.hex,
+                idempotency_key=f"hpmd-{notification_uuid.hex}",
+            )
+        except resend_api.ResendAPIError as exc:
+            # str(exc) is the status and Resend's error name only.
+            logger.error(
+                f"[EMAIL] Resend API did not send {email_type} to "
+                f"{log_safe_email(recipient_email)}: {exc}"
+            )
+            if row is not None:
+                self._update_notification(
+                    N.objects.filter(pk=row.pk, status=N.STATUS_PENDING),
+                    status=N.STATUS_FAILED,
+                    error_message=f"resend_api {exc}",
+                )
+            self.last_outcome = (
+                EmailOutcome.PERMANENT
+                if resend_api.is_permanent(exc)
+                else EmailOutcome.TRANSIENT
+            )
+            return False
+
+        # Sent. Nothing below may turn that into a failure: a retry would
+        # send the email twice.
+        if row is not None:
+            self._update_notification(
+                N.objects.filter(pk=row.pk),
+                provider_email_id=email_id,
+                sent_at=timezone.now(),
+            )
+            self._update_notification(
+                N.objects.filter(pk=row.pk, status=N.STATUS_PENDING),
+                status=N.STATUS_SENT,
+            )
+            row.provider_email_id = email_id
+            email_feedback.link_recorded_events(row)
+        logger.info(
+            f"[EMAIL] Email {email_type} sent successfully to "
+            f"{log_safe_email(recipient_email)} (Resend API)"
+        )
+        self.last_outcome = EmailOutcome.SENT
+        return True
+
+    @staticmethod
+    def _update_notification(queryset, **fields) -> None:
+        """A tracking update that never fails the send it records."""
+        try:
+            queryset.update(**fields)
+        except SoftTimeLimitExceeded:
+            raise  # the task's deadline, never a tracking failure (audit M3)
+        except Exception as e:
+            logger.warning(
+                f"[EMAIL] Failed to update email tracking: {type(e).__name__}"
+            )
+
     def _track_email_sent(
         self,
         notification_uuid: uuid.UUID,
@@ -674,15 +797,20 @@ class EmailService:
         subject: str,
         template_name: str,
         priority: str,
+        status: Optional[str] = None,
     ):
         """
-        Track email sending for analytics and debugging.
+        Track email sending for analytics and debugging. Returns the row, or
+        None when it could not be written. ``status`` defaults to sent; the
+        API path writes it pending first (todo 740).
         """
         # Import here to avoid circular imports
         try:
             from apps.core.models import EmailNotification
 
-            EmailNotification.objects.create(
+            status = status or EmailNotification.STATUS_SENT
+            sent = status == EmailNotification.STATUS_SENT
+            return EmailNotification.objects.create(
                 uuid=notification_uuid,
                 message_id=message_id,
                 email_type=email_type,
@@ -691,14 +819,15 @@ class EmailService:
                 subject=subject,
                 template_name=template_name,
                 priority=priority,
-                sent_at=timezone.now(),
-                status=EmailNotification.STATUS_SENT,
+                sent_at=timezone.now() if sent else None,
+                status=status,
             )
         except SoftTimeLimitExceeded:
             raise  # the task's deadline, never a tracking failure (audit M3)
         except (ImportError, Exception) as e:
             # Log but don't fail email sending if tracking fails
             logger.warning(f"[EMAIL] Failed to track email: {e}")
+            return None
 
     def send_transactional_email(
         self,

@@ -73,13 +73,15 @@ Option 1. Settle the API key question with the owner before writing code.
 
 ## Acceptance Criteria
 
-- [ ] Tracked email is sent through Resend's API, and its returned id is stored
+- [x] Tracked email is sent through Resend's API, and its returned id is stored
   in `EmailNotification.provider_email_id` (test)
-- [ ] A webhook event is linked by `data.email_id` or by the uuid tag (tests for
+- [x] A webhook event is linked by `data.email_id` or by the uuid tag (tests for
   both, and for an event that arrives before the id is stored)
-- [ ] Our `Message-ID` and `List-Unsubscribe` headers still go out (test)
-- [ ] An API failure marks the notification failed, as an SMTP failure does
+- [x] Our `Message-ID` and `List-Unsubscribe` headers still go out (test)
+- [x] An API failure marks the notification failed, as an SMTP failure does
   (test)
+- [ ] `RESEND_API_KEY` is set on Railway (owner) and declared `preserve()` in
+  `.railway/railway.ts`
 - [ ] Todo 733's prod check then passes
 
 ## Work Log
@@ -88,3 +90,36 @@ Option 1. Settle the API key question with the owner before writing code.
 
 - Filed from todo 733's prod read on the owner's decision of 2026-12-18:
   "Yes, record the findings and file the new todo". This is 726's Option 2.
+
+### 2026-12-18 - Built behind RESEND_API_KEY
+
+- Owner decision 2026-12-18: a separate `RESEND_API_KEY` (a sending key made in
+  Resend), not the SMTP password.
+- `apps/core/resend_api.py` posts one message to `POST /emails` with
+  `requests` (already a dependency), an `Idempotency-Key` of `hpmd-<uuid>`, and
+  the tag `hpmd_notification=<uuid hex>`. It never logs; a failure is raised
+  with the HTTP status and Resend's error name only.
+- `EmailService.send_email` takes that path while the key is set and the send
+  has no attachments (no caller passes any). Unset, everything is as before:
+  SMTP, the test outbox, and the key is forced empty under test runs.
+- Row lifecycle on the API path: written `pending` before the request, then
+  `sent` with the email id, or `failed` with `resend_api status=<n> name=<x>`.
+  Neither update lowers a status the webhook already raised. This differs from
+  SMTP, where a failed send writes no row; the criterion's "as an SMTP failure
+  does" is read as "the same outbox outcome".
+- Outcomes: 422 is PERMANENT unless the name is `invalid_from_address`; no
+  response, 400/401/403, 429 and 5xx are TRANSIENT, the SMTP policy's lean
+  toward retrying relay and account faults. From Resend's error docs, not yet
+  checked against a real refusal.
+- The mailer's suppression backstop still runs first
+  (`filter_suppressed_messages`).
+- Webhook: `parse_event` reads `data.tags` (object, or a name/value list) and
+  ignores any other shape; `_find_notification` tries the Message-ID, then the
+  email id, then the tag. `link_recorded_events` links events recorded before
+  the id was stored.
+- Tests: `apps/core/tests/test_resend_api_send.py`, 29 passing. Removing the
+  pending-only guard on the sent update, or the `link_recorded_events` call,
+  fails one test each (checked by hand, files restored).
+- Not declared in `.railway/railway.ts` yet: the file declares a variable only
+  after it is set on Railway. Left open: the owner sets the key, it is
+  declared, then the 733 re-read.
