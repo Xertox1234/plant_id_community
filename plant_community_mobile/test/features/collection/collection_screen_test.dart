@@ -364,6 +364,7 @@ void main() {
     );
 
     expect(find.text('Sign in to see your collection'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
   });
 
   testWidgets('an unverified account is told to verify, not to check its '

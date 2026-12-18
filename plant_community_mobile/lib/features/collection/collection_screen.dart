@@ -62,13 +62,17 @@ class CollectionScreen extends ConsumerWidget {
         child: uid == null || uid.isEmpty
             ? _WithTitle(
                 ext: ext,
-                child: _CenteredMessage(
+                child: _Message(
                   icon: LucideIcons.user,
                   title: 'Sign in to see your collection',
-                  subtitle:
+                  body:
                       'Your identified plants sync across devices and stay '
                       'available offline once you sign in.',
                   ext: ext,
+                  action: ClayButton(
+                    label: 'Sign in',
+                    onPressed: () => context.push(AppRoutes.login),
+                  ),
                 ),
               )
             : ref
@@ -87,18 +91,18 @@ class CollectionScreen extends ConsumerWidget {
                     error: (error, _) => _WithTitle(
                       ext: ext,
                       child: _isPermissionDenied(error)
-                          ? _CenteredMessage(
+                          ? _Message(
                               icon: LucideIcons.mailCheck,
                               title: 'Verify your email to see your collection',
-                              subtitle:
+                              body:
                                   'Open the link we emailed you, then finish '
                                   'signing in.',
                               ext: ext,
                             )
-                          : _CenteredMessage(
+                          : _Message(
                               icon: LucideIcons.cloudOff,
                               title: "Couldn't load your collection",
-                              subtitle: 'Check your connection and try again.',
+                              body: 'Check your connection and try again.',
                               ext: ext,
                             ),
                     ),
@@ -253,7 +257,7 @@ class _CollectionBody extends ConsumerWidget {
                 padding:
                     EdgeInsets.fromLTRB(
                       ext.padScreen,
-                      cards.isEmpty ? 0 : ext.gapY,
+                      0,
                       ext.padScreen,
                       ext.padScreen,
                     ) +
@@ -309,12 +313,13 @@ class _CollectionBody extends ConsumerWidget {
         child: Semantics(
           header: true,
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
               // Title and count share the room; the hint gives way first,
               // so a large text size wraps instead of overflowing.
-              Expanded(
+              Flexible(
                 child: Text.rich(
                   TextSpan(
                     children: [
@@ -627,8 +632,8 @@ class _PlantCard extends StatelessWidget {
   final GreenThumbExtension ext;
   final DateTime Function() now;
 
-  /// The card's place in the grid; picks the placeholder's accent so two
-  /// photo-less neighbours never wear the same colour.
+  /// The card's place in the grid; picks the placeholder's hue so
+  /// photo-less neighbours differ.
   final int index;
 
   static const _pad = AppSpacing.sm + 2;
@@ -720,13 +725,16 @@ class _PlantCard extends StatelessWidget {
                     style: _nameStyle.copyWith(color: cs.onSurface),
                   ),
                   const SizedBox(height: 2),
-                  if (latin != null)
-                    Text(
-                      latin,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.bodySm.copyWith(color: ext.ink2),
+                  // Always two lines above the date, so every card in a row
+                  // keeps the same rhythm.
+                  Text(
+                    latin ?? 'No common name',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.bodySm.copyWith(
+                      color: latin == null ? ext.ink3 : ext.ink2,
                     ),
+                  ),
                   const Spacer(),
                   Text(
                     'Added ${_addedLabel(plant.timestamp, now())}',
@@ -749,8 +757,12 @@ class _PlantCard extends StatelessWidget {
   /// No photo (or one that failed): a field tinted with this card's accent
   /// and a large, faint leaf, so the slot still reads as the picture.
   Widget _placeholder(BuildContext context) {
-    final tones = CanopyTileTone.values;
-    final hue = tones[index % tones.length].colors.last;
+    final hues = [
+      CanopyTileTone.sage.colors.last,
+      CanopyTileTone.pollen.colors.last,
+      ext.clay,
+    ];
+    final hue = hues[index % hues.length];
     final dark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -773,8 +785,8 @@ class _PlantCard extends StatelessWidget {
         builder: (context, box) => Center(
           child: Icon(
             LucideIcons.leaf,
-            size: box.maxHeight * 0.42,
-            color: hue.withValues(alpha: dark ? 0.55 : 0.75),
+            size: box.maxHeight * 0.32,
+            color: hue.withValues(alpha: dark ? 0.45 : 0.6),
           ),
         ),
       ),
@@ -894,7 +906,7 @@ class _AddCard extends StatelessWidget {
         highlightColor: ext.leaf.withValues(alpha: 0.06),
         child: CustomPaint(
           painter: _DashedBorderPainter(
-            color: ext.line2,
+            color: ext.ink3.withValues(alpha: 0.5),
             radius: AppSpacing.rMd,
           ),
           child: Padding(
@@ -961,6 +973,81 @@ class _DashedBorderPainter extends CustomPainter {
       old.color != color || old.radius != radius;
 }
 
+/// The round mark above an empty or signed-out message.
+class _EmptyMark extends StatelessWidget {
+  const _EmptyMark({required this.icon, required this.ext});
+
+  final IconData icon;
+  final GreenThumbExtension ext;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 88,
+    height: 88,
+    decoration: BoxDecoration(
+      color: ext.surface2,
+      shape: BoxShape.circle,
+      border: Border.all(color: ext.line),
+    ),
+    child: Icon(icon, size: 40, color: ext.leaf),
+  );
+}
+
+/// A message with no list under it: a mark, a heading, one or two lines,
+/// and an optional action. It sits a little above centre, where the eye
+/// lands, rather than in the exact middle of a tall screen.
+class _Message extends StatelessWidget {
+  const _Message({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.ext,
+    this.action,
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+  final GreenThumbExtension ext;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Align(
+      alignment: const Alignment(0, -0.35),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(ext.padScreen),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _EmptyMark(icon: icon, ext: ext),
+            const SizedBox(height: AppSpacing.lg),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: AppTypography.h2.copyWith(color: cs.onSurface),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 280),
+              child: Text(
+                body,
+                textAlign: TextAlign.center,
+                style: AppTypography.body.copyWith(color: ext.ink2),
+              ),
+            ),
+            if (action != null) ...[
+              const SizedBox(height: AppSpacing.lg),
+              action!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Empty state shown when the user has no identified plants yet.
 class _EmptyState extends StatelessWidget {
   const _EmptyState({required this.ext});
@@ -968,91 +1055,16 @@ class _EmptyState extends StatelessWidget {
   final GreenThumbExtension ext;
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: EdgeInsets.all(ext.padScreen),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 88,
-            height: 88,
-            decoration: BoxDecoration(
-              color: ext.surface2,
-              shape: BoxShape.circle,
-              border: Border.all(color: ext.line),
-            ),
-            child: Icon(LucideIcons.sprout, size: 40, color: ext.leaf),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(
-            'No plants yet',
-            textAlign: TextAlign.center,
-            style: AppTypography.h2.copyWith(color: cs.onSurface),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 300),
-            child: Text(
-              'Take a photo of a plant to learn its name. '
-              'The ones you keep live here.',
-              textAlign: TextAlign.center,
-              style: AppTypography.body.copyWith(color: ext.ink2),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          ClayButton(
-            label: 'Identify a plant',
-            icon: LucideIcons.camera,
-            onPressed: () => context.push(AppRoutes.camera),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Centered icon + title + subtitle, used for signed-out and error states.
-class _CenteredMessage extends StatelessWidget {
-  const _CenteredMessage({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.ext,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final GreenThumbExtension ext;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.all(ext.padScreen),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: ext.ink3),
-            SizedBox(height: ext.gapY),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: ext.ink3),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _Message(
+    icon: LucideIcons.sprout,
+    title: 'No plants yet',
+    body:
+        'Take a photo of a plant to learn its name.\nThe ones you keep live here.',
+    ext: ext,
+    action: ClayButton(
+      label: 'Identify a plant',
+      icon: LucideIcons.camera,
+      onPressed: () => context.push(AppRoutes.camera),
+    ),
+  );
 }
