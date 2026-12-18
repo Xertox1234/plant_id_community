@@ -1,7 +1,7 @@
 ---
 status: pending
 priority: p3
-issue_id: "738"
+issue_id: "739"
 tags: [mobile, flutter, design, harness]
 dependencies: []
 ---
@@ -88,3 +88,8 @@ render stills, then send them to critics, as in the My Plants Cook run.
 
 - Filed during the My Plants Cook run, after the Impeccable design hook was
   turned on and turned out to skip `.dart` files.
+
+### 2026-12-18 - Renumbered 738 → 739
+
+- Filed as 738 in PR #1495 the same day todo 738 (drop Kimi from code
+  review, PR #1496) took that number. Renumbered so each id names one todo.
