@@ -1,9 +1,11 @@
 """Scan API x My Plants: a re-scan names a plant; keep creates or updates it."""
 
 import uuid
+from unittest.mock import patch
 
 import pytest
 from apps.garden_calendar.models import Plant
+from apps.garden_calendar.services.my_plants import PlantGone, set_health
 from apps.plant_identification.scan_models import ScanJob
 from apps.plant_identification.tests.test_scan_api import (  # noqa: F401  (autouse fixture)
     BASE,
@@ -167,3 +169,51 @@ def test_remove_linked_scan_keeps_plant():
     assert response.status_code == 204
     plant.refresh_from_db()
     assert plant.is_active is True
+
+
+def test_repeat_keep_does_not_overwrite_newer_hand_health():
+    user = _user()
+    plant = _plant(user)
+    job = _scan(user, plant=plant, diagnosis={"state": "found", "name": "Root rot"})
+    client = _client(user)
+    assert _keep(client, job).status_code == 200
+    plant.refresh_from_db()
+    assert plant.health_status == "fair"
+    set_health(plant, user, "healthy")
+    plant.refresh_from_db()
+    stamp = plant.health_updated_at
+    assert _keep(client, job).status_code == 200
+    plant.refresh_from_db()
+    assert plant.health_status == "healthy"
+    assert plant.health_source == "manual"
+    assert plant.health_updated_at == stamp
+
+
+def test_create_foreign_plant_404_even_when_allowance_exhausted():
+    owner, other = _user("owner"), _user("other")
+    plant = _plant(owner)
+    client = _client(other)
+    first = _create(client, "identify")
+    assert first.status_code == 201
+    ScanJob.objects.filter(uuid=first.data["id"]).update(
+        status="done", charged_as="identify"
+    )
+    for _ in range(5):
+        _scan(other, mode="identify", decision="kept")
+    assert _create(client, "identify").status_code == 429
+    response = _create_for(client, str(plant.uuid))
+    assert response.status_code == 404
+    assert response.data["code"] == "plant_not_found"
+
+
+def test_create_plant_removed_mid_create_404_and_no_job():
+    user = _user()
+    plant = _plant(user)
+    with patch(
+        "apps.plant_identification.api.scan_views.link_rescan",
+        side_effect=PlantGone(plant.pk),
+    ):
+        response = _create_for(_client(user), str(plant.uuid))
+    assert response.status_code == 404
+    assert response.data["code"] == "plant_not_found"
+    assert not ScanJob.objects.exists()

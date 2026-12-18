@@ -17,6 +17,7 @@ from typing import Any, Dict
 
 from apps.core.exceptions import get_request_id
 from apps.core.ratelimit import ratelimit
+from apps.garden_calendar.models import Plant
 from apps.garden_calendar.services.my_plants import (
     PlantGone,
     apply_kept_diagnosis,
@@ -598,38 +599,54 @@ class ScanJobViewSet(GenericViewSet):
     def keep(self, request: Request, uuid=None) -> Response:
         """Keep a finished scan. Keeping a kept scan again changes nothing."""
         job = self.get_object()
-        kept = ScanJob.objects.filter(
-            pk=job.pk, decision="undecided", status__in=("done", "degraded")
-        ).update(decision="kept", decided_at=timezone.now())
-        if not kept:
-            current = ScanJob.objects.get(pk=job.pk)
-            already = current.decision == "kept" and current.status in (
-                "done",
-                "degraded",
-            )
-            if not already:
-                return _error(
-                    request,
-                    status.HTTP_409_CONFLICT,
-                    "not_undecided",
-                    "This scan is not waiting for a decision.",
+        # One transaction: a failure in the plant step rolls the keep back, so
+        # the scan stays undecided and a retry starts clean.
+        with transaction.atomic():
+            kept = ScanJob.objects.filter(
+                pk=job.pk, decision="undecided", status__in=("done", "degraded")
+            ).update(decision="kept", decided_at=timezone.now())
+            if not kept:
+                current = ScanJob.objects.get(pk=job.pk)
+                already = current.decision == "kept" and current.status in (
+                    "done",
+                    "degraded",
                 )
-        else:
-            logger.info("[SCAN] job=%s kept by user=%s", job.pk, request.user.pk)
-        # After the decision stands, also on a repeat keep: the service calls
-        # are idempotent, so a keep whose first attempt died here is repaired.
-        self._apply_keep_to_plant(job)
+                if not already:
+                    return _error(
+                        request,
+                        status.HTTP_409_CONFLICT,
+                        "not_undecided",
+                        "This scan is not waiting for a decision.",
+                    )
+            else:
+                logger.info("[SCAN] job=%s kept by user=%s", job.pk, request.user.pk)
+            self._apply_keep_to_plant(job, first_keep=bool(kept))
         return self._job_response(job, include_erased=True)
 
     @staticmethod
-    def _apply_keep_to_plant(job: ScanJob) -> None:
-        """Create the My Plants record, or take the kept diagnosis as health."""
+    def _apply_keep_to_plant(job: ScanJob, first_keep: bool) -> None:
+        """Create the My Plants record, or take the kept diagnosis as health.
+
+        A repeat keep only repairs a missing plant, and re-applies the
+        diagnosis only while the plant's health is no newer than this keep, so
+        a replayed keep never overwrites a newer hand edit or re-scan.
+        """
         job = ScanJob.objects.select_related("plant").get(pk=job.pk)
-        plant = job.plant
-        if plant is None:
+        if job.plant_id is None:
             plant_from_kept_scan(job)
-        elif plant.is_active:
-            if plant.owner_id == job.user_id:
+            return
+        # Lock the plant: a concurrent remove_plant cannot slip between the
+        # read below and the write.
+        plant = Plant.objects.select_for_update().get(pk=job.plant_id)
+        if plant.is_active:
+            if plant.owner_id != job.user_id:
+                return
+            stale = (
+                plant.health_updated_at is None
+                or job.decided_at is None
+                or plant.health_updated_at < job.decided_at
+            )
+            if first_keep or stale:
                 apply_kept_diagnosis(plant, job)
         else:
             # The plant was removed since this re-scan started: the keep
