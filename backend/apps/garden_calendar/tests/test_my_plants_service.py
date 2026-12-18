@@ -430,9 +430,10 @@ def test_log_care_sequential_double_tap_logs_once_and_keeps_the_cycle(user):
 def test_log_care_after_the_dedup_window_logs_again(user):
     plant = _plant(user)
     first = log_care(plant, user, "watering")
-    CareLog.objects.filter(pk=first.pk).update(
-        log_date=timezone.now() - timedelta(seconds=MY_PLANTS_LOG_DEDUP_SECONDS + 1)
-    )
+    past = timezone.now() - timedelta(seconds=MY_PLANTS_LOG_DEDUP_SECONDS + 1)
+    # Age the first watering whole: its log and the task it completed.
+    CareLog.objects.filter(pk=first.pk).update(log_date=past)
+    CareTask.objects.filter(plant=plant, completed=True).update(completed_at=past)
 
     second = log_care(plant, user, "watering")
 
@@ -805,3 +806,21 @@ def test_concurrent_double_tap_logs_once_and_keeps_the_cycle():
     watering = CareTask.objects.filter(plant=plant, task_type="watering")
     assert watering.filter(completed=True).count() == 1
     assert watering.filter(completed=False).count() == 1
+
+
+def test_log_right_after_calendar_done_keeps_the_cycle(user):
+    """Done in the calendar (no care log), then Log in My Plants seconds
+    later: one watering is recorded and the next one stays one interval out."""
+    plant = _plant(user)
+    today_task = _tasks(plant, "watering").get()
+    today_task.mark_complete(user)  # the calendar's Done
+    next_task = _tasks(plant, "watering").filter(completed=False).get()
+    due = next_task.scheduled_date
+
+    log = log_care(plant, user, "watering")
+
+    assert log.activity_type == "watering"
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 1
+    next_task.refresh_from_db()
+    assert next_task.completed is False
+    assert next_task.scheduled_date == due

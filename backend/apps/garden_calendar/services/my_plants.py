@@ -437,7 +437,17 @@ def log_care(
         )
         if recent is not None:
             return recent
-        task = _pending(plant, activity).order_by("scheduled_date").first()
+        # The calendar's Done completes a task without writing a log. A log
+        # right after it is the same watering: record it, but do not
+        # complete the next occurrence that Done just created.
+        just_done = CareTask.objects.filter(
+            plant=plant, task_type=activity, completed=True, completed_at__gte=since
+        ).exists()
+        task = (
+            None
+            if just_done
+            else _pending(plant, activity).order_by("scheduled_date").first()
+        )
         if task is not None:
             try:
                 task.mark_complete(user)
