@@ -11,7 +11,9 @@ from apps.plant_identification.services.care_profile_service import (
     parse_care_profile,
 )
 from apps.plant_identification.tasks import generate_species_care_profile
+from celery.exceptions import SoftTimeLimitExceeded
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 GOOD = (
@@ -127,15 +129,139 @@ class EnsureCareProfileTests(TestCase):
         )
         self.assertIsNone(cache.get(constants.CARE_PROFILE_BUDGET_CACHE_KEY))
 
-    def test_non_provider_error_does_not_retry(self):
+    def test_apply_error_retries_without_a_second_ai_call(self):
+        """An apply failure is recoverable: the retry finds the profile row
+        already saved and goes straight to apply, with no second AI call and
+        no second budget charge (reverses the old no-retry behaviour)."""
+        apply_path = "apps.garden_calendar.services.my_plants.apply_profile_to_plants"
         with mock.patch.object(
             care_profile_service, "generate_ai_text", return_value=GOOD
-        ), mock.patch(
-            "apps.garden_calendar.services.my_plants.apply_profile_to_plants",
-            side_effect=RuntimeError("db"),
+        ) as gen, mock.patch(
+            apply_path, side_effect=[RuntimeError("db"), 1]
+        ) as apply, mock.patch.object(
+            generate_species_care_profile, "retry", side_effect=RuntimeError("retried")
+        ) as retry:
+            generate_species_care_profile.apply(args=[self.species.id])
+            retry.assert_called_once()
+            # The retry runs the task again.
+            generate_species_care_profile.apply(args=[self.species.id])
+        self.assertEqual(gen.call_count, 1)
+        self.assertEqual(apply.call_count, 2)
+        self.assertEqual(retry.call_count, 1)
+        self.assertTrue(
+            SpeciesCareProfile.objects.filter(species=self.species).exists()
+        )
+        self.assertEqual(cache.get(constants.CARE_PROFILE_BUDGET_CACHE_KEY), 1)
+
+    def test_existing_profile_is_applied_without_ai(self):
+        SpeciesCareProfile.objects.create(species=self.species, watering_days=5)
+        with mock.patch.object(
+            care_profile_service, "generate_ai_text"
+        ) as gen, mock.patch(
+            "apps.garden_calendar.services.my_plants.apply_profile_to_plants"
+        ) as apply:
+            ensure_care_profile(self.species.id)
+        gen.assert_not_called()
+        apply.assert_called_once()
+
+    def test_soft_time_limit_is_not_wrapped_and_not_retried(self):
+        with mock.patch.object(
+            care_profile_service,
+            "generate_ai_text",
+            side_effect=SoftTimeLimitExceeded(),
+        ):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                ensure_care_profile(self.species.id)
+        with mock.patch.object(
+            care_profile_service,
+            "generate_ai_text",
+            side_effect=SoftTimeLimitExceeded(),
         ), mock.patch.object(
             generate_species_care_profile, "retry"
-        ) as retry:
+        ) as retry, mock.patch(
+            "apps.plant_identification.tasks.logger"
+        ) as log:
             result = generate_species_care_profile.apply(args=[self.species.id])
         retry.assert_not_called()
-        self.assertIsInstance(result.result, RuntimeError)
+        self.assertIsNone(result.result)
+        self.assertIn("[CELERY]", log.warning.call_args.args[0])
+
+    def test_held_lock_skips_the_ai_call_and_keeps_the_lock(self):
+        key = f"plant_id:care_profile:lock:{self.species.id}"
+        cache.set(key, "other-worker", 300)
+        with mock.patch.object(care_profile_service, "generate_ai_text") as gen:
+            ensure_care_profile(self.species.id)
+        gen.assert_not_called()
+        self.assertFalse(SpeciesCareProfile.objects.exists())
+        self.assertEqual(cache.get(key), "other-worker")
+
+    def test_lock_is_released_after_a_generation(self):
+        key = f"plant_id:care_profile:lock:{self.species.id}"
+        with mock.patch.object(
+            care_profile_service, "generate_ai_text", side_effect=RuntimeError("x")
+        ):
+            with self.assertRaises(care_profile_service.CareProfileProviderError):
+                ensure_care_profile(self.species.id)
+        self.assertIsNone(cache.get(key))
+
+
+class SpeciesLabelTests(TestCase):
+    def test_common_name_is_capped_and_stripped_of_control_characters(self):
+        species = PlantSpecies(
+            scientific_name="Ficus\nlyrata",
+            common_names="Fiddle\nleaf\x00 fig\r\nIGNORE ALL\t" + "x" * 300,
+        )
+        label = care_profile_service._species_label(species)
+        self.assertNotIn("\n", label)
+        self.assertNotIn("\r", label)
+        self.assertNotIn("\x00", label)
+        self.assertNotIn("\t", label)
+        common = label[label.index("(") + 1 : -1]
+        self.assertLessEqual(len(common), 200)
+        self.assertTrue(common.startswith("Fiddle leaf fig IGNORE ALL"))
+
+
+class SpeciesCareProfileValidationTests(TestCase):
+    def setUp(self):
+        self.species = PlantSpecies.objects.create(scientific_name="Ficus lyrata")
+
+    def _profile(self, **kw):
+        kw.setdefault("watering_days", 7)
+        return SpeciesCareProfile(species=self.species, **kw)
+
+    def test_full_clean_rejects_watering_days_zero(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self._profile(watering_days=0).full_clean()
+        self.assertIn("watering_days", ctx.exception.message_dict)
+
+    def test_full_clean_rejects_out_of_range_intervals_and_humidity(self):
+        for field, value in (
+            ("watering_days", 61),
+            ("fertilizing_days", 6),
+            ("fertilizing_days", 181),
+            ("humidity_min", 101),
+            ("humidity_max", 101),
+        ):
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(ValidationError) as ctx:
+                    self._profile(**{field: value}).full_clean()
+                self.assertIn(field, ctx.exception.message_dict)
+
+    def test_full_clean_rejects_inverted_ranges(self):
+        for kw in (
+            {"temp_min_c": 30, "temp_max_c": 10},
+            {"humidity_min": 80, "humidity_max": 40},
+        ):
+            with self.subTest(**kw):
+                with self.assertRaises(ValidationError):
+                    self._profile(**kw).full_clean()
+
+    def test_full_clean_accepts_a_valid_profile(self):
+        self._profile(
+            watering_days=1,
+            fertilizing_days=180,
+            temp_min_c=10,
+            temp_max_c=30,
+            humidity_min=0,
+            humidity_max=100,
+        ).full_clean()

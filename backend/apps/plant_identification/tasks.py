@@ -51,7 +51,10 @@ from .scan_jobs import (
 )
 from .scan_models import ScanJob
 from .services import care_profile_service
-from .services.care_profile_service import CareProfileProviderError
+from .services.care_profile_service import (
+    CareProfileApplyError,
+    CareProfileProviderError,
+)
 from .services.combined_identification_service import (
     CombinedPlantIdentificationService,
     ScanAborted,
@@ -351,14 +354,24 @@ def send_scan_push_to_device(
 
 @shared_task(bind=True, max_retries=2, default_retry_delay=30, ignore_result=True)
 def generate_species_care_profile(self, species_id: int) -> None:
-    """Generate a species' AI care profile once (no-op if one exists).
+    """Generate a species' AI care profile once, then apply it to its plants.
 
-    Retries only when the provider raises; a reply that does not parse is
-    logged by the service and not retried (the call was billed).
+    Retries when the provider raises or when applying the saved profile
+    fails (the retry finds the profile and only re-applies: no second AI
+    call). A reply that does not parse is logged by the service and not
+    retried (the call was billed). A soft time limit is logged, not retried.
     """
     try:
         care_profile_service.ensure_care_profile(species_id)
-    except CareProfileProviderError as exc:
+    except SoftTimeLimitExceeded:
+        logger.warning(
+            "[CELERY] care profile for species %s hit the soft time limit "
+            "(task_id=%s); not retried",
+            species_id,
+            self.request.id,
+        )
+        return
+    except (CareProfileProviderError, CareProfileApplyError) as exc:
         logger.warning(
             "[ERROR] care profile generation failed for species %s: %s",
             species_id,

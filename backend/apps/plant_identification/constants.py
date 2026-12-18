@@ -266,6 +266,12 @@ CARE_PROFILE_BUDGET_LIMIT = 100  # generations per AIRateLimiter window
 CARE_PROFILE_ALIAS = "default"  # generate_ai_text provider alias
 WATERING_DAYS_RANGE = (1, 60)
 FERTILIZING_DAYS_RANGE = (7, 180)
+# One generation per species at a time (cache.add lock), released when done;
+# the timeout only frees a lock whose worker died.
+CARE_PROFILE_LOCK_KEY = "plant_id:care_profile:lock:{species_id}"
+CARE_PROFILE_LOCK_TIMEOUT = 300  # seconds
+# Prompt hygiene: the common name put into the prompt is one line, this long.
+CARE_PROFILE_COMMON_NAME_MAX = 200
 
 # The species names come from our own database, not from a user's free text.
 CARE_PROFILE_PROMPT_TEMPLATE = (

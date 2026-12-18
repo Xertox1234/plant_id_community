@@ -16,6 +16,8 @@ from typing import Any
 
 from apps.blog.services.ai_rate_limiter import AIRateLimiter
 from apps.blog.wagtail_ai_v3_integration import generate_ai_text
+from celery.exceptions import SoftTimeLimitExceeded
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 
 from .. import constants
@@ -26,7 +28,12 @@ logger = logging.getLogger(__name__)
 
 
 class CareProfileProviderError(Exception):
-    """The AI provider call itself failed (the only retryable failure)."""
+    """The AI provider call itself failed (retryable)."""
+
+
+class CareProfileApplyError(Exception):
+    """Pushing a saved profile onto the plants failed (retryable: the profile
+    row stands, so the retry skips the AI call and only re-applies)."""
 
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
@@ -95,33 +102,81 @@ def parse_care_profile(text: str) -> dict | None:
     }
 
 
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _prompt_safe(text: str) -> str:
+    """One line: control characters and newlines become spaces, runs collapse."""
+    return " ".join(_CONTROL_RE.sub(" ", text).split())
+
+
 def _species_label(species: PlantSpecies) -> str:
-    first_common = (species.common_names or "").split(",")[0].strip()
+    first_common = _prompt_safe((species.common_names or "").split(",")[0])
+    first_common = first_common[: constants.CARE_PROFILE_COMMON_NAME_MAX].strip()
+    scientific = _prompt_safe(species.scientific_name or "")
     if first_common:
-        return f"{species.scientific_name} ({first_common})"
-    return species.scientific_name
+        return f"{scientific} ({first_common})"
+    return scientific
+
+
+def _apply(species: PlantSpecies) -> None:
+    # Imported here: garden_calendar already imports plant_identification.
+    from apps.garden_calendar.services.my_plants import apply_profile_to_plants
+
+    try:
+        apply_profile_to_plants(species)
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        raise CareProfileApplyError(type(exc).__name__) from exc
 
 
 def ensure_care_profile(species_id: int) -> None:
-    """Create the species' care profile if missing and the budget allows.
+    """Create the species' care profile if missing and the budget allows,
+    then push it onto the species' plants.
 
-    Provider exceptions propagate (the Celery task retries them); a reply we
-    cannot parse is logged and dropped without a retry.
+    A profile that already exists skips the AI call and the budget and is
+    only applied again (apply is idempotent), so a retry after an apply
+    failure costs nothing. One generation per species at a time: a second
+    caller finding the per-species cache lock held returns without a call.
+    Provider and apply failures raise (the Celery task retries them); a reply
+    we cannot parse is logged and dropped without a retry. A Celery soft time
+    limit is never wrapped.
     """
-    if SpeciesCareProfile.objects.filter(species_id=species_id).exists():
-        return
     species = PlantSpecies.objects.filter(pk=species_id).first()
     if species is None:
         return
+    if SpeciesCareProfile.objects.filter(species_id=species_id).exists():
+        _apply(species)
+        return
 
+    lock_key = constants.CARE_PROFILE_LOCK_KEY.format(species_id=species_id)
+    if not cache.add(lock_key, 1, constants.CARE_PROFILE_LOCK_TIMEOUT):
+        logger.info(
+            "[PERF] care profile for species %s already being generated", species_id
+        )
+        return
+    try:
+        if not _generate(species):
+            return
+    finally:
+        cache.delete(lock_key)
+    _apply(species)
+
+
+def _generate(species: PlantSpecies) -> bool:
+    """One provider call and the profile row; True when a profile now exists."""
+    if SpeciesCareProfile.objects.filter(species=species).exists():
+        # Another worker finished between our first check and the lock.
+        return True
     if not AIRateLimiter.peek_budget(
         constants.CARE_PROFILE_BUDGET_CACHE_KEY, constants.CARE_PROFILE_BUDGET_LIMIT
     ):
         logger.info(
             "[PERF] care profile skipped for species %s: AI budget exhausted",
-            species_id,
+            species.id,
         )
-        return
+        return False
 
     prompt = constants.CARE_PROFILE_PROMPT_TEMPLATE.format(
         name=_species_label(species),
@@ -132,6 +187,8 @@ def ensure_care_profile(species_id: int) -> None:
     )
     try:
         text = generate_ai_text(prompt, alias=constants.CARE_PROFILE_ALIAS)
+    except SoftTimeLimitExceeded:
+        raise
     except Exception as exc:
         raise CareProfileProviderError(str(exc)) from exc
 
@@ -143,18 +200,16 @@ def ensure_care_profile(species_id: int) -> None:
     parsed = parse_care_profile(text)
     if parsed is None:
         logger.error(
-            "[ERROR] care profile for species %s: unparseable AI reply", species_id
+            "[ERROR] care profile for species %s: unparseable AI reply", species.id
         )
-        return
+        return False
 
     try:
+        # Its own transaction, committed before apply runs: an apply failure
+        # must not roll the profile back, or the retry would bill again.
         with transaction.atomic():
             SpeciesCareProfile.objects.create(species=species, source="ai", **parsed)
     except IntegrityError:
         # A racing task created it first; theirs stands.
-        return
-
-    # Imported here: garden_calendar already imports plant_identification.
-    from apps.garden_calendar.services.my_plants import apply_profile_to_plants
-
-    apply_profile_to_plants(species)
+        pass
+    return True
