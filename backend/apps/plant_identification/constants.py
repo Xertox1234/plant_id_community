@@ -266,6 +266,10 @@ CARE_PROFILE_BUDGET_LIMIT = 100  # generations per AIRateLimiter window
 CARE_PROFILE_ALIAS = "default"  # generate_ai_text provider alias
 WATERING_DAYS_RANGE = (1, 60)
 FERTILIZING_DAYS_RANGE = (7, 180)
+# Parsed care profile: a temperature (Celsius) outside this range is dropped,
+# and the light description is cut to this many characters.
+CARE_PROFILE_TEMP_RANGE_C = (-50, 60)
+CARE_PROFILE_LIGHT_MAX_CHARS = 120
 # One generation per species at a time (cache.add lock), released when done;
 # the timeout only frees a lock whose worker died.
 CARE_PROFILE_LOCK_KEY = "plant_id:care_profile:lock:{species_id}"

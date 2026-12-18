@@ -141,6 +141,15 @@ HEALTH_STATUS_DEFAULT = "healthy"
 # My Plants: the four states an owner can set by hand, and the one label each
 # stored status shows under.
 MY_PLANTS_HAND_HEALTH = ("thriving", "healthy", "fair", "struggling")
+# Watering interval (days) for a new plant whose species has no care profile.
+DEFAULT_WATERING_DAYS = 7
+# A second log of the same activity for the same plant this soon after the
+# first is a double tap: it returns the first log and completes nothing.
+MY_PLANTS_LOG_DEDUP_SECONDS = 60
+# Detail serializer: how many recent care logs, and how many health history
+# entries from each source (kept scans, hand-set health), are listed.
+MY_PLANTS_RECENT_CARE_LIMIT = 10
+MY_PLANTS_HEALTH_HISTORY_LIMIT = 50
 HEALTH_LABELS_MY_PLANTS = {
     "thriving": "Thriving",
     "healthy": "Healthy",

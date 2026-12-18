@@ -81,7 +81,8 @@ def parse_care_profile(text: str) -> dict | None:
 
     def temp(key: str) -> int | None:
         value = _int_or_none(data.get(key))
-        return value if value is not None and -50 <= value <= 60 else None
+        t_lo, t_hi = constants.CARE_PROFILE_TEMP_RANGE_C
+        return value if value is not None and t_lo <= value <= t_hi else None
 
     temp_min, temp_max = temp("temp_min_c"), temp("temp_max_c")
     if temp_min is not None and temp_max is not None and temp_min > temp_max:
@@ -94,7 +95,11 @@ def parse_care_profile(text: str) -> dict | None:
     return {
         "watering_days": watering,
         "fertilizing_days": fertilizing,
-        "light": light.strip()[:120] if isinstance(light, str) else "",
+        "light": (
+            light.strip()[: constants.CARE_PROFILE_LIGHT_MAX_CHARS]
+            if isinstance(light, str)
+            else ""
+        ),
         "temp_min_c": temp_min,
         "temp_max_c": temp_max,
         "humidity_min": hum_min,

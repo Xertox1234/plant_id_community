@@ -20,7 +20,12 @@ from django.urls import reverse
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from ..constants import HEALTH_LABELS_MY_PLANTS, MY_PLANTS_HAND_HEALTH
+from ..constants import (
+    HEALTH_LABELS_MY_PLANTS,
+    MY_PLANTS_HAND_HEALTH,
+    MY_PLANTS_HEALTH_HISTORY_LIMIT,
+    MY_PLANTS_RECENT_CARE_LIMIT,
+)
 from ..models import CareLog, Plant
 
 LOG_ACTIVITIES = ("watering", "fertilizing")
@@ -272,7 +277,9 @@ class MyPlantDetailSerializer(MyPlantCardSerializer):
 
     @extend_schema_field(RecentCareSerializer(many=True))
     def get_recent_care(self, plant: Plant) -> Any:
-        logs = CareLog.objects.filter(plant=plant).order_by("-log_date")[:10]
+        logs = CareLog.objects.filter(plant=plant).order_by("-log_date")[
+            :MY_PLANTS_RECENT_CARE_LIMIT
+        ]
         return RecentCareSerializer(logs, many=True).data
 
     @extend_schema_field(HealthHistorySerializer(many=True))
@@ -287,7 +294,7 @@ class MyPlantDetailSerializer(MyPlantCardSerializer):
         for job in (
             plant.scans.filter(mode="diagnose", status="done", decision="kept")
             .annotate(health_at=Coalesce("decided_at", "finished_at", "created_at"))
-            .order_by("-health_at")[:50]
+            .order_by("-health_at")[:MY_PLANTS_HEALTH_HISTORY_LIMIT]
         ):
             status, summary = _health_from_scan(job)
             if status is None:
@@ -303,7 +310,7 @@ class MyPlantDetailSerializer(MyPlantCardSerializer):
             )
         manual = CareLog.objects.filter(
             plant=plant, activity_type="observation", notes__startswith="health:"
-        ).order_by("-log_date")[:50]
+        ).order_by("-log_date")[:MY_PLANTS_HEALTH_HISTORY_LIMIT]
         for log in manual:
             entries.append(
                 {
