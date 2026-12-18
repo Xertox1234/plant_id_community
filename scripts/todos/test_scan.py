@@ -65,6 +65,13 @@ def main():
 
         selected, excluded = scan.select(todos, selector="sweep", inflight=set())
         check("sorted by priority then id", ids(selected) == ["414", "387", "412", "413"], ids(selected))
+        write(tmp, "500-pending-p0-z.md", "pending", "500", priority="p0")
+        p0_first, _ = scan.select(scan.load_todos(tmp), selector="sweep", inflight=set())
+        check("p0 (emergency) sorts ahead of every other priority", ids(p0_first)[0] == "500", ids(p0_first))
+        import group
+        check("the grouper ranks priorities the same way as the scanner", group.PRIORITIES == scan.PRIORITIES,
+              group.PRIORITIES)
+        (Path(tmp) / "500-pending-p0-z.md").unlink()
         check("in_progress is selected and flagged stranded",
               next(t for t in selected if t["id"] == "413")["stranded"])
         check("legacy status: blocked without a triage field is still selected", "387" in ids(selected))

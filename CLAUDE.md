@@ -233,7 +233,8 @@ medium and code-review medium for high and critical." So:
 
 - **A diff** gets the `code-review-orchestrator` (the subagent reviewers below).
 - **A PR** gets bundled `/code-review low` when its todo is P4 (Low) or P3
-  (Medium), and `/code-review medium` when it is P2 (High) or P1 (Critical).
+  (Medium), and `/code-review medium` when it is P2 (High), P1 (Critical) or
+  P0 (Emergency; owner decision 2026-12-18, the P1 level).
 - **Review is on demand.** Nothing reviews a commit automatically; Kimi no
   longer reviews code at all.
 

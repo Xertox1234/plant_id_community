@@ -19,7 +19,7 @@ after it merges). An empty wave means "wait for the wave two back to merge".
 import posixpath
 import re
 
-PRIORITIES = ["p1", "p2", "p3", "p4"]
+PRIORITIES = ["p0", "p1", "p2", "p3", "p4"]
 LANE_FILES = {
     "backend/plant_community_backend/settings.py": "settings",
     ".secrets.baseline": "secrets-baseline",
