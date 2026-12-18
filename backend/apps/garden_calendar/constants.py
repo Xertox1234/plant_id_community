@@ -422,3 +422,11 @@ CARE_REMINDER_EVENT = "care_task_due"
 # Task titles are user-written; cap them in the tray.
 CARE_REMINDER_TITLE_MAX_CHARS = 60
 CARE_REMINDER_BODY_MAX_TASKS = 3
+
+# My Plants Firestore mirror (slice 2): users/{uid}/my_plants/{plant_uuid}.
+# MIRROR_SCHEMA_VERSION is written into every document so a client can refuse
+# a shape it does not know; bump it on a breaking change to the document.
+MIRROR_COLLECTION = "my_plants"
+MIRROR_SCHEMA_VERSION = 1
+# Firestore caps a batch at 500 writes; chunk below it.
+MIRROR_BATCH_SIZE = 400
