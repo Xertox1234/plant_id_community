@@ -52,20 +52,24 @@ class CollectionScreen extends ConsumerWidget {
         GreenThumbExtension.fallback;
     final uid = ref.watch(currentUserIdProvider);
 
+    // No toolbar: the large title is the first thing in the page and
+    // scrolls away with the plants (owner decision, Cook round 3).
     return Scaffold(
-      appBar: AppBar(title: const Text('My Plants'), centerTitle: true),
       body: SafeArea(
         // `/collection` is not auth-guarded, so the uid can be null. Branch on
         // it rather than passing an empty string into the provider (which would
         // throw in FirestoreService._validateUserId).
         child: uid == null || uid.isEmpty
-            ? _CenteredMessage(
-                icon: LucideIcons.user,
-                title: 'Sign in to see your collection',
-                subtitle:
-                    'Your identified plants sync across devices and stay '
-                    'available offline once you sign in.',
+            ? _WithTitle(
                 ext: ext,
+                child: _CenteredMessage(
+                  icon: LucideIcons.user,
+                  title: 'Sign in to see your collection',
+                  subtitle:
+                      'Your identified plants sync across devices and stay '
+                      'available offline once you sign in.',
+                  ext: ext,
+                ),
               )
             : ref
                   .watch(plantsStreamProvider(uid))
@@ -73,26 +77,31 @@ class CollectionScreen extends ConsumerWidget {
                     // Riverpod retries a failed stream for about a minute;
                     // without this the screen shows a spinner all that time.
                     skipLoadingOnReload: true,
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
+                    loading: () => _WithTitle(
+                      ext: ext,
+                      child: const Center(child: CircularProgressIndicator()),
+                    ),
                     // firestore.rules refuse a sign-in whose email is not
                     // verified (todo 707), so "check your connection" would
                     // be the wrong advice for that account.
-                    error: (error, _) => _isPermissionDenied(error)
-                        ? _CenteredMessage(
-                            icon: LucideIcons.mailCheck,
-                            title: 'Verify your email to see your collection',
-                            subtitle:
-                                'Open the link we emailed you, then finish '
-                                'signing in.',
-                            ext: ext,
-                          )
-                        : _CenteredMessage(
-                            icon: LucideIcons.cloudOff,
-                            title: "Couldn't load your collection",
-                            subtitle: 'Check your connection and try again.',
-                            ext: ext,
-                          ),
+                    error: (error, _) => _WithTitle(
+                      ext: ext,
+                      child: _isPermissionDenied(error)
+                          ? _CenteredMessage(
+                              icon: LucideIcons.mailCheck,
+                              title: 'Verify your email to see your collection',
+                              subtitle:
+                                  'Open the link we emailed you, then finish '
+                                  'signing in.',
+                              ext: ext,
+                            )
+                          : _CenteredMessage(
+                              icon: LucideIcons.cloudOff,
+                              title: "Couldn't load your collection",
+                              subtitle: 'Check your connection and try again.',
+                              ext: ext,
+                            ),
+                    ),
                     data: (snapshot) => _CollectionBody(
                       snapshot: snapshot,
                       ext: ext,
@@ -102,6 +111,52 @@ class CollectionScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// "My Plants", large and left-aligned at the top of the page.
+class _LargeTitle extends StatelessWidget {
+  const _LargeTitle({required this.ext});
+
+  final GreenThumbExtension ext;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        ext.padScreen,
+        AppSpacing.md,
+        ext.padScreen,
+        AppSpacing.xs,
+      ),
+      child: Semantics(
+        header: true,
+        child: Text(
+          'My Plants',
+          style: AppTypography.display.copyWith(
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A state with no list (signed out, loading, error): the title, then
+/// [child] filling the rest.
+class _WithTitle extends StatelessWidget {
+  const _WithTitle({required this.ext, required this.child});
+
+  final GreenThumbExtension ext;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _LargeTitle(ext: ext),
+      Expanded(child: child),
+    ],
+  );
 }
 
 bool _isPermissionDenied(Object error) =>
@@ -140,6 +195,7 @@ class _CollectionBody extends ConsumerWidget {
           // Pull to refresh works even when the content is short.
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
+            SliverToBoxAdapter(child: _LargeTitle(ext: ext)),
             // The summary: how many plants, when the newest arrived, and the
             // sync state. Quiet on purpose: the app bar already names the
             // screen, and the photos below are the content.
