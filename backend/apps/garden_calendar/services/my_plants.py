@@ -378,10 +378,16 @@ def log_care(
     Lock order Plant -> ScanJob -> CareTask: the plant row is locked before
     its task is completed. Raises ``PlantGone`` when the plant was removed
     meanwhile.
+
+    The pending task is chosen BEFORE the plant lock, with a plain read. A
+    double tap's second request then waits on the lock holding the same task
+    the first one completed, and gets ``AlreadyResolved``. Read after the
+    lock, it would see the next occurrence the first request just created
+    and complete that one too, skipping a whole cycle.
     """
+    task = _pending(plant, activity).order_by("scheduled_date").first()
     with transaction.atomic():
         plant = _lock_active(plant)
-        task = _pending(plant, activity).order_by("scheduled_date").first()
         if task is not None:
             try:
                 task.mark_complete(user)

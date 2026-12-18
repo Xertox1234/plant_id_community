@@ -1,5 +1,7 @@
 """The My Plants service: plants from kept scans, health, schedule, logs, removal."""
 
+import threading
+import time
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -21,6 +23,7 @@ from apps.garden_calendar.services.my_plants import (
     my_plants_queryset,
     plant_from_kept_scan,
     remove_plant,
+    seed_schedule,
     set_health,
     set_schedule,
 )
@@ -29,7 +32,7 @@ from apps.plant_identification.models import PlantSpecies, SpeciesCareProfile
 from apps.plant_identification.scan_models import ScanJob
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
+from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
@@ -612,3 +615,51 @@ def test_species_create_race_refetches_the_winner(user):
         plant = plant_from_kept_scan(_scan(user))
     assert plant.plant_species_id == winner.pk
     assert PlantSpecies.objects.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_double_tap_logs_once_and_keeps_the_cycle():
+    """Two overlapping log requests: the second waits on the plant lock while
+    the first is still open, and must not complete the next occurrence."""
+    owner = get_user_model().objects.create_user(
+        username="doubletap", email="doubletap@example.com"
+    )
+    plant = Plant.objects.create(
+        owner=owner, common_name="P", planted_date=timezone.now().date()
+    )
+    seed_schedule(plant)
+    first_logged = threading.Event()
+    errors: list[Exception] = []
+
+    def first() -> None:
+        try:
+            with transaction.atomic():
+                log_care(Plant.objects.get(pk=plant.pk), owner, "watering")
+                first_logged.set()
+                time.sleep(1.0)  # hold the plant lock while the second arrives
+        except Exception as exc:  # pragma: no cover - surfaced by the assert
+            errors.append(exc)
+            first_logged.set()
+        finally:
+            connection.close()
+
+    def second() -> None:
+        try:
+            first_logged.wait()
+            log_care(Plant.objects.get(pk=plant.pk), owner, "watering")
+        except Exception as exc:  # pragma: no cover - surfaced by the assert
+            errors.append(exc)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert not errors, errors
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 1
+    watering = CareTask.objects.filter(plant=plant, task_type="watering")
+    assert watering.filter(completed=True).count() == 1
+    assert watering.filter(completed=False).count() == 1
