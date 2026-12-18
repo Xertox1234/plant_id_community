@@ -540,6 +540,14 @@ class ScanJobViewSet(GenericViewSet):
             ).update(status="cancelled", finished_at=timezone.now())
             if cancelled:
                 delete_scan_photos([job.pk])
+                # Local import: mirror_signals imports garden_calendar.tasks,
+                # which (via the scan services) imports this app.
+                from apps.garden_calendar.mirror_signals import (
+                    schedule_mirror_rebuild_for_scans,
+                )
+
+                # A queryset UPDATE sends no post_save: tell the mirror.
+                schedule_mirror_rebuild_for_scans([job.pk])
         if not cancelled:
             return _error(
                 request,

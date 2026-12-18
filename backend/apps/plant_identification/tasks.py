@@ -120,6 +120,13 @@ def _finalize(
         if status == "failed":
             delete_scan_photos([job_id])
         transaction.on_commit(lambda: _enqueue_notify(job_id))
+        # Local import: garden_calendar's services import scan_jobs.
+        from apps.garden_calendar.mirror_signals import (
+            schedule_mirror_rebuild_for_scans,
+        )
+
+        # A queryset UPDATE sends no post_save: tell the My Plants mirror.
+        schedule_mirror_rebuild_for_scans([job_id])
     # After the commit: onboarding bookkeeping never touches the outcome's
     # transaction (a failed query inside it would poison the finalize).
     if status in ("done", "degraded"):

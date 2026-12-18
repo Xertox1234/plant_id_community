@@ -1,8 +1,17 @@
 """Changes to a user's plants schedule one coalesced mirror rebuild."""
 
+from datetime import timedelta
+from io import StringIO
 from unittest.mock import patch
 
 import pytest
+from apps.garden_calendar.constants import (
+    MIRROR_PENDING_KEY,
+    MIRROR_REBUILD_LOCK_KEY,
+    MIRROR_REBUILD_LOCK_MAX_RETRIES,
+    MIRROR_REBUILD_LOCK_RETRY_SECONDS,
+    MIRROR_REBUILD_LOCK_SECONDS,
+)
 from apps.garden_calendar.mirror_signals import schedule_mirror_rebuild
 from apps.garden_calendar.models import CareTask, GardenBed, Plant
 from apps.garden_calendar.services.my_plants import (
@@ -13,10 +22,14 @@ from apps.garden_calendar.services.my_plants import (
 from apps.garden_calendar.services.my_plants_mirror import MirrorUnavailable
 from apps.garden_calendar.tasks import rebuild_my_plants_mirror
 from apps.plant_identification.models import SpeciesCareProfile
+from apps.plant_identification.scan_jobs import erase_scan, expire_undecided_jobs
 from apps.plant_identification.scan_models import ScanJob
+from apps.plant_identification.services.scan_keep import keep_scan
+from apps.plant_identification.tasks import _finalize
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import OperationalError
 from django.utils import timezone
 from google.api_core.exceptions import RetryError, ServiceUnavailable
@@ -222,3 +235,219 @@ def test_command_rebuilds_one_user(user):
         call_command("rebuild_my_plants_mirror", "--user", str(user.id))
     rebuild.assert_called_once()
     assert rebuild.call_args.args[0].pk == user.pk
+
+
+# ------------------------------------------- scan changes made with .update()
+
+
+def _rescan(user, plant, **fields):
+    values = {
+        "user": user,
+        "mode": "identify",
+        "status": "done",
+        "decision": "undecided",
+        "result": {"plant_name": "Monty", "scientific_name": "Monstera deliciosa"},
+        "local_date": timezone.now().date(),
+        "plant": plant,
+    }
+    values.update(fields)
+    return ScanJob.objects.create(**values)
+
+
+def test_remove_kept_linked_scan_schedules_rebuild(
+    user, django_capture_on_commit_callbacks
+):
+    plant = _plant(user)
+    job = _rescan(user, plant, decision="kept")
+    cache.clear()
+    with patch(APPLY) as apply_async:
+        with django_capture_on_commit_callbacks(execute=True):
+            assert erase_scan(job.pk, "removed", from_decisions=("kept",))
+    apply_async.assert_called_once_with(args=[user.id], countdown=3)
+
+
+def test_unlinked_scan_erase_schedules_nothing(
+    user, django_capture_on_commit_callbacks
+):
+    job = ScanJob.objects.create(
+        user=user,
+        mode="identify",
+        status="done",
+        decision="undecided",
+        result={},
+        local_date=timezone.now().date(),
+    )
+    cache.clear()
+    with patch(APPLY) as apply_async:
+        with django_capture_on_commit_callbacks(execute=True):
+            assert erase_scan(job.pk, "dismissed", from_decisions=("undecided",))
+    apply_async.assert_not_called()
+
+
+def test_expired_linked_rescan_schedules_rebuild(
+    user, django_capture_on_commit_callbacks
+):
+    plant = _plant(user)
+    job = _rescan(user, plant)
+    ScanJob.objects.filter(pk=job.pk).update(
+        finished_at=timezone.now() - timedelta(days=3)
+    )
+    cache.clear()
+    with patch(APPLY) as apply_async:
+        with django_capture_on_commit_callbacks(execute=True):
+            assert expire_undecided_jobs() == 1
+    apply_async.assert_called_once_with(args=[user.id], countdown=3)
+
+
+@pytest.mark.parametrize("outcome", ["done", "failed"])
+def test_rescan_finishing_schedules_rebuild(
+    user, outcome, django_capture_on_commit_callbacks
+):
+    plant = _plant(user)
+    job = _rescan(user, plant, status="processing", result=None)
+    cache.clear()
+    with patch(APPLY) as apply_async, patch(
+        "apps.plant_identification.tasks._enqueue_notify"
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            assert _finalize(
+                job.pk,
+                outcome,
+                charged_as="identify" if outcome == "done" else "",
+                result={"plant_name": "Monty"} if outcome == "done" else None,
+            )
+    apply_async.assert_called_once_with(args=[user.id], countdown=3)
+
+
+def test_cancelled_linked_rescan_schedules_rebuild(
+    user, django_capture_on_commit_callbacks
+):
+    from rest_framework.test import APIClient
+
+    plant = _plant(user)
+    job = _rescan(user, plant, status="processing", result=None)
+    client = APIClient()
+    client.force_authenticate(user)
+    cache.clear()
+    with patch(APPLY) as apply_async:
+        with django_capture_on_commit_callbacks(execute=True):
+            response = client.post(
+                f"/api/v1/plant-identification/scans/{job.uuid}/cancel/"
+            )
+    assert response.status_code == 200, response.content
+    apply_async.assert_called_once_with(args=[user.id], countdown=3)
+
+
+def test_keeping_linked_rescan_schedules_rebuild(
+    user, django_capture_on_commit_callbacks
+):
+    plant = _plant(user)
+    job = _rescan(user, plant)
+    cache.clear()
+    with patch(APPLY) as apply_async:
+        with django_capture_on_commit_callbacks(execute=True):
+            assert keep_scan(job) is True
+    apply_async.assert_called_once_with(args=[user.id], countdown=3)
+
+
+# ------------------------------------------- enqueue failure frees the key
+
+
+def test_enqueue_failure_frees_the_pending_key(
+    user, django_capture_on_commit_callbacks
+):
+    key = MIRROR_PENDING_KEY.format(user_id=user.id)
+    with patch(APPLY, side_effect=OperationalError("broker down")):
+        with django_capture_on_commit_callbacks(execute=True):
+            schedule_mirror_rebuild(user.id)
+    assert cache.get(key) is None
+    with patch(APPLY) as apply_async:
+        with django_capture_on_commit_callbacks(execute=True):
+            schedule_mirror_rebuild(user.id)
+    apply_async.assert_called_once_with(args=[user.id], countdown=3)
+
+
+# ------------------------------------------- accounts pending deletion
+
+
+def _deactivate(user):
+    get_user_model().objects.filter(pk=user.pk).update(is_active=False)
+    user.refresh_from_db()
+
+
+def test_task_skips_inactive_user(user):
+    _deactivate(user)
+    with patch("apps.garden_calendar.tasks.rebuild_user_mirror") as rebuild:
+        rebuild_my_plants_mirror.run(user.id)
+    rebuild.assert_not_called()
+
+
+def test_command_all_skips_inactive_users(user):
+    _deactivate(user)
+    active = get_user_model().objects.create_user(
+        username="sync-active",
+        email="sync-active@example.com",
+        password="x" * 16,
+        firebase_uid="uid-sync-active",
+    )
+    with patch(
+        "apps.garden_calendar.management.commands.rebuild_my_plants_mirror."
+        "rebuild_user_mirror",
+        return_value=(0, 0),
+    ) as rebuild:
+        call_command("rebuild_my_plants_mirror", "--all", stdout=StringIO())
+    assert [c.args[0].pk for c in rebuild.call_args_list] == [active.pk]
+
+
+def test_command_refuses_inactive_user(user):
+    _deactivate(user)
+    with patch(
+        "apps.garden_calendar.management.commands.rebuild_my_plants_mirror."
+        "rebuild_user_mirror"
+    ) as rebuild:
+        with pytest.raises(CommandError, match="inactive"):
+            call_command("rebuild_my_plants_mirror", "--user", str(user.id))
+    rebuild.assert_not_called()
+
+
+# ------------------------------------------- one rebuild per user at a time
+
+
+def test_task_retries_when_another_rebuild_holds_the_lock(user):
+    lock_key = MIRROR_REBUILD_LOCK_KEY.format(user_id=user.id)
+    cache.add(lock_key, 1, MIRROR_REBUILD_LOCK_SECONDS)
+    with patch(
+        "apps.garden_calendar.tasks.rebuild_user_mirror"
+    ) as rebuild, patch.object(
+        rebuild_my_plants_mirror, "retry", side_effect=RuntimeError("retried")
+    ) as retry:
+        with pytest.raises(RuntimeError, match="retried"):
+            rebuild_my_plants_mirror.run(user.id)
+    rebuild.assert_not_called()
+    retry.assert_called_once_with(
+        countdown=MIRROR_REBUILD_LOCK_RETRY_SECONDS,
+        max_retries=MIRROR_REBUILD_LOCK_MAX_RETRIES,
+    )
+    assert cache.get(lock_key) == 1
+
+
+def test_task_releases_the_lock(user):
+    lock_key = MIRROR_REBUILD_LOCK_KEY.format(user_id=user.id)
+    with patch("apps.garden_calendar.tasks.rebuild_user_mirror"):
+        rebuild_my_plants_mirror.run(user.id)
+    assert cache.get(lock_key) is None
+    with patch(
+        "apps.garden_calendar.tasks.rebuild_user_mirror", side_effect=MirrorUnavailable
+    ), patch.object(
+        rebuild_my_plants_mirror, "retry", side_effect=RuntimeError("retried")
+    ):
+        with pytest.raises(RuntimeError):
+            rebuild_my_plants_mirror.run(user.id)
+    assert cache.get(lock_key) is None
+
+
+def test_lock_wait_outlasts_a_dead_holder():
+    assert (
+        MIRROR_REBUILD_LOCK_RETRY_SECONDS * MIRROR_REBUILD_LOCK_MAX_RETRIES
+        > MIRROR_REBUILD_LOCK_SECONDS
+    )

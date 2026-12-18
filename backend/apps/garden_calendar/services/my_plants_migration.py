@@ -5,7 +5,10 @@ web ``UserPlant`` rows. Each becomes a My Plants ``Plant`` unless a plant with
 the same name and species (``dedup_key``) already exists. Existing plants win,
 then phone plants, then web plants, so a Garden plant's hand-set schedule is
 kept. Plants in a garden bed are listed (hidden from My Plants), never touched.
-Nothing is deleted, photos are not copied, and a second run creates nothing.
+Nothing is deleted and photos are not copied. A second run creates nothing for
+the plants the first run made while they are still in My Plants; a plant the
+owner removed since is not a duplicate any more, so its web or unlinked phone
+source is created again (a scan-linked one is not re-created).
 
 ``plan_user`` only reads; ``apply_plan`` writes. The management command
 ``migrate_my_plants`` prints the plan and runs it unless ``--dry-run``.
@@ -165,7 +168,12 @@ def _plan_firestore(
                 )
             continue
         doc_key = dedup_key(candidate.common_name, candidate.scientific_name)
-        if job is not None and job.decision == "kept" and job.status == "done":
+        # The statuses keep_scan accepts: a degraded scan still named the plant.
+        if (
+            job is not None
+            and job.decision == "kept"
+            and job.status in ("done", "degraded")
+        ):
             _plan_link(plan, taken, candidate, job, doc_key)
             continue
         if doc_key in taken:

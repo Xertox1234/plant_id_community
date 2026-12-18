@@ -70,6 +70,11 @@ class Command(BaseCommand):
             self.stdout.write("DRY RUN — nothing is written.")
         new_species = 0
         for user in users.iterator():
+            if not user.is_active:
+                # Pending deletion: writing plants would schedule a mirror
+                # rebuild racing the Firestore erase.
+                self.stdout.write(f"user {user.pk}: SKIPPED — account inactive")
+                continue
             plan = plan_user(user)
             if not dry_run and user.firebase_uid and not plan.firestore_read:
                 # A real run without the phone plants would let web plants win

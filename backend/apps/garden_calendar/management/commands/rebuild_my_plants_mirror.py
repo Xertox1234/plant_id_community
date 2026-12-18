@@ -16,7 +16,9 @@ class Command(BaseCommand):
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument("--user", type=int, help="User id to rebuild")
         parser.add_argument(
-            "--all", action="store_true", help="Rebuild every user with a firebase_uid"
+            "--all",
+            action="store_true",
+            help="Rebuild every active user with a firebase_uid",
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
@@ -24,13 +26,19 @@ class Command(BaseCommand):
         if bool(options["user"]) == bool(options["all"]):
             raise CommandError("Pass exactly one of --user <id> or --all")
         if options["all"]:
-            users = User.objects.filter(firebase_uid__isnull=False).exclude(
-                firebase_uid=""
-            )
+            # Inactive = pending deletion: never recreate an erased mirror.
+            users = User.objects.filter(
+                firebase_uid__isnull=False, is_active=True
+            ).exclude(firebase_uid="")
         else:
             users = User.objects.filter(pk=options["user"])
             if not users.exists():
                 raise CommandError(f"No user with id {options['user']}")
+            if not users.filter(is_active=True).exists():
+                raise CommandError(
+                    f"User {options['user']} is inactive (deletion pending?); "
+                    "not rebuilding its mirror"
+                )
         for user in users.iterator():
             try:
                 written, deleted = rebuild_user_mirror(user)

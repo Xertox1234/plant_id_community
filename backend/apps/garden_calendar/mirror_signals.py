@@ -6,7 +6,7 @@ write path is never slowed or failed by the mirror.
 """
 
 import logging
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 from uuid import UUID
 
 from apps.plant_identification.scan_models import ScanJob
@@ -28,6 +28,8 @@ from .tasks import rebuild_my_plants_mirror
 
 logger = logging.getLogger(__name__)
 
+_ENQUEUE_ERRORS = (OperationalError, CeleryError, KombuError, OSError)
+
 
 def schedule_mirror_rebuild(user_id: int) -> None:
     """Enqueue one rebuild for the user once the current transaction commits.
@@ -37,22 +39,33 @@ def schedule_mirror_rebuild(user_id: int) -> None:
     """
 
     def _enqueue() -> None:
+        key = MIRROR_PENDING_KEY.format(user_id=user_id)
+        claimed = False
         try:
-            if not cache.add(
-                MIRROR_PENDING_KEY.format(user_id=user_id),
-                1,
-                MIRROR_PENDING_TTL_SECONDS,
-            ):
+            if not cache.add(key, 1, MIRROR_PENDING_TTL_SECONDS):
                 return
+            claimed = True
             rebuild_my_plants_mirror.apply_async(
                 args=[user_id], countdown=MIRROR_DEBOUNCE_SECONDS
             )
-        except (OperationalError, CeleryError, KombuError, OSError) as exc:
+        except _ENQUEUE_ERRORS as exc:
             logger.error(
                 "[CELERY] Could not enqueue My Plants mirror rebuild (user=%s): %s",
                 user_id,
                 exc,
             )
+            if claimed:
+                # Nothing was queued: free the key so the next change enqueues
+                # instead of being dropped until the TTL runs out.
+                try:
+                    cache.delete(key)
+                except _ENQUEUE_ERRORS as delete_exc:
+                    logger.error(
+                        "[CELERY] Could not free the My Plants mirror pending key "
+                        "(user=%s): %s",
+                        user_id,
+                        delete_exc,
+                    )
 
     transaction.on_commit(_enqueue)
 
@@ -85,6 +98,23 @@ def _schedule_for_plant_id(plant_id: Optional[UUID]) -> None:
         return
     if _has_mirror(row[0]):
         schedule_mirror_rebuild(row[0])
+
+
+def schedule_mirror_rebuild_for_scans(job_ids: Iterable[int]) -> None:
+    """Schedule for the owners of these scans' houseplants.
+
+    For scan changes made with a queryset ``.update()`` (finish, cancel, keep,
+    erase), which send no ``post_save``. Call it after the UPDATE matched,
+    inside the same transaction: the enqueue still waits for the commit.
+    Scans linked to no plant schedule nothing.
+    """
+    plant_ids = set(
+        ScanJob.objects.filter(pk__in=list(job_ids), plant__isnull=False).values_list(
+            "plant_id", flat=True
+        )
+    )
+    for plant_id in plant_ids:
+        _schedule_for_plant_id(plant_id)
 
 
 @receiver([post_save, post_delete], sender=Plant, dispatch_uid="mirror_plant")

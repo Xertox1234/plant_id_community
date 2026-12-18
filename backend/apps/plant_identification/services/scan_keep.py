@@ -51,6 +51,15 @@ def keep_scan(job: ScanJob) -> bool | None:
                 return None
         else:
             logger.info("[SCAN] job=%s kept by user=%s", job.pk, job.user_id)
+            # Local import: mirror_signals imports garden_calendar.tasks,
+            # which (via the scan services) imports this module.
+            from apps.garden_calendar.mirror_signals import (
+                schedule_mirror_rebuild_for_scans,
+            )
+
+            # A queryset UPDATE sends no post_save: a kept re-scan moves from
+            # the plant's pending re-scans to its health history.
+            schedule_mirror_rebuild_for_scans([job.pk])
         apply_keep_to_plant(job, first_keep=bool(kept))
     return bool(kept)
 

@@ -64,6 +64,13 @@ def erase_scan(
         if not updated:
             return False
         delete_scan_photos([job_id])
+        # Local import: garden_calendar's services import this module.
+        from apps.garden_calendar.mirror_signals import (
+            schedule_mirror_rebuild_for_scans,
+        )
+
+        # A queryset UPDATE sends no post_save: tell the My Plants mirror.
+        schedule_mirror_rebuild_for_scans([job_id])
     return True
 
 

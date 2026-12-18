@@ -430,3 +430,39 @@ def test_firestore_error_treated_as_unavailable(user):
         plan = plan_user(user)
     assert plan.firestore_read is False
     assert [c.common_name for c in plan.create] == ["Wax"]
+
+
+def test_degraded_kept_scan_is_linked(user):
+    job = _kept_job(user)
+    ScanJob.objects.filter(pk=job.pk).update(status="degraded")
+    doc = _doc(str(job.uuid), {"name": "Monty", "scientificName": "Monstera"})
+    plan = _plan(user, [doc])
+    assert [c.scan_id for c in plan.link_scan] == [str(job.uuid)]
+    assert plan.create == []
+    with patch(REBUILD_PATH):
+        counts = apply_plan(user, plan)
+    job.refresh_from_db()
+    assert job.plant_id is not None
+    assert counts["linked"] == 1
+    assert Plant.objects.filter(owner=user).count() == 1
+
+
+def test_inactive_user_is_not_migrated(user):
+    _user_plant(user, nickname="Wax")
+    get_user_model().objects.filter(pk=user.pk).update(is_active=False)
+    active = _user(name="still-here", uid="")
+    _user_plant(active, nickname="Fern")
+    out = StringIO()
+    with patch(CLIENT_PATH, return_value=_client([])), patch(REBUILD_PATH):
+        call_command("migrate_my_plants", stdout=out)
+    assert not Plant.objects.filter(owner=user).exists()
+    assert Plant.objects.filter(owner=active, common_name="Fern").exists()
+
+
+def test_inactive_user_named_with_user_is_skipped(user):
+    _user_plant(user, nickname="Wax")
+    get_user_model().objects.filter(pk=user.pk).update(is_active=False)
+    with patch(REBUILD_PATH):
+        out = _run(user, [])
+    assert not Plant.objects.filter(owner=user).exists()
+    assert f"user {user.pk}: SKIPPED — account inactive" in out

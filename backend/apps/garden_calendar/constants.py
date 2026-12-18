@@ -468,6 +468,14 @@ MIRROR_BATCH_SIZE = 400
 MIRROR_DEBOUNCE_SECONDS = 3
 MIRROR_PENDING_KEY = "my_plants:mirror:pending:{user_id}"
 MIRROR_PENDING_TTL_SECONDS = 60
+# One rebuild per user at a time: two overlapping rebuilds could let the older
+# one delete a document the newer one just wrote. A rebuild that finds the lock
+# held retries later; the wait (retry seconds x max retries) outlasts the lock
+# TTL, so a holder that died without releasing never drops a change.
+MIRROR_REBUILD_LOCK_KEY = "my_plants:mirror:lock:{user_id}"
+MIRROR_REBUILD_LOCK_SECONDS = 120
+MIRROR_REBUILD_LOCK_RETRY_SECONDS = 10
+MIRROR_REBUILD_LOCK_MAX_RETRIES = 15
 
 # My Plants action outbox pickup (slice 2): the phone writes queued actions to
 # users/{uid}/my_plants_actions/{action_id}; the flush endpoint and the beat

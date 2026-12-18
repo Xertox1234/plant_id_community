@@ -122,6 +122,9 @@ def rebuild_user_mirror(user: "User") -> tuple[int, int]:
         raise MirrorUnavailable("Firestore client unavailable")
 
     collection = client.collection("users").document(uid).collection(MIRROR_COLLECTION)
+    # Listed BEFORE the plants are read: a document a concurrent change adds
+    # after this listing is never in it, so it cannot be deleted as stale.
+    existing = list(collection.list_documents())
     plants: List[Plant] = list(_mirror_queryset(user))
     active_ids = {str(plant.uuid) for plant in plants}
 
@@ -129,7 +132,7 @@ def rebuild_user_mirror(user: "User") -> tuple[int, int]:
         ("set", collection.document(str(plant.uuid)), mirror_document(plant))
         for plant in plants
     ]
-    stale = [ref for ref in collection.list_documents() if ref.id not in active_ids]
+    stale = [ref for ref in existing if ref.id not in active_ids]
     operations.extend(("delete", ref, None) for ref in stale)
 
     _commit_in_chunks(client, operations)

@@ -28,7 +28,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.utils import timezone
 from firebase_admin import firestore
-from google.api_core.exceptions import RetryError, ServiceUnavailable
+from google.api_core.exceptions import NotFound, RetryError, ServiceUnavailable
 from google.auth.exceptions import RefreshError
 from rest_framework.test import APIClient
 
@@ -499,3 +499,71 @@ def test_beat_entry_runs_every_sweep_interval():
     entry = settings.CELERY_BEAT_SCHEDULE["my-plants-outbox-sweep"]
     assert entry["task"] == "apps.garden_calendar.tasks.sweep_my_plants_actions"
     assert entry["schedule"]._orig_minute == f"*/{OUTBOX_SWEEP_MINUTES}"
+
+
+# ------------------------------------------- accounts pending deletion
+
+
+def _deactivate(user):
+    get_user_model().objects.filter(pk=user.pk).update(is_active=False)
+    user.refresh_from_db()
+
+
+def test_inactive_user_outbox_is_not_read(user):
+    _deactivate(user)
+    client = _client([])
+    with patch(CLIENT_PATH, return_value=client):
+        assert process_user_outbox(user) == []
+    client.collection.assert_not_called()
+
+
+def test_sweep_skips_inactive_users():
+    active = _user("sweep-active", "uid-active")
+    _plant(active)
+    leaving = _user("sweep-leaving", "uid-leaving")
+    _plant(leaving)
+    _deactivate(leaving)
+    seen = []
+    with patch(
+        "apps.garden_calendar.tasks.process_user_outbox",
+        side_effect=lambda u: seen.append(u.pk) or [],
+    ):
+        assert sweep_my_plants_actions() == 1
+    assert seen == [active.pk]
+
+
+# ------------------------------------------- a doc deleted under the pickup
+
+
+def test_doc_gone_before_write_back_does_not_stop_the_pickup(user):
+    plant = _plant(user)
+    applied = _doc("a-applied", _log(plant))
+    applied.reference.delete.side_effect = NotFound("gone")
+    malformed = _doc("a-malformed", {"type": "log_care"})
+    malformed.reference.update.side_effect = NotFound("gone")
+    old = _doc(
+        "a-old",
+        {
+            "status": "rejected",
+            "reason": "plant_gone",
+            "processed_at": timezone.now()
+            - timedelta(days=REJECTED_ACTION_KEEP_DAYS + 1),
+        },
+    )
+    old.reference.delete.side_effect = NotFound("gone")
+    with patch(CLIENT_PATH, return_value=_client([applied, malformed, old])):
+        results = process_user_outbox(user)
+    assert sorted(r.action_id for r in results) == ["a-applied", "a-malformed"]
+    assert CareLog.objects.filter(plant=plant).count() == 1
+
+
+def test_sweep_goes_on_after_a_doc_vanishes():
+    first = _user("vanish-a", "uid-va")
+    second = _user("vanish-b", "uid-vb")
+    plant_a = _plant(first)
+    _plant(second)
+    doc = _doc("v-1", _log(plant_a))
+    doc.reference.delete.side_effect = NotFound("gone")
+    client = _client([doc])
+    with patch(CLIENT_PATH, return_value=client):
+        assert sweep_my_plants_actions() == 2

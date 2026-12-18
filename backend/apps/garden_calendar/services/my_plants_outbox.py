@@ -28,13 +28,14 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
-from typing import TYPE_CHECKING, Any, Dict, List
+from functools import partial
+from typing import TYPE_CHECKING, Any, Callable, Dict, List
 
 from apps.core.firebase_config import get_firestore_client
 from django.core.cache import cache
 from django.utils import timezone
 from firebase_admin import firestore
-from google.api_core.exceptions import GoogleAPIError
+from google.api_core.exceptions import GoogleAPIError, NotFound
 from google.auth.exceptions import GoogleAuthError
 
 from ..constants import (
@@ -102,6 +103,18 @@ def _is_expired(data: Dict[str, Any], cutoff: datetime) -> bool:
     return processed_at < cutoff
 
 
+def _write_back(user: "User", write: Callable[[], Any]) -> None:
+    """Run one doc's write-back; a doc already gone (the account's Firestore
+    data erased meanwhile, or the phone removed it) is skipped, not fatal, so
+    it cannot stop the sweep for every later user."""
+    try:
+        write()
+    except NotFound:
+        logger.info(
+            "[MY_PLANTS] Outbox doc for user=%s gone before its write-back", user.pk
+        )
+
+
 def _pick_up(user: "User", collection: Any) -> List[ActionResult]:
     cutoff = timezone.now() - timedelta(days=REJECTED_ACTION_KEEP_DAYS)
     actions: List[Dict[str, Any]] = []
@@ -114,7 +127,13 @@ def _pick_up(user: "User", collection: Any) -> List[ActionResult]:
         if "status" not in data:
             action = _action(doc.id, data)
             if action is None:
-                doc.reference.update(_rejected_update(MY_PLANTS_REASON_INVALID_PAYLOAD))
+                _write_back(
+                    user,
+                    partial(
+                        doc.reference.update,
+                        _rejected_update(MY_PLANTS_REASON_INVALID_PAYLOAD),
+                    ),
+                )
                 results.append(
                     ActionResult(
                         str(doc.id),
@@ -136,13 +155,13 @@ def _pick_up(user: "User", collection: Any) -> List[ActionResult]:
             # Nothing was stored: leave the doc for the next pickup.
             pass
         elif result.status == MY_PLANTS_ACTION_APPLIED:
-            ref.delete()
+            _write_back(user, ref.delete)
         else:
-            ref.update(_rejected_update(result.reason))
+            _write_back(user, partial(ref.update, _rejected_update(result.reason)))
         results.append(result)
 
     for ref in expired:
-        ref.delete()
+        _write_back(user, ref.delete)
 
     if results or expired:
         logger.info(
@@ -157,14 +176,16 @@ def _pick_up(user: "User", collection: Any) -> List[ActionResult]:
 def process_user_outbox(user: "User") -> List[ActionResult]:
     """Apply the user's pending Firestore actions and write the outcome back.
 
-    Returns ``[]`` for a user with no ``firebase_uid``, and when another
+    Returns ``[]`` for a user with no ``firebase_uid`` or an inactive one
+    (an account pending deletion: its Firestore data is being erased), and
+    when another
     pickup for the same user holds the lock. Raises ``OutboxUnavailable``
     when there is no Firestore client, a Firestore call fails or gives up
     retrying, or its credentials cannot be refreshed. The results
     include ``rejected/"error"`` entries, whose docs were left to retry.
     """
     uid = user.firebase_uid
-    if not uid:
+    if not uid or not user.is_active:
         return []
     client = get_firestore_client()
     if client is None:

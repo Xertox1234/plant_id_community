@@ -42,6 +42,10 @@ from .constants import (
     CARE_REMINDER_TIME_LIMIT,
     CARE_REMINDER_TITLE_MAX_CHARS,
     MIRROR_PENDING_KEY,
+    MIRROR_REBUILD_LOCK_KEY,
+    MIRROR_REBUILD_LOCK_MAX_RETRIES,
+    MIRROR_REBUILD_LOCK_RETRY_SECONDS,
+    MIRROR_REBUILD_LOCK_SECONDS,
 )
 from .services.my_plants_mirror import MirrorUnavailable, rebuild_user_mirror
 from .services.my_plants_outbox import OutboxUnavailable, process_user_outbox
@@ -602,12 +606,28 @@ def rebuild_my_plants_mirror(self: Any, user_id: int) -> None:
 
     The pending key is deleted FIRST, so a change made while this runs
     schedules another rebuild instead of being swallowed. Retried when Firestore
-    is unreachable or a call fails; a user deleted meanwhile is a no-op.
+    is unreachable or a call fails. A user deleted meanwhile, or inactive (an
+    account deletion deactivates it at request time, users/deletion.py), is a
+    no-op, so a rebuild cannot recreate the mirror the deletion erases.
+
+    One rebuild per user at a time: a rebuild that finds another holding the
+    lock retries later rather than racing it (the older one could delete a
+    document the newer one wrote).
     """
     cache.delete(MIRROR_PENDING_KEY.format(user_id=user_id))
     user = get_user_model().objects.filter(pk=user_id).first()
-    if user is None:
+    if user is None or not user.is_active:
         return
+    lock_key = MIRROR_REBUILD_LOCK_KEY.format(user_id=user_id)
+    if not cache.add(lock_key, 1, MIRROR_REBUILD_LOCK_SECONDS):
+        logger.info(
+            "[CELERY] My Plants mirror rebuild busy (user=%s): retrying later",
+            user_id,
+        )
+        raise self.retry(
+            countdown=MIRROR_REBUILD_LOCK_RETRY_SECONDS,
+            max_retries=MIRROR_REBUILD_LOCK_MAX_RETRIES,
+        )
     try:
         rebuild_user_mirror(user)
     # GoogleAPIError covers RetryError (a call's own retries ran out), which is
@@ -621,6 +641,8 @@ def rebuild_my_plants_mirror(self: Any, user_id: int) -> None:
             exc,
         )
         raise self.retry(exc=exc) from exc
+    finally:
+        cache.delete(lock_key)
 
 
 @shared_task(ignore_result=True)
@@ -628,8 +650,9 @@ def sweep_my_plants_actions() -> int:
     """Celery beat entry (every ``OUTBOX_SWEEP_MINUTES``): pick up every
     owner's queued phone actions that no flush has applied yet.
 
-    Owners are users with a ``firebase_uid`` and at least one plant or one
-    kept scan. One owner's failure is logged and the sweep goes on; Firestore
+    Owners are active users with a ``firebase_uid`` and at least one plant or
+    one kept scan (an account pending deletion is inactive and skipped).
+    One owner's failure is logged and the sweep goes on; Firestore
     being unavailable (no client, or a failed call) stops it after one log
     line, since every later owner would fail the same way. Returns how many
     owners were processed without an error.
@@ -640,7 +663,8 @@ def sweep_my_plants_actions() -> int:
 
     User = get_user_model()
     owners = (
-        User.objects.exclude(firebase_uid__isnull=True)
+        User.objects.filter(is_active=True)
+        .exclude(firebase_uid__isnull=True)
         .exclude(firebase_uid="")
         .filter(
             Exists(Plant.objects.filter(owner=OuterRef("pk")))
