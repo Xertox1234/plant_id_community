@@ -55,6 +55,7 @@ class ScanJobSerializer(serializers.ModelSerializer):
     decide_by = serializers.SerializerMethodField()
     photos = serializers.SerializerMethodField()
     cover_photo = serializers.SerializerMethodField()
+    plant = serializers.SerializerMethodField()
 
     class Meta:
         model = ScanJob
@@ -70,8 +71,28 @@ class ScanJobSerializer(serializers.ModelSerializer):
             "decide_by",
             "photos",
             "cover_photo",
+            "plant",
         ]
         read_only_fields = fields
+
+    @extend_schema_field(
+        {
+            "type": "object",
+            "nullable": True,
+            "properties": {
+                "uuid": {"type": "string", "format": "uuid"},
+                "is_active": {"type": "boolean"},
+            },
+            "required": ["uuid", "is_active"],
+            "description": "The My Plants record this scan belongs to; null "
+            "until it is kept or when it was a first scan.",
+        }
+    )
+    def get_plant(self, job: ScanJob) -> Optional[Dict[str, object]]:
+        plant = job.plant
+        if plant is None:
+            return None
+        return {"uuid": str(plant.uuid), "is_active": plant.is_active}
 
     @extend_schema_field(
         {
@@ -129,6 +150,11 @@ class ScanJobCreateSerializer(serializers.Serializer):
     utc_offset_minutes = serializers.IntegerField(
         required=False,
         help_text="Minutes east of UTC (-840..840); absent or invalid means UTC.",
+    )
+    plant = serializers.UUIDField(
+        required=False,
+        help_text="UUID of one of your My Plants to re-scan. Unknown, removed "
+        "or someone else's: 404 plant_not_found.",
     )
     retry_of = serializers.CharField(
         required=False,

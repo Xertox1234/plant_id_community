@@ -48,6 +48,9 @@ RATE_LIMIT_PLANT_CREATE = "100/day"  # Max 100 new plants per day
 RATE_LIMIT_PLANT_UPDATE = "200/hour"  # Frequent updates expected
 RATE_LIMIT_PLANT_DELETE = "50/hour"
 
+# My Plants writes (health, schedule, log, remove, edit), per user per action
+RATE_LIMIT_MY_PLANTS_WRITE = "60/h"
+
 # Care Task Operations
 RATE_LIMIT_CARE_TASK_CREATE = "100/day"
 RATE_LIMIT_CARE_TASK_COMPLETE = "500/hour"  # High limit for task completion
@@ -134,6 +137,35 @@ HEALTH_STATUS_CHOICES = [
 ]
 
 HEALTH_STATUS_DEFAULT = "healthy"
+
+# My Plants: the four states an owner can set by hand, and the one label each
+# stored status shows under.
+MY_PLANTS_HAND_HEALTH = ("thriving", "healthy", "fair", "struggling")
+# Watering interval (days) for a new plant whose species has no care profile.
+DEFAULT_WATERING_DAYS = 7
+# A second log of the same activity for the same plant this soon after the
+# first is a double tap: it returns the first log and completes nothing.
+MY_PLANTS_LOG_DEDUP_SECONDS = 60
+# Detail serializer: how many recent care logs, and how many health history
+# entries from each source (kept scans, hand-set health), are listed.
+MY_PLANTS_RECENT_CARE_LIMIT = 10
+MY_PLANTS_HEALTH_HISTORY_LIMIT = 50
+HEALTH_LABELS_MY_PLANTS = {
+    "thriving": "Thriving",
+    "healthy": "Healthy",
+    "fair": "Needs attention",
+    "struggling": "Struggling",
+    "diseased": "Needs attention",
+    "pest_damage": "Needs attention",
+    "dying": "Struggling",
+    "dead": "Struggling",
+}
+
+HEALTH_SOURCE_CHOICES = [
+    ("default", "Default"),
+    ("scan", "Scan"),
+    ("manual", "Set by owner"),
+]
 
 # Health status colors for UI (hex codes)
 HEALTH_STATUS_COLORS = {

@@ -73,6 +73,7 @@ def _due_tasks(now: datetime):
         skipped=False,
         notification_sent=False,
         plant__is_active=True,
+        plant__reminders_enabled=True,
     )
 
 

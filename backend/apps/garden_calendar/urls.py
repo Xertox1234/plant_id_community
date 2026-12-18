@@ -7,6 +7,7 @@ URL patterns for the garden calendar app.
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from .api.my_plants_views import MyPlantViewSet
 from .api.views import (  # Community features; Garden planner
     CareLogViewSet,
     CareTaskViewSet,
@@ -38,6 +39,7 @@ router.register(r"care-logs", CareLogViewSet, basename="care-logs")
 router.register(r"harvests", HarvestViewSet, basename="harvests")
 router.register(r"plant-images", PlantImageViewSet, basename="plant-images")
 router.register(r"growing-zones", GrowingZoneViewSet, basename="growing-zones")
+router.register(r"my-plants", MyPlantViewSet, basename="my-plants")
 
 urlpatterns = [
     # API endpoints

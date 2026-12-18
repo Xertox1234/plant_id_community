@@ -43,6 +43,13 @@ class ScanJob(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="scan_jobs"
     )
+    plant = models.ForeignKey(
+        "garden_calendar.Plant",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="scans",
+    )
     mode = models.CharField(max_length=16, choices=MODE_CHOICES)
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="pending")
     charged_as = models.CharField(max_length=16, choices=CHARGED_AS_CHOICES, blank=True)

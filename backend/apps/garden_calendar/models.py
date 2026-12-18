@@ -17,6 +17,7 @@ from .constants import (
     ACTIVITY_TYPE_CHOICES,
     CARE_TASK_PRIORITY,
     CARE_TASK_TYPES,
+    HEALTH_SOURCE_CHOICES,
     HEALTH_STATUS_CHOICES,
     HEALTH_STATUS_DEFAULT,
 )
@@ -897,6 +898,30 @@ class Plant(models.Model):
         choices=HEALTH_STATUS_CHOICES,
         default=HEALTH_STATUS_DEFAULT,
         help_text="Current health status",
+    )
+
+    health_source = models.CharField(
+        max_length=10,
+        choices=HEALTH_SOURCE_CHOICES,
+        default="default",
+        help_text="Where health_status came from (scan, owner, or the default)",
+    )
+
+    health_summary = models.CharField(
+        max_length=200, blank=True, help_text="One-line note on the current health"
+    )
+
+    health_updated_at = models.DateTimeField(
+        null=True, blank=True, help_text="When health_status last changed"
+    )
+
+    reminders_enabled = models.BooleanField(
+        default=True, help_text="Send care reminders for this plant"
+    )
+
+    schedule_edited_by_owner = models.BooleanField(
+        default=False,
+        help_text="True once the owner edits the watering schedule by hand",
     )
 
     growth_stage = models.CharField(
