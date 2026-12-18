@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
+from apps.garden_calendar.api.my_plants_views import MyPlantViewSet
 from apps.garden_calendar.models import CareLog, CareTask, GardenBed, Plant
 from apps.garden_calendar.services import my_plants as service
 from apps.garden_calendar.services.my_plants import plant_from_kept_scan, set_health
@@ -455,3 +456,40 @@ def test_log_is_rate_limited_with_the_error_envelope(client, user):
     assert limited.data["code"] == "rate_limit_exceeded"
     assert limited.data["status_code"] == 429
     assert "Retry-After" in limited
+
+
+def test_patch_on_plant_removed_mid_request_is_404(client, user):
+    """get_object() found the plant; a removal commits before the edit."""
+    plant = _plant(user)
+    original = MyPlantViewSet.get_object
+
+    def found_then_removed(view):
+        found = original(view)
+        service.remove_plant(Plant.objects.get(pk=found.pk), user)
+        return found
+
+    with patch.object(
+        MyPlantViewSet, "get_object", autospec=True, side_effect=found_then_removed
+    ):
+        response = client.patch(_url(plant), {"common_name": "Late"}, format="json")
+
+    assert response.status_code == 404
+    plant.refresh_from_db()
+    assert plant.common_name == "Monty"
+
+
+def test_plant_removed_after_the_write_is_404_not_500(client, user):
+    """The write commits, then a removal lands before the re-read."""
+    plant = _plant(user)
+    original = service.set_schedule
+
+    def then_removed(target, **kwargs):
+        original(target, **kwargs)
+        service.remove_plant(Plant.objects.get(pk=target.pk), user)
+
+    with patch.object(service, "set_schedule", side_effect=then_removed):
+        response = client.patch(
+            _url(plant, "schedule"), {"watering_days": 10}, format="json"
+        )
+
+    assert response.status_code == 404

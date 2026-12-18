@@ -56,8 +56,7 @@ _BAD_WATERING = (
     f"Must be between {WATERING_DAYS_RANGE[0]} and {WATERING_DAYS_RANGE[1]}."
 )
 _BAD_FERTILIZING = (
-    f"Must be 0 or between {FERTILIZING_DAYS_RANGE[0]} and "
-    f"{FERTILIZING_DAYS_RANGE[1]}."
+    f"Must be 0 or between {FERTILIZING_DAYS_RANGE[0]} and {FERTILIZING_DAYS_RANGE[1]}."
 )
 _BAD_REQUEST = OpenApiResponse(ErrorEnvelopeSerializer, description="Invalid input")
 _NOT_FOUND = OpenApiResponse(
@@ -216,11 +215,10 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
         plant = self.get_object()
         serializer = PlantEditSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        fields = list(serializer.validated_data)
-        for name in fields:
-            setattr(plant, name, serializer.validated_data[name])
-        if fields:
-            plant.save(update_fields=[*fields, "updated_at"])
+        try:
+            plant = service.edit_plant(plant, **serializer.validated_data)
+        except service.PlantGone:
+            raise NotFound() from None
         return self._detail(plant)
 
     @extend_schema(
@@ -336,8 +334,14 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
     # ---------------------------------------------------------------- helpers
 
     def _fresh(self, plant: Plant) -> Plant:
-        """The plant re-read with this view's prefetches, after a write."""
-        return self.get_queryset().get(pk=plant.pk)
+        """The plant re-read with this view's prefetches, after a write.
+
+        A 404 when it was removed after the write committed.
+        """
+        try:
+            return self.get_queryset().get(pk=plant.pk)
+        except Plant.DoesNotExist:
+            raise NotFound() from None
 
     def _detail(self, plant: Plant) -> Response:
         return Response(
