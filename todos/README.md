@@ -37,6 +37,9 @@ Recommended order: **046 → 047 → 050 → 052 → 048 → 049 → 051 → 053
 
 ### Priority Levels
 
+- **P0 (Emergency)**: Rare. A live security exposure or data loss happening now
+  (leaked keys, an exploitable injection). Sorts ahead of everything and goes
+  first, before any other work
 - **P1 (Critical)**: Production blockers, security incidents, data integrity issues
 - **P2 (High)**: Performance problems, code quality gaps, developer experience
 - **P3 (Medium)**: Security enhancements, compliance, optimization opportunities
@@ -55,6 +58,7 @@ Recommended order: **046 → 047 → 050 → 052 → 048 → 049 → 051 → 053
 ### Quick Wins (<1 hour)
 
 10 issues totaling ~3 hours:
+
 - 003: Vite Port Mismatch (15min)
 - 012: CORS Debug Mode (30min)
 - 015: SameSite Cookie (30min)
@@ -177,7 +181,7 @@ Each todo file follows this structure:
 ```markdown
 ---
 status: pending | in_progress | completed | blocked
-priority: p1 | p2 | p3 | p4
+priority: p0 | p1 | p2 | p3 | p4
 issue_id: "001"
 tags: [security, performance, etc.]
 dependencies: [issue_ids]
@@ -311,24 +315,28 @@ grep -l "status: in_progress" todos/*.md
 ## Recommended Workflow
 
 ### Week 1: P1 Issues (8 hours)
+
 1. Review all 5 P1 todos
 2. Assign to developers based on expertise
 3. Daily standup to track progress
 4. Mark complete as finished
 
 ### Week 2: P2 Issues (Select 5-7, ~15 hours)
+
 1. Triage P2 todos
 2. Select highest impact issues
 3. Assign and track
 4. Defer remaining P2 to later sprints
 
 ### Week 3: P3 Issues (Select subset, ~10 hours)
+
 1. Review P3 todos
 2. Pick security/compliance issues
 3. Implement quick wins first
 4. Defer low-value items
 
 ### Week 4+: P4 Issues (Optional, ~20 hours)
+
 1. Focus on developer experience (API docs, tests)
 2. Skip low-value polish items
 3. Revisit based on team capacity

@@ -26,7 +26,7 @@ import state  # noqa: E402
 import todofile  # noqa: E402
 
 OPEN_STATUSES = {s for s, cls in chk.CLASS_OF_STATUS.items() if cls == "open"}
-PRIORITIES = ["p1", "p2", "p3", "p4"]
+PRIORITIES = ["p0", "p1", "p2", "p3", "p4"]
 # An id is a whole token: after the start, / - _, "wt" (a worktree name) or "/todo" ("fix/todo412",
 # todo 468), and before - _ / or the end, allowing one slice letter ("feat/410b-...").
 ID_RE = re.compile(r"(?:^|(?<=[/_-])|(?<=wt)|(?<=/todo))(\d{3,4})(?=[a-z]?(?:[-_/]|$))")
