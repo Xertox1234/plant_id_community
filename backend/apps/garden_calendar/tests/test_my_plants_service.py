@@ -373,3 +373,50 @@ def test_link_rescan_to_removed_plant_raises(user):
     remove_plant(plant, user)
     with pytest.raises(PlantGone):
         link_rescan(_scan(user), plant)
+
+
+def test_set_schedule_resets_notification_sent(user):
+    plant = _plant(user)
+    _tasks(plant, "watering").update(notification_sent=True)
+    set_schedule(plant, watering_days=5)
+    assert _tasks(plant, "watering").get().notification_sent is False
+
+
+def test_set_schedule_redate_never_lands_in_the_past(user):
+    plant = _plant(user)
+    log_care(plant, user, "watering")
+    CareTask.objects.filter(plant=plant, completed=True).update(
+        completed_at=timezone.now() - timedelta(days=10)
+    )
+    before = timezone.now()
+    set_schedule(plant, watering_days=3)
+    assert _tasks(plant, "watering").get().scheduled_date >= before
+
+
+def test_set_schedule_reuses_non_recurring_pending_task(user):
+    plant = _plant(user)
+    _tasks(plant, "watering").update(is_recurring=False)
+    set_schedule(plant, watering_days=5)
+    task = _tasks(plant, "watering").get()
+    assert task.is_recurring and task.recurrence_interval_days == 5
+
+
+def test_log_care_double_tap_writes_one_log(user):
+    plant = _plant(user)
+    first = log_care(plant, user, "watering")
+    stale = _tasks(plant, "watering").get()
+    # Resolve the pending task out from under the second request.
+    stale.mark_complete(user)
+    with patch.object(
+        my_plants, "_pending", return_value=CareTask.objects.filter(pk=stale.pk)
+    ):
+        second = log_care(plant, user, "watering")
+    assert second.pk == first.pk
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 1
+
+
+def test_species_lookup_ignores_case(user):
+    first = _plant(user)
+    other = plant_from_kept_scan(_scan(user, result={"scientific_name": SCI.upper()}))
+    assert other.plant_species_id == first.plant_species_id
+    assert PlantSpecies.objects.count() == 1

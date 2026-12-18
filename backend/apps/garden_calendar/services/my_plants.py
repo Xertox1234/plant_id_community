@@ -140,19 +140,20 @@ def apply_kept_diagnosis(plant: Plant, job: ScanJob) -> bool:
         status, summary = "fair", (diagnosis.get("name") or "")[:200]
     else:
         return False
-    plant.health_status = status
-    plant.health_summary = summary
-    plant.health_source = "scan"
-    plant.health_updated_at = timezone.now()
-    plant.save(
-        update_fields=[
-            "health_status",
-            "health_summary",
-            "health_source",
-            "health_updated_at",
-            "updated_at",
-        ]
-    )
+    with transaction.atomic():
+        plant.health_status = status
+        plant.health_summary = summary
+        plant.health_source = "scan"
+        plant.health_updated_at = timezone.now()
+        plant.save(
+            update_fields=[
+                "health_status",
+                "health_summary",
+                "health_source",
+                "health_updated_at",
+                "updated_at",
+            ]
+        )
     return True
 
 
@@ -172,10 +173,14 @@ def plant_from_kept_scan(job: ScanJob) -> Plant:
         common = (result.get("plant_name") or "").strip() or scientific or "My plant"
         species = None
         if scientific:
-            species, _ = PlantSpecies.objects.get_or_create(
-                scientific_name=scientific[:200],
-                defaults={"common_names": result.get("plant_name") or ""},
-            )
+            species = PlantSpecies.objects.filter(
+                scientific_name__iexact=scientific[:200]
+            ).first()
+            if species is None:
+                species = PlantSpecies.objects.create(
+                    scientific_name=scientific[:200],
+                    common_names=result.get("plant_name") or "",
+                )
         plant = Plant.objects.create(
             owner=job.user,
             common_name=common[:200],
@@ -238,20 +243,25 @@ def _last_completion(plant: Plant, task_type: str):
 
 
 def _set_interval(plant: Plant, task_type: str, days: int) -> None:
-    """Point the pending recurring task at a new interval, re-dated from the
-    last completion (or now) plus that interval; create it when missing."""
-    start = _last_completion(plant, task_type) or timezone.now()
-    updated = (
-        _pending(plant, task_type)
-        .filter(is_recurring=True)
-        .update(
-            recurrence_interval_days=days,
-            scheduled_date=start + timedelta(days=days),
-            updated_at=timezone.now(),
-        )
+    """Point the pending task at a new interval and re-date it.
+
+    Due the later of (last completion or now) plus the interval and now, so a
+    re-date never lands in the past, where the reminder sweep's lookback would
+    skip it. A new time is a new reminder, so ``notification_sent`` resets. Any
+    pending task of the type is reused (made recurring); one is created only
+    when none is pending.
+    """
+    now = timezone.now()
+    due = max((_last_completion(plant, task_type) or now) + timedelta(days=days), now)
+    updated = _pending(plant, task_type).update(
+        is_recurring=True,
+        recurrence_interval_days=days,
+        scheduled_date=due,
+        notification_sent=False,
+        updated_at=now,
     )
     if not updated:
-        _create_task(plant, task_type, days, start=start)
+        _create_task(plant, task_type, days, start=due - timedelta(days=days))
 
 
 def set_schedule(
@@ -310,7 +320,14 @@ def log_care(
             try:
                 task.mark_complete(user)
             except CareTask.AlreadyResolved:
-                pass
+                # A double tap: the other request already logged it.
+                existing = (
+                    CareLog.objects.filter(plant=plant, activity_type=activity)
+                    .order_by("-log_date")
+                    .first()
+                )
+                if existing is not None:
+                    return existing
         return CareLog.objects.create(plant=plant, user=user, activity_type=activity)
 
 
@@ -331,7 +348,9 @@ def remove_plant(plant: Plant, user) -> None:
 
 def link_rescan(job: ScanJob, plant: Plant) -> None:
     """Attach a new scan to an existing plant; refuses a removed one."""
-    if not plant.is_active:
-        raise PlantGone(plant.pk)
-    job.plant = plant
-    job.save(update_fields=["plant"])
+    with transaction.atomic():
+        locked = Plant.objects.select_for_update().get(pk=plant.pk)
+        if not locked.is_active:
+            raise PlantGone(plant.pk)
+        job.plant = locked
+        job.save(update_fields=["plant"])
