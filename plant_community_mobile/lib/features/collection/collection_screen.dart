@@ -271,15 +271,15 @@ class _CollectionBody extends ConsumerWidget {
                         crossAxisCount: 2,
                         mainAxisSpacing: gap,
                         crossAxisSpacing: gap,
-                        // A square photo plus the text block, which grows
+                        // The 4:3 photo plus the text block, which grows
                         // with the reader's text size.
                         mainAxisExtent:
                             cell / _PlantCard._photoAspect +
                             _PlantCard.infoHeight(context),
                       ),
                       delegate: SliverChildListDelegate([
-                        for (final (i, p) in plants.indexed)
-                          _PlantCard(plant: p, ext: ext, now: now, index: i),
+                        for (final p in plants)
+                          _PlantCard(plant: p, ext: ext, now: now),
                         _AddCard(ext: ext),
                       ]),
                     );
@@ -621,20 +621,11 @@ String _addedLabel(DateTime at, DateTime now) {
 /// A kept plant: its photo, its name, and when it was added. Long-press
 /// (or the Remove semantics action) offers Remove.
 class _PlantCard extends StatelessWidget {
-  const _PlantCard({
-    required this.plant,
-    required this.ext,
-    required this.now,
-    required this.index,
-  });
+  const _PlantCard({required this.plant, required this.ext, required this.now});
 
   final Plant plant;
   final GreenThumbExtension ext;
   final DateTime Function() now;
-
-  /// The card's place in the grid; picks the placeholder's hue so
-  /// photo-less neighbours differ.
-  final int index;
 
   static const _pad = AppSpacing.sm + 2;
 
@@ -741,7 +732,7 @@ class _PlantCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.meta.copyWith(
-                      color: ext.ink2,
+                      color: ext.ink3,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -762,7 +753,9 @@ class _PlantCard extends StatelessWidget {
       CanopyTileTone.pollen.colors.last,
       ext.clay,
     ];
-    final hue = hues[index % hues.length];
+    // From the name, so a plant keeps its colour wherever it sits.
+    final seed = plant.name.codeUnits.fold<int>(0, (a, c) => a * 31 + c);
+    final hue = hues[seed.abs() % hues.length];
     final dark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -785,7 +778,7 @@ class _PlantCard extends StatelessWidget {
         builder: (context, box) => Center(
           child: Icon(
             LucideIcons.leaf,
-            size: box.maxHeight * 0.32,
+            size: box.maxHeight * 0.26,
             color: hue.withValues(alpha: dark ? 0.45 : 0.6),
           ),
         ),
@@ -894,83 +887,43 @@ class _AddCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(AppSpacing.rMd);
 
-    // An open slot the size of a plant card: a dashed edge, not a filled
-    // card, so it never reads as one more plant.
+    // A slot the size of a plant card, on the lowest surface with no edge
+    // or photo, so it never reads as one more plant.
     return Material(
-      color: Colors.transparent,
+      color: cs.surface,
       borderRadius: radius,
       child: InkWell(
         onTap: () => context.push(AppRoutes.camera),
         borderRadius: radius,
         splashColor: ext.leaf.withValues(alpha: 0.10),
         highlightColor: ext.leaf.withValues(alpha: 0.06),
-        child: CustomPaint(
-          painter: _DashedBorderPainter(
-            color: ext.ink3.withValues(alpha: 0.5),
-            radius: AppSpacing.rMd,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(LucideIcons.camera, size: 28, color: ext.leaf),
-                const SizedBox(height: AppSpacing.sm + AppSpacing.xs),
-                Text(
-                  'Identify a plant',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.uiLabel.copyWith(
-                    color: cs.onSurface,
-                    fontWeight: FontWeight.w600,
-                  ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(LucideIcons.camera, size: 28, color: ext.leaf),
+              const SizedBox(height: AppSpacing.sm + AppSpacing.xs),
+              Text(
+                'Identify a plant',
+                textAlign: TextAlign.center,
+                style: AppTypography.uiLabel.copyWith(
+                  color: cs.onSurface,
+                  fontWeight: FontWeight.w600,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  'Adds it to My Plants',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.meta.copyWith(color: ext.ink2),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Adds it to My Plants',
+                textAlign: TextAlign.center,
+                style: AppTypography.meta.copyWith(color: ext.ink2),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
-}
-
-/// A 1.5px dashed rounded-rectangle edge for the "add" slot.
-class _DashedBorderPainter extends CustomPainter {
-  _DashedBorderPainter({required this.color, required this.radius});
-
-  final Color color;
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          (Offset.zero & size).deflate(0.75),
-          Radius.circular(radius),
-        ),
-      );
-    for (final metric in path.computeMetrics()) {
-      var d = 0.0;
-      while (d < metric.length) {
-        canvas.drawPath(metric.extractPath(d, d + 6), paint);
-        d += 11;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedBorderPainter old) =>
-      old.color != color || old.radius != radius;
 }
 
 /// The round mark above an empty or signed-out message.
