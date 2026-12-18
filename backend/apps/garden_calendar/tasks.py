@@ -28,7 +28,8 @@ from django.core.cache import cache
 from django.db import OperationalError, transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
-from google.api_core.exceptions import GoogleAPICallError
+from google.api_core.exceptions import GoogleAPIError
+from google.auth.exceptions import GoogleAuthError
 
 from .constants import (
     CARE_REMINDER_BATCH_SIZE,
@@ -609,7 +610,9 @@ def rebuild_my_plants_mirror(self: Any, user_id: int) -> None:
         return
     try:
         rebuild_user_mirror(user)
-    except (MirrorUnavailable, GoogleAPICallError) as exc:
+    # GoogleAPIError covers RetryError (a call's own retries ran out), which is
+    # not a GoogleAPICallError; GoogleAuthError a credential refresh failing.
+    except (MirrorUnavailable, GoogleAPIError, GoogleAuthError) as exc:
         logger.warning(
             "[FIREBASE] My Plants mirror rebuild failed (user=%s, task_id=%s): %s"
             " — retrying",

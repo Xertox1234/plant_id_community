@@ -34,7 +34,8 @@ from apps.core.firebase_config import get_firestore_client
 from django.core.cache import cache
 from django.utils import timezone
 from firebase_admin import firestore
-from google.api_core.exceptions import GoogleAPICallError
+from google.api_core.exceptions import GoogleAPIError
+from google.auth.exceptions import GoogleAuthError
 
 from ..constants import (
     ACTIONS_COLLECTION,
@@ -158,7 +159,8 @@ def process_user_outbox(user: "User") -> List[ActionResult]:
 
     Returns ``[]`` for a user with no ``firebase_uid``, and when another
     pickup for the same user holds the lock. Raises ``OutboxUnavailable``
-    when there is no Firestore client or a Firestore call fails. The results
+    when there is no Firestore client, a Firestore call fails or gives up
+    retrying, or its credentials cannot be refreshed. The results
     include ``rejected/"error"`` entries, whose docs were left to retry.
     """
     uid = user.firebase_uid
@@ -177,7 +179,10 @@ def process_user_outbox(user: "User") -> List[ActionResult]:
         )
         try:
             return _pick_up(user, collection)
-        except GoogleAPICallError as exc:
+        except (GoogleAPIError, GoogleAuthError) as exc:
+            # GoogleAPIError, not GoogleAPICallError: RetryError (the default
+            # retry giving up on a sustained outage) subclasses only the base.
+            # GoogleAuthError: a credential refresh failing while offline.
             raise OutboxUnavailable("Firestore call failed") from exc
     finally:
         cache.delete(lock_key)

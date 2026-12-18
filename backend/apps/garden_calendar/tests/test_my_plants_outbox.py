@@ -28,6 +28,8 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.utils import timezone
 from firebase_admin import firestore
+from google.api_core.exceptions import RetryError, ServiceUnavailable
+from google.auth.exceptions import RefreshError
 from rest_framework.test import APIClient
 
 pytestmark = pytest.mark.django_db
@@ -392,6 +394,40 @@ def test_flush_endpoint_503_when_firestore_call_fails(api):
     assert response.status_code == 503
     assert response.json()["code"] == "firebase_unavailable"
     assert "10.0.0.1" not in response.content.decode()
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        RetryError("deadline exceeded 10.0.0.1", cause=ServiceUnavailable("down")),
+        RefreshError("offline 10.0.0.1"),
+    ],
+    ids=["retry-error", "auth-refresh-error"],
+)
+def test_flush_endpoint_503_when_firestore_gives_up(api, user, exc):
+    client = _client([])
+    stream = client.collection.return_value.document.return_value.collection
+    stream.return_value.stream.side_effect = exc
+    with patch(CLIENT_PATH, return_value=client):
+        response = api.post(FLUSH_URL)
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "firebase_unavailable"
+    assert "10.0.0.1" not in response.content.decode()
+    assert cache.get(OUTBOX_LOCK_KEY.format(user_id=user.pk)) is None
+
+
+def test_sweep_stops_when_firestore_retry_gives_up():
+    _plant(_user("sweep-r1", "uid-r1"))
+    _plant(_user("sweep-r2", "uid-r2"))
+    client = _client([])
+    stream = client.collection.return_value.document.return_value.collection
+    stream.return_value.stream.side_effect = RetryError(
+        "deadline exceeded", cause=ServiceUnavailable("down")
+    )
+    with patch(CLIENT_PATH, return_value=client):
+        assert sweep_my_plants_actions() == 0
+    assert stream.return_value.stream.call_count == 1
 
 
 def test_flush_requires_auth():

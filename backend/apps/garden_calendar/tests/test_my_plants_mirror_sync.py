@@ -19,6 +19,8 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.db import OperationalError
 from django.utils import timezone
+from google.api_core.exceptions import RetryError, ServiceUnavailable
+from google.auth.exceptions import RefreshError
 
 pytestmark = pytest.mark.django_db
 
@@ -178,6 +180,25 @@ def test_broker_error_does_not_fail_the_write(user, django_capture_on_commit_cal
 def test_task_retries_when_firebase_unavailable(user):
     with patch(
         "apps.garden_calendar.tasks.rebuild_user_mirror", side_effect=MirrorUnavailable
+    ), patch.object(
+        rebuild_my_plants_mirror, "retry", side_effect=RuntimeError("retried")
+    ) as retry:
+        with pytest.raises(RuntimeError, match="retried"):
+            rebuild_my_plants_mirror.run(user.id)
+    retry.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        RetryError("deadline exceeded", cause=ServiceUnavailable("down")),
+        RefreshError("offline"),
+    ],
+    ids=["retry-error", "auth-refresh-error"],
+)
+def test_task_retries_when_firestore_call_gives_up(user, exc):
+    with patch(
+        "apps.garden_calendar.tasks.rebuild_user_mirror", side_effect=exc
     ), patch.object(
         rebuild_my_plants_mirror, "retry", side_effect=RuntimeError("retried")
     ) as retry:
