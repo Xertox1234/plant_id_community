@@ -102,6 +102,16 @@ class PendingRescanSerializer(serializers.Serializer):
     created_at = serializers.DateTimeField()
 
 
+class FlushRejectedSerializer(serializers.Serializer):
+    action_id = serializers.CharField()
+    reason = serializers.CharField()
+
+
+class FlushResponseSerializer(serializers.Serializer):
+    applied = serializers.IntegerField()
+    rejected = FlushRejectedSerializer(many=True)
+
+
 class ErrorEnvelopeSerializer(serializers.Serializer):
     error = serializers.BooleanField()
     message = serializers.CharField()

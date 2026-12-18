@@ -468,3 +468,17 @@ MIRROR_BATCH_SIZE = 400
 MIRROR_DEBOUNCE_SECONDS = 3
 MIRROR_PENDING_KEY = "my_plants:mirror:pending:{user_id}"
 MIRROR_PENDING_TTL_SECONDS = 60
+
+# My Plants action outbox pickup (slice 2): the phone writes queued actions to
+# users/{uid}/my_plants_actions/{action_id}; the flush endpoint and the beat
+# sweep apply them and write the outcome back (services/my_plants_outbox.py).
+ACTIONS_COLLECTION = "my_plants_actions"
+# One pickup per user at a time; the lock outlives a slow Firestore round trip.
+OUTBOX_LOCK_KEY = "my_plants:outbox:lock:{user_id}"
+OUTBOX_LOCK_SECONDS = 120
+# The beat sweep's interval (settings.CELERY_BEAT_SCHEDULE["my-plants-outbox-sweep"]).
+# Keep this equal to that entry's crontab: a test asserts they match.
+OUTBOX_SWEEP_MINUTES = 5
+# A rejected doc stays this long so the phone can show why, then is deleted.
+REJECTED_ACTION_KEEP_DAYS = 7
+RATE_LIMIT_MY_PLANTS_FLUSH = "30/m"

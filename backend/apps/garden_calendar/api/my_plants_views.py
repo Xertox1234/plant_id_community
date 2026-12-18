@@ -12,6 +12,7 @@ from datetime import datetime, time, timedelta
 from datetime import timezone as dt_timezone
 from typing import Any, Dict, List
 
+from apps.core.exceptions import get_request_id
 from apps.core.openapi import RATE_LIMITED
 from apps.core.ratelimit import ratelimit
 from apps.plant_identification.constants import (
@@ -31,13 +32,20 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from ..constants import RATE_LIMIT_MY_PLANTS_WRITE
+from ..constants import (
+    MY_PLANTS_ACTION_APPLIED,
+    MY_PLANTS_REASON_ERROR,
+    RATE_LIMIT_MY_PLANTS_FLUSH,
+    RATE_LIMIT_MY_PLANTS_WRITE,
+)
 from ..models import CareTask, Plant
 from ..services import my_plants as service
+from ..services.my_plants_outbox import OutboxUnavailable, process_user_outbox
 from .audit_actor import AuditActorMixin
 from .my_plants_serializers import (
     DueTodayTaskSerializer,
     ErrorEnvelopeSerializer,
+    FlushResponseSerializer,
     HealthInputSerializer,
     LogInputSerializer,
     LogResponseSerializer,
@@ -59,6 +67,10 @@ _BAD_FERTILIZING = (
     f"Must be 0 or between {FERTILIZING_DAYS_RANGE[0]} and {FERTILIZING_DAYS_RANGE[1]}."
 )
 _BAD_REQUEST = OpenApiResponse(ErrorEnvelopeSerializer, description="Invalid input")
+_UNAVAILABLE = OpenApiResponse(
+    ErrorEnvelopeSerializer,
+    description="firebase_unavailable: the queued actions cannot be read now",
+)
 _NOT_FOUND = OpenApiResponse(
     ErrorEnvelopeSerializer, description="Not found, or not the requester's plant"
 )
@@ -70,6 +82,11 @@ def _write_limit(method: str):
             key="user", rate=RATE_LIMIT_MY_PLANTS_WRITE, method=method, block=True
         )
     )
+
+
+_flush_limit = method_decorator(
+    ratelimit(key="user", rate=RATE_LIMIT_MY_PLANTS_FLUSH, method="POST", block=True)
+)
 
 
 def _end_of_local_today(offset_minutes: int) -> datetime:
@@ -88,7 +105,7 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
     # Actions under @method_decorator(ratelimit(...)): the OpenAPI hook documents
     # their 429 (plant_community_backend.api_schema).
     _throttled_actions = frozenset(
-        {"partial_update", "health", "schedule", "log", "remove"}
+        {"partial_update", "health", "schedule", "log", "remove", "flush"}
     )
 
     queryset = Plant.objects.none()
@@ -330,6 +347,44 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
         if plant.is_active:
             service.remove_plant(plant, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(
+        summary="Apply my queued phone actions now",
+        description="Reads the actions the phone queued in Firestore, applies "
+        "each id once in client order and writes the outcome back. Actions "
+        "that failed unexpectedly are left queued and are not listed.",
+        tags=[TAG],
+        request=None,
+        responses={200: FlushResponseSerializer, 429: RATE_LIMITED, 503: _UNAVAILABLE},
+    )
+    @action(detail=False, methods=["post"], url_path="actions/flush")
+    @_flush_limit
+    def flush(self, request: Request) -> Response:
+        # Not wrapped in a transaction: each action commits on its own.
+        try:
+            results = process_user_outbox(request.user)
+        except OutboxUnavailable:
+            body: Dict[str, Any] = {
+                "error": True,
+                "message": "Your queued changes cannot be read right now. "
+                "Try again later.",
+                "code": "firebase_unavailable",
+                "status_code": status.HTTP_503_SERVICE_UNAVAILABLE,
+            }
+            request_id = get_request_id(request)
+            if request_id:
+                body["request_id"] = request_id
+            return Response(body, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        applied = sum(1 for r in results if r.status == MY_PLANTS_ACTION_APPLIED)
+        rejected = [
+            {"action_id": r.action_id, "reason": r.reason}
+            for r in results
+            if r.status != MY_PLANTS_ACTION_APPLIED
+            and r.reason != MY_PLANTS_REASON_ERROR
+        ]
+        return Response(
+            FlushResponseSerializer({"applied": applied, "rejected": rejected}).data
+        )
 
     # ---------------------------------------------------------------- helpers
 

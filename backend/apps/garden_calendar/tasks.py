@@ -43,6 +43,7 @@ from .constants import (
     MIRROR_PENDING_KEY,
 )
 from .services.my_plants_mirror import MirrorUnavailable, rebuild_user_mirror
+from .services.my_plants_outbox import OutboxUnavailable, process_user_outbox
 
 logger = logging.getLogger(__name__)
 
@@ -617,3 +618,48 @@ def rebuild_my_plants_mirror(self: Any, user_id: int) -> None:
             exc,
         )
         raise self.retry(exc=exc) from exc
+
+
+@shared_task(ignore_result=True)
+def sweep_my_plants_actions() -> int:
+    """Celery beat entry (every ``OUTBOX_SWEEP_MINUTES``): pick up every
+    owner's queued phone actions that no flush has applied yet.
+
+    Owners are users with a ``firebase_uid`` and at least one plant or one
+    kept scan. One owner's failure is logged and the sweep goes on; Firestore
+    being unavailable (no client, or a failed call) stops it after one log
+    line, since every later owner would fail the same way. Returns how many
+    owners were processed without an error.
+    """
+    from apps.plant_identification.scan_models import ScanJob
+
+    from .models import Plant
+
+    User = get_user_model()
+    owners = (
+        User.objects.exclude(firebase_uid__isnull=True)
+        .exclude(firebase_uid="")
+        .filter(
+            Exists(Plant.objects.filter(owner=OuterRef("pk")))
+            | Exists(ScanJob.objects.filter(user=OuterRef("pk"), decision="kept"))
+        )
+        .order_by("pk")
+    )
+    processed = 0
+    for user in owners.iterator():
+        try:
+            process_user_outbox(user)
+        except OutboxUnavailable:
+            logger.warning(
+                "[CELERY] My Plants outbox sweep stopped at user=%s: Firestore "
+                "unavailable",
+                user.pk,
+            )
+            break
+        except Exception:
+            logger.exception(
+                "[CELERY] My Plants outbox pickup failed for user=%s", user.pk
+            )
+            continue
+        processed += 1
+    return processed
