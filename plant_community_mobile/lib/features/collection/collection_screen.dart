@@ -240,7 +240,12 @@ class _CollectionBody extends ConsumerWidget {
                 ),
               ),
               if (plants.isNotEmpty)
-                _sectionHeader(context, 'Kept', topGap: AppSpacing.lg),
+                _sectionHeader(
+                  context,
+                  'Kept',
+                  count: '${plants.length}',
+                  topGap: AppSpacing.lg,
+                ),
             ],
             if (plants.isEmpty && cards.isEmpty)
               SliverFillRemaining(
@@ -734,7 +739,7 @@ class _PlantCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.meta.copyWith(
-                      color: ext.ink3,
+                      color: ext.ink3.withValues(alpha: 0.8),
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -750,13 +755,15 @@ class _PlantCard extends StatelessWidget {
   /// No photo (or one that failed): a field tinted with this card's accent
   /// and a large, faint leaf, so the slot still reads as the picture.
   Widget _placeholder(BuildContext context) {
-    // Greens of three lightness steps (mint, sage, moss). No amber: on
-    // this screen amber means a scan is about to be deleted.
+    // Three close greens of about the same lightness, so no tile stands
+    // out. No amber: on this screen amber means a scan is about to be
+    // deleted.
     final sage = CanopyTileTone.sage.colors.last;
     final hues = [
-      CanopyTileTone.sage.colors.first,
       sage,
-      Color.lerp(sage, CanopyTileTone.pollen.colors.last, 0.45)!,
+      Color.lerp(sage, CanopyTileTone.sage.colors.first, 0.3)!,
+      // A step toward teal.
+      Color.lerp(sage, CanopyTileTone.orchid.colors.last, 0.15)!,
     ];
     // From the name, so a plant keeps its colour wherever it sits.
     final seed = plant.name.codeUnits.fold<int>(0, (a, c) => a * 31 + c);
@@ -783,12 +790,12 @@ class _PlantCard extends StatelessWidget {
         builder: (context, box) => Center(
           child: Icon(
             LucideIcons.leaf,
-            size: box.maxHeight * 0.26,
+            size: box.maxHeight * 0.2,
             // On the light ground the mint leaf would vanish: pull it
             // toward the muted ink.
             color: dark
-                ? hue.withValues(alpha: 0.45)
-                : Color.lerp(hue, ext.ink3, 0.5)!.withValues(alpha: 0.55),
+                ? hue.withValues(alpha: 0.35)
+                : Color.lerp(hue, ext.ink3, 0.5)!.withValues(alpha: 0.45),
           ),
         ),
       ),
