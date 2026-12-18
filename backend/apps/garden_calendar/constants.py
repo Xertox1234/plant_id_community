@@ -482,3 +482,9 @@ OUTBOX_SWEEP_MINUTES = 5
 # A rejected doc stays this long so the phone can show why, then is deleted.
 REJECTED_ACTION_KEEP_DAYS = 7
 RATE_LIMIT_MY_PLANTS_FLUSH = "30/m"
+
+# One-time migration into My Plants (slice 2, migrate_my_plants): the phone's
+# older saved plants live at users/{uid}/identified_plants/{scan_uuid}.
+IDENTIFIED_PLANTS_COLLECTION = "identified_plants"
+# Field cap shared with Plant.common_name / scientific_name.
+MY_PLANTS_NAME_MAX_LENGTH = 200
