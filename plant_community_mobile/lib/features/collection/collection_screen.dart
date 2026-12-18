@@ -647,10 +647,13 @@ class _PlantCard extends StatelessWidget {
         2 +
         line(AppTypography.bodySm) +
         AppSpacing.xs +
-        line(AppTypography.meta) +
+        line(_dateStyle) +
         // Slack for the text engine's line-height rounding.
         2;
   }
+
+  /// One step under the scientific name, so line 3 reads as a footnote.
+  static final _dateStyle = AppTypography.meta.copyWith(fontSize: 12);
 
   static final _nameStyle = AppTypography.body.copyWith(
     fontWeight: FontWeight.w600,
@@ -698,16 +701,21 @@ class _PlantCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AspectRatio(
-            aspectRatio: _photoAspect,
-            child: hasImage
-                ? ApiImage(
-                    url: url,
-                    fit: BoxFit.cover,
-                    placeholder: (_, _) => _placeholder(context),
-                    errorWidget: (_, _, _) => _placeholder(context),
-                  )
-                : _placeholder(context),
+          // Inset by the card's 1px edge: CanopyCard paints its border under
+          // the content, so a full-bleed photo would cover it.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(1, 1, 1, 0),
+            child: AspectRatio(
+              aspectRatio: _photoAspect,
+              child: hasImage
+                  ? ApiImage(
+                      url: url,
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) => _placeholder(context),
+                      errorWidget: (_, _, _) => _placeholder(context),
+                    )
+                  : _placeholder(context),
+            ),
           ),
           Expanded(
             child: Padding(
@@ -737,7 +745,7 @@ class _PlantCard extends StatelessWidget {
                     'Added ${_addedLabel(plant.timestamp, now())}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTypography.meta.copyWith(
+                    style: _dateStyle.copyWith(
                       color: ext.ink3,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -764,11 +772,11 @@ class _PlantCard extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.20 : 0.16),
+              ext.leaf.withValues(alpha: dark ? 0.20 : 0.10),
               base,
             ),
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.12 : 0.10),
+              ext.leaf.withValues(alpha: dark ? 0.12 : 0.06),
               base,
             ),
           ],
@@ -908,12 +916,23 @@ class _AddCard extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(LucideIcons.camera, size: 28, color: ext.leaf),
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: ext.leaf.withValues(alpha: 0.16),
+                ),
+                child: Icon(LucideIcons.camera, size: 22, color: ext.leaf),
+              ),
               const SizedBox(height: AppSpacing.sm + AppSpacing.xs),
               Text(
                 'Identify a plant',
                 textAlign: TextAlign.center,
-                style: _PlantCard._nameStyle.copyWith(color: cs.onSurface),
+                style: _PlantCard._nameStyle.copyWith(
+                  color: cs.onSurface,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
@@ -965,7 +984,7 @@ class _Message extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Align(
-      alignment: const Alignment(0, -0.35),
+      alignment: const Alignment(0, -0.5),
       child: SingleChildScrollView(
         padding: EdgeInsets.all(ext.padScreen),
         child: Column(
