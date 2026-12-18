@@ -1,11 +1,17 @@
 """Scan API x My Plants: a re-scan names a plant; keep creates or updates it."""
 
 import uuid
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 from apps.garden_calendar.models import Plant
-from apps.garden_calendar.services.my_plants import PlantGone, set_health
+from apps.garden_calendar.services import my_plants
+from apps.garden_calendar.services.my_plants import (
+    PlantGone,
+    remove_plant,
+    set_health,
+)
 from apps.plant_identification.scan_models import ScanJob
 from apps.plant_identification.tests.test_scan_api import (  # noqa: F401  (autouse fixture)
     BASE,
@@ -16,7 +22,10 @@ from apps.plant_identification.tests.test_scan_api import (  # noqa: F401  (auto
     no_real_checks,
     roots,
 )
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from freezegun import freeze_time
 
 pytestmark = pytest.mark.django_db
 
@@ -217,3 +226,89 @@ def test_create_plant_removed_mid_create_404_and_no_job():
     assert response.status_code == 404
     assert response.data["code"] == "plant_not_found"
     assert not ScanJob.objects.exists()
+
+
+# --------------------------------------------------- final fix wave (items 1, 3, 10)
+
+
+def test_keep_locks_the_plant_before_the_job():
+    """Lock order Plant -> ScanJob: the plant FOR UPDATE comes before the
+    decision UPDATE on the job, as in remove_plant."""
+    user = _user()
+    plant = _plant(user)
+    job = _scan(user, plant=plant, diagnosis={"state": "healthy"})
+    with CaptureQueriesContext(connection) as queries:
+        assert _keep(_client(user), job).status_code == 200
+    sqls = [q["sql"] for q in queries.captured_queries]
+    plant_lock = next(
+        i
+        for i, sql in enumerate(sqls)
+        if "FOR UPDATE" in sql and "garden_calendar_plant" in sql
+    )
+    job_update = next(
+        i
+        for i, sql in enumerate(sqls)
+        if sql.startswith("UPDATE") and "plant_identification_scanjob" in sql
+    )
+    assert plant_lock < job_update
+
+
+def test_keep_then_remove_in_sequence():
+    user = _user()
+    plant = _plant(user)
+    first = _scan(user, plant=plant, diagnosis={"state": "healthy"})
+    second = _scan(user, plant=plant, diagnosis={"state": "found", "name": "Rot"})
+    client = _client(user)
+    assert _keep(client, first).status_code == 200
+    remove_plant(plant, user)
+    # The removal erased both linked scans, the undecided one included.
+    for job in (first, second):
+        job.refresh_from_db()
+        assert job.decision == "removed"
+        assert job.result is None
+    assert _keep(client, second).status_code == 404
+    plant.refresh_from_db()
+    assert plant.is_active is False
+
+
+def test_history_dates_a_scan_by_its_keep_and_matches_the_health_chip():
+    """Scan finishes at T1, owner hand-sets health at T2, keeps the scan at T3:
+    the newest history entry is the scan, as the health chip says."""
+    user = _user()
+    plant = _plant(user)
+    t1 = timezone.now() - timedelta(hours=3)
+    job = _scan(
+        user,
+        plant=plant,
+        diagnosis={"state": "found", "name": "Root rot"},
+        finished_at=t1,
+    )
+    with freeze_time(t1 + timedelta(hours=1)):
+        set_health(plant, user, "healthy")
+    with freeze_time(t1 + timedelta(hours=2)):
+        assert _keep(_client(user), job).status_code == 200
+
+    detail = _client(user).get(f"/api/v1/calendar/api/my-plants/{plant.uuid}/")
+    assert detail.status_code == 200
+    history = detail.data["health_history"]
+    assert history[0]["source"] == "scan"
+    assert history[0]["scan_uuid"] == str(job.uuid)
+    assert history[0]["status"] == detail.data["health"]["status"] == "fair"
+    assert history[1]["source"] == "manual"
+
+
+def test_keep_survives_a_care_profile_queue_failure(
+    django_capture_on_commit_callbacks,
+):
+    user = _user()
+    job = _scan(user, mode="identify")
+    with patch.object(
+        my_plants.generate_species_care_profile,
+        "delay",
+        side_effect=ConnectionError("broker down"),
+    ) as delay:
+        with django_capture_on_commit_callbacks(execute=True):
+            response = _keep(_client(user), job)
+    assert response.status_code == 200
+    delay.assert_called_once()
+    assert Plant.objects.filter(owner=user).count() == 1

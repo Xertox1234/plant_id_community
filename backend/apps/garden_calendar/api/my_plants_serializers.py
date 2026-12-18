@@ -15,6 +15,7 @@ from apps.plant_identification.constants import (
     FERTILIZING_DAYS_RANGE,
     WATERING_DAYS_RANGE,
 )
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -79,7 +80,12 @@ class RecentCareSerializer(serializers.ModelSerializer):
 
 class HealthHistorySerializer(serializers.Serializer):
     scan_uuid = serializers.UUIDField(allow_null=True, help_text="null for manual")
-    finished_at = serializers.DateTimeField(allow_null=True)
+    finished_at = serializers.DateTimeField(
+        allow_null=True,
+        help_text="When this became the plant's health: a scan's keep time "
+        "(its finish time for scans kept before keep times were recorded), "
+        "or the hand edit's time",
+    )
     status = serializers.CharField()
     summary = serializers.CharField(allow_blank=True)
     source = serializers.ChoiceField(choices=["scan", "manual"])
@@ -271,18 +277,25 @@ class MyPlantDetailSerializer(MyPlantCardSerializer):
 
     @extend_schema_field(HealthHistorySerializer(many=True))
     def get_health_history(self, plant: Plant) -> Any:
-        """Kept diagnoses plus hand-set health, newest first."""
+        """Kept diagnoses plus hand-set health, newest first.
+
+        A scan is dated by when it was kept, the moment it became the plant's
+        health, so the newest entry matches the current health chip even when
+        a hand edit came between the scan finishing and the keep.
+        """
         entries: List[Dict[str, Any]] = []
-        for job in plant.scans.filter(
-            mode="diagnose", status="done", decision="kept"
-        ).order_by("-finished_at", "-created_at")[:50]:
+        for job in (
+            plant.scans.filter(mode="diagnose", status="done", decision="kept")
+            .annotate(health_at=Coalesce("decided_at", "finished_at", "created_at"))
+            .order_by("-health_at")[:50]
+        ):
             status, summary = _health_from_scan(job)
             if status is None:
                 continue
             entries.append(
                 {
                     "scan_uuid": job.uuid,
-                    "finished_at": job.finished_at or job.created_at,
+                    "finished_at": job.health_at,
                     "status": status,
                     "summary": summary,
                     "source": "scan",

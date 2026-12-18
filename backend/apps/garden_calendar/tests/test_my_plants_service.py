@@ -4,7 +4,13 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from apps.garden_calendar.models import CareLog, CareTask, Plant
+from apps.garden_calendar.models import (
+    CareLog,
+    CareTask,
+    GardenBed,
+    Plant,
+    PlantImage,
+)
 from apps.garden_calendar.services import my_plants
 from apps.garden_calendar.services.my_plants import (
     PlantGone,
@@ -22,6 +28,7 @@ from apps.garden_calendar.tasks import _due_tasks
 from apps.plant_identification.models import PlantSpecies, SpeciesCareProfile
 from apps.plant_identification.scan_models import ScanJob
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -350,8 +357,6 @@ def test_reminders_disabled_excluded_from_due_tasks(user):
 
 
 def test_bed_plant_excluded_from_my_plants_queryset(user):
-    from apps.garden_calendar.models import GardenBed
-
     bed = GardenBed.objects.create(owner=user, name="Bed")
     Plant.objects.create(
         owner=user,
@@ -447,3 +452,163 @@ def test_remove_plant_locks_the_plant_row(user):
         "FOR UPDATE" in q["sql"] and "garden_calendar_plant" in q["sql"]
         for q in queries.captured_queries
     )
+
+
+# --------------------------------------------------- final fix wave (items 2-11)
+
+
+def _gone(plant):
+    """Remove the plant behind the caller's back: the instance stays stale."""
+    Plant.objects.filter(pk=plant.pk).update(is_active=False)
+
+
+def test_set_schedule_on_removed_plant_raises_and_creates_no_task(user):
+    plant = _plant(user)
+    before = CareTask.objects.filter(plant=plant).count()
+    _gone(plant)
+    with pytest.raises(PlantGone):
+        set_schedule(plant, watering_days=10, fertilizing_days=30)
+    assert CareTask.objects.filter(plant=plant).count() == before
+    assert not _tasks(plant, "fertilizing").exists()
+
+
+def test_set_health_and_log_care_on_removed_plant_raise(user):
+    plant = _plant(user)
+    _gone(plant)
+    with pytest.raises(PlantGone):
+        set_health(plant, user, "healthy")
+    with pytest.raises(PlantGone):
+        log_care(plant, user, "watering")
+    assert not CareLog.objects.filter(plant=plant).exists()
+
+
+def test_set_health_reads_before_from_the_locked_row(user):
+    plant = _plant(user)
+    Plant.objects.filter(pk=plant.pk).update(health_status="struggling")
+    # The caller's instance is stale ("unknown"); the log must not say so.
+    set_health(plant, user, "healthy")
+    log = CareLog.objects.get(plant=plant, activity_type="observation")
+    assert log.plant_health_before == "struggling"
+    assert plant.health_status == "healthy"
+
+
+def test_write_services_lock_the_plant_row(user):
+    plant = _plant(user)
+    for call in (
+        lambda: set_health(plant, user, "healthy"),
+        lambda: set_schedule(plant, watering_days=10),
+        lambda: log_care(plant, user, "watering"),
+    ):
+        with CaptureQueriesContext(connection) as queries:
+            call()
+        assert any(
+            "FOR UPDATE" in q["sql"] and "garden_calendar_plant" in q["sql"]
+            for q in queries.captured_queries
+        )
+
+
+def test_remove_plant_deletes_its_images_and_their_files(
+    user, django_capture_on_commit_callbacks, settings, tmp_path
+):
+    settings.MEDIA_ROOT = str(tmp_path)
+    plant = _plant(user)
+    other = _plant(user)
+    image = PlantImage.objects.create(
+        plant=plant, image=SimpleUploadedFile("a.jpg", b"x", "image/jpeg")
+    )
+    kept = PlantImage.objects.create(
+        plant=other, image=SimpleUploadedFile("b.jpg", b"y", "image/jpeg")
+    )
+    storage = image.image.storage
+    name = image.image.name
+    assert storage.exists(name)
+    with django_capture_on_commit_callbacks(execute=True):
+        remove_plant(plant, user)
+    assert not PlantImage.objects.filter(plant=plant).exists()
+    assert not storage.exists(name)
+    assert PlantImage.objects.filter(pk=kept.pk).exists()
+    assert storage.exists(kept.image.name)
+
+
+def test_remove_plant_image_file_failure_never_raises(
+    user, django_capture_on_commit_callbacks
+):
+    plant = _plant(user)
+    PlantImage.objects.create(plant=plant, image="garden_plants/missing.jpg")
+    with patch(
+        "django.core.files.storage.FileSystemStorage.delete",
+        side_effect=OSError("disk"),
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            remove_plant(plant, user)
+    assert not PlantImage.objects.filter(plant=plant).exists()
+
+
+def test_apply_profile_leaves_bed_plants_alone(user):
+    mine = _plant(user)
+    in_bed = _plant(user)
+    bed = GardenBed.objects.create(owner=user, name="Bed")
+    Plant.objects.filter(pk=in_bed.pk).update(garden_bed=bed)
+    SpeciesCareProfile.objects.create(
+        species=mine.plant_species, watering_days=12, fertilizing_days=30
+    )
+    assert apply_profile_to_plants(mine.plant_species) == 1
+    assert _tasks(in_bed, "watering").get().recurrence_interval_days == 7
+    assert not _tasks(in_bed, "fertilizing").exists()
+    assert _tasks(mine, "watering").get().recurrence_interval_days == 12
+
+
+def test_apply_profile_never_makes_a_one_off_feeding_recurring(user):
+    plant = _plant(user)
+    one_off = CareTask.objects.create(
+        plant=plant,
+        created_by=user,
+        task_type="fertilizing",
+        title="Feed once",
+        scheduled_date=timezone.now() + timedelta(days=2),
+        is_recurring=False,
+    )
+    SpeciesCareProfile.objects.create(
+        species=plant.plant_species, watering_days=12, fertilizing_days=30
+    )
+    apply_profile_to_plants(plant.plant_species)
+    one_off.refresh_from_db()
+    assert one_off.is_recurring is False
+    assert one_off.recurrence_interval_days is None
+    assert list(_tasks(plant, "fertilizing")) == [one_off]
+
+
+def test_profile_delay_failure_does_not_fail_plant_creation(
+    user, django_capture_on_commit_callbacks
+):
+    job = _scan(user)
+    with patch.object(
+        my_plants.generate_species_care_profile,
+        "delay",
+        side_effect=ConnectionError("broker down"),
+    ) as delay, patch.object(my_plants, "logger") as log:
+        with django_capture_on_commit_callbacks(execute=True):
+            plant = plant_from_kept_scan(job)
+    delay.assert_called_once()
+    assert Plant.objects.filter(pk=plant.pk).exists()
+    assert "[CELERY]" in log.exception.call_args.args[0]
+
+
+def test_species_create_race_refetches_the_winner(user):
+    """Another request created the species between our lookup and create."""
+    winner = PlantSpecies.objects.create(scientific_name=SCI)
+    real_filter = PlantSpecies.objects.filter
+    calls = {"n": 0}
+
+    def first_lookup_misses(*args, **kwargs):
+        qs = real_filter(*args, **kwargs)
+        if "scientific_name__iexact" in kwargs:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return qs.none()
+        return qs
+
+    with patch.object(PlantSpecies.objects, "filter", side_effect=first_lookup_misses):
+        plant = plant_from_kept_scan(_scan(user))
+    assert plant.plant_species_id == winner.pk
+    assert PlantSpecies.objects.count() == 1

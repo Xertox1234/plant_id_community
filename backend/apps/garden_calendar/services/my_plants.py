@@ -1,7 +1,13 @@
-"""My Plants: one record per plant, seeded from its species' care profile."""
+"""My Plants: one record per plant, seeded from its species' care profile.
+
+Lock order (binding): within one transaction, row locks are taken
+Plant -> ScanJob -> CareTask. Every write path here and the scan keep path
+obey it, so a keep, a removal and an edit of the same plant cannot deadlock.
+"""
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from typing import Literal
 
@@ -13,17 +19,38 @@ from apps.plant_identification.models import PlantSpecies, SpeciesCareProfile
 from apps.plant_identification.scan_jobs import erase_scan
 from apps.plant_identification.scan_models import ScanJob
 from apps.plant_identification.tasks import generate_species_care_profile
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from ..constants import MY_PLANTS_HAND_HEALTH
-from ..models import CareLog, CareTask, Plant
+from ..models import CareLog, CareTask, Plant, PlantImage
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_WATERING_DAYS = 7
 
 
 class PlantGone(Exception):
     """The plant was removed, so nothing can be linked to it any more."""
+
+
+class InvalidWateringDays(ValueError):
+    """``watering_days`` is outside ``WATERING_DAYS_RANGE``."""
+
+
+class InvalidFertilizingDays(ValueError):
+    """``fertilizing_days`` is neither 0 nor inside ``FERTILIZING_DAYS_RANGE``."""
+
+
+def _lock_active(plant: Plant) -> Plant:
+    """Lock the plant row (the first lock of the order) and re-check it.
+
+    Raises ``PlantGone`` when it was removed since the caller read it.
+    """
+    locked = Plant.objects.select_for_update().get(pk=plant.pk)
+    if not locked.is_active:
+        raise PlantGone(plant.pk)
+    return locked
 
 
 def my_plants_queryset(user):
@@ -40,10 +67,12 @@ def _pending(plant: Plant, task_type: str):
 def apply_profile_to_plants(species: PlantSpecies) -> int:
     """Push the species care profile onto every active, un-edited plant.
 
-    Sets the pending recurring watering task's interval, and the fertilizing
-    one's (creating it when the profile has a feeding interval and the plant
-    has none). A plant whose owner edited the schedule is left alone.
-    Returns the number of plants updated.
+    Sets the pending recurring watering task's interval, and the recurring
+    fertilizing one's (creating it when the profile has a feeding interval and
+    the plant has no pending feeding at all; a one-off pending feeding is left
+    as it is). Only My Plants plants (in no garden bed) are touched, and a
+    plant whose owner edited the schedule is left alone. Returns the number
+    of plants updated.
     """
     profile = getattr(species, "care_profile", None)
     if profile is None:
@@ -52,7 +81,10 @@ def apply_profile_to_plants(species: PlantSpecies) -> int:
     updated = 0
     with transaction.atomic():
         plants = Plant.objects.filter(
-            plant_species=species, is_active=True, schedule_edited_by_owner=False
+            plant_species=species,
+            is_active=True,
+            garden_bed__isnull=True,
+            schedule_edited_by_owner=False,
         )
         for plant in plants:
             changed = (
@@ -62,11 +94,10 @@ def apply_profile_to_plants(species: PlantSpecies) -> int:
             )
             if profile.fertilizing_days:
                 feeding = _pending(plant, "fertilizing")
-                fed = feeding.update(
-                    is_recurring=True,
+                fed = feeding.filter(is_recurring=True).update(
                     recurrence_interval_days=profile.fertilizing_days,
                 )
-                if not fed:
+                if not fed and not feeding.exists():
                     CareTask.objects.create(
                         plant=plant,
                         created_by=plant.owner,
@@ -177,10 +208,17 @@ def plant_from_kept_scan(job: ScanJob) -> Plant:
                 scientific_name__iexact=scientific[:200]
             ).first()
             if species is None:
-                species = PlantSpecies.objects.create(
-                    scientific_name=scientific[:200],
-                    common_names=result.get("plant_name") or "",
-                )
+                try:
+                    with transaction.atomic():
+                        species = PlantSpecies.objects.create(
+                            scientific_name=scientific[:200],
+                            common_names=result.get("plant_name") or "",
+                        )
+                except IntegrityError:
+                    # A concurrent keep created it between the lookup and here.
+                    species = PlantSpecies.objects.filter(
+                        scientific_name__iexact=scientific[:200]
+                    ).first()
         plant = Plant.objects.create(
             owner=job.user,
             common_name=common[:200],
@@ -197,33 +235,47 @@ def plant_from_kept_scan(job: ScanJob) -> Plant:
             and not SpeciesCareProfile.objects.filter(species=species).exists()
         ):
             species_id = species.id
-            transaction.on_commit(
-                lambda: generate_species_care_profile.delay(species_id)
-            )
+            transaction.on_commit(lambda: _queue_care_profile(species_id))
         return plant
 
 
+def _queue_care_profile(species_id: int) -> None:
+    """Queue the species' care profile. Best effort: a broker failure is
+    logged and swallowed, never failing the keep that already committed."""
+    try:
+        generate_species_care_profile.delay(species_id)
+    except Exception:
+        logger.exception(
+            "[CELERY] could not queue the care profile for species %s", species_id
+        )
+
+
 def set_health(plant: Plant, user, status: str) -> None:
-    """The owner sets health by hand; the change is logged as an observation."""
+    """The owner sets health by hand; the change is logged as an observation.
+
+    Lock order Plant -> ScanJob -> CareTask: takes the plant row lock first
+    (and only it). Raises ``PlantGone`` when the plant was removed meanwhile.
+    """
     if status not in MY_PLANTS_HAND_HEALTH:
         raise ValueError(f"health status must be one of {MY_PLANTS_HAND_HEALTH}")
     with transaction.atomic():
-        before = plant.health_status
-        plant.health_status = status
-        plant.health_source = "manual"
-        plant.health_summary = ""
-        plant.health_updated_at = timezone.now()
-        plant.save(
-            update_fields=[
-                "health_status",
-                "health_source",
-                "health_summary",
-                "health_updated_at",
-                "updated_at",
-            ]
-        )
+        locked = _lock_active(plant)
+        before = locked.health_status
+        locked.health_status = status
+        locked.health_source = "manual"
+        locked.health_summary = ""
+        locked.health_updated_at = timezone.now()
+        fields = [
+            "health_status",
+            "health_source",
+            "health_summary",
+            "health_updated_at",
+        ]
+        locked.save(update_fields=[*fields, "updated_at"])
+        for name in fields:
+            setattr(plant, name, getattr(locked, name))
         CareLog.objects.create(
-            plant=plant,
+            plant=locked,
             user=user,
             activity_type="observation",
             notes=f"health:{status}",
@@ -276,32 +328,41 @@ def set_schedule(
     ``fertilizing_days=0`` ends feeding. Any interval change marks the
     schedule owner-edited so a later species profile leaves it alone; the
     reminders switch alone does not.
+
+    Lock order Plant -> ScanJob -> CareTask: the plant row is locked before
+    any of its care tasks are touched. Raises ``PlantGone`` when the plant
+    was removed meanwhile, before any task is created.
     """
     low, high = WATERING_DAYS_RANGE
     if watering_days is not None and not low <= watering_days <= high:
-        raise ValueError(f"watering_days must be between {low} and {high}")
+        raise InvalidWateringDays(f"watering_days must be between {low} and {high}")
     f_low, f_high = FERTILIZING_DAYS_RANGE
     if fertilizing_days is not None and not (
         fertilizing_days == 0 or f_low <= fertilizing_days <= f_high
     ):
-        raise ValueError(f"fertilizing_days must be 0 or between {f_low} and {f_high}")
+        raise InvalidFertilizingDays(
+            f"fertilizing_days must be 0 or between {f_low} and {f_high}"
+        )
 
     with transaction.atomic():
-        fields = ["updated_at"]
+        locked = _lock_active(plant)
+        fields = []
         if watering_days is not None:
-            _set_interval(plant, "watering", watering_days)
+            _set_interval(locked, "watering", watering_days)
         if fertilizing_days is not None:
             if fertilizing_days == 0:
-                _pending(plant, "fertilizing").delete()
+                _pending(locked, "fertilizing").delete()
             else:
-                _set_interval(plant, "fertilizing", fertilizing_days)
+                _set_interval(locked, "fertilizing", fertilizing_days)
         if watering_days is not None or fertilizing_days is not None:
-            plant.schedule_edited_by_owner = True
+            locked.schedule_edited_by_owner = True
             fields.append("schedule_edited_by_owner")
         if reminders_enabled is not None:
-            plant.reminders_enabled = reminders_enabled
+            locked.reminders_enabled = reminders_enabled
             fields.append("reminders_enabled")
-        plant.save(update_fields=fields)
+        locked.save(update_fields=[*fields, "updated_at"])
+        for name in fields:
+            setattr(plant, name, getattr(locked, name))
 
 
 def log_care(
@@ -313,8 +374,13 @@ def log_care(
     date and the completion, owner decision 2026-10-10, kept 2026-12-18), so an
     early watering does not pull the next one earlier. With no pending task
     there is just the log.
+
+    Lock order Plant -> ScanJob -> CareTask: the plant row is locked before
+    its task is completed. Raises ``PlantGone`` when the plant was removed
+    meanwhile.
     """
     with transaction.atomic():
+        plant = _lock_active(plant)
         task = _pending(plant, activity).order_by("scheduled_date").first()
         if task is not None:
             try:
@@ -332,12 +398,13 @@ def log_care(
 
 
 def remove_plant(plant: Plant, user) -> None:
-    """Retire a plant: erase its scans' photos and results, drop its pending
-    tasks, and mark it removed.
+    """Retire a plant: erase its scans' photos and results, delete its own
+    photos, drop its pending tasks, and mark it removed.
 
-    Locks the plant row first, the same lock the scan keep path takes, so a
-    keep and a removal serialise; removing a plant that is already removed
-    changes nothing.
+    Lock order Plant -> ScanJob -> CareTask: locks the plant row first (the
+    scan keep path locks it first too, so a keep and a removal serialise),
+    then its scans (``erase_scan``), then its tasks. Removing a plant that is
+    already removed changes nothing.
     """
     with transaction.atomic():
         locked = Plant.objects.select_for_update().get(pk=plant.pk)
@@ -346,6 +413,7 @@ def remove_plant(plant: Plant, user) -> None:
             return
         for job_id in list(locked.scans.values_list("id", flat=True)):
             erase_scan(job_id, "removed", from_decisions=("kept", "undecided"))
+        _delete_plant_images(locked)
         CareTask.objects.filter(plant=locked, completed=False, skipped=False).delete()
         locked.is_active = False
         locked.removed_date = timezone.localdate()
@@ -356,6 +424,31 @@ def remove_plant(plant: Plant, user) -> None:
         plant.is_active = locked.is_active
         plant.removed_date = locked.removed_date
         plant.removal_reason = locked.removal_reason
+
+
+def _delete_plant_images(plant: Plant) -> None:
+    """Delete the plant's photos: the rows one by one now, the files once the
+    removal commits (a rollback keeps both). Nothing else deletes a
+    ``PlantImage`` file, so the rows are never dropped with a queryset
+    ``.delete()``. A storage failure is logged and leaves an orphan behind,
+    never failing a removal that already committed.
+    """
+    files = []
+    for image in PlantImage.objects.filter(plant=plant):
+        if image.image.name:
+            files.append((image.image.storage, image.image.name))
+        image.delete()
+    if not files:
+        return
+
+    def delete_files() -> None:
+        for storage, name in files:
+            try:
+                storage.delete(name)
+            except Exception:
+                logger.exception("[ERROR] could not delete a removed plant's photo")
+
+    transaction.on_commit(delete_files)
 
 
 def link_rescan(job: ScanJob, plant: Plant) -> None:

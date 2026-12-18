@@ -494,6 +494,9 @@ class ScanJobViewSet(GenericViewSet):
                 job_id = job.pk
                 transaction.on_commit(lambda: _enqueue_scan_job(job_id))
         except PlantGone:
+            # Safe only because link_rescan runs before any photo is written:
+            # nothing is in storage yet, so the rollback leaves no orphan.
+            # Move link_rescan below the photo loop and this handler leaks.
             return _plant_not_found(request)
         except Exception:
             # The rows rolled back, but photos already written to storage did
@@ -597,11 +600,20 @@ class ScanJobViewSet(GenericViewSet):
     )
     @action(detail=True, methods=["post"])
     def keep(self, request: Request, uuid=None) -> Response:
-        """Keep a finished scan. Keeping a kept scan again changes nothing."""
+        """Keep a finished scan. Keeping a kept scan again changes nothing.
+
+        Lock order Plant -> ScanJob -> CareTask (``services/my_plants.py``):
+        a re-scan's plant is locked before the decision UPDATE locks the job,
+        the order ``remove_plant`` takes them in, so the two cannot deadlock.
+        """
         job = self.get_object()
         # One transaction: a failure in the plant step rolls the keep back, so
         # the scan stays undecided and a retry starts clean.
         with transaction.atomic():
+            if job.plant_id is not None:
+                # A job's plant is set at create and never changes, so the
+                # value read by get_object() is the one to lock.
+                Plant.objects.select_for_update().filter(pk=job.plant_id).first()
             kept = ScanJob.objects.filter(
                 pk=job.pk, decision="undecided", status__in=("done", "degraded")
             ).update(decision="kept", decided_at=timezone.now())
@@ -630,6 +642,10 @@ class ScanJobViewSet(GenericViewSet):
         A repeat keep only repairs a missing plant, and re-applies the
         diagnosis only while the plant's health is no newer than this keep, so
         a replayed keep never overwrites a newer hand edit or re-scan.
+
+        Lock order Plant -> ScanJob -> CareTask: ``keep`` already holds the
+        plant lock taken here (re-locking in the same transaction is a no-op),
+        and a new plant's tasks are created after its job is locked.
         """
         job = ScanJob.objects.select_related("plant").get(pk=job.pk)
         if job.plant_id is None:

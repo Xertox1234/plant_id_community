@@ -1,13 +1,16 @@
 """The My Plants API: list, detail, health, schedule, log, remove, edit."""
 
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 from apps.garden_calendar.models import CareLog, CareTask, GardenBed, Plant
+from apps.garden_calendar.services import my_plants as service
 from apps.garden_calendar.services.my_plants import plant_from_kept_scan, set_health
 from apps.plant_identification.models import SpeciesCareProfile
 from apps.plant_identification.scan_models import ScanJob, ScanJobImage
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.test import APIClient
@@ -379,3 +382,76 @@ def test_remove_404_for_owners_bed_plant(client, user):
     assert client.post(_url(plant, "remove")).status_code == 404
     plant.refresh_from_db()
     assert plant.is_active is True
+
+
+# ------------------------------------------- final fix wave (items 2, 14, 16)
+
+
+@pytest.mark.parametrize(
+    "action,method,body",
+    [
+        ("health", "post", {"status": "healthy"}),
+        ("schedule", "patch", {"watering_days": 10}),
+        ("log", "post", {"activity": "watering"}),
+    ],
+)
+def test_write_on_plant_removed_mid_request_is_404(client, user, action, method, body):
+    plant = _plant(user)
+    before = CareTask.objects.filter(plant=plant).count()
+    # get_object() found it active; the service's locked re-read finds it gone.
+    with patch.object(service, "_lock_active", side_effect=service.PlantGone(plant.pk)):
+        response = getattr(client, method)(_url(plant, action), body, format="json")
+    assert response.status_code == 404
+    assert response.data["error"] is True
+    assert CareTask.objects.filter(plant=plant).count() == before
+
+
+@pytest.mark.parametrize(
+    "exc_name,field",
+    [
+        ("InvalidWateringDays", "watering_days"),
+        ("InvalidFertilizingDays", "fertilizing_days"),
+    ],
+)
+def test_schedule_service_range_error_is_a_fixed_field_message(
+    client, user, exc_name, field
+):
+    """Item 16: the service's own message never reaches the response."""
+    plant = _plant(user)
+    exc = getattr(service, exc_name)("internal detail")
+    with patch.object(service, "set_schedule", side_effect=exc):
+        response = client.patch(
+            _url(plant, "schedule"), {"watering_days": 10}, format="json"
+        )
+    assert response.status_code == 400
+    assert field in response.data["errors"]
+    assert "internal detail" not in str(response.data)
+
+
+def test_health_service_error_is_a_fixed_message(client, user):
+    plant = _plant(user)
+    with patch.object(service, "set_health", side_effect=ValueError("internal")):
+        response = client.post(_url(plant, "health"), {"status": "healthy"})
+    assert response.status_code == 400
+    assert "status" in response.data["errors"]
+    assert "internal" not in str(response.data)
+
+
+def test_log_is_rate_limited_with_the_error_envelope(client, user):
+    """RATE_LIMIT_MY_PLANTS_WRITE is 60/h per user; the 61st write is a 429."""
+    plant = _plant(user)
+    cache.clear()  # the per-user rate limit lives in the cache
+    # Frozen: the ratelimit window can roll over mid-loop and reset the count.
+    with freeze_time():
+        statuses = [
+            client.post(_url(plant, "log"), {"activity": "watering"}).status_code
+            for _ in range(60)
+        ]
+        limited = client.post(_url(plant, "log"), {"activity": "watering"})
+    cache.clear()
+    assert statuses == [201] * 60
+    assert limited.status_code == 429
+    assert limited.data["error"] is True
+    assert limited.data["code"] == "rate_limit_exceeded"
+    assert limited.data["status_code"] == 429
+    assert "Retry-After" in limited

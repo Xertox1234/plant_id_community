@@ -14,6 +14,10 @@ from typing import Any, Dict, List
 
 from apps.core.openapi import RATE_LIMITED
 from apps.core.ratelimit import ratelimit
+from apps.plant_identification.constants import (
+    FERTILIZING_DAYS_RANGE,
+    WATERING_DAYS_RANGE,
+)
 from apps.plant_identification.scan_jobs import parse_utc_offset
 from apps.plant_identification.scan_models import ScanJob
 from django.db.models import Prefetch, QuerySet
@@ -23,7 +27,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -45,6 +49,16 @@ from .my_plants_serializers import (
 )
 
 TAG = "My Plants"
+# Fixed messages for the service's own range checks (the serializers catch the
+# same bounds first); never an exception's text.
+_BAD_STATUS = "Not a health status you can set by hand."
+_BAD_WATERING = (
+    f"Must be between {WATERING_DAYS_RANGE[0]} and {WATERING_DAYS_RANGE[1]}."
+)
+_BAD_FERTILIZING = (
+    f"Must be 0 or between {FERTILIZING_DAYS_RANGE[0]} and "
+    f"{FERTILIZING_DAYS_RANGE[1]}."
+)
 _BAD_REQUEST = OpenApiResponse(ErrorEnvelopeSerializer, description="Invalid input")
 _NOT_FOUND = OpenApiResponse(
     ErrorEnvelopeSerializer, description="Not found, or not the requester's plant"
@@ -228,8 +242,11 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
         serializer.is_valid(raise_exception=True)
         try:
             service.set_health(plant, request.user, serializer.validated_data["status"])
-        except ValueError as exc:
-            raise ValidationError({"status": [str(exc)]}) from exc
+        except service.PlantGone:
+            raise NotFound() from None
+        except ValueError:
+            # Fixed text: an exception's message never reaches a response.
+            raise ValidationError({"status": [_BAD_STATUS]}) from None
         return Response(
             MyPlantCardSerializer(
                 self._fresh(plant), context=self.get_serializer_context()
@@ -255,8 +272,12 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
         serializer.is_valid(raise_exception=True)
         try:
             service.set_schedule(plant, **serializer.validated_data)
-        except ValueError as exc:
-            raise ValidationError({"detail": [str(exc)]}) from exc
+        except service.PlantGone:
+            raise NotFound() from None
+        except service.InvalidWateringDays:
+            raise ValidationError({"watering_days": [_BAD_WATERING]}) from None
+        except service.InvalidFertilizingDays:
+            raise ValidationError({"fertilizing_days": [_BAD_FERTILIZING]}) from None
         return self._detail(plant)
 
     @extend_schema(
@@ -277,7 +298,10 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
         serializer = LogInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         activity = serializer.validated_data["activity"]
-        log = service.log_care(plant, request.user, activity)
+        try:
+            log = service.log_care(plant, request.user, activity)
+        except service.PlantGone:
+            raise NotFound() from None
         upcoming = (
             CareTask.objects.filter(
                 plant=plant, task_type=activity, completed=False, skipped=False
