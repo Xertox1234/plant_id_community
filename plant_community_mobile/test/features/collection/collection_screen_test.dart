@@ -242,7 +242,10 @@ void main() {
       ],
     );
 
-    expect(find.text('1 PLANT IDENTIFIED'), findsOneWidget);
+    expect(
+      find.textContaining('1 plant  ·', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('long-press Remove confirms then calls removePlant', (
@@ -302,7 +305,10 @@ void main() {
 
     expect(find.byType(ShortScanCard), findsNothing);
     expect(find.text('Monstera'), findsOneWidget);
-    expect(find.text('1 PLANT IDENTIFIED'), findsOneWidget);
+    expect(
+      find.textContaining('1 plant  ·', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a degraded tracked scan offers Try again', (tester) async {
@@ -358,6 +364,7 @@ void main() {
     );
 
     expect(find.text('Sign in to see your collection'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
   });
 
   testWidgets('an unverified account is told to verify, not to check its '
@@ -427,7 +434,10 @@ void main() {
       ),
     );
 
-    expect(find.text('2 PLANTS IDENTIFIED'), findsOneWidget);
+    expect(
+      find.textContaining('2 plants  ·', findRichText: true),
+      findsOneWidget,
+    );
     expect(find.text('Monstera'), findsOneWidget);
     expect(find.text('Peace Lily'), findsOneWidget);
     expect(find.text('Identify a plant'), findsOneWidget); // the "add" tile
@@ -451,7 +461,8 @@ void main() {
     );
 
     expect(find.text('No plants yet'), findsOneWidget);
-    expect(find.text('0 PLANTS IDENTIFIED'), findsOneWidget);
+    // An empty collection has no summary line to show.
+    expect(find.textContaining('0 plants', findRichText: true), findsNothing);
   });
 
   testWidgets('shows an Offline badge when data is from cache', (tester) async {
