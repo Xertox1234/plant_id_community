@@ -276,6 +276,22 @@ class CareReminderSweepTest(TestCase):
         task.refresh_from_db()
         self.assertTrue(task.notification_sent)
 
+    def test_a_plant_with_reminders_off_is_not_notified(self):
+        """My Plants: the sweep honours Plant.reminders_enabled."""
+        bob = User.objects.create_user(username="bob", email="b@x.com")
+        self._set_token(bob, "bob-device")
+        quiet = _plant(bob, reminders_enabled=False)
+        loud = _task(self.plant, due=self.now - timedelta(minutes=5))
+        muted = _task(quiet, due=self.now - timedelta(minutes=5))
+
+        fcm = self._run()
+
+        self.assertEqual(self._sent_tokens(fcm), ["alice-device"])
+        loud.refresh_from_db()
+        muted.refresh_from_db()
+        self.assertTrue(loud.notification_sent)
+        self.assertFalse(muted.notification_sent)
+
     def test_only_open_tasks_due_in_the_lookback_window_are_claimed(self):
         stale = _task(self.plant, due=self.now - timedelta(hours=25))
         future = _task(self.plant, due=self.now + timedelta(minutes=5))
