@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My Plants — mockups (light)</title>
+<style>
+@font-face{font-family:"Bricolage";src:url(../../../../web/public/fonts/BricolageGrotesque-SemiBold.woff2) format("woff2");font-weight:600}
+@font-face{font-family:"Geist";src:url(../../../../web/public/fonts/Geist-Regular.woff2) format("woff2");font-weight:400}
+@font-face{font-family:"Geist";src:url(../../../../web/public/fonts/Geist-Medium.woff2) format("woff2");font-weight:500}
+@font-face{font-family:"Geist";src:url(../../../../web/public/fonts/Geist-SemiBold.woff2) format("woff2");font-weight:600}
+:root{
+  --ground:#CDE9D4;--surface:#DAF1DE;--s2:#F2FAF4;--s3:#E9F5EC;
+  --ink:#0B2B26;--ink2:#35594B;--ink3:#4C695C;
+  --line:rgba(142,182,155,.38);--line2:rgba(142,182,155,.62);
+  --primary:#235347;--onPrimary:#DAF1DE;--clay:#8A6011;--berry:#B0503A;--ok:#2F6B46;--sky:#6B4FA0;
+  --card:linear-gradient(160deg,#FDFFFD 0%,#F2FAF4 55%,#E9F5EC 100%);
+  --sh1:0 1px 2px rgba(11,43,38,.05),0 2px 8px rgba(11,43,38,.08);
+  --sh3:0 8px 24px rgba(11,43,38,.07),0 24px 48px rgba(11,43,38,.18);
+}
+*{box-sizing:border-box;margin:0}
+body{background:#B9D9C2;font:400 14px/1.4 Geist,system-ui,sans-serif;color:var(--ink);padding:40px;font-variant-numeric:tabular-nums}
+::selection{background:var(--primary);color:var(--onPrimary)}
+.board-head{max-width:1700px;margin:0 auto 28px}
+.board-head h1{font:600 30px/1.1 Bricolage;letter-spacing:-.02em}
+.board-head p{color:var(--ink2);max-width:76ch;margin-top:8px}
+.row{display:flex;gap:44px;align-items:flex-start;flex-wrap:wrap;max-width:1700px;margin:0 auto 56px}
+.cap{font:500 13px Geist;color:var(--ink2);margin:0 0 10px 4px}
+.cap b{color:var(--ink);font-weight:600}
+.note{max-width:375px;color:var(--ink2);font-size:13px;margin:12px 4px 0}
+
+/* phone */
+.phone{width:375px;min-height:812px;background:var(--ground);border-radius:44px;box-shadow:var(--sh3);overflow:hidden;position:relative;border:1px solid rgba(11,43,38,.12)}
+.status{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font:600 15px Geist}
+.fold{position:absolute;left:0;right:0;top:812px;border-top:1.5px dashed rgba(176,80,58,.55)}
+.fold span{position:absolute;right:10px;top:-18px;font:600 12px Geist;color:#8E3A28;background:var(--ground);padding:0 4px}
+.scr{padding:4px 18px 110px}
+.big{font:600 34px/1.05 Bricolage;letter-spacing:-.025em;margin:6px 0 14px}
+.search{display:flex;align-items:center;gap:10px;height:44px;border-radius:14px;background:var(--s2);border:1px solid var(--line);padding:0 14px;color:var(--ink3)}
+.h2{font:600 18px Bricolage;letter-spacing:-.01em;margin:24px 0 10px;display:flex;justify-content:space-between;align-items:baseline}
+.h2 a{font:500 13px Geist;color:var(--primary);text-decoration:none}
+svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.due{background:var(--primary);color:var(--onPrimary);border-radius:20px;padding:14px 16px;display:flex;gap:12px;align-items:center;box-shadow:var(--sh1)}
+.due .ic{width:40px;height:40px;border-radius:12px;background:rgba(218,241,222,.14);display:grid;place-items:center}
+.due .t{font:600 15px Geist}
+.due .s{font-size:13px;opacity:.82;margin-top:2px}
+.due .go{margin-left:auto}
+.due-list{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+.mini{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:9px 10px 9px 9px}
+.mini .th{width:40px;height:40px;border-radius:11px;flex:none;overflow:hidden}
+.mini .n{font:600 14px Geist;line-height:1.2}
+.mini .k{font-size:12.5px;color:var(--ink3)}
+.btn-s{margin-left:auto;height:34px;padding:0 12px;border-radius:11px;border:1px solid var(--line2);background:var(--s2);font:600 13px Geist;color:var(--primary);display:flex;gap:6px;align-items:center;flex:none}
+
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:var(--sh1)}
+.ph{aspect-ratio:4/3;position:relative}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph .when{position:absolute;left:8px;top:8px;background:rgba(242,250,244,.92);border-radius:9px;padding:3px 7px;font:600 11px Geist;color:var(--primary);display:flex;gap:4px;align-items:center}
+.ph .when svg{width:12px;height:12px}
+.ph .when.late{color:var(--berry)}
+.cb{padding:9px 11px 11px}
+.cn{font:600 15px/1.2 Bricolage;letter-spacing:-.01em;overflow-wrap:anywhere}
+.cs{font:italic 400 12px/1.25 Geist;color:var(--ink3);margin-top:1px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chip{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font:500 12px Geist;color:var(--ink2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.dot.warn{background:var(--clay)}.dot.bad{background:var(--berry)}
+.add{border:1.5px dashed var(--line2);border-radius:20px;display:grid;place-items:center;color:var(--primary);font:600 14px Geist;text-align:center;min-height:150px;background:rgba(242,250,244,.45)}
+.add .c{width:44px;height:44px;border-radius:50%;background:var(--surface);display:grid;place-items:center;margin:0 auto 8px}
+
+/* placeholders: no photo yet */
+.ph0{width:100%;height:100%;display:grid;place-items:center;position:relative}
+.ph0 svg{width:46%;height:46%;stroke-width:1.2}
+.ph0 .cam{position:absolute;right:8px;bottom:8px;font:500 12px Geist;background:rgba(242,250,244,.92);border-radius:8px;padding:3px 6px;color:var(--ink2);display:flex;gap:4px;align-items:center}
+.ph0 .cam svg{width:12px;height:12px;stroke-width:1.8}
+.a-sage{background:linear-gradient(150deg,#DAF1DE,#8EB69B);color:#235347}
+.a-pollen{background:linear-gradient(150deg,#F2D28F,#E7B75F);color:#6E4C0C}
+.a-bloom{background:linear-gradient(150deg,#F5B3A0,#E88E76);color:#7E3524}
+.a-orchid{background:linear-gradient(150deg,#D3C7EE,#B7A5E0);color:#4F3A7D}
+
+.scan{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px}
+.scan .th{width:54px;height:54px;border-radius:12px;overflow:hidden;flex:none}
+.scan .acts{margin-left:auto;display:flex;gap:6px}
+.btn-p{height:36px;padding:0 14px;border-radius:12px;background:var(--primary);color:var(--onPrimary);font:600 13px Geist;display:inline-flex;align-items:center;gap:6px;border:0}
+.btn-g{height:36px;padding:0 12px;border-radius:12px;background:transparent;color:var(--ink2);font:600 13px Geist;border:1px solid var(--line2)}
+
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:84px;background:rgba(242,250,244,.94);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding-top:10px}
+.tab{display:flex;flex-direction:column;align-items:center;gap:3px;font:500 12px Geist;color:var(--ink3);width:64px}
+.tab.on{color:var(--primary);font-weight:600}
+.tab.on .pill{background:var(--surface)}
+.tab .pill{width:52px;height:28px;border-radius:14px;display:grid;place-items:center}
+
+/* expanded */
+.top{display:flex;justify-content:space-between;padding:4px 14px}
+.round{width:40px;height:40px;border-radius:50%;background:rgba(242,250,244,.9);display:grid;place-items:center;box-shadow:var(--sh1)}
+.hero{margin:6px 14px 0;border-radius:26px;overflow:hidden;aspect-ratio:4/3.3;box-shadow:var(--sh1)}
+.hero img{width:100%;height:100%;object-fit:cover;display:block}
+.xb{padding:14px 18px 40px}
+.xn{font:600 28px/1.08 Bricolage;letter-spacing:-.02em}
+.xs{font:italic 400 14px Geist;color:var(--ink3);margin-top:2px}
+.hchip{display:inline-flex;align-items:center;gap:8px;margin-top:12px;height:34px;padding:0 12px 0 10px;border-radius:17px;background:#F6E7C7;color:#6E4C0C;font:600 13px Geist;border:1px solid rgba(138,96,17,.25)}
+.hchip .sub{font-weight:500;opacity:.8}
+.hchip svg{width:14px;height:14px}
+.diag{margin-top:10px;font-size:13.5px;color:var(--ink2);max-width:60ch}
+.sect{margin-top:22px}
+.sect h3{font:600 16px Bricolage;letter-spacing:-.01em;margin-bottom:10px;display:flex;justify-content:space-between;align-items:baseline}
+.sect h3 small{font:400 12px Geist;color:var(--ink3)}
+.next{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nx{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px}
+.nx .l{display:flex;align-items:center;gap:6px;font:500 12.5px Geist;color:var(--ink3)}
+.nx .v{font:600 20px Bricolage;margin-top:6px;letter-spacing:-.01em}
+.nx .v.late{color:var(--berry)}
+.nx .m{font-size:12px;color:var(--ink3);margin-top:2px}
+.conds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cd{border-radius:16px;background:var(--s2);border:1px solid var(--line);padding:10px 10px 11px}
+.cd .l{display:flex;gap:5px;align-items:center;font:500 11.5px Geist;color:var(--ink3)}
+.cd .l svg{width:15px;height:15px}
+.cd .v{font:600 14px/1.2 Geist;margin-top:6px}
+.acts2{display:grid;grid-template-columns:1.4fr 1fr;gap:10px;margin-top:18px}
+.acts2 .btn-p,.acts2 .btn-g{height:48px;border-radius:15px;justify-content:center;font-size:14.5px;display:flex;align-items:center;gap:8px}
+.hist{display:flex;gap:10px;overflow:hidden}
+.hi{width:118px;flex:none;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.hi .p{height:74px}
+.hi .p img{width:100%;height:100%;object-fit:cover;display:block}
+.hi .b{padding:7px 9px 9px;font-size:12px}
+.hi .b .d{color:var(--ink3)}
+.hi .b .s{display:flex;gap:5px;align-items:center;font-weight:600;margin-top:3px}
+.hi.pending{border:1.5px dashed var(--clay)}
+.set{background:var(--card);border:1px solid var(--line);border-radius:18px}
+.sr{display:flex;align-items:center;gap:12px;padding:13px 14px;border-top:1px solid var(--line)}
+.sr:first-child{border-top:0}
+.sr .lab{font:500 14px Geist}
+.sr .hint{font-size:12px;color:var(--ink3)}
+.step{margin-left:auto;display:flex;align-items:center;gap:0;border:1px solid var(--line2);border-radius:12px;overflow:hidden;height:36px}
+.step span{width:34px;display:grid;place-items:center;color:var(--primary);font:600 16px Geist;height:100%}
+.step b{min-width:62px;text-align:center;font:600 14px Geist;border-left:1px solid var(--line);border-right:1px solid var(--line);height:100%;display:grid;place-items:center}
+.tog{margin-left:auto;width:50px;height:30px;border-radius:15px;background:var(--primary);position:relative}
+.tog::after{content:"";position:absolute;right:3px;top:3px;width:24px;height:24px;border-radius:50%;background:var(--s2)}
+.chev{margin-left:auto;color:var(--ink3)}
+.danger{color:var(--berry);font:600 14px Geist;text-align:center;padding:16px 0 4px}
+
+/* care list */
+.seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--s3);border:1px solid var(--line);border-radius:14px;padding:3px;margin:4px 0 16px}
+.seg div{height:36px;border-radius:11px;display:grid;place-items:center;font:600 13.5px Geist;color:var(--ink3)}
+.seg .on{background:var(--s2);color:var(--ink);box-shadow:var(--sh1)}
+.day{font:600 13px Geist;color:var(--ink3);margin:16px 2px 8px;letter-spacing:.01em}
+.task{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px 10px 10px 10px;margin-bottom:8px}
+.task .th{width:48px;height:48px;border-radius:13px;overflow:hidden;flex:none}
+.task .n{font:600 14.5px/1.2 Geist}
+.task .k{display:flex;gap:5px;align-items:center;font-size:12.5px;color:var(--ink3);margin-top:3px}
+.task .k svg{width:14px;height:14px}
+.task .k.late{color:var(--berry);font-weight:500}
+.chk{margin-left:auto;width:40px;height:40px;border-radius:13px;border:1.5px solid var(--line2);display:grid;place-items:center;color:var(--primary);flex:none;background:var(--s2)}
+.chk.done{background:var(--primary);color:var(--onPrimary);border-color:var(--primary)}
+
+/* web */
+.web{width:1280px;height:800px;background:var(--ground);border-radius:14px;overflow:hidden;box-shadow:var(--sh3);position:relative;border:1px solid rgba(11,43,38,.12)}
+.wnav{height:64px;display:flex;align-items:center;padding:0 32px;gap:28px;background:rgba(242,250,244,.8);border-bottom:1px solid var(--line);font:500 14px Geist;color:var(--ink2)}
+.wnav .logo{font:600 18px Bricolage;color:var(--ink);margin-right:18px}
+.wnav .on{color:var(--primary);font-weight:600;position:relative}
+.wnav .on::after{content:"";position:absolute;left:0;right:0;bottom:-22px;height:2px;background:var(--primary);border-radius:2px}
+.wmain{padding:28px 48px;display:grid;grid-template-columns:1fr 340px;gap:32px}
+.wmain .big{font-size:40px;margin:0 0 16px}
+.wgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.dim{position:absolute;inset:64px 0 0 0;background:rgba(5,31,32,.42);backdrop-filter:blur(2px)}
+.panel{position:absolute;top:92px;left:50%;transform:translateX(-50%);width:860px;height:680px;background:var(--s2);border-radius:28px;box-shadow:var(--sh3);display:grid;grid-template-columns:380px 1fr;overflow:hidden}
+.panel .left{padding:16px;display:flex;flex-direction:column;gap:12px}
+.panel .left .hero{margin:0;aspect-ratio:auto;height:330px}
+.panel .right{padding:26px 28px;overflow:hidden;border-left:1px solid var(--line)}
+.legend{max-width:1700px;margin:0 auto;color:var(--ink2);font-size:13px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <symbol id="drop" viewBox="0 0 24 24"><path d="M12 2.7s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></symbol>
+  <symbol id="leaf" viewBox="0 0 24 24"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 21c0-3 1.9-5.4 5.1-6"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="therm" viewBox="0 0 24 24"><path d="M14 4v10.5a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0z"/></symbol>
+  <symbol id="hum" viewBox="0 0 24 24"><path d="M7 16.3c2.2 0 4-1.8 4-4 0-1.3-.6-2.5-1.9-3.5S7.2 6.3 7 5c-.3 1.3-1 2.6-2.1 3.5S3 11 3 12.3c0 2.2 1.8 4 4 4z"/><path d="M12.6 6.4A11 11 0 0 0 14 3c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.9 6.9 0 0 1-11.9 4.8"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="cam" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M12 8c-2 1.5-3 3.2-3 5a3 3 0 0 0 6 0c0-1.8-1-3.5-3-5z"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="pot" viewBox="0 0 24 24"><path d="M7 14h10l-1.2 6.2a1 1 0 0 1-1 .8H9.2a1 1 0 0 1-1-.8z"/><path d="M12 14V9"/><path d="M12 10c0-3 2-5 5-5 0 3-2 5-5 5z"/><path d="M12 12c0-2.6-1.8-4.3-4.5-4.3 0 2.6 1.8 4.3 4.5 4.3z"/></symbol>
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5A8 8 0 1 1 21 12z"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+ </defs>
+</svg>
+
+<div class="board-head">
+ <h1>My Plants — mockups, light mode</h1>
+ <p>Phone frames are 375 pt wide (narrower than the 402 pt the last restyle used); the red dashed line is the bottom of an 812 pt screen, so what is under it is reached by scrolling. Data is shaped like yours: four plants, long scientific names, three without a photo. Layout follows your reference; colours and type are the app's own Canopy light theme.</p>
+</div>
+
+<!-- ============ ROW 1: phone ============ -->
+<div class="row">
+
+<!-- LIST -->
+<div>
+<div class="cap"><b>1 · My Plants</b> — the tab</div>
+<div class="phone">
+ <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+ <div class="scr">
+  <div class="big">My Plants</div>
+  <div class="search"><svg class="i"><use href="#search"/></svg>Search your plants</div>
+
+  <div class="h2">Needs care today <a href="#">See all</a></div>
+  <div class="due">
+   <div class="ic"><svg class="i"><use href="#drop"/></svg></div>
+   <div><div class="t">Water 2 plants</div><div class="s">Monstera · Peace lily (1 day late)</div></div>
+   <svg class="i go"><use href="#chev"/></svg>
+  </div>
+  <div class="due-list">
+   <div class="mini">
+    <div class="th"><img src="../../../../web/public/home/case-monstera.webp" style="width:100%;height:100%;object-fit:cover"></div>
+    <div><div class="n">Monstera</div><div class="k">Water · due today</div></div>
+    <div class="btn-s"><svg class="i" style="width:15px;height:15px"><use href="#check"/></svg>Watered</div>
+   </div>
+   <div class="mini">
+    <div class="th a-sage ph0"><svg class="i"><use href="#leaf"/></svg></div>
+    <div><div class="n">Peace lily</div><div class="k" style="color:var(--berry)">Water · 1 day late</div></div>
+    <div class="btn-s"><svg class="i" style="width:15px;height:15px"><use href="#check"/></svg>Watered</div>
+   </div>
+  </div>
+
+  <div class="h2">Your plants <a href="#" style="color:var(--ink3);font-weight:400">4</a></div>
+  <div class="grid">
+   <div class="card"><div class="ph"><img src="../../../../web/public/home/case-monstera.webp"><div class="when"><svg class="i"><use href="#drop"/></svg>Today</div></div>
+    <div class="cb"><div class="cn">Monstera</div><div class="cs">Monstera deliciosa</div><div class="chip"><span class="dot warn"></span>Needs attention</div></div></div>
+   <div class="card"><div class="ph"><div class="ph0 a-sage"><svg class="i"><use href="#leaf"/></svg><div class="cam"><svg class="i"><use href="#cam"/></svg>Add photo</div></div><div class="when late"><svg class="i"><use href="#drop"/></svg>1 day late</div></div>
+    <div class="cb"><div class="cn">Peace lily</div><div class="cs">Spathiphyllum wallisii</div><div class="chip"><span class="dot"></span>Healthy</div></div></div>
+   <div class="card"><div class="ph"><div class="ph0 a-pollen"><svg class="i"><use href="#leaf"/></svg><div class="cam"><svg class="i"><use href="#cam"/></svg>Add photo</div></div><div class="when"><svg class="i"><use href="#drop"/></svg>In 3 days</div></div>
+    <div class="cb"><div class="cn">Epipremnum aureum ‘Marble Queen’</div><div class="cs">Epipremnum aureum</div><div class="chip"><span class="dot"></span>Healthy</div></div></div>
+   <div class="card"><div class="ph"><div class="ph0 a-orchid"><svg class="i"><use href="#leaf"/></svg><div class="cam"><svg class="i"><use href="#cam"/></svg>Add photo</div></div><div class="when"><svg class="i"><use href="#drop"/></svg>In 12 days</div></div>
+    <div class="cb"><div class="cn">Snake plant</div><div class="cs">Dracaena trifasciata ‘Laurentii’ (Sansevieria)</div><div class="chip"><span class="dot"></span>Healthy</div></div></div>
+   <div class="add"><div><div class="c"><svg class="i"><use href="#scan"/></svg></div>Scan a new plant</div></div>
+  </div>
+
+  <div class="h2">New scans <a href="#" style="color:var(--ink3);font-weight:400">keep or dismiss</a></div>
+  <div class="scan">
+   <div class="th a-bloom ph0"><svg class="i"><use href="#leaf"/></svg></div>
+   <div><div class="n" style="font:600 14px Geist">Calathea orbifolia</div><div style="font-size:12px;color:var(--ink3)">Scanned 10 min ago</div></div>
+   <div class="acts"><button class="btn-g">Dismiss</button><button class="btn-p">Keep</button></div>
+  </div>
+ </div>
+ <div class="fold"><span>812 pt — bottom of screen</span></div>
+ <div class="tabbar">
+  <div class="tab"><div class="pill"><svg class="i"><use href="#home"/></svg></div>Home</div>
+  <div class="tab"><div class="pill"><svg class="i"><use href="#scan"/></svg></div>Scan</div>
+  <div class="tab on"><div class="pill"><svg class="i"><use href="#pot"/></svg></div>My Plants</div>
+  <div class="tab"><div class="pill"><svg class="i"><use href="#chat"/></svg></div>Forum</div>
+  <div class="tab"><div class="pill"><svg class="i"><use href="#user"/></svg></div>Profile</div>
+ </div>
+</div>
+<p class="note">Watering a plant straight from the list is one tap ("Watered"); the badge on each photo says when it next needs water. Plants without a photo get a coloured tile and an "Add photo" hint. "New scans" only shows when a scan is waiting.</p>
+</div>
+
+<!-- EXPANDED -->
+<div>
+<div class="cap"><b>2 · Expanded card</b> — after the tap: the card rises and grows into this</div>
+<div class="phone">
+ <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+ <div class="top"><div class="round"><svg class="i"><use href="#back"/></svg></div><div class="round"><svg class="i"><use href="#more"/></svg></div></div>
+ <div class="hero"><img src="../../../../web/public/home/case-monstera.webp"></div>
+ <div class="xb">
+  <div class="xn">Monstera</div>
+  <div class="xs">Monstera deliciosa</div>
+  <div class="hchip"><svg class="i"><use href="#alert"/></svg>Needs attention <span class="sub">· scan Dec 3</span></div>
+  <div class="diag">Last scan found <b>leaf yellowing</b>, likely from overwatering. Tap the chip to set the health yourself.</div>
+
+  <div class="acts2"><button class="btn-p"><svg class="i"><use href="#drop"/></svg>Log watering</button><button class="btn-g" style="display:flex"><svg class="i"><use href="#scan"/></svg>Re-scan</button></div>
+
+  <div class="sect"><h3>Next care</h3>
+   <div class="next">
+    <div class="nx"><div class="l"><svg class="i" style="width:15px;height:15px"><use href="#drop"/></svg>Water</div><div class="v">Today</div><div class="m">every 7 days · last Dec 11</div></div>
+    <div class="nx"><div class="l"><svg class="i" style="width:15px;height:15px"><use href="#leaf"/></svg>Fertilize</div><div class="v">In 12 days</div><div class="m">every 30 days</div></div>
+   </div>
+  </div>
+
+  <div class="sect"><h3>Likes <small>for Monstera deliciosa</small></h3>
+   <div class="conds">
+    <div class="cd"><div class="l"><svg class="i"><use href="#sun"/></svg>Light</div><div class="v">Bright, indirect</div></div>
+    <div class="cd"><div class="l"><svg class="i"><use href="#therm"/></svg>Temp</div><div class="v">18–27 °C</div></div>
+    <div class="cd"><div class="l"><svg class="i"><use href="#hum"/></svg>Humidity</div><div class="v">60–80 %</div></div>
+   </div>
+  </div>
+
+  <div class="sect"><h3>Health over time <small>newest first</small></h3>
+   <div class="hist">
+    <div class="hi pending"><div class="p"><img src="../../../../web/public/home/case-monstera.webp"></div><div class="b"><div class="d">Today · new scan</div><div class="s" style="color:var(--clay)">Keep or dismiss</div></div></div>
+    <div class="hi"><div class="p"><img src="../../../../web/public/home/case-monstera.webp" style="filter:saturate(.8)"></div><div class="b"><div class="d">Dec 3 · scan</div><div class="s"><span class="dot warn"></span>Needs attention</div></div></div>
+    <div class="hi"><div class="p a-sage ph0"><svg class="i"><use href="#check"/></svg></div><div class="b"><div class="d">Nov 20 · you</div><div class="s"><span class="dot"></span>Healthy</div></div></div>
+   </div>
+  </div>
+
+  <div class="sect"><h3>Schedule</h3>
+   <div class="set">
+    <div class="sr"><svg class="i"><use href="#drop"/></svg><div><div class="lab">Water every</div><div class="hint">Suggested 7 for this species</div></div><div class="step"><span>−</span><b>7 days</b><span>+</span></div></div>
+    <div class="sr"><svg class="i"><use href="#leaf"/></svg><div><div class="lab">Fertilize every</div><div class="hint">Suggested 30</div></div><div class="step"><span>−</span><b>30 days</b><span>+</span></div></div>
+    <div class="sr"><svg class="i"><use href="#bell"/></svg><div class="lab">Reminders</div><div class="tog"></div></div>
+   </div>
+  </div>
+  <div class="sect"><h3>About</h3>
+   <div class="set">
+    <div class="sr"><div><div class="hint">Name</div><div class="lab">Monstera</div></div><svg class="i chev"><use href="#chev"/></svg></div>
+    <div class="sr"><div><div class="hint">Notes</div><div class="lab" style="color:var(--ink3)">Add a note</div></div><svg class="i chev"><use href="#chev"/></svg></div>
+   </div>
+   <div class="danger">Remove plant</div>
+  </div>
+ </div>
+ <div class="fold"><span>812 pt — bottom of screen</span></div>
+</div>
+<p class="note">Above the line: photo, name, health, the two main actions and what is due. Scrolling shows what it likes, its health history (a new re-scan waits here as a dashed tile until you keep or dismiss it), the schedule and settings. Back or swipe down drops it back into its grid slot.</p>
+</div>
+
+<!-- CARE LIST -->
+<div>
+<div class="cap"><b>3 · Care</b> — opened from "Needs care today"</div>
+<div class="phone" style="height:812px">
+ <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+ <div class="top"><div class="round"><svg class="i"><use href="#back"/></svg></div><div></div></div>
+ <div class="scr" style="padding-top:0">
+  <div class="big" style="font-size:30px">Care</div>
+  <div class="seg"><div class="on">Today · 2</div><div>Upcoming</div><div>Done</div></div>
+  <div class="day">LATE</div>
+  <div class="task"><div class="th a-sage ph0"><svg class="i"><use href="#leaf"/></svg></div><div><div class="n">Peace lily</div><div class="k late"><svg class="i"><use href="#drop"/></svg>Water · was due yesterday</div></div><div class="chk"><svg class="i"><use href="#check"/></svg></div></div>
+  <div class="day">TODAY</div>
+  <div class="task"><div class="th"><img src="../../../../web/public/home/case-monstera.webp" style="width:100%;height:100%;object-fit:cover"></div><div><div class="n">Monstera</div><div class="k"><svg class="i"><use href="#drop"/></svg>Water · every 7 days</div></div><div class="chk"><svg class="i"><use href="#check"/></svg></div></div>
+  <div class="day">THIS WEEK</div>
+  <div class="task" style="opacity:.75"><div class="th a-pollen ph0"><svg class="i"><use href="#leaf"/></svg></div><div><div class="n">Epipremnum aureum ‘Marble Queen’</div><div class="k"><svg class="i"><use href="#drop"/></svg>Water · Sun, Dec 21</div></div></div>
+  <div class="task" style="opacity:.75"><div class="th"><img src="../../../../web/public/home/case-monstera.webp" style="width:100%;height:100%;object-fit:cover"></div><div><div class="n">Monstera</div><div class="k"><svg class="i"><use href="#leaf"/></svg>Fertilize · Wed, Dec 30</div></div></div>
+  <div class="task" style="opacity:.75"><div class="th a-orchid ph0"><svg class="i"><use href="#leaf"/></svg></div><div><div class="n">Snake plant</div><div class="k"><svg class="i"><use href="#drop"/></svg>Water · Wed, Dec 30</div></div></div>
+ </div>
+</div>
+<p class="note">Tap the box to mark it done (a short buzz and the row slides to Done). Tap the plant to open its expanded card. Done shows what you logged, with an undo for a few seconds.</p>
+</div>
+
+</div>
+
+<!-- ============ ROW 2: web ============ -->
+<div class="row" style="flex-direction:column;gap:0">
+<div class="cap"><b>4 · Web, 1280 wide</b> — My Plants with a plant open as a panel over the dimmed grid (URL becomes /my-plants/&lt;plant&gt;)</div>
+<div class="web">
+ <div class="wnav"><span class="logo">Houseplant MD</span><span>Identify</span><span class="on">My Plants</span><span>Forum</span><span>Blog</span><span style="margin-left:auto">Profile</span></div>
+ <div class="wmain">
+  <div>
+   <div class="big">My Plants</div>
+   <div class="wgrid">
+    <div class="card"><div class="ph"><img src="../../../../web/public/home/case-monstera.webp"></div><div class="cb"><div class="cn">Monstera</div><div class="cs">Monstera deliciosa</div><div class="chip"><span class="dot warn"></span>Needs attention</div></div></div>
+    <div class="card"><div class="ph"><div class="ph0 a-sage"><svg class="i"><use href="#leaf"/></svg></div></div><div class="cb"><div class="cn">Peace lily</div><div class="cs">Spathiphyllum wallisii</div><div class="chip"><span class="dot"></span>Healthy</div></div></div>
+    <div class="card"><div class="ph"><div class="ph0 a-pollen"><svg class="i"><use href="#leaf"/></svg></div></div><div class="cb"><div class="cn">Epipremnum aureum ‘Marble Queen’</div><div class="cs">Epipremnum aureum</div><div class="chip"><span class="dot"></span>Healthy</div></div></div>
+    <div class="card"><div class="ph"><div class="ph0 a-orchid"><svg class="i"><use href="#leaf"/></svg></div></div><div class="cb"><div class="cn">Snake plant</div><div class="cs">Dracaena trifasciata ‘Laurentii’</div><div class="chip"><span class="dot"></span>Healthy</div></div></div>
+   </div>
+  </div>
+  <div><div class="h2" style="margin-top:8px">Needs care today</div><div class="due"><div class="ic"><svg class="i"><use href="#drop"/></svg></div><div><div class="t">Water 2 plants</div><div class="s">Monstera · Peace lily</div></div></div></div>
+ </div>
+ <div class="dim"></div>
+ <div class="panel">
+  <div class="left">
+   <div class="hero"><img src="../../../../web/public/home/case-monstera.webp"></div>
+   <div class="acts2" style="margin:0"><button class="btn-p"><svg class="i"><use href="#drop"/></svg>Log watering</button><button class="btn-g" style="display:flex"><svg class="i"><use href="#scan"/></svg>Re-scan</button></div>
+   <div class="next"><div class="nx"><div class="l"><svg class="i" style="width:15px;height:15px"><use href="#drop"/></svg>Water</div><div class="v">Today</div><div class="m">every 7 days</div></div><div class="nx"><div class="l"><svg class="i" style="width:15px;height:15px"><use href="#leaf"/></svg>Fertilize</div><div class="v">In 12 days</div><div class="m">every 30 days</div></div></div>
+  </div>
+  <div class="right">
+   <div style="display:flex;justify-content:space-between"><div><div class="xn">Monstera</div><div class="xs">Monstera deliciosa</div></div><div class="round">✕</div></div>
+   <div class="hchip"><svg class="i"><use href="#alert"/></svg>Needs attention <span class="sub">· scan Dec 3</span></div>
+   <div class="diag">Last scan found <b>leaf yellowing</b>, likely from overwatering.</div>
+   <div class="sect"><h3>Likes</h3><div class="conds"><div class="cd"><div class="l"><svg class="i"><use href="#sun"/></svg>Light</div><div class="v">Bright, indirect</div></div><div class="cd"><div class="l"><svg class="i"><use href="#therm"/></svg>Temp</div><div class="v">18–27 °C</div></div><div class="cd"><div class="l"><svg class="i"><use href="#hum"/></svg>Humidity</div><div class="v">60–80 %</div></div></div></div>
+   <div class="sect"><h3>Health over time</h3><div class="hist"><div class="hi pending"><div class="p"><img src="../../../../web/public/home/case-monstera.webp"></div><div class="b"><div class="d">Today · new scan</div><div class="s" style="color:var(--clay)">Keep or dismiss</div></div></div><div class="hi"><div class="p"><img src="../../../../web/public/home/case-monstera.webp"></div><div class="b"><div class="d">Dec 3 · scan</div><div class="s"><span class="dot warn"></span>Needs attention</div></div></div><div class="hi"><div class="p a-sage ph0"><svg class="i"><use href="#check"/></svg></div><div class="b"><div class="d">Nov 20 · you</div><div class="s"><span class="dot"></span>Healthy</div></div></div></div></div>
+   <div class="sect"><h3>Schedule</h3><div class="set"><div class="sr"><svg class="i"><use href="#drop"/></svg><div class="lab">Water every</div><div class="step"><span>−</span><b>7 days</b><span>+</span></div></div><div class="sr"><svg class="i"><use href="#bell"/></svg><div class="lab">Reminders</div><div class="tog"></div></div></div></div>
+  </div>
+ </div>
+</div>
+<p class="note" style="max-width:none">Web gets the same pieces: the grid and "Needs care today" on the page, and the open plant as a panel over the dimmed grid (photo and actions on the left, details on the right). Closing it sends the card back to its place. My Plants becomes a main nav item.</p>
+</div>
+
+</body>
+</html>
