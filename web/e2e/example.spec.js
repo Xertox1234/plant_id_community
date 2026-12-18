@@ -13,12 +13,9 @@ test.describe('Server Readiness', () => {
     // Playwright automatically waits for servers defined in webServer config
     await page.goto('/', { waitUntil: 'networkidle', timeout: 30000 });
 
-    // Canopy made the page-level h1 an sr-only landmark ("Home") and moved the
-    // visible hero copy to the h2 below it, so assert both: the landmark exists
-    // and the hero still renders.
-    await expect(page.locator('h1')).toContainText('Home');
+    // The home hero's headline is the page's visible h1.
     await expect(
-      page.getByRole('heading', { level: 2, name: /Discover the World/i })
+      page.getByRole('heading', { level: 1, name: /Bring your plant to the clinic/i })
     ).toBeVisible();
   });
 
