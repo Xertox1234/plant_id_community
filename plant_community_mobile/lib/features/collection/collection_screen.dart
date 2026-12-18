@@ -11,7 +11,6 @@ import '../../core/theme/app_typography.dart';
 import '../../shared/widgets/api_image.dart';
 import '../../shared/widgets/canopy_surfaces.dart';
 import '../../shared/widgets/clay_button.dart';
-import '../../core/theme/canopy_palette.dart';
 import '../../core/routing/app_router.dart';
 import '../../core/theme/green_thumb_extension.dart';
 import '../../models/plant.dart';
@@ -209,7 +208,7 @@ class _CollectionBody extends ConsumerWidget {
                   ext.padScreen,
                   AppSpacing.sm,
                   ext.padScreen,
-                  ext.gapY,
+                  AppSpacing.lg,
                 ),
                 sliver: SliverToBoxAdapter(
                   child: _Summary(
@@ -739,7 +738,7 @@ class _PlantCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.meta.copyWith(
-                      color: ext.ink3.withValues(alpha: 0.8),
+                      color: ext.ink3,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -752,36 +751,25 @@ class _PlantCard extends StatelessWidget {
     );
   }
 
-  /// No photo (or one that failed): a field tinted with this card's accent
-  /// and a large, faint leaf, so the slot still reads as the picture.
+  /// No photo (or one that failed): the same quiet green field on every
+  /// card, with a faint leaf, so the slot still reads as the picture and
+  /// the names lead. Real photos bring the variety.
   Widget _placeholder(BuildContext context) {
-    // Three close greens of about the same lightness, so no tile stands
-    // out. No amber: on this screen amber means a scan is about to be
-    // deleted.
-    final sage = CanopyTileTone.sage.colors.last;
-    final hues = [
-      sage,
-      Color.lerp(sage, CanopyTileTone.sage.colors.first, 0.3)!,
-      // A step toward teal.
-      Color.lerp(sage, CanopyTileTone.orchid.colors.last, 0.15)!,
-    ];
-    // From the name, so a plant keeps its colour wherever it sits.
-    final seed = plant.name.codeUnits.fold<int>(0, (a, c) => a * 31 + c);
-    final hue = hues[seed.abs() % hues.length];
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final base = dark ? ext.surface2 : ext.ground;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
           colors: [
             Color.alphaBlend(
-              hue.withValues(alpha: dark ? 0.26 : 0.34),
-              ext.surface2,
+              ext.leaf.withValues(alpha: dark ? 0.20 : 0.16),
+              base,
             ),
             Color.alphaBlend(
-              hue.withValues(alpha: dark ? 0.10 : 0.16),
-              ext.surface2,
+              ext.leaf.withValues(alpha: dark ? 0.12 : 0.10),
+              base,
             ),
           ],
         ),
@@ -791,11 +779,7 @@ class _PlantCard extends StatelessWidget {
           child: Icon(
             LucideIcons.leaf,
             size: box.maxHeight * 0.2,
-            // On the light ground the mint leaf would vanish: pull it
-            // toward the muted ink.
-            color: dark
-                ? hue.withValues(alpha: 0.35)
-                : Color.lerp(hue, ext.ink3, 0.5)!.withValues(alpha: 0.45),
+            color: ext.leaf.withValues(alpha: dark ? 0.4 : 0.45),
           ),
         ),
       ),
@@ -906,7 +890,10 @@ class _AddCard extends StatelessWidget {
     // A slot the size of a plant card, on the lowest surface with a thin
     // edge and no photo, so it never reads as one more plant.
     return Material(
-      color: cs.surface,
+      color: Color.alphaBlend(
+        ext.surface2.withValues(alpha: 0.6),
+        Theme.of(context).scaffoldBackgroundColor,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: radius,
         side: BorderSide(color: ext.line2),
@@ -926,10 +913,7 @@ class _AddCard extends StatelessWidget {
               Text(
                 'Identify a plant',
                 textAlign: TextAlign.center,
-                style: AppTypography.uiLabel.copyWith(
-                  color: cs.onSurface,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: _PlantCard._nameStyle.copyWith(color: cs.onSurface),
               ),
             ],
           ),
