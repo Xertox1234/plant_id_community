@@ -642,8 +642,10 @@ class _PlantCard extends StatelessWidget {
         line(_nameStyle) +
         2 +
         line(AppTypography.bodySm) +
-        AppSpacing.sm +
-        line(AppTypography.meta);
+        AppSpacing.xs +
+        line(AppTypography.meta) +
+        // Slack for the text engine's line-height rounding.
+        2;
   }
 
   static final _nameStyle = AppTypography.body.copyWith(
@@ -726,7 +728,7 @@ class _PlantCard extends StatelessWidget {
                       color: latin == null ? ext.ink3 : ext.ink2,
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Added ${_addedLabel(plant.timestamp, now())}',
                     maxLines: 1,
@@ -748,10 +750,13 @@ class _PlantCard extends StatelessWidget {
   /// No photo (or one that failed): a field tinted with this card's accent
   /// and a large, faint leaf, so the slot still reads as the picture.
   Widget _placeholder(BuildContext context) {
+    // Greens of three lightness steps (mint, sage, moss). No amber: on
+    // this screen amber means a scan is about to be deleted.
+    final sage = CanopyTileTone.sage.colors.last;
     final hues = [
-      CanopyTileTone.sage.colors.last,
-      CanopyTileTone.pollen.colors.last,
-      ext.clay,
+      CanopyTileTone.sage.colors.first,
+      sage,
+      Color.lerp(sage, CanopyTileTone.pollen.colors.last, 0.45)!,
     ];
     // From the name, so a plant keeps its colour wherever it sits.
     final seed = plant.name.codeUnits.fold<int>(0, (a, c) => a * 31 + c);
@@ -779,7 +784,11 @@ class _PlantCard extends StatelessWidget {
           child: Icon(
             LucideIcons.leaf,
             size: box.maxHeight * 0.26,
-            color: hue.withValues(alpha: dark ? 0.45 : 0.6),
+            // On the light ground the mint leaf would vanish: pull it
+            // toward the muted ink.
+            color: dark
+                ? hue.withValues(alpha: 0.45)
+                : Color.lerp(hue, ext.ink3, 0.5)!.withValues(alpha: 0.55),
           ),
         ),
       ),
@@ -887,11 +896,14 @@ class _AddCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(AppSpacing.rMd);
 
-    // A slot the size of a plant card, on the lowest surface with no edge
-    // or photo, so it never reads as one more plant.
+    // A slot the size of a plant card, on the lowest surface with a thin
+    // edge and no photo, so it never reads as one more plant.
     return Material(
       color: cs.surface,
-      borderRadius: radius,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: ext.line2),
+      ),
       child: InkWell(
         onTap: () => context.push(AppRoutes.camera),
         borderRadius: radius,
@@ -911,12 +923,6 @@ class _AddCard extends StatelessWidget {
                   color: cs.onSurface,
                   fontWeight: FontWeight.w600,
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Adds it to My Plants',
-                textAlign: TextAlign.center,
-                style: AppTypography.meta.copyWith(color: ext.ink2),
               ),
             ],
           ),
