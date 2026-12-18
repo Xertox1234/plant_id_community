@@ -129,6 +129,37 @@ def test_action_on_removed_plant_is_rejected_plant_gone(user):
     assert (row.status, row.reason) == ("rejected", "plant_gone")
 
 
+def test_remove_of_already_removed_own_plant_is_applied(user):
+    plant = _plant(user)
+    remove_plant(plant, user)
+    payload = {"plant": str(plant.uuid)}
+    with patch.object(
+        my_plants_actions.service, "remove_plant", wraps=my_plants.remove_plant
+    ) as spy:
+        first = apply_action(user, "r-1", "remove", payload, _ts())
+        second = apply_action(user, "r-2", "remove", payload, _ts())
+    assert first == ActionResult("r-1", "applied")
+    assert second == ActionResult("r-2", "applied")
+    assert spy.call_count == 0
+    rows = MyPlantsAction.objects.filter(user=user, action_id__in=["r-1", "r-2"])
+    assert {(r.status, r.reason) for r in rows} == {("applied", "")}
+
+
+def test_remove_of_other_users_removed_plant_is_plant_gone(user):
+    other = _user("act-removed-other")
+    theirs = _plant(other)
+    remove_plant(theirs, other)
+    result = apply_action(user, "r-3", "remove", {"plant": str(theirs.uuid)}, _ts())
+    assert result == ActionResult("r-3", "rejected", "plant_gone")
+
+
+def test_remove_of_unknown_plant_is_plant_gone(user):
+    result = apply_action(
+        user, "r-4", "remove", {"plant": "00000000-0000-4000-8000-000000000000"}, _ts()
+    )
+    assert result == ActionResult("r-4", "rejected", "plant_gone")
+
+
 def test_action_on_other_users_plant_is_rejected_plant_gone(user):
     other = _user("act-victim")
     theirs = _plant(other)

@@ -155,16 +155,28 @@ def _keep_scan(user: Any, data: Dict[str, Any]) -> None:
         raise _Rejected(MY_PLANTS_REASON_NOT_UNDECIDED)
 
 
+def _already_removed(user: Any, plant_uuid: Any) -> bool:
+    """The user's own My Plants plant exists but was removed. A uuid that was
+    never theirs stays ``plant_gone``, so a forged one never reads as applied."""
+    return Plant.objects.filter(
+        pk=plant_uuid, owner=user, garden_bed__isnull=True, is_active=False
+    ).exists()
+
+
 def _run(user: Any, action_type: str, payload: Any) -> None:
     """Do the action's work, or raise ``_Rejected``."""
     data = _validated(action_type, payload)
     if action_type == "keep_scan":
         _keep_scan(user, data)
         return
+    plant_uuid = data.pop("plant")
     plant: Optional[Plant] = (
-        service.my_plants_queryset(user).filter(pk=data.pop("plant")).first()
+        service.my_plants_queryset(user).filter(pk=plant_uuid).first()
     )
     if plant is None:
+        if action_type == "remove" and _already_removed(user, plant_uuid):
+            # The owner's intent is already true; REST answers 204 here too.
+            return
         raise _Rejected(MY_PLANTS_REASON_PLANT_GONE)
     try:
         if action_type == "log_care":
