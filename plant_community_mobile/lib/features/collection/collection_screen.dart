@@ -499,7 +499,7 @@ class _Summary extends StatelessWidget {
     final newest = plants.isEmpty
         ? null
         : plants.map((p) => p.timestamp).reduce((a, b) => a.isAfter(b) ? a : b);
-    final style = AppTypography.uiLabel.copyWith(
+    final style = AppTypography.bodySm.copyWith(
       color: ext.ink2,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
@@ -511,10 +511,7 @@ class _Summary extends StatelessWidget {
               children: [
                 TextSpan(
                   text: count,
-                  style: style.copyWith(
-                    color: Theme.of(context).colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: style.copyWith(fontWeight: FontWeight.w600),
                 ),
                 if (newest != null)
                   TextSpan(
@@ -578,7 +575,7 @@ class _PlantCard extends StatelessWidget {
   /// photo-less neighbours never wear the same colour.
   final int index;
 
-  static const _pad = AppSpacing.sm + AppSpacing.xs;
+  static const _pad = AppSpacing.sm + 2;
 
   /// 4:3, landscape: a phone photo of a pot crops well, and a missing
   /// photo leaves a smaller gap than a square would.
@@ -693,23 +690,36 @@ class _PlantCard extends StatelessWidget {
     );
   }
 
-  /// No photo (or one that failed): the plant's accent tile on a lifted
-  /// surface, so the gap reads as deliberate rather than broken.
+  /// No photo (or one that failed): a field tinted with this card's accent
+  /// and a large, faint leaf, so the slot still reads as the picture.
   Widget _placeholder(BuildContext context) {
     final tones = CanopyTileTone.values;
+    final hue = tones[index % tones.length].colors.last;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [ext.surface3, ext.surface2],
+          colors: [
+            Color.alphaBlend(
+              hue.withValues(alpha: dark ? 0.26 : 0.34),
+              ext.surface2,
+            ),
+            Color.alphaBlend(
+              hue.withValues(alpha: dark ? 0.10 : 0.16),
+              ext.surface2,
+            ),
+          ],
         ),
-        border: Border(bottom: BorderSide(color: ext.line)),
       ),
-      child: Center(
-        child: CanopyTile(
-          icon: LucideIcons.leaf,
-          tone: tones[index % tones.length],
+      child: LayoutBuilder(
+        builder: (context, box) => Center(
+          child: Icon(
+            LucideIcons.leaf,
+            size: box.maxHeight * 0.42,
+            color: hue.withValues(alpha: dark ? 0.55 : 0.75),
+          ),
         ),
       ),
     );
@@ -836,7 +846,7 @@ class _AddCard extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const CanopyTile(icon: LucideIcons.camera),
+                Icon(LucideIcons.camera, size: 28, color: ext.leaf),
                 const SizedBox(height: AppSpacing.sm + AppSpacing.xs),
                 Text(
                   'Identify a plant',
@@ -909,15 +919,15 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CanopyTile(icon: LucideIcons.leaf),
-              SizedBox(width: AppSpacing.sm),
-              CanopyTile(icon: LucideIcons.flower2, tone: CanopyTileTone.bloom),
-              SizedBox(width: AppSpacing.sm),
-              CanopyTile(icon: LucideIcons.sprout, tone: CanopyTileTone.pollen),
-            ],
+          Container(
+            width: 88,
+            height: 88,
+            decoration: BoxDecoration(
+              color: ext.surface2,
+              shape: BoxShape.circle,
+              border: Border.all(color: ext.line),
+            ),
+            child: Icon(LucideIcons.sprout, size: 40, color: ext.leaf),
           ),
           const SizedBox(height: AppSpacing.lg),
           Text(
@@ -929,8 +939,8 @@ class _EmptyState extends StatelessWidget {
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 300),
             child: Text(
-              'Photograph a plant and we will name it. Every plant you keep '
-              'shows up here, even offline.',
+              'Take a photo of a plant to learn its name. '
+              'The ones you keep live here.',
               textAlign: TextAlign.center,
               style: AppTypography.body.copyWith(color: ext.ink2),
             ),
