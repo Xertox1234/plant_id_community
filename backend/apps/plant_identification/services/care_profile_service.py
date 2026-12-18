@@ -24,6 +24,11 @@ from ..models import PlantSpecies
 
 logger = logging.getLogger(__name__)
 
+
+class CareProfileProviderError(Exception):
+    """The AI provider call itself failed (the only retryable failure)."""
+
+
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
 
@@ -71,15 +76,22 @@ def parse_care_profile(text: str) -> dict | None:
         value = _int_or_none(data.get(key))
         return value if value is not None and -50 <= value <= 60 else None
 
+    temp_min, temp_max = temp("temp_min_c"), temp("temp_max_c")
+    if temp_min is not None and temp_max is not None and temp_min > temp_max:
+        temp_min = temp_max = None
+    hum_min, hum_max = humidity("humidity_min"), humidity("humidity_max")
+    if hum_min is not None and hum_max is not None and hum_min > hum_max:
+        hum_min = hum_max = None
+
     light = data.get("light")
     return {
         "watering_days": watering,
         "fertilizing_days": fertilizing,
         "light": light.strip()[:120] if isinstance(light, str) else "",
-        "temp_min_c": temp("temp_min_c"),
-        "temp_max_c": temp("temp_max_c"),
-        "humidity_min": humidity("humidity_min"),
-        "humidity_max": humidity("humidity_max"),
+        "temp_min_c": temp_min,
+        "temp_max_c": temp_max,
+        "humidity_min": hum_min,
+        "humidity_max": hum_max,
     }
 
 
@@ -118,7 +130,10 @@ def ensure_care_profile(species_id: int) -> None:
         feed_min=constants.FERTILIZING_DAYS_RANGE[0],
         feed_max=constants.FERTILIZING_DAYS_RANGE[1],
     )
-    text = generate_ai_text(prompt, alias=constants.CARE_PROFILE_ALIAS)
+    try:
+        text = generate_ai_text(prompt, alias=constants.CARE_PROFILE_ALIAS)
+    except Exception as exc:
+        raise CareProfileProviderError(str(exc)) from exc
 
     # The call returned, so it was billed whether or not the reply is usable.
     AIRateLimiter.consume_budget(

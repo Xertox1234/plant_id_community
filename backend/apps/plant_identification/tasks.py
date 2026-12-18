@@ -51,6 +51,7 @@ from .scan_jobs import (
 )
 from .scan_models import ScanJob
 from .services import care_profile_service
+from .services.care_profile_service import CareProfileProviderError
 from .services.combined_identification_service import (
     CombinedPlantIdentificationService,
     ScanAborted,
@@ -357,7 +358,7 @@ def generate_species_care_profile(self, species_id: int) -> None:
     """
     try:
         care_profile_service.ensure_care_profile(species_id)
-    except Exception as exc:
+    except CareProfileProviderError as exc:
         logger.warning(
             "[ERROR] care profile generation failed for species %s: %s",
             species_id,

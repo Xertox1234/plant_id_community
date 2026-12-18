@@ -58,3 +58,9 @@ class ApplyProfileTests(TestCase):
         self.assertFalse(
             CareTask.objects.filter(plant=plant, task_type="fertilizing").exists()
         )
+
+    def test_skips_inactive_plant(self):
+        plant = self._plant(is_active=False)
+        self.assertEqual(apply_profile_to_plants(self.species), 0)
+        water = CareTask.objects.get(plant=plant, task_type="watering")
+        self.assertEqual(water.recurrence_interval_days, 7)

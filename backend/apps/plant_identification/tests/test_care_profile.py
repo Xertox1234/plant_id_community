@@ -50,6 +50,18 @@ class ParseCareProfileTests(TestCase):
         self.assertEqual(parsed["humidity_max"], 100)
 
 
+class ParseRangeOrderTests(TestCase):
+    def test_parse_nulls_inverted_ranges(self):
+        parsed = parse_care_profile(
+            '{"watering_days": 7, "temp_min_c": 30, "temp_max_c": 10, '
+            '"humidity_min": 80, "humidity_max": 40}'
+        )
+        self.assertIsNone(parsed["temp_min_c"])
+        self.assertIsNone(parsed["temp_max_c"])
+        self.assertIsNone(parsed["humidity_min"])
+        self.assertIsNone(parsed["humidity_max"])
+
+
 class EnsureCareProfileTests(TestCase):
     def setUp(self):
         cache.clear()
@@ -114,3 +126,16 @@ class EnsureCareProfileTests(TestCase):
             )
         )
         self.assertIsNone(cache.get(constants.CARE_PROFILE_BUDGET_CACHE_KEY))
+
+    def test_non_provider_error_does_not_retry(self):
+        with mock.patch.object(
+            care_profile_service, "generate_ai_text", return_value=GOOD
+        ), mock.patch(
+            "apps.garden_calendar.services.my_plants.apply_profile_to_plants",
+            side_effect=RuntimeError("db"),
+        ), mock.patch.object(
+            generate_species_care_profile, "retry"
+        ) as retry:
+            result = generate_species_care_profile.apply(args=[self.species.id])
+        retry.assert_not_called()
+        self.assertIsInstance(result.result, RuntimeError)
