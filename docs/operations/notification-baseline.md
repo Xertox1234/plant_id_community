@@ -283,19 +283,21 @@ What the numbers can't show:
   minutes of its send, yet did not link to its row (its `email.sent` event is
   never matched by design, and the other 3 emails have no `EmailNotification`
   row). The evidence is that one event: n = 1.
-  Hypothesis, not verified (the event's `data.message_id` was not stored at read
-  time, so what Resend sent back is unknown; it is stored from todo 726 on,
-  `EmailProviderEvent.message_id`): Resend over SMTP does not echo our client-set
-  Message-ID. Until that is fixed, outcomes are recorded per event and
+  Verified on 2026-12-18 (todo 733): Resend over SMTP does not echo our
+  client-set Message-ID. The stored `data.message_id` of a forum reply email's
+  `email.sent` and `email.delivered` events is Amazon SES's
+  (`<…@email.amazonses.com>`), and the SMTP path never learns Resend's email
+  id. Until tracked mail is sent through Resend's API
+  ([todo 740](../../todos/740-pending-p3-send-tracked-email-through-resend-api.md)), outcomes are recorded per event and
   address-level suppression works, but no `EmailNotification` gets a
-  delivered, bounced or complained status. The fix follows the prod read in
+  delivered, bounced or complained status. The re-read after 740 is
   [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
 - **Rates.** Four emails is far too few for a bounce or complaint rate; these
   are counts, not rates to set thresholds on.
 - **`suppression.added`.** Prod recorded one, but the code acts only on
   `email.suppressed`, so this event is stored and ignored. The 1 suppressed
-  address came from the Permanent bounce. Whether Resend ever sends
-  `email.suppressed` is checked in todo 733.
+  address came from the Permanent bounce. The 2026-12-18 read (todo 733) found
+  no `email.suppressed` event ever; Resend has sent only `suppression.added`.
 - **Latency.** n = 3 and Resend-side only: it measures Resend accepting the
   message to the receiving server accepting it, not our send call to delivery.
 
@@ -311,10 +313,12 @@ These need the owner. None of them can be settled from the repository.
    turn off.
 3. **Events do not link to their email.** The 2026-11-21 read found the one
    eligible event (the forum email's `email.delivered`, n = 1) not linked to its
-   `EmailNotification` (hypothesis, not verified:
-   Resend over SMTP does not echo our client-set Message-ID). Address-level
-   suppression works either way. Per-email outcomes and `delivered_at − sent_at`
-   wait on [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
+   `EmailNotification`. The 2026-12-18 read (todo 733) verified why: Resend over
+   SMTP does not echo our client-set Message-ID (it reports Amazon SES's).
+   Address-level suppression works either way. Per-email outcomes and
+   `delivered_at − sent_at` wait on sending through Resend's API
+   ([todo 740](../../todos/740-pending-p3-send-tracked-email-through-resend-api.md)),
+   then the re-read in [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
 4. The initial baseline (todo 638) and the delivery outcomes (todo 692) are
    recorded above.
 5. **Sentry alert rules** (todo 623). The code sends Cron Monitor check-ins for

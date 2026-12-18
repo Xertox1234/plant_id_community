@@ -3,7 +3,7 @@ status: pending
 priority: p3
 issue_id: "733"
 tags: [notifications, email, observability, backend]
-dependencies: ["726"]
+dependencies: ["726", "740"]
 ---
 
 # Observe Resend event linkage in production
@@ -43,3 +43,20 @@ Todo 726 is archived with step 1 only. Its remaining steps live here:
 - Re-pointed from todo 726 (sweep run 2026-11-22-1957) on the owner's decision of
   2026-11-22: "Yes, re-point to 733". After 726 deploys, send one forum email, then
   read the stored `message_id` shape and the event-to-notification links in prod.
+
+### 2026-12-18 - Prod read: Resend does not echo our Message-ID
+
+- Read-only, counts-and-shapes-only read on production (owner-approved
+  2026-12-18, `railway ssh … manage.py shell`, run by Claude), after the owner
+  sent one real forum reply email. No ids, addresses or subjects were printed.
+- 11 `EmailProviderEvent` rows (2 since 2026-11-23: one `email.sent`, one
+  `email.delivered`); 11 `EmailNotification` rows (1 since 2026-11-23), all
+  `sent`, none with a `provider_email_id`.
+- The 2 new events' `message_id` is Amazon SES's (`<…@email.amazonses.com>`,
+  82 characters), not ours (`<hpmd.…@houseplant-md.com>`); the 9 older ones
+  are blank (stored before 726). 0 events linked; 0 stored ids equal a
+  notification Message-ID; `delivered_at − sent_at` has n = 0.
+- `email.suppressed`: 0 ever; Resend sent only `suppression.added`.
+- So the first carried-over step's answer is "nothing usable": the fix is
+  726's Option 2, filed as todo 740 (owner decision 2026-12-18). Both criteria
+  stay open until 740 ships; then this read is run again.
