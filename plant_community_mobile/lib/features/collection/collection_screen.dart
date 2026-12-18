@@ -701,21 +701,16 @@ class _PlantCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Inset by the card's 1px edge: CanopyCard paints its border under
-          // the content, so a full-bleed photo would cover it.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(1, 1, 1, 0),
-            child: AspectRatio(
-              aspectRatio: _photoAspect,
-              child: hasImage
-                  ? ApiImage(
-                      url: url,
-                      fit: BoxFit.cover,
-                      placeholder: (_, _) => _placeholder(context),
-                      errorWidget: (_, _, _) => _placeholder(context),
-                    )
-                  : _placeholder(context),
-            ),
+          AspectRatio(
+            aspectRatio: _photoAspect,
+            child: hasImage
+                ? ApiImage(
+                    url: url,
+                    fit: BoxFit.cover,
+                    placeholder: (_, _) => _placeholder(context),
+                    errorWidget: (_, _, _) => _placeholder(context),
+                  )
+                : _placeholder(context),
           ),
           Expanded(
             child: Padding(
@@ -772,11 +767,11 @@ class _PlantCard extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.20 : 0.10),
+              ext.leaf.withValues(alpha: dark ? 0.13 : 0.13),
               base,
             ),
             Color.alphaBlend(
-              ext.leaf.withValues(alpha: dark ? 0.12 : 0.06),
+              ext.leaf.withValues(alpha: dark ? 0.08 : 0.08),
               base,
             ),
           ],
@@ -911,31 +906,39 @@ class _AddCard extends StatelessWidget {
         borderRadius: radius,
         splashColor: ext.leaf.withValues(alpha: 0.10),
         highlightColor: ext.leaf.withValues(alpha: 0.06),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: ext.leaf.withValues(alpha: 0.16),
+        // The same geometry as a plant card: the mark where a photo's leaf
+        // sits, the label where a name sits, so the row lines up.
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: _PlantCard._photoAspect,
+              child: Center(
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: ext.leaf.withValues(alpha: 0.16),
+                  ),
+                  child: Icon(LucideIcons.camera, size: 22, color: ext.leaf),
                 ),
-                child: Icon(LucideIcons.camera, size: 22, color: ext.leaf),
               ),
-              const SizedBox(height: AppSpacing.sm + AppSpacing.xs),
-              Text(
+            ),
+            Padding(
+              padding: const EdgeInsets.all(_PlantCard._pad),
+              child: Text(
                 'Identify a plant',
                 textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: _PlantCard._nameStyle.copyWith(
                   color: cs.onSurface,
                   fontWeight: FontWeight.w500,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
