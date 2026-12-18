@@ -6,6 +6,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from apps.garden_calendar.constants import MY_PLANTS_LOG_DEDUP_SECONDS
 from apps.garden_calendar.models import (
     CareLog,
     CareTask,
@@ -411,18 +412,156 @@ def test_set_schedule_reuses_non_recurring_pending_task(user):
     assert task.is_recurring and task.recurrence_interval_days == 5
 
 
-def test_log_care_double_tap_writes_one_log(user):
+def test_log_care_sequential_double_tap_logs_once_and_keeps_the_cycle(user):
+    """Two log calls a moment apart, the first fully committed before the
+    second starts: the second must not complete the next occurrence."""
     plant = _plant(user)
     first = log_care(plant, user, "watering")
-    stale = _tasks(plant, "watering").get()
-    # Resolve the pending task out from under the second request.
-    stale.mark_complete(user)
-    with patch.object(
-        my_plants, "_pending", return_value=CareTask.objects.filter(pk=stale.pk)
-    ):
-        second = log_care(plant, user, "watering")
+    second = log_care(plant, user, "watering")
+
     assert second.pk == first.pk
     assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 1
+    watering = CareTask.objects.filter(plant=plant, task_type="watering")
+    done = watering.get(completed=True)
+    pending = _tasks(plant, "watering").get()
+    assert pending.scheduled_date == done.scheduled_date + timedelta(days=7)
+
+
+def test_log_care_after_the_dedup_window_logs_again(user):
+    plant = _plant(user)
+    first = log_care(plant, user, "watering")
+    CareLog.objects.filter(pk=first.pk).update(
+        log_date=timezone.now() - timedelta(seconds=MY_PLANTS_LOG_DEDUP_SECONDS + 1)
+    )
+
+    second = log_care(plant, user, "watering")
+
+    assert second.pk != first.pk
+    watering = CareTask.objects.filter(plant=plant, task_type="watering")
+    assert watering.filter(completed=True).count() == 2
+
+
+def test_log_care_dedup_is_per_activity(user):
+    plant = _plant(user)
+    log_care(plant, user, "watering")
+    log_care(plant, user, "fertilizing")
+    assert CareLog.objects.filter(plant=plant).count() == 2
+
+
+def _old_watering_log(plant, user):
+    log = CareLog.objects.create(plant=plant, user=user, activity_type="watering")
+    CareLog.objects.filter(pk=log.pk).update(
+        log_date=timezone.now() - timedelta(days=2)
+    )
+    return log
+
+
+def test_log_care_after_the_task_was_completed_elsewhere_still_logs(user):
+    plant = _plant(user)
+    old = _old_watering_log(plant, user)
+    _tasks(plant, "watering").get().mark_complete(user)  # the calendar's Done
+
+    log = log_care(plant, user, "watering")
+
+    assert log.pk != old.pk
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 2
+
+
+def test_log_care_when_done_elsewhere_lands_first_still_logs(user):
+    """The calendar's Done resolves the task between log_care's read and its
+    completion: AlreadyResolved, but the watering is real and is logged."""
+    plant = _plant(user)
+    old = _old_watering_log(plant, user)
+    original = CareTask.mark_complete
+
+    def done_elsewhere_first(task, by):
+        original(CareTask.objects.get(pk=task.pk), by)
+        return original(task, by)
+
+    with patch.object(
+        CareTask, "mark_complete", autospec=True, side_effect=done_elsewhere_first
+    ):
+        log = log_care(plant, user, "watering")
+
+    assert log.pk != old.pk
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 2
+
+
+def test_log_care_when_the_task_is_deleted_meanwhile_still_logs(user):
+    """A schedule edit deletes the task between the read and the completion:
+    no 500, the watering is logged."""
+    plant = _plant(user)
+    original = CareTask.mark_complete
+
+    def deleted_first(task, by):
+        CareTask.objects.filter(pk=task.pk).delete()
+        return original(task, by)
+
+    with patch.object(
+        CareTask, "mark_complete", autospec=True, side_effect=deleted_first
+    ):
+        log = log_care(plant, user, "watering")
+
+    assert CareLog.objects.filter(pk=log.pk, activity_type="watering").exists()
+
+
+def test_set_schedule_makes_only_the_soonest_pending_task_recurring(user):
+    plant = _plant(user)
+    soonest = _tasks(plant, "watering").get()
+    later_due = timezone.now() + timedelta(days=30)
+    other = CareTask.objects.create(
+        plant=plant,
+        created_by=user,
+        task_type="watering",
+        title="Extra watering",
+        scheduled_date=later_due,
+        is_recurring=False,
+    )
+
+    set_schedule(plant, watering_days=5)
+
+    assert _tasks(plant, "watering").filter(is_recurring=True).count() == 1
+    soonest.refresh_from_db()
+    assert soonest.is_recurring is True
+    assert soonest.recurrence_interval_days == 5
+    other.refresh_from_db()
+    assert other.is_recurring is False
+    assert other.recurrence_interval_days is None
+    assert other.scheduled_date == later_due
+
+
+def test_set_schedule_never_turns_an_earlier_one_off_into_a_second_chain(user):
+    plant = _plant(user)
+    chain = _tasks(plant, "watering").get()
+    tomorrow = timezone.now() + timedelta(days=1)
+    one_off = CareTask.objects.create(
+        plant=plant,
+        created_by=user,
+        task_type="watering",
+        title="Extra watering",
+        scheduled_date=tomorrow,
+        is_recurring=False,
+    )
+
+    set_schedule(plant, watering_days=5)
+
+    assert _tasks(plant, "watering").filter(is_recurring=True).count() == 1
+    chain.refresh_from_db()
+    assert chain.recurrence_interval_days == 5
+    one_off.refresh_from_db()
+    assert one_off.is_recurring is False
+    assert one_off.scheduled_date == tomorrow
+
+
+def test_planted_date_is_the_scans_local_date(user):
+    job = _scan(user)
+    local = job.created_at.date() - timedelta(days=1)
+    ScanJob.objects.filter(pk=job.pk).update(local_date=local)
+    job.refresh_from_db()
+
+    plant = plant_from_kept_scan(job)
+
+    assert plant.planted_date == local
 
 
 def test_species_lookup_ignores_case(user):
@@ -585,11 +724,14 @@ def test_profile_delay_failure_does_not_fail_plant_creation(
     user, django_capture_on_commit_callbacks
 ):
     job = _scan(user)
-    with patch.object(
-        my_plants.generate_species_care_profile,
-        "delay",
-        side_effect=ConnectionError("broker down"),
-    ) as delay, patch.object(my_plants, "logger") as log:
+    with (
+        patch.object(
+            my_plants.generate_species_care_profile,
+            "delay",
+            side_effect=ConnectionError("broker down"),
+        ) as delay,
+        patch.object(my_plants, "logger") as log,
+    ):
         with django_capture_on_commit_callbacks(execute=True):
             plant = plant_from_kept_scan(job)
     delay.assert_called_once()

@@ -22,12 +22,14 @@ from apps.plant_identification.tasks import generate_species_care_profile
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from ..constants import MY_PLANTS_HAND_HEALTH
+from ..constants import (
+    DEFAULT_WATERING_DAYS,
+    MY_PLANTS_HAND_HEALTH,
+    MY_PLANTS_LOG_DEDUP_SECONDS,
+)
 from ..models import CareLog, CareTask, Plant, PlantImage
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_WATERING_DAYS = 7
 
 
 class PlantGone(Exception):
@@ -73,6 +75,11 @@ def apply_profile_to_plants(species: PlantSpecies) -> int:
     as it is). Only My Plants plants (in no garden bed) are touched, and a
     plant whose owner edited the schedule is left alone. Returns the number
     of plants updated.
+
+    Lock order Plant -> ScanJob -> CareTask: each plant row is locked, and
+    re-checked (still active, in no bed, not owner-edited), before its tasks
+    are touched. A plant the owner edited or removed after the candidates
+    were read is skipped, so a late profile never overwrites an owner's edit.
     """
     profile = getattr(species, "care_profile", None)
     if profile is None:
@@ -80,13 +87,27 @@ def apply_profile_to_plants(species: PlantSpecies) -> int:
 
     updated = 0
     with transaction.atomic():
-        plants = Plant.objects.filter(
-            plant_species=species,
-            is_active=True,
-            garden_bed__isnull=True,
-            schedule_edited_by_owner=False,
+        candidates = list(
+            Plant.objects.filter(
+                plant_species=species,
+                is_active=True,
+                garden_bed__isnull=True,
+                schedule_edited_by_owner=False,
+            ).values_list("pk", flat=True)
         )
-        for plant in plants:
+        for pk in candidates:
+            plant = (
+                Plant.objects.select_for_update()
+                .filter(
+                    pk=pk,
+                    is_active=True,
+                    garden_bed__isnull=True,
+                    schedule_edited_by_owner=False,
+                )
+                .first()
+            )
+            if plant is None:
+                continue
             changed = (
                 _pending(plant, "watering")
                 .filter(is_recurring=True)
@@ -224,7 +245,8 @@ def plant_from_kept_scan(job: ScanJob) -> Plant:
             common_name=common[:200],
             scientific_name=scientific[:200],
             plant_species=species,
-            planted_date=job.created_at.date(),
+            # The owner's local day the scan was taken, not the UTC one.
+            planted_date=job.local_date or job.created_at.date(),
         )
         job.plant = plant
         job.save(update_fields=["plant"])
@@ -299,21 +321,32 @@ def _set_interval(plant: Plant, task_type: str, days: int) -> None:
 
     Due the later of (last completion or now) plus the interval and now, so a
     re-date never lands in the past, where the reminder sweep's lookback would
-    skip it. A new time is a new reminder, so ``notification_sent`` resets. Any
-    pending task of the type is reused (made recurring); one is created only
-    when none is pending.
+    skip it. A new time is a new reminder, so ``notification_sent`` resets.
+
+    Only one pending task of the type is reused: the soonest recurring one,
+    else the soonest pending one (made recurring). Any other pending task is
+    left as it is, so one edit never leaves two recurring chains (a one-off
+    due before the recurring one is not turned into a second chain). One is
+    created only when none is pending.
     """
     now = timezone.now()
     due = max((_last_completion(plant, task_type) or now) + timedelta(days=days), now)
-    updated = _pending(plant, task_type).update(
+    soonest = (
+        _pending(plant, task_type)
+        .order_by("-is_recurring", "scheduled_date", "pk")
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if soonest is None:
+        _create_task(plant, task_type, days, start=due - timedelta(days=days))
+        return
+    CareTask.objects.filter(pk=soonest).update(
         is_recurring=True,
         recurrence_interval_days=days,
         scheduled_date=due,
         notification_sent=False,
         updated_at=now,
     )
-    if not updated:
-        _create_task(plant, task_type, days, start=due - timedelta(days=days))
 
 
 def set_schedule(
@@ -379,28 +412,54 @@ def log_care(
     its task is completed. Raises ``PlantGone`` when the plant was removed
     meanwhile.
 
-    The pending task is chosen BEFORE the plant lock, with a plain read. A
-    double tap's second request then waits on the lock holding the same task
-    the first one completed, and gets ``AlreadyResolved``. Read after the
-    lock, it would see the next occurrence the first request just created
-    and complete that one too, skipping a whole cycle.
+    A double tap logs once. Under the plant lock, a log of the same activity
+    written in the last ``MY_PLANTS_LOG_DEDUP_SECONDS`` is returned and
+    nothing else happens, whether the first tap's request finished long ago
+    (a sequential double tap) or a moment ago while this one waited on the
+    lock (an overlapping one). Without it the second tap would complete the
+    next occurrence the first one created, skipping a whole cycle.
+
+    A task resolved (``AlreadyResolved``) or deleted (``DoesNotExist``)
+    elsewhere between the read and the completion is not a double tap: the
+    watering still happened, so it is still logged.
     """
-    task = _pending(plant, activity).order_by("scheduled_date").first()
     with transaction.atomic():
         plant = _lock_active(plant)
+        since = timezone.now() - timedelta(seconds=MY_PLANTS_LOG_DEDUP_SECONDS)
+        recent = (
+            CareLog.objects.filter(
+                plant=plant, activity_type=activity, log_date__gte=since
+            )
+            .order_by("-log_date")
+            .first()
+        )
+        if recent is not None:
+            return recent
+        task = _pending(plant, activity).order_by("scheduled_date").first()
         if task is not None:
             try:
                 task.mark_complete(user)
-            except CareTask.AlreadyResolved:
-                # A double tap: the other request already logged it.
-                existing = (
-                    CareLog.objects.filter(plant=plant, activity_type=activity)
-                    .order_by("-log_date")
-                    .first()
-                )
-                if existing is not None:
-                    return existing
+            except (CareTask.AlreadyResolved, CareTask.DoesNotExist):
+                # Completed, skipped or deleted elsewhere (the calendar's
+                # Done, a schedule edit): there is nothing left to complete.
+                pass
         return CareLog.objects.create(plant=plant, user=user, activity_type=activity)
+
+
+def edit_plant(plant: Plant, **fields) -> Plant:
+    """The owner renames a plant or edits its notes.
+
+    Lock order Plant -> ScanJob -> CareTask: takes the plant row lock (and
+    only it), so an edit and a removal serialise. Raises ``PlantGone`` when
+    the plant was removed meanwhile. Returns the locked, saved row.
+    """
+    with transaction.atomic():
+        locked = _lock_active(plant)
+        for name, value in fields.items():
+            setattr(locked, name, value)
+        if fields:
+            locked.save(update_fields=[*fields, "updated_at"])
+        return locked
 
 
 def remove_plant(plant: Plant, user) -> None:
