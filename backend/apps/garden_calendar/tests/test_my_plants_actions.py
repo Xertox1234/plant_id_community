@@ -186,6 +186,31 @@ def test_bad_payloads_rejected_invalid_payload(user, action_type, payload):
     assert result == ActionResult("bad", "rejected", "invalid_payload")
 
 
+def test_rejection_after_partial_work_rolls_the_work_back(user):
+    """A service that writes and then raises PlantGone leaves nothing behind,
+    and the action is still recorded as rejected."""
+    plant = _plant(user)
+
+    def writes_then_gone(target, who, activity):
+        CareLog.objects.create(plant=target, user=who, activity_type=activity)
+        raise my_plants.PlantGone(target.pk)
+
+    with patch.object(
+        my_plants_actions.service, "log_care", side_effect=writes_then_gone
+    ):
+        result = apply_action(
+            user,
+            "partial",
+            "log_care",
+            {"plant": str(plant.uuid), "activity": "watering"},
+            _ts(),
+        )
+    assert result == ActionResult("partial", "rejected", "plant_gone")
+    assert not CareLog.objects.filter(plant=plant).exists()
+    row = MyPlantsAction.objects.get(user=user, action_id="partial")
+    assert (row.status, row.reason) == ("rejected", "plant_gone")
+
+
 def test_unknown_type_rejected(user):
     result = apply_action(user, "a-5", "water_everything", {}, _ts())
     assert result == ActionResult("a-5", "rejected", "unknown_type")

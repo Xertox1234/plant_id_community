@@ -30,6 +30,10 @@ Idempotency (the flush and the sweep may apply the same id at the same time):
 The payload is never stored: plant names and notes stay out of the audit row.
 Row-lock order is the services' own (Plant -> ScanJob -> CareTask); the
 action row is not one of those tables, so taking it first adds no cycle.
+That holds only because each ``apply_action`` commits on its own: never call
+``apply_actions`` inside an outer transaction. Two overlapping batches in one
+transaction each could hold a plant lock while waiting on the other's action
+row, and deadlock. (``ATOMIC_REQUESTS`` is off in settings.)
 """
 
 from __future__ import annotations
