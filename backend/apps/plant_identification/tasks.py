@@ -50,6 +50,7 @@ from .scan_jobs import (
     summarize_scan_result,
 )
 from .scan_models import ScanJob
+from .services import care_profile_service
 from .services.combined_identification_service import (
     CombinedPlantIdentificationService,
     ScanAborted,
@@ -340,6 +341,26 @@ def send_scan_push_to_device(
             "[FCM] scan push failed (user=%s, task_id=%s): %s — retrying",
             owner_id,
             self.request.id,
+            exc,
+        )
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        ) from exc
+
+
+@shared_task(bind=True, max_retries=2, default_retry_delay=30, ignore_result=True)
+def generate_species_care_profile(self, species_id: int) -> None:
+    """Generate a species' AI care profile once (no-op if one exists).
+
+    Retries only when the provider raises; a reply that does not parse is
+    logged by the service and not retried (the call was billed).
+    """
+    try:
+        care_profile_service.ensure_care_profile(species_id)
+    except Exception as exc:
+        logger.warning(
+            "[ERROR] care profile generation failed for species %s: %s",
+            species_id,
             exc,
         )
         raise self.retry(

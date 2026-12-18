@@ -256,3 +256,29 @@ SCAN_ALLOWANCE_WINDOW_HOURS = 24
 # A finished scan waits this long for Add to My Collection or Dismiss before
 # it expires and its photos are erased (keep-or-dismiss).
 SCAN_DECISION_WINDOW_HOURS = 24
+
+# ============================================================================
+# My Plants species care profile (generated once per species)
+# ============================================================================
+
+CARE_PROFILE_BUDGET_CACHE_KEY = "ai_rate_limit:care_profile"
+CARE_PROFILE_BUDGET_LIMIT = 100  # generations per AIRateLimiter window
+CARE_PROFILE_ALIAS = "default"  # generate_ai_text provider alias
+WATERING_DAYS_RANGE = (1, 60)
+FERTILIZING_DAYS_RANGE = (7, 180)
+
+# The species names come from our own database, not from a user's free text.
+CARE_PROFILE_PROMPT_TEMPLATE = (
+    "You are a houseplant care expert. Give typical INDOOR houseplant care "
+    "for this plant: {name}.\n"
+    "Reply with a single JSON object and nothing else (no prose, no code "
+    "fence) with exactly these keys:\n"
+    '{{"watering_days": <whole days between waterings, {water_min}-{water_max}>, '
+    '"fertilizing_days": <whole days between feedings, {feed_min}-{feed_max}, '
+    "or null if it needs none>, "
+    '"light": "<short phrase, e.g. Bright indirect>", '
+    '"temp_min_c": <lowest comfortable temperature in Celsius>, '
+    '"temp_max_c": <highest comfortable temperature in Celsius>, '
+    '"humidity_min": <lowest comfortable relative humidity %>, '
+    '"humidity_max": <highest comfortable relative humidity %>}}'
+)
