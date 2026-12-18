@@ -1,8 +1,6 @@
-<!-- version: 2026-11-25 -->
+<!-- version: 2026-12-18 -->
 
 # Política de privacidad
-
-> DRAFT — pending legal review
 
 ## Aviso de privacidad
 
@@ -13,13 +11,13 @@ y al sitio web houseplant-md.com.
 
 ## Identidad y domicilio del responsable
 
-El responsable de sus datos personales es [[COMPANY_NAME]], con domicilio en
-[[COMPANY_ADDRESS]].
+El responsable de sus datos personales es Houseplant MD, con domicilio en
+Box 5752, Westlock, AB T7P 2P6, Canada.
 
-Correo de contacto: [[CONTACT_EMAIL]]
+Correo de contacto: william.tower@gmail.com
 
 La persona designada para atender las solicitudes sobre datos personales es
-[[PRIVACY_OFFICER_NAME]]. Puede contactarla en [[CONTACT_EMAIL]]. También
+William Tower, CEO. Puede contactarla en william.tower@gmail.com. También
 responde las preguntas sobre los proveedores de servicios fuera de Canadá que se
 indican más adelante.
 
@@ -79,7 +77,7 @@ foro y los mensajes privados antes de entregarlos, para detectar spam. En el
 caso de los miembros nuevos o que aún no son de confianza, esta revisión puede
 enviar el texto a OpenAI. Una publicación que no pasa la revisión espera a un
 moderador. Un mensaje privado que no pasa la revisión no se envía ni se guarda.
-Si cree que fue un error, escriba a [[CONTACT_EMAIL]] y una persona revisará lo
+Si cree que fue un error, escriba a william.tower@gmail.com y una persona revisará lo
 ocurrido.
 
 **Boletín.** Su suscripción, si se suscribe.
@@ -113,10 +111,6 @@ plantas, y a sus datos del jardín.
 error, se envía un informe a Sentry. En el sitio web se graba la sesión en la
 que ocurre un error, con el texto oculto. Las sesiones sin errores no se
 graban. La aplicación no envía informes de errores.
-
-**Compras.** Si compra Premium en la aplicación, recibimos el estado de su
-compra de Apple o Google, a partir del recibo de la tienda. La compra dentro de
-la aplicación se está desarrollando antes del lanzamiento.
 
 No recabamos la ubicación de su dispositivo. Cualquier lugar o dirección que
 aparezca en este aviso es un dato que usted mismo escribe.
@@ -160,8 +154,7 @@ Son necesarias para el servicio que usted solicita:
 - proteger la seguridad del servicio y conservar un registro de cambios para
   investigar problemas;
 - encontrar y corregir errores mediante informes de errores y la grabación de
-  las sesiones del sitio web en las que ocurre un error;
-- reconocer su compra de Premium.
+  las sesiones del sitio web en las que ocurre un error.
 
 ### Finalidades secundarias
 
@@ -190,7 +183,7 @@ Usted puede:
 - desactivar en la configuración de su cuenta el registro de los enlaces de
   correo en los que hace clic y de las páginas del blog que visita;
 - eliminar su cuenta;
-- escribir a [[CONTACT_EMAIL]] para pedir que limitemos otro uso de sus datos.
+- escribir a william.tower@gmail.com para pedir que limitemos otro uso de sus datos.
 
 ## Encargados y transferencias
 
@@ -202,6 +195,13 @@ uno recibe solo lo que necesita para su tarea:
   sus fotos de escaneo, para identificar plantas y revisar su salud.
 - **Google Firebase (Estados Unidos):** inicio de sesión, plantas guardadas y
   notificaciones push.
+- **Google (Estados Unidos):** el inicio de sesión con Google en el sitio web,
+  si lo usa.
+- **El servicio push de su navegador:** si activa las notificaciones en su
+  navegador web, se entregan a través del servicio push que usa su navegador
+  (por ejemplo, Google para Chrome, Mozilla para Firefox, Apple para Safari o
+  Microsoft para Edge). Recibe un identificador del dispositivo y la
+  notificación.
 - **Apple (Estados Unidos):** notificaciones push y, si lo usa, el inicio de
   sesión con Apple, que le reenvía nuestros correos mediante la retransmisión
   privada de Apple cuando oculta su correo electrónico.
@@ -218,8 +218,6 @@ uno recibe solo lo que necesita para su tarea:
   archivos.
 - **Railway (Estados Unidos):** nuestros servidores y base de datos.
 - **Resend (Estados Unidos):** el envío de correos.
-- **Apple y Google (Estados Unidos):** el estado de las compras dentro de la
-  aplicación, a partir de los recibos de las tiendas.
 
 No transferimos sus datos personales a terceros distintos de estos encargados,
 salvo que una ley o una autoridad competente nos obligue. Si en el futuro
@@ -312,7 +310,7 @@ También puede pedir una copia de sus datos en un formato portable.
 ### Cómo ejercer sus derechos
 
 Usted o su representante legal pueden enviar una solicitud a
-[[CONTACT_EMAIL]]. El trámite es gratuito. La solicitud debe incluir:
+william.tower@gmail.com. El trámite es gratuito. La solicitud debe incluir:
 
 1. su nombre y un medio para recibir nuestra respuesta, como un correo
    electrónico;
@@ -335,7 +333,7 @@ los datos de acceso en formato electrónico.
 ## Revocación del consentimiento
 
 Puede revocar su consentimiento para el uso de sus datos en cualquier momento,
-sin efectos retroactivos, escribiendo a [[CONTACT_EMAIL]] con los mismos
+sin efectos retroactivos, escribiendo a william.tower@gmail.com con los mismos
 requisitos y plazos que una solicitud ARCO. Si revoca el consentimiento para un
 uso necesario para el servicio, tendremos que cerrar su cuenta.
 
@@ -366,6 +364,6 @@ vigor, le pediremos que la acepte antes de continuar.
 
 ## Fecha de entrada en vigor
 
-Esta versión entra en vigor el 2026-11-25.
+Esta versión entra en vigor el 2026-12-18.
 
 Consulte también nuestros [Términos de servicio](/terms).

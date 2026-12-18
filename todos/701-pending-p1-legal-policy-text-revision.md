@@ -302,3 +302,34 @@ English checkbox), the trade-name filing.
 
 P1 because consent is already being recorded against a draft. Not legal
 advice: the audit is a gap analysis against statute text opened 2026-11-10.
+
+### 2026-12-18 - Launch revision: blanks filled, version 2026-12-18
+
+Owner values (2026-12-18): operator name "Houseplant MD"; mailing address
+Box 5752, Westlock, AB T7P 2P6; contact email william.tower@gmail.com;
+privacy officer "William Tower, CEO". Governing law filled as Alberta and the
+federal laws of Canada (suggested in the draft; owner to confirm in review).
+
+- All six documents: DRAFT banner removed, the five blanks filled. The
+  English and French "run by" sentence now gives the mailing address, because
+  the operator name and the service name are the same.
+- Terms (en, es, fr): the "under 18 needs a parent's permission" sentence
+  removed (owner decision 2026-11-25).
+- Privacy (en, es, fr): Google (website sign-in) and the browser push service
+  added to the provider list (found 2026-11-25).
+- `LEGAL_POLICY_VERSION` and every document's version to `2026-12-18`; set it
+  to the release date if the merge waits. Every account is asked to accept at
+  its next sign-in.
+- `LEGAL_PUBLISH=1 node web/scripts/check-legal-publish.mjs` exits 0. A test
+  in `checkLegalPublish.test.ts` now fails if a shipped document regains a
+  placeholder or banner.
+
+Left as is, pending the owner: the liability sentence (M21), the single
+English checkbox (M16), the Premium section and Purchases paragraph (no
+in-app purchase code found), and the trade-name filing for "Houseplant MD".
+
+Owner decision (2026-12-18): Premium comes out until in-app purchase is built.
+The Terms' Premium section, the policy's Purchases paragraph, the Apple and
+Google purchase-status provider line and the Spanish "reconocer su compra de
+Premium" purpose are removed in en, es and fr. Put them back, with a version
+bump, in the PR that ships in-app purchase.

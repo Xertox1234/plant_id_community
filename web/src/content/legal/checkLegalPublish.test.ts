@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { findUnpublishable } from '../../../scripts/check-legal-publish.mjs';
 
@@ -28,6 +31,17 @@ describe('findUnpublishable', () => {
   });
   it('passes a clean file', () => {
     const files = [{ name: 'c.md', text: '# Title\n\nBody' }];
+    expect(findUnpublishable(files)).toEqual([]);
+  });
+});
+
+describe('shipped legal documents', () => {
+  it('hold no placeholder or draft banner (todo 701)', () => {
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const files = readdirSync(dir)
+      .filter((n) => n.endsWith('.md'))
+      .map((n) => ({ name: n, text: readFileSync(path.join(dir, n), 'utf8') }));
+    expect(files).toHaveLength(6);
     expect(findUnpublishable(files)).toEqual([]);
   });
 });
