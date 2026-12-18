@@ -1,8 +1,6 @@
-<!-- version: 2026-11-25 -->
+<!-- version: 2026-12-18 -->
 
 # Politique de confidentialité
-
-> DRAFT — pending legal review
 
 Cette politique explique quels renseignements personnels Houseplant MD
 recueille, pourquoi, à qui ils sont communiqués, où ils sont conservés, pendant
@@ -11,14 +9,14 @@ l'application Houseplant MD et au site Web houseplant-md.com.
 
 ## Qui sommes-nous
 
-Houseplant MD est exploité par [[COMPANY_NAME]], [[COMPANY_ADDRESS]].
+L'adresse postale de Houseplant MD est : Box 5752, Westlock, AB T7P 2P6, Canada.
 
-Courriel : [[CONTACT_EMAIL]]
+Courriel : william.tower@gmail.com
 
 ## Responsable de la protection des renseignements personnels
 
 La personne responsable de la protection des renseignements personnels est
-[[PRIVACY_OFFICER_NAME]]. Vous pouvez la joindre à [[CONTACT_EMAIL]]. Elle
+William Tower, CEO. Vous pouvez la joindre à william.tower@gmail.com. Elle
 répond aussi aux questions sur les fournisseurs de services situés hors du
 Canada qui sont énumérés plus bas.
 
@@ -87,7 +85,7 @@ les membres nouveaux ou qui ne sont pas encore de confiance, cette vérification
 peut envoyer le texte à OpenAI. Un message du forum qui échoue à la
 vérification attend un modérateur. Un message privé qui échoue n'est ni envoyé
 ni conservé. Si vous croyez qu'il s'agit d'une erreur, écrivez à
-[[CONTACT_EMAIL]] et une personne examinera ce qui s'est passé.
+william.tower@gmail.com et une personne examinera ce qui s'est passé.
 
 **Infolettre.** Votre abonnement, si vous vous inscrivez.
 
@@ -162,6 +160,13 @@ agit pour notre compte :
   leur santé.
 - **Google Firebase (États-Unis) :** la connexion, les plantes sauvegardées et
   les notifications push.
+- **Google (États-Unis) :** la connexion avec Google sur le site Web, si vous
+  l'utilisez.
+- **Le service push de votre navigateur :** si vous activez les notifications
+  dans votre navigateur Web, elles sont acheminées par le service push
+  qu'utilise votre navigateur (par exemple Google pour Chrome, Mozilla pour
+  Firefox, Apple pour Safari ou Microsoft pour Edge). Il reçoit un jeton de
+  l'appareil et la notification.
 - **Apple (États-Unis) :** les notifications push et, si vous l'utilisez, la
   connexion avec Apple, qui vous réachemine nos courriels par le relais privé
   d'Apple quand vous masquez votre adresse courriel.
@@ -197,7 +202,7 @@ pays et peuvent être consultés en vertu des lois des pays mentionnés.
 
 Cette politique constitue notre information écrite sur les fournisseurs de
 services situés hors du Canada. Pour toute question à leur sujet, écrivez à
-[[PRIVACY_OFFICER_NAME]], à [[CONTACT_EMAIL]].
+William Tower, CEO, à william.tower@gmail.com.
 
 ## Durée de conservation
 
@@ -271,7 +276,7 @@ Vous pouvez demander :
 - de **retirer votre consentement**, ou de vous opposer à une utilisation de
   vos renseignements.
 
-Écrivez à [[CONTACT_EMAIL]]. Nous répondons dans un délai de 30 jours, ou plus
+Écrivez à william.tower@gmail.com. Nous répondons dans un délai de 30 jours, ou plus
 tôt si la loi de votre lieu de résidence prévoit un délai plus court. La
 demande est gratuite.
 
@@ -303,6 +308,6 @@ continuer.
 
 ## Date d'entrée en vigueur
 
-Cette version entre en vigueur le 2026-11-25.
+Cette version entre en vigueur le 2026-12-18.
 
 Voir aussi nos [Conditions d'utilisation](/terms).

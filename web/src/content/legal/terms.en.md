@@ -1,18 +1,15 @@
-<!-- version: 2026-11-25 -->
+<!-- version: 2026-12-18 -->
 
 # Terms of Service
 
-> DRAFT — pending legal review
-
-These terms are the agreement between you and [[COMPANY_NAME]] for using the
+These terms are the agreement between you and Houseplant MD for using the
 Houseplant MD app and the website at houseplant-md.com. By creating an account,
 you accept them. Our [Privacy Policy](/privacy) explains how we handle your
 personal information.
 
 ## Who can use Houseplant MD
 
-You must be 14 or older. If you are under 18, you need a parent's or guardian's
-permission.
+You must be 14 or older to use Houseplant MD.
 
 ## Plant advice is not a guarantee
 
@@ -36,7 +33,7 @@ Moderators review reports and may remove content that breaks these rules.
 
 You own what you post. You give us permission (a licence) to store and display
 it on Houseplant MD so the service can work. You can edit your own forum posts,
-and you can ask us at [[CONTACT_EMAIL]] to remove any of them.
+and you can ask us at william.tower@gmail.com to remove any of them.
 
 ## Premium
 
@@ -58,7 +55,7 @@ allows, our liability for any loss arising from your use of it is limited.
 
 ## Governing law
 
-These terms are governed by [[GOVERNING_LAW]].
+These terms are governed by the laws of the Province of Alberta and the federal laws of Canada that apply there.
 
 ## Your rights under local law
 
@@ -74,10 +71,10 @@ account before then at no cost.
 
 ## Contact
 
-[[COMPANY_NAME]], [[COMPANY_ADDRESS]]
+Houseplant MD, Box 5752, Westlock, AB T7P 2P6, Canada
 
-Email: [[CONTACT_EMAIL]]
+Email: william.tower@gmail.com
 
 ## Effective date
 
-This version takes effect on 2026-11-25.
+This version takes effect on 2026-12-18.

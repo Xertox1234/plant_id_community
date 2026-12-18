@@ -1,10 +1,8 @@
-<!-- version: 2026-11-25 -->
+<!-- version: 2026-12-18 -->
 
 # Conditions d'utilisation
 
-> DRAFT — pending legal review
-
-Ces conditions forment l'entente entre vous et [[COMPANY_NAME]] pour
+Ces conditions forment l'entente entre vous et Houseplant MD pour
 l'utilisation de l'application Houseplant MD et du site Web houseplant-md.com.
 En créant un compte, vous les acceptez. Notre
 [Politique de confidentialité](/privacy) explique comment nous traitons vos
@@ -12,8 +10,7 @@ renseignements personnels.
 
 ## Qui peut utiliser Houseplant MD
 
-Vous devez avoir 14 ans ou plus. Si vous avez moins de 18 ans, vous avez besoin
-de la permission d'un parent ou d'un tuteur.
+Vous devez avoir 14 ans ou plus pour utiliser Houseplant MD.
 
 ## Les conseils sur les plantes ne sont pas une garantie
 
@@ -41,7 +38,7 @@ peuvent retirer le contenu qui enfreint ces règles.
 Ce que vous publiez vous appartient. Vous nous accordez la permission (une
 licence) de le conserver et de l'afficher sur Houseplant MD pour que le service
 fonctionne. Vous pouvez modifier vos propres messages du forum, et nous
-demander à [[CONTACT_EMAIL]] d'en retirer.
+demander à william.tower@gmail.com d'en retirer.
 
 ## Premium
 
@@ -65,7 +62,7 @@ limitée.
 
 ## Droit applicable
 
-Ces conditions sont régies par [[GOVERNING_LAW]].
+Ces conditions sont régies par les lois de la province de l'Alberta et les lois fédérales du Canada qui s'y appliquent.
 
 ## Vos droits selon la loi locale
 
@@ -83,10 +80,10 @@ compte avant cette date, sans frais.
 
 ## Nous joindre
 
-[[COMPANY_NAME]], [[COMPANY_ADDRESS]]
+Houseplant MD, Box 5752, Westlock, AB T7P 2P6, Canada
 
-Courriel : [[CONTACT_EMAIL]]
+Courriel : william.tower@gmail.com
 
 ## Date d'entrée en vigueur
 
-Cette version entre en vigueur le 2026-11-25.
+Cette version entre en vigueur le 2026-12-18.

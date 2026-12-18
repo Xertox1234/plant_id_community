@@ -1,8 +1,6 @@
-<!-- version: 2026-11-25 -->
+<!-- version: 2026-12-18 -->
 
 # Privacy Policy
-
-> DRAFT — pending legal review
 
 This policy explains what personal information Houseplant MD collects, why, who
 receives it, where it is stored, how long it is kept, and what you can do about
@@ -10,14 +8,14 @@ it. It applies to the Houseplant MD app and the website at houseplant-md.com.
 
 ## Who we are
 
-Houseplant MD is run by [[COMPANY_NAME]], [[COMPANY_ADDRESS]].
+Houseplant MD's mailing address is Box 5752, Westlock, AB T7P 2P6, Canada.
 
-Contact: [[CONTACT_EMAIL]]
+Contact: william.tower@gmail.com
 
 ## Privacy officer
 
 The person responsible for protecting personal information is
-[[PRIVACY_OFFICER_NAME]]. You can reach them at [[CONTACT_EMAIL]]. They also
+William Tower, CEO. You can reach them at william.tower@gmail.com. They also
 answer questions about the service providers outside Canada listed below.
 
 ## What we collect and why
@@ -70,7 +68,7 @@ people you block or mute. We use this to run the forum and to moderate it.
 for spam before they are delivered. For members who are new or not yet trusted,
 this check can send the text to OpenAI. A post that fails the check waits for a
 moderator. A private message that fails the check is not sent and is not kept.
-If you think that was a mistake, email [[CONTACT_EMAIL]] and a person will
+If you think that was a mistake, email william.tower@gmail.com and a person will
 review what happened.
 
 **Newsletter.** Your subscription, if you sign up.
@@ -133,6 +131,11 @@ needs for its task, and acts for us:
   your scan photos, to identify plants and check their health.
 - **Google Firebase (United States):** login, saved plants and push
   notifications.
+- **Google (United States):** sign-in with Google on the website, if you use it.
+- **Your web browser's push service:** if you turn on notifications in your web
+  browser, they are delivered through the push service your browser uses (for
+  example Google for Chrome, Mozilla for Firefox, Apple for Safari, or Microsoft
+  for Edge). It receives a device token and the notification.
 - **Apple (United States):** push notifications, and Sign in with Apple if
   you use it, which forwards our email to you through Apple's private relay
   when you hide your email.
@@ -165,8 +168,8 @@ If you live in Canada or Mexico, this means your information leaves your
 country, and it may be accessed under the laws of the countries above.
 
 This policy is our written information about service providers outside Canada.
-For questions about them, contact [[PRIVACY_OFFICER_NAME]] at
-[[CONTACT_EMAIL]].
+For questions about them, contact William Tower, CEO at
+william.tower@gmail.com.
 
 ## How long it is kept
 
@@ -228,7 +231,7 @@ You can ask to:
 - **receive a copy** of it in a portable format;
 - **withdraw your consent**, or object to a use of your information.
 
-Email [[CONTACT_EMAIL]]. We answer within 30 days, or sooner where the law
+Email william.tower@gmail.com. We answer within 30 days, or sooner where the law
 where you live sets a shorter time. Asking is free.
 
 You can also complain to a privacy regulator:
@@ -254,6 +257,6 @@ version takes effect, we ask you to accept it before you continue.
 
 ## Effective date
 
-This version takes effect on 2026-11-25.
+This version takes effect on 2026-12-18.
 
 See also our [Terms of Service](/terms).
