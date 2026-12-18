@@ -6,6 +6,8 @@ Follows pattern from apps/forum/constants.py and apps/plant_identification/const
 All configuration values are defined here to avoid magic numbers.
 """
 
+from typing import Final
+
 # =============================================================================
 # Cache Configuration
 # =============================================================================
@@ -150,6 +152,35 @@ MY_PLANTS_LOG_DEDUP_SECONDS = 60
 # entries from each source (kept scans, hand-set health), are listed.
 MY_PLANTS_RECENT_CARE_LIMIT = 10
 MY_PLANTS_HEALTH_HISTORY_LIMIT = 50
+
+# My Plants action outbox: the phone queues these and the server applies each
+# id once (services/my_plants_actions.py).
+MY_PLANTS_ACTION_TYPES = (
+    "log_care",
+    "set_schedule",
+    "set_health",
+    "edit",
+    "remove",
+    "keep_scan",
+)
+MY_PLANTS_ACTION_ID_MAX_LENGTH = 64
+MY_PLANTS_ACTION_TYPE_MAX_LENGTH = 32
+MY_PLANTS_ACTION_APPLIED: Final = "applied"
+MY_PLANTS_ACTION_REJECTED: Final = "rejected"
+MY_PLANTS_ACTION_STATUS_CHOICES = [
+    (MY_PLANTS_ACTION_APPLIED, "Applied"),
+    (MY_PLANTS_ACTION_REJECTED, "Rejected"),
+]
+# Why an action was rejected (stored on the action row and sent back).
+MY_PLANTS_REASON_PLANT_GONE = "plant_gone"
+MY_PLANTS_REASON_INVALID_PAYLOAD = "invalid_payload"
+MY_PLANTS_REASON_UNKNOWN_TYPE = "unknown_type"
+MY_PLANTS_REASON_SCAN_NOT_FOUND = "scan_not_found"
+MY_PLANTS_REASON_NOT_UNDECIDED = "not_undecided"
+MY_PLANTS_REASON_ALREADY_APPLIED = "already_applied"
+# Returned (never stored) for an action that failed unexpectedly, so a later
+# flush retries it.
+MY_PLANTS_REASON_ERROR = "error"
 HEALTH_LABELS_MY_PLANTS = {
     "thriving": "Thriving",
     "healthy": "Healthy",
