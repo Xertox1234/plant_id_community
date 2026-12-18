@@ -4,10 +4,15 @@ from unittest.mock import patch
 
 import pytest
 from apps.garden_calendar.mirror_signals import schedule_mirror_rebuild
-from apps.garden_calendar.models import GardenBed, Plant
-from apps.garden_calendar.services.my_plants import log_care, plant_from_kept_scan
+from apps.garden_calendar.models import CareTask, GardenBed, Plant
+from apps.garden_calendar.services.my_plants import (
+    apply_profile_to_plants,
+    log_care,
+    plant_from_kept_scan,
+)
 from apps.garden_calendar.services.my_plants_mirror import MirrorUnavailable
 from apps.garden_calendar.tasks import rebuild_my_plants_mirror
+from apps.plant_identification.models import SpeciesCareProfile
 from apps.plant_identification.scan_models import ScanJob
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -92,20 +97,64 @@ def test_no_rebuild_for_user_without_firebase_uid(
     apply_async.assert_not_called()
 
 
-def test_no_rebuild_for_bed_plant_change(user, django_capture_on_commit_callbacks):
+def test_care_change_on_bed_plant_schedules_nothing(
+    user, django_capture_on_commit_callbacks
+):
     bed = GardenBed.objects.create(owner=user, name="Bed")
+    plant = Plant.objects.create(
+        owner=user,
+        garden_bed=bed,
+        common_name="Tom",
+        planted_date=timezone.now().date(),
+    )
+    cache.clear()
     with patch(APPLY) as apply_async:
         with django_capture_on_commit_callbacks(execute=True):
-            plant = Plant.objects.create(
-                owner=user,
-                garden_bed=bed,
-                common_name="Tom",
-                planted_date=timezone.now().date(),
+            CareTask.objects.create(
+                plant=plant,
+                created_by=user,
+                task_type="watering",
+                title="Water",
+                scheduled_date=timezone.now(),
             )
-            plant.common_name = "Tomato"
-            plant.save()
-            plant.delete()
     apply_async.assert_not_called()
+
+
+def test_plant_moved_into_bed_schedules(user, django_capture_on_commit_callbacks):
+    plant = _plant(user)
+    bed = GardenBed.objects.create(owner=user, name="Bed")
+    cache.clear()
+    with patch(APPLY) as apply_async:
+        with django_capture_on_commit_callbacks(execute=True):
+            plant.garden_bed = bed
+            plant.save()
+    apply_async.assert_called_once_with(args=[user.id], countdown=3)
+
+
+def test_bed_delete_schedules(user, django_capture_on_commit_callbacks):
+    bed = GardenBed.objects.create(owner=user, name="Bed")
+    cache.clear()
+    with patch(APPLY) as apply_async:
+        with django_capture_on_commit_callbacks(execute=True):
+            bed.delete()
+    apply_async.assert_called_once_with(args=[user.id], countdown=3)
+
+
+def test_profile_arrival_schedules_each_owner_once(
+    user, django_capture_on_commit_callbacks
+):
+    plant = _plant(user)
+    species = plant.plant_species
+    plant.schedule_edited_by_owner = True
+    plant.save()
+    SpeciesCareProfile.objects.create(
+        species=species, watering_days=9, fertilizing_days=30, light="Bright"
+    )
+    cache.clear()
+    with patch(APPLY) as apply_async:
+        with django_capture_on_commit_callbacks(execute=True):
+            apply_profile_to_plants(species)
+    apply_async.assert_called_once_with(args=[user.id], countdown=3)
 
 
 def test_plant_delete_schedules(user, django_capture_on_commit_callbacks):

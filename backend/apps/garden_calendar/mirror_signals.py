@@ -23,7 +23,7 @@ from .constants import (
     MIRROR_PENDING_KEY,
     MIRROR_PENDING_TTL_SECONDS,
 )
-from .models import CareLog, CareTask, Plant
+from .models import CareLog, CareTask, GardenBed, Plant
 from .tasks import rebuild_my_plants_mirror
 
 logger = logging.getLogger(__name__)
@@ -89,8 +89,16 @@ def _schedule_for_plant_id(plant_id: Optional[UUID]) -> None:
 
 @receiver([post_save, post_delete], sender=Plant, dispatch_uid="mirror_plant")
 def plant_changed(sender: Any, instance: Plant, **kwargs: Any) -> None:
-    if instance.garden_bed_id is not None:
-        return
+    # No bed skip here: a plant moved into a bed must leave the mirror, and the
+    # rebuild drops it (the queryset is bedless plants only).
+    if _has_mirror(instance.owner_id):
+        schedule_mirror_rebuild(instance.owner_id)
+
+
+@receiver(post_delete, sender=GardenBed, dispatch_uid="mirror_garden_bed")
+def garden_bed_deleted(sender: Any, instance: GardenBed, **kwargs: Any) -> None:
+    """Deleting a bed SET_NULLs its plants by SQL UPDATE (no signal), turning
+    them into bedless houseplants that now belong in the mirror."""
     if _has_mirror(instance.owner_id):
         schedule_mirror_rebuild(instance.owner_id)
 

@@ -135,6 +135,25 @@ def apply_profile_to_plants(species: PlantSpecies) -> int:
                 changed = changed or fed
             if changed:
                 updated += 1
+        # The mirror shows the profile and its day counts, so every owner of
+        # this species is refreshed, edited schedules included. Queryset
+        # .update() above fires no signal. Local import: mirror_signals imports
+        # tasks, which import this package.
+        from ..mirror_signals import schedule_mirror_rebuild
+
+        owner_ids = (
+            Plant.objects.filter(
+                plant_species=species,
+                is_active=True,
+                garden_bed__isnull=True,
+                owner__firebase_uid__isnull=False,
+            )
+            .exclude(owner__firebase_uid="")
+            .values_list("owner_id", flat=True)
+            .distinct()
+        )
+        for owner_id in owner_ids:
+            schedule_mirror_rebuild(owner_id)
     return updated
 
 
