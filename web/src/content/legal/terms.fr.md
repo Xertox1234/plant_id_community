@@ -40,13 +40,6 @@ licence) de le conserver et de l'afficher sur Houseplant MD pour que le service
 fonctionne. Vous pouvez modifier vos propres messages du forum, et nous
 demander à william.tower@gmail.com d'en retirer.
 
-## Premium
-
-Premium est vendu uniquement par l'App Store d'Apple et Google Play. Apple ou
-Google le facture, le renouvelle et gère les remboursements, selon leurs
-propres règles. La suppression de votre compte Houseplant MD n'annule pas un
-abonnement : annulez-le dans les réglages de l'App Store ou de Google Play.
-
 ## Fermeture de votre compte
 
 Vous pouvez supprimer votre compte en tout temps, dans les paramètres de

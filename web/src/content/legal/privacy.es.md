@@ -112,10 +112,6 @@ error, se envía un informe a Sentry. En el sitio web se graba la sesión en la
 que ocurre un error, con el texto oculto. Las sesiones sin errores no se
 graban. La aplicación no envía informes de errores.
 
-**Compras.** Si compra Premium en la aplicación, recibimos el estado de su
-compra de Apple o Google, a partir del recibo de la tienda. La compra dentro de
-la aplicación se está desarrollando antes del lanzamiento.
-
 No recabamos la ubicación de su dispositivo. Cualquier lugar o dirección que
 aparezca en este aviso es un dato que usted mismo escribe.
 
@@ -158,8 +154,7 @@ Son necesarias para el servicio que usted solicita:
 - proteger la seguridad del servicio y conservar un registro de cambios para
   investigar problemas;
 - encontrar y corregir errores mediante informes de errores y la grabación de
-  las sesiones del sitio web en las que ocurre un error;
-- reconocer su compra de Premium.
+  las sesiones del sitio web en las que ocurre un error.
 
 ### Finalidades secundarias
 
@@ -223,8 +218,6 @@ uno recibe solo lo que necesita para su tarea:
   archivos.
 - **Railway (Estados Unidos):** nuestros servidores y base de datos.
 - **Resend (Estados Unidos):** el envío de correos.
-- **Apple y Google (Estados Unidos):** el estado de las compras dentro de la
-  aplicación, a partir de los recibos de las tiendas.
 
 No transferimos sus datos personales a terceros distintos de estos encargados,
 salvo que una ley o una autoridad competente nos obligue. Si en el futuro

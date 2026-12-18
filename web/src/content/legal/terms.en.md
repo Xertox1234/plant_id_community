@@ -35,13 +35,6 @@ You own what you post. You give us permission (a licence) to store and display
 it on Houseplant MD so the service can work. You can edit your own forum posts,
 and you can ask us at william.tower@gmail.com to remove any of them.
 
-## Premium
-
-Premium is sold only through the Apple App Store and Google Play. Apple or
-Google bills it, renews it and handles refunds, under their own rules. Deleting
-your Houseplant MD account does not cancel a subscription: cancel it in your
-App Store or Google Play settings.
-
 ## Closing your account
 
 You can delete your account at any time, in the app's settings, in the

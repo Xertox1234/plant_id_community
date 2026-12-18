@@ -327,3 +327,9 @@ federal laws of Canada (suggested in the draft; owner to confirm in review).
 Left as is, pending the owner: the liability sentence (M21), the single
 English checkbox (M16), the Premium section and Purchases paragraph (no
 in-app purchase code found), and the trade-name filing for "Houseplant MD".
+
+Owner decision (2026-12-18): Premium comes out until in-app purchase is built.
+The Terms' Premium section, the policy's Purchases paragraph, the Apple and
+Google purchase-status provider line and the Spanish "reconocer su compra de
+Premium" purpose are removed in en, es and fr. Put them back, with a version
+bump, in the PR that ships in-app purchase.

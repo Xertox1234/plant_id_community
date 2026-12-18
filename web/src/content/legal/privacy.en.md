@@ -102,10 +102,6 @@ report is sent to Sentry. On the website, a session that hits an error is
 recorded, with text masked. Sessions without an error are not recorded. The
 app sends no error reports. We use these to find and fix errors.
 
-**Purchases.** If you buy Premium in the app, we receive your purchase status
-from Apple or Google, based on the store receipt. In-app purchase is being
-built before launch.
-
 **Cookies and browser storage.** The website sets cookies that keep you signed
 in and protect forms against forgery. It also keeps a few things in your
 browser's storage, such as your display settings, a copy of your profile and
@@ -150,8 +146,6 @@ needs for its task, and acts for us:
 - **Cloudflare (United States):** the website and file storage.
 - **Railway (United States):** our servers and database.
 - **Resend (United States):** sending email.
-- **Apple and Google (United States):** in-app purchase status from store
-  receipts.
 
 YouTube and Vimeo are not our service providers. When you play a video that a
 user embedded in a forum post, it loads from that service, which then collects

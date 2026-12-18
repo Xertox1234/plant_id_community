@@ -124,10 +124,6 @@ où survient une erreur est enregistrée, avec le texte masqué. Les sessions sa
 erreur ne sont pas enregistrées. L'application n'envoie aucun rapport d'erreur.
 Ces rapports servent à trouver et à corriger les erreurs.
 
-**Achats.** Si vous achetez Premium dans l'application, nous recevons l'état de
-votre achat d'Apple ou de Google, à partir du reçu de la boutique. L'achat
-intégré est en cours de développement avant le lancement.
-
 **Témoins et stockage du navigateur.** Le site Web utilise des témoins
 (cookies) pour garder votre session ouverte et protéger les formulaires contre
 la falsification. Il conserve aussi quelques éléments dans le stockage de votre
@@ -182,8 +178,6 @@ agit pour notre compte :
 - **Cloudflare (États-Unis) :** le site Web et le stockage de fichiers.
 - **Railway (États-Unis) :** nos serveurs et notre base de données.
 - **Resend (États-Unis) :** l'envoi des courriels.
-- **Apple et Google (États-Unis) :** l'état des achats intégrés, à partir des
-  reçus des boutiques.
 
 YouTube et Vimeo ne sont pas nos fournisseurs de services. Quand vous lancez une
 vidéo qu'un utilisateur a intégrée à un message du forum, elle est chargée

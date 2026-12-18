@@ -38,13 +38,6 @@ mostrarlo en Houseplant MD para que el servicio funcione. Puede editar sus
 publicaciones del foro, y puede pedirnos en william.tower@gmail.com que eliminemos
 cualquiera de ellas.
 
-## Premium
-
-Premium se vende solo a través de la App Store de Apple y Google Play. Apple o
-Google lo cobra, lo renueva y gestiona los reembolsos, según sus propias reglas.
-Eliminar su cuenta de Houseplant MD no cancela una suscripción: cancélela en la
-configuración de la App Store o de Google Play.
-
 ## Cierre de su cuenta
 
 Puede eliminar su cuenta en cualquier momento, en la configuración de la
