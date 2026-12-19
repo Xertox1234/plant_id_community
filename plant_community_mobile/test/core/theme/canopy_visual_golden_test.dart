@@ -47,7 +47,10 @@ void main() {
           'assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf',
         ],
       ),
-      ('AtkinsonHyperlegibleMono', ['assets/fonts/AtkinsonHyperlegibleMono-Regular.ttf']),
+      (
+        'AtkinsonHyperlegibleMono',
+        ['assets/fonts/AtkinsonHyperlegibleMono-Regular.ttf'],
+      ),
       // The icon font ships inside the package; without it every Lucide glyph
       // renders as a box and the golden says nothing about the icon migration.
       // A font declared by a PACKAGE resolves as `packages/<pkg>/<family>`,

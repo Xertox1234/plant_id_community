@@ -146,6 +146,15 @@ class PushRegistrationService {
   final Future<String?> Function() _installationId;
   final String _platform;
 
+  /// Whether this phone tells the server which care reminders it shows
+  /// itself. Not on Android: a force-stop clears every scheduled alarm
+  /// (confirmed on a Samsung, 2026-12-19) while the server would keep
+  /// skipping the push, so the reminder came neither way. Android always
+  /// sends an empty list, which also clears claims an earlier build left,
+  /// and gets the server's care push as before. iOS keeps scheduled
+  /// notifications across a force-quit.
+  bool get _reportsCareClaims => _platform != 'android';
+
   static const String devicesPath = '/push-devices/';
   static const String unregisterPath = '/push-devices/unregister/';
   static const String legacyProfilePath = '/forum/me/profile/';
@@ -396,7 +405,9 @@ class PushRegistrationService {
   Future<(bool, Set<LocalCareClaim>?)> _register(String token) async {
     final installationId = await _installationId();
     await _seedColdStartClaims();
-    final claims = _localCareClaims;
+    final claims = _reportsCareClaims
+        ? _localCareClaims
+        : const <LocalCareClaim>[];
     try {
       await _apiService.post(
         devicesPath,
@@ -427,6 +438,7 @@ class PushRegistrationService {
   /// the stored reminders. None stored, or unreadable: they stay unknown.
   Future<void> _seedColdStartClaims() async {
     final load = _coldStartClaims;
+    if (!_reportsCareClaims) return;
     if (_localCareClaims != null || _coldStartTried || load == null) return;
     _coldStartTried = true;
     try {
@@ -448,6 +460,7 @@ class PushRegistrationService {
   /// the claims are by then; otherwise the next registration carries them.
   /// Never throws.
   void setLocalCareClaims(List<LocalCareClaim> claims) {
+    if (!_reportsCareClaims) return;
     _localCareClaims = List.unmodifiable(claims.take(localCareClaimsMax));
     _armClaimsTimer();
   }
@@ -498,6 +511,7 @@ class PushRegistrationService {
   /// Whether the claims differ from what the server last accepted. Never
   /// while they are unknown; a legacy registration has no such field.
   bool get _claimsStale {
+    if (!_reportsCareClaims) return false;
     final claims = _localCareClaims;
     if (_syncedViaLegacy || claims == null) return false;
     final sent = _sentClaims;
