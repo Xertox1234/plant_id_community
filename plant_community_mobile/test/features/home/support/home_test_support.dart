@@ -9,6 +9,7 @@ import 'package:plant_community_mobile/features/forum/models/forum_home.dart';
 import 'package:plant_community_mobile/features/home/home_providers.dart';
 import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
+import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
 import 'package:plant_community_mobile/features/my_plants/models/my_plant.dart';
@@ -160,6 +161,7 @@ Widget wrapHome(
   ScanAllowance? allowance,
   DateTime Function()? now,
   Brightness brightness = Brightness.light,
+  double textScale = 1,
   HomeNav? nav,
   List<Object> overrides = const [],
 }) {
@@ -168,6 +170,9 @@ Widget wrapHome(
   return ProviderScope(
     overrides: [
       currentUserIdProvider.overrideWithValue(uid),
+      apiServiceProvider.overrideWithValue(
+        ApiService(baseUrl: 'https://api.test'),
+      ),
       testViewProvider.overrideWith(
         () => TestView(view ?? const MyPlantsView()),
       ),
@@ -184,6 +189,12 @@ Widget wrapHome(
     child: MaterialApp.router(
       theme: AppTheme.build(brightness, AppDensity.cozy),
       routerConfig: n.router,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
     ),
   );
 }
@@ -191,3 +202,17 @@ Widget wrapHome(
 /// The [ProviderContainer] above [finder]'s widget.
 ProviderContainer containerOf(WidgetTester tester, Finder finder) =>
     ProviderScope.containerOf(tester.element(finder));
+
+/// Sizes the test surface as a phone, in logical pixels.
+void setPhone(WidgetTester tester, {double width = 393, double height = 852}) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = Size(width, height);
+  addTearDown(tester.view.reset);
+}
+
+/// WCAG contrast ratio of [a] on [b].
+double contrast(Color a, Color b) {
+  final la = a.computeLuminance(), lb = b.computeLuminance();
+  final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+  return (hi + 0.05) / (lo + 0.05);
+}
