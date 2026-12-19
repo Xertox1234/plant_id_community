@@ -217,4 +217,103 @@ void main() {
       expect(due.first.task.type, CareType.fertilizing);
     });
   });
+
+  group('AppliedActionHolder', () {
+    final t1 = DateTime.utc(2026, 12, 18, 9);
+    final t2 = DateTime.utc(2026, 12, 18, 9, 5);
+    final now = DateTime.utc(2026, 12, 18, 12);
+
+    MyPlant mirrored(String uuid, DateTime? at) => MyPlant(
+      uuid: uuid,
+      commonName: 'Plant',
+      scientificName: '',
+      health: const PlantHealth(
+        status: 'healthy',
+        label: 'Healthy',
+        source: 'default',
+        summary: '',
+      ),
+      addedAt: DateTime.utc(2026, 1, 1),
+      mirroredAt: at,
+    );
+
+    ActionsSnapshot snap(List<ActionDoc> a, {bool fromCache = false}) =>
+        ActionsSnapshot(actions: a, fromCache: fromCache);
+    MirrorSnapshot mirror(List<MyPlant> p, {bool fromCache = false}) =>
+        MirrorSnapshot(plants: p, fromCache: fromCache);
+
+    final health = _action('h', 'set_health', {
+      'plant': 'p1',
+      'status': 'fair',
+    }, t0);
+    final remove = _action('r', 'remove', {'plant': 'p2'}, t0);
+    final keep = _action('k', 'keep_scan', {'scan': 's1'}, t0);
+
+    test('holds a pending doc deleted in a server snapshot', () {
+      final h = AppliedActionHolder();
+      final m = [mirrored('p1', t1), mirrored('p2', t1)];
+      h.onActions(snap([health, remove, keep]), m, now);
+      expect(h.held, isEmpty);
+      h.onActions(snap([]), m, now);
+      h.release(mirror(m), now);
+      expect(h.held.map((a) => a.id).toSet(), {'h', 'r', 'k'});
+      expect(h.held.every((a) => a.status == null), isTrue);
+    });
+
+    test('a deletion seen only in a cache snapshot is not held', () {
+      final h = AppliedActionHolder();
+      final m = [mirrored('p1', t1)];
+      h.onActions(snap([health]), m, now);
+      h.onActions(snap([], fromCache: true), m, now);
+      expect(h.held, isEmpty);
+      // ...until the server confirms the doc is gone.
+      h.onActions(snap([]), m, now);
+      expect(h.held.map((a) => a.id), ['h']);
+    });
+
+    test('a rejected doc is not held; an applied one is', () {
+      final h = AppliedActionHolder();
+      final m = [mirrored('p1', t1), mirrored('p2', t1)];
+      h.onActions(snap([health, remove]), m, now);
+      h.onActions(
+        snap([
+          _action('h', 'set_health', health.payload, t0, status: 'rejected'),
+          _action('r', 'remove', remove.payload, t0, status: 'applied'),
+        ]),
+        m,
+        now,
+      );
+      expect(h.held.map((a) => a.id), ['r']);
+    });
+
+    test('released per plant when the mirror catches up', () {
+      final h = AppliedActionHolder();
+      final m = [mirrored('p1', t1), mirrored('p2', t1)];
+      h.onActions(snap([health, remove]), m, now);
+      h.onActions(snap([]), m, now);
+      // Another plant's update and a cache-only mirror release nothing.
+      h.release(mirror([mirrored('p1', t1)], fromCache: true), now);
+      expect(h.held.map((a) => a.id).toSet(), {'h', 'r'});
+      // p2 gone from a server mirror: the remove is done.
+      h.release(mirror([mirrored('p1', t1)]), now);
+      expect(h.held.map((a) => a.id), ['h']);
+      // p1 re-mirrored: the health change is in the mirror now.
+      h.release(mirror([mirrored('p1', t2)]), now);
+      expect(h.held, isEmpty);
+    });
+
+    test('everything is released after 30 s; keep_scan only then', () {
+      final h = AppliedActionHolder();
+      final m = [mirrored('p1', t1)];
+      h.onActions(snap([health, keep]), m, now);
+      h.onActions(snap([]), m, now);
+      final almost = now.add(const Duration(seconds: 29));
+      h.release(mirror(m), almost);
+      expect(h.held, hasLength(2));
+      expect(h.nextExpiry, now.add(AppliedActionHolder.cap));
+      h.release(mirror(m), now.add(AppliedActionHolder.cap));
+      expect(h.held, isEmpty);
+      expect(h.nextExpiry, isNull);
+    });
+  });
 }

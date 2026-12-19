@@ -265,6 +265,7 @@ class MyPlant {
     this.recentCare = const [],
     this.healthHistory = const [],
     this.pendingRescans = const [],
+    this.mirroredAt,
   });
 
   final String uuid;
@@ -280,6 +281,10 @@ class MyPlant {
   final List<CareEntry> recentCare;
   final List<HealthEntry> healthHistory;
   final List<PendingRescan> pendingRescans;
+
+  /// When the server last rebuilt this mirror doc (server clock). A change
+  /// tells the phone its applied actions are now in the mirror.
+  final DateTime? mirroredAt;
 
   factory MyPlant.fromMirror(Map<String, dynamic> j) {
     final tasks = <NextTask>[];
@@ -313,6 +318,7 @@ class MyPlant {
       pendingRescans: _maps(
         j['pending_rescans'],
       ).map(PendingRescan.fromMirror).toList(),
+      mirroredAt: parseMirrorTime(j['mirrored_at']),
     );
   }
 
@@ -344,5 +350,6 @@ class MyPlant {
     recentCare: recentCare ?? this.recentCare,
     healthHistory: healthHistory ?? this.healthHistory,
     pendingRescans: pendingRescans ?? this.pendingRescans,
+    mirroredAt: mirroredAt,
   );
 }

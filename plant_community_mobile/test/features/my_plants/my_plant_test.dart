@@ -169,4 +169,14 @@ void main() {
     expect(q.commonName, p.commonName);
     expect(p.care.copyWith(remindersEnabled: true).remindersEnabled, isTrue);
   });
+
+  test('fromMirror_parses_mirrored_at_and_copyWith_keeps_it', () {
+    final p = MyPlant.fromMirror({
+      'uuid': 'p1',
+      'mirrored_at': '2026-12-18T10:00:00+00:00',
+    });
+    expect(p.mirroredAt, DateTime.utc(2026, 12, 18, 10));
+    expect(p.copyWith(notes: 'x').mirroredAt, p.mirroredAt);
+    expect(MyPlant.fromMirror({'uuid': 'p2'}).mirroredAt, isNull);
+  });
 }

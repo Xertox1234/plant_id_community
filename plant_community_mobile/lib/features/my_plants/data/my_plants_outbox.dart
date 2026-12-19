@@ -34,6 +34,7 @@ class MyPlantsOutbox {
   final ApiService _api;
   final String? _uid;
   bool _flushing = false;
+  bool _again = false;
 
   Future<void> logCare(String plant, CareType activity) =>
       _write('log_care', {'plant': plant, 'activity': activity.name});
@@ -90,15 +91,26 @@ class MyPlantsOutbox {
     return Future.value();
   }
 
-  /// Asks the server to apply the queued actions now. A no-op while one is
-  /// in flight; never throws (the beat sweep is the backstop).
+  /// Asks the server to apply the queued actions now. Never concurrent: a
+  /// call while one is in flight returns at once and makes it run exactly
+  /// once more when it ends, so a doc written meanwhile is not left for the
+  /// beat sweep. Never throws.
   Future<void> flush() async {
-    if (_flushing || _uid == null) return;
+    if (_uid == null) return;
+    if (_flushing) {
+      _again = true;
+      return;
+    }
     _flushing = true;
     try {
-      await _api.post(flushPath);
-    } catch (e) {
-      debugPrint('[MY_PLANTS] flush failed: ${e.runtimeType}');
+      do {
+        _again = false;
+        try {
+          await _api.post(flushPath);
+        } catch (e) {
+          debugPrint('[MY_PLANTS] flush failed: ${e.runtimeType}');
+        }
+      } while (_again);
     } finally {
       _flushing = false;
     }

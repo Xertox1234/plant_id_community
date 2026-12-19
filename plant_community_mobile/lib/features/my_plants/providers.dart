@@ -70,8 +70,53 @@ final myPlantsFlushTriggersProvider = Provider<void>((ref) {
   });
 });
 
+/// The device clock; injectable for tests.
+final myPlantsClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
+/// Actions the server has applied (their docs are gone) that the mirror does
+/// not show yet; see [AppliedActionHolder]. Re-checked on every outbox and
+/// mirror snapshot, and when the oldest hold runs out.
+class HeldActionsNotifier extends Notifier<List<ActionDoc>> {
+  final _holder = AppliedActionHolder();
+  String? _uid;
+  Timer? _expiry;
+
+  @override
+  List<ActionDoc> build() {
+    final uid = ref.watch(currentUserIdProvider);
+    if (uid != _uid) {
+      _holder.clear();
+      _uid = uid;
+    }
+    final now = ref.watch(myPlantsClockProvider)();
+    final mirror = ref.watch(myPlantsMirrorProvider).value;
+    final actions = ref.watch(myPlantsActionsProvider).value;
+    if (actions != null) {
+      _holder.onActions(actions, mirror?.plants ?? const [], now);
+    }
+    if (mirror != null) _holder.release(mirror, now);
+    final next = _holder.nextExpiry;
+    if (next != null) {
+      _expiry = Timer(
+        next.difference(now) + const Duration(milliseconds: 1),
+        ref.invalidateSelf,
+      );
+      ref.onDispose(() => _expiry?.cancel());
+    }
+    return _holder.held;
+  }
+}
+
+final heldActionsProvider =
+    NotifierProvider<HeldActionsNotifier, List<ActionDoc>>(
+      HeldActionsNotifier.new,
+    );
+
 final myPlantsProvider = Provider<AsyncValue<MyPlantsView>>((ref) {
   ref.watch(myPlantsFlushTriggersProvider);
+  final held = ref.watch(heldActionsProvider);
   final mirror = ref.watch(myPlantsMirrorProvider);
   final actions = ref.watch(myPlantsActionsProvider);
   final m = mirror.value;
@@ -85,7 +130,8 @@ final myPlantsProvider = Provider<AsyncValue<MyPlantsView>>((ref) {
   if (!actions.hasValue && !actions.hasError) return const AsyncLoading();
   final list = actions.value?.actions ?? const <ActionDoc>[];
   return AsyncData((
-    applyPending(m.plants, list),
+    // Applied-but-not-yet-mirrored first: they were made before the rest.
+    applyPending(applyPending(m.plants, held), list),
     fromCache: m.fromCache,
     hasPending: list.any((a) => a.status == null),
   ));
@@ -104,9 +150,10 @@ final dueCareProvider = Provider<List<DueItem>>((ref) {
 
 /// Scans kept on this phone that the server has not applied yet.
 final pendingKeptScansProvider = Provider<Set<String>>(
-  (ref) => pendingKeptScans(
-    ref.watch(myPlantsActionsProvider).value?.actions ?? const [],
-  ),
+  (ref) => pendingKeptScans([
+    ...ref.watch(heldActionsProvider),
+    ...?ref.watch(myPlantsActionsProvider).value?.actions,
+  ]),
 );
 
 /// Injectable so tests can use an in-memory store.

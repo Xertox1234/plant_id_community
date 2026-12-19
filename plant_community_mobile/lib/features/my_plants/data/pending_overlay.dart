@@ -181,3 +181,87 @@ List<DueItem> dueCareFor(List<MyPlant> plants, DateTime now) {
   });
   return items;
 }
+
+class _Held {
+  _Held(this.action, this.heldAt, this.baseline);
+
+  final ActionDoc action;
+  final DateTime heldAt;
+
+  /// The plant's `mirroredAt` when the hold began; a different value means
+  /// the mirror has been rebuilt since the server applied the action.
+  final DateTime? baseline;
+}
+
+/// Bridges the gap between "the server applied an action" and "the mirror
+/// shows it". The server deletes an applied action doc at once but rebuilds
+/// the mirror a few seconds later (debounced), so dropping the action from
+/// the overlay right away would flash the old state back (a removed plant
+/// reappears, a watered task is due again).
+///
+/// A doc that had no status and is gone from a server (non-cache) outbox
+/// snapshot, or now reads `applied`, is held and kept in the overlay until,
+/// per plant: a `remove`'s plant is absent from a server mirror snapshot;
+/// any other action's plant has a new `mirroredAt` (compared with the value
+/// when the hold began, never the device clock); or [cap] has passed (the
+/// only release for `keep_scan`). A rejected doc is never held.
+class AppliedActionHolder {
+  static const cap = Duration(seconds: 30);
+
+  /// Docs last seen without a status, by id.
+  final _pending = <String, ActionDoc>{};
+  final _held = <String, _Held>{};
+
+  void clear() {
+    _pending.clear();
+    _held.clear();
+  }
+
+  void onActions(ActionsSnapshot snap, List<MyPlant> mirror, DateTime now) {
+    final current = {for (final a in snap.actions) a.id: a};
+    for (final a in snap.actions) {
+      if (a.status == null) _pending[a.id] = a;
+    }
+    // A cache snapshot can omit a doc the server still holds: no proof.
+    if (snap.fromCache) return;
+    for (final id in _pending.keys.toList()) {
+      final doc = current[id];
+      if (doc != null && doc.status == null) continue;
+      final action = _pending.remove(id)!;
+      if (doc != null && doc.status != 'applied') continue; // rejected
+      final uuid = action.payload['plant'];
+      final plant = mirror.where((p) => p.uuid == uuid).firstOrNull;
+      _held[id] = _Held(action, now, plant?.mirroredAt);
+    }
+  }
+
+  void release(MirrorSnapshot mirror, DateTime now) {
+    final plants = {for (final p in mirror.plants) p.uuid: p};
+    _held.removeWhere((_, h) {
+      if (!now.isBefore(h.heldAt.add(cap))) return true;
+      final uuid = h.action.payload['plant'];
+      if (uuid is! String) return false; // keep_scan: the cap only
+      final plant = plants[uuid];
+      if (plant == null) return !mirror.fromCache;
+      if (h.action.type == 'remove') return false;
+      return plant.mirroredAt != h.baseline;
+    });
+  }
+
+  /// The held actions as pending ones (no status), oldest first.
+  List<ActionDoc> get held => pendingActions([
+    for (final h in _held.values)
+      ActionDoc(
+        id: h.action.id,
+        type: h.action.type,
+        payload: h.action.payload,
+        clientTs: h.action.clientTs,
+        pendingWrite: false,
+      ),
+  ]);
+
+  /// When the oldest hold runs out, or null when nothing is held.
+  DateTime? get nextExpiry => _held.values
+      .map((h) => h.heldAt.add(cap))
+      .fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
+}

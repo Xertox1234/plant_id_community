@@ -16,6 +16,8 @@ class _FakeApi extends ApiService {
   final paths = <String>[];
   Object? error;
   Completer<void>? gate;
+  int inFlight = 0;
+  int maxInFlight = 0;
 
   @override
   void setAuthToken(String? token) {}
@@ -30,8 +32,14 @@ class _FakeApi extends ApiService {
     Duration? receiveTimeout,
   }) async {
     paths.add(path);
-    if (gate != null) await gate!.future;
-    if (error != null) throw error!;
+    inFlight++;
+    if (inFlight > maxInFlight) maxInFlight = inFlight;
+    try {
+      if (gate != null) await gate!.future;
+      if (error != null) throw error!;
+    } finally {
+      inFlight--;
+    }
     return Response(
       requestOptions: RequestOptions(path: path),
       statusCode: 200,
@@ -127,13 +135,17 @@ void main() {
   test('flush_not_reentrant', () async {
     api.gate = Completer<void>();
     final first = outbox.flush();
-    await outbox.flush(); // returns at once: one is in flight
+    // Called while one is in flight: not concurrent, but not lost either.
+    await outbox.flush();
     await outbox.flush();
     expect(api.paths, hasLength(1));
+    expect(api.maxInFlight, 1);
     api.gate!.complete();
     await first;
+    expect(api.paths, hasLength(2), reason: 'exactly one more flush');
+    expect(api.maxInFlight, 1);
     await outbox.flush();
-    expect(api.paths, hasLength(2));
+    expect(api.paths, hasLength(3));
   });
 
   group('rejections', () {
