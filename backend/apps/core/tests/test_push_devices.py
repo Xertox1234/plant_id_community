@@ -233,6 +233,54 @@ class PushDeviceApiTest(TestCase):
         self.assertIn(response.status_code, (401, 403))
         self.assertFalse(PushDevice.objects.exists())
 
+    def test_register_sets_local_care_until(self):
+        self.client.force_authenticate(self.alice)
+        until = timezone.now() + timedelta(days=14)
+
+        response = self.client.post(
+            REGISTER,
+            {"token": "fake-token-1", "local_care_until": until.isoformat()},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            PushDevice.objects.get(token="fake-token-1").local_care_until, until
+        )
+
+    def test_register_without_field_keeps_value(self):
+        self.client.force_authenticate(self.alice)
+        until = timezone.now() + timedelta(days=14)
+        self.client.post(
+            REGISTER,
+            {"token": "fake-token-1", "local_care_until": until.isoformat()},
+            format="json",
+        )
+
+        self.client.post(REGISTER, {"token": "fake-token-1"}, format="json")
+
+        self.assertEqual(
+            PushDevice.objects.get(token="fake-token-1").local_care_until, until
+        )
+
+    def test_register_null_clears(self):
+        self.client.force_authenticate(self.alice)
+        until = timezone.now() + timedelta(days=14)
+        self.client.post(
+            REGISTER,
+            {"token": "fake-token-1", "local_care_until": until.isoformat()},
+            format="json",
+        )
+
+        response = self.client.post(
+            REGISTER,
+            {"token": "fake-token-1", "local_care_until": None},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(PushDevice.objects.get(token="fake-token-1").local_care_until)
+
     def test_register_two_devices_then_sign_out_of_one(self):
         self.client.force_authenticate(self.alice)
 

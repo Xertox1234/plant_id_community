@@ -252,6 +252,10 @@ class PushDevice(models.Model):
         max_length=64, null=True, blank=True, unique=True
     )
     platform = models.CharField(max_length=16, blank=True, default="")
+    # The device has scheduled local watering and fertilizing reminders for
+    # every such task due up to this time, so the care sweep skips it for
+    # them (My Plants slice 3). Null: no local reminders.
+    local_care_until = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -150,6 +150,10 @@ PUSH_DEVICE_MAX_PER_ACCOUNT = 10
 PUSH_DEVICE_TOKEN_MAX_LENGTH = 255
 PUSH_DEVICE_INSTALLATION_ID_MAX_LENGTH = 64
 PUSH_DEVICE_PLATFORMS = ("ios", "android")
+# Care task types a phone schedules local reminders for (My Plants slice 3).
+# A device whose ``local_care_until`` covers every due task of these types
+# gets no server care push for them.
+PUSH_LOCAL_CARE_TASK_TYPES = ("watering", "fertilizing")
 
 # The Firebase Admin SDK's HTTP timeout, in seconds (todo 727, owner decision
 # 2026-11-22). The SDK's own default is 120 s, longer than a task's soft time

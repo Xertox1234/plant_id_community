@@ -18,6 +18,8 @@ holds the same token. Once no supported build writes the column it can go.
 """
 
 import logging
+from datetime import datetime
+from typing import Any
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -28,6 +30,9 @@ logger = logging.getLogger(__name__)
 # The winner's row is committed by then, so one more release sees it.
 _REGISTER_ATTEMPTS = 3
 
+# Marks "leave ``local_care_until`` as it is" apart from ``None`` (clear it).
+UNSET: Any = object()
+
 
 def register_device(
     user,
@@ -36,6 +41,7 @@ def register_device(
     platform: str = "",
     *,
     legacy: bool = False,
+    local_care_until: Any = UNSET,
 ):
     """Register ``token`` as one of ``user``'s devices; returns the row.
 
@@ -59,6 +65,9 @@ def register_device(
     it, the least recently registered (``updated_at``, which every
     re-registration bumps) are evicted in the same transaction, never the
     device being registered (todo 650).
+
+    ``local_care_until`` is set when given (``None`` clears it) and left
+    alone when omitted; the legacy mirror never passes it.
 
     Raises ``IntegrityError`` only when it lost the race to concurrent
     registrations of the same token or installation every time; callers
@@ -104,6 +113,8 @@ def register_device(
                         defaults["platform"] = platform[:16]
                     if installation_id:
                         defaults["installation_id"] = installation_id
+                    if local_care_until is not UNSET:
+                        defaults["local_care_until"] = local_care_until
                 device, _created = PushDevice.objects.update_or_create(
                     token=token,
                     defaults=defaults,
@@ -111,6 +122,11 @@ def register_device(
                         "user": user,
                         "installation_id": installation_id,
                         "platform": platform[:16],
+                        "local_care_until": (
+                            None
+                            if legacy or local_care_until is UNSET
+                            else local_care_until
+                        ),
                     },
                 )
                 _evict_oldest_devices(user, keep=device.pk)
@@ -242,6 +258,50 @@ def device_tokens_for_users(user_ids) -> dict[int, list[str]]:
             if token not in held:
                 held.append(token)
     return tokens
+
+
+def care_tokens_for_users(
+    user_ids, tasks_by_owner: dict[int, list[dict]]
+) -> dict[int, list[str]]:
+    """``device_tokens_for_users`` for the care sweep: without the devices
+    that remind about every claimed task themselves.
+
+    A device is left out when ``tasks_by_owner[user_id]`` is non-empty and
+    every task is a watering or fertilizing one scheduled at or before the
+    device's ``local_care_until``. A task of another type, or one past that
+    time, keeps the device, so nothing is dropped that the phone will not
+    remind about. The legacy ``ForumProfile.fcm_token`` goes too when it
+    equals a left-out device's token. An owner left with no token is absent,
+    as one with no device is. Forum pushes keep using
+    ``device_tokens_for_users``.
+    """
+    from .constants import PUSH_LOCAL_CARE_TASK_TYPES
+    from .models import PushDevice
+
+    tokens = device_tokens_for_users(user_ids)
+    local: dict[int, dict[str, datetime]] = {}
+    for user_id, token, until in PushDevice.objects.filter(
+        user_id__in=list(tokens), local_care_until__isnull=False
+    ).values_list("user_id", "token", "local_care_until"):
+        if until is not None:
+            local.setdefault(user_id, {})[token] = until
+    result: dict[int, list[str]] = {}
+    for user_id, user_tokens in tokens.items():
+        tasks = tasks_by_owner.get(user_id) or []
+        covered = {
+            token
+            for token, until in local.get(user_id, {}).items()
+            if tasks
+            and all(
+                t["task_type"] in PUSH_LOCAL_CARE_TASK_TYPES
+                and t["scheduled_date"] <= until
+                for t in tasks
+            )
+        }
+        kept = [t for t in user_tokens if t not in covered]
+        if kept:
+            result[user_id] = kept
+    return result
 
 
 def is_registered(user_id: int, token: str) -> bool:

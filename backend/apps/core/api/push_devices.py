@@ -25,7 +25,7 @@ from ..constants import (
     PUSH_DEVICE_TOKEN_MAX_LENGTH,
 )
 from ..openapi import RATE_LIMITED
-from ..push_devices import register_device, unregister_device
+from ..push_devices import UNSET, register_device, unregister_device
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,10 @@ class PushDeviceRegisterSerializer(serializers.Serializer):
     platform = serializers.ChoiceField(
         choices=PUSH_DEVICE_PLATFORMS, required=False, allow_blank=True
     )
+    # The device reminds about watering and fertilizing tasks due up to this
+    # time itself, so the server sends it no care push for them. Omitted
+    # keeps the stored value; null clears it.
+    local_care_until = serializers.DateTimeField(required=False, allow_null=True)
 
 
 class PushDeviceUnregisterSerializer(serializers.Serializer):
@@ -71,6 +75,7 @@ _REMOVED = inline_serializer(
                 "token": "example-fcm-token",
                 "installation_id": "00000000-0000-4000-8000-000000000000",
                 "platform": "ios",
+                "local_care_until": "2027-01-15T09:00:00Z",
             },
             request_only=True,
         )
@@ -101,6 +106,7 @@ def register_push_device(request: Request) -> Response:
             data["token"],
             installation_id=data.get("installation_id") or None,
             platform=data.get("platform") or "",
+            local_care_until=data.get("local_care_until", UNSET),
         )
     except IntegrityError:
         return Response(
