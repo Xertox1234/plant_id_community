@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show PathMetric;
 
 import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -43,60 +44,105 @@ class MyPlantsScreen extends ConsumerStatefulWidget {
 
 class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen> {
   final _search = TextEditingController();
-  final _shown = <String>{};
-  bool _showingRejection = false;
+
+  /// Rejections whose SnackBar has appeared (and been acked).
+  final _displayed = <String>{};
+
+  /// The rejection handed to the messenger and not on screen yet. The
+  /// messenger only queues it: another SnackBar may be up, and
+  /// `clearSnackBars` drops a queued bar without completing `closed`.
+  String? _queued;
+
+  /// The rejection on screen now; the next one waits for it to close.
+  String? _onScreen;
+
+  late final AppLifecycleListener _lifecycle;
   String _query = '';
 
   @override
   void initState() {
     super.initState();
-    ref.listenManual<List<RejectionNotice>>(
-      rejectionNoticesProvider,
-      (_, next) => _showRejections(next),
-      fireImmediately: true,
+    ref.listenManual<List<RejectionNotice>>(rejectionNoticesProvider, (
+      prev,
+      next,
+    ) {
+      // The list is rebuilt on every outbox snapshot; only a change in
+      // which notices are waiting is news.
+      final ids = [for (final n in next) n.actionId];
+      final was = [for (final n in prev ?? const []) n.actionId];
+      if (!listEquals(ids, was)) _checkRejections(requeue: true);
+    });
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _checkRejections(requeue: true),
     );
+    _checkRejections();
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _search.dispose();
     super.dispose();
   }
 
-  /// Shows the next unseen rejection, one at a time: a notice is acked as
-  /// its own SnackBar appears, never while it waits in the messenger's
-  /// queue, so leaving the tab mid-queue loses none. After the frame: the
-  /// listener can fire during a build, and a provider must not change
-  /// there (ack does).
-  void _showRejections(List<RejectionNotice> notices) {
-    if (notices.isEmpty || _showingRejection) return;
-    _showingRejection = true;
+  /// Shows waiting rejections one at a time. A notice is acked only when
+  /// its SnackBar appears ([_RejectionMessage]), never when it is queued,
+  /// so one the messenger drops stays unseen and shows again: the next time
+  /// the waiting notices change, the app resumes, or the tab mounts.
+  /// [requeue] re-sends a queued notice that never appeared. If it was
+  /// only waiting, the copy that appears second removes itself.
+  ///
+  /// After the frame: the listener can fire during a build, and a provider
+  /// must not change there (ack does).
+  void _checkRejections({bool requeue = false}) {
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
-        final messenger = mounted ? ScaffoldMessenger.maybeOf(context) : null;
-        final next = messenger == null
-            ? null
-            : ref
-                  .read(rejectionNoticesProvider)
-                  .where((n) => !_shown.contains(n.actionId))
-                  .firstOrNull;
-        if (messenger == null || next == null) {
-          _showingRejection = false;
-          return;
+        if (!mounted || _onScreen != null) return;
+        final waiting = [
+          for (final n in ref.read(rejectionNoticesProvider))
+            if (!_displayed.contains(n.actionId)) n,
+        ];
+        final queued = _queued;
+        if (queued != null) {
+          final still = waiting.where((n) => n.actionId == queued).firstOrNull;
+          if (still == null) {
+            _queued = null;
+          } else {
+            if (requeue) _queue(still);
+            return;
+          }
         }
-        _shown.add(next.actionId);
-        final bar = messenger.showSnackBar(
-          SnackBar(content: Text(next.message)),
-        );
-        unawaited(ref.read(seenRejectionsProvider.notifier).ack(next.actionId));
-        unawaited(
-          bar.closed.then((_) {
-            _showingRejection = false;
-            if (mounted) _showRejections(ref.read(rejectionNoticesProvider));
-          }),
-        );
+        final next = waiting.firstOrNull;
+        if (next != null) _queue(next);
       })
       ..ensureVisualUpdate();
+  }
+
+  void _queue(RejectionNotice notice) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    _queued = notice.actionId;
+    final bar = messenger.showSnackBar(
+      SnackBar(
+        content: _RejectionMessage(notice: notice, onShown: _onRejectionShown),
+      ),
+    );
+    unawaited(
+      bar.closed.then((_) {
+        if (_onScreen == notice.actionId) _onScreen = null;
+        if (mounted) _checkRejections();
+      }),
+    );
+  }
+
+  /// False when this notice already appeared: the caller is a re-sent copy
+  /// and removes itself.
+  bool _onRejectionShown(String actionId) {
+    if (!mounted || !_displayed.add(actionId)) return false;
+    if (_queued == actionId) _queued = null;
+    _onScreen = actionId;
+    unawaited(ref.read(seenRejectionsProvider.notifier).ack(actionId));
+    return true;
   }
 
   @override
@@ -407,9 +453,9 @@ class _WithTitle extends StatelessWidget {
 bool _isPermissionDenied(Object error) =>
     error is FirebaseException && error.code == 'permission-denied';
 
-/// Small pill for the sync state: "Syncing…" while this phone has changes
-/// the server has not applied, "Offline" while the mirror comes from the
-/// cache only, nothing when both are settled.
+/// Small pill for the sync state: "Offline" while the mirror comes from the
+/// cache only (pending changes or not), "Syncing…" while online with changes
+/// the server has not applied, nothing when both are settled.
 class _SyncBadge extends StatelessWidget {
   const _SyncBadge({
     required this.fromCache,
@@ -425,12 +471,14 @@ class _SyncBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final IconData icon;
     final String label;
-    if (hasPending) {
-      icon = LucideIcons.refreshCw;
-      label = 'Syncing…';
-    } else if (fromCache) {
+    // Offline wins: changes made offline are pending too, and "Syncing…"
+    // would claim a connection the phone does not have.
+    if (fromCache) {
       icon = LucideIcons.cloudOff;
       label = 'Offline';
+    } else if (hasPending) {
+      icon = LucideIcons.refreshCw;
+      label = 'Syncing…';
     } else {
       return const SizedBox.shrink();
     }
@@ -758,4 +806,32 @@ class _EmptyState extends StatelessWidget {
       onPressed: () => context.push(AppRoutes.camera),
     ),
   );
+}
+
+/// A rejection's SnackBar text. The messenger builds a SnackBar's content
+/// only once it is on screen, so this is where a notice counts as shown.
+class _RejectionMessage extends StatefulWidget {
+  const _RejectionMessage({required this.notice, required this.onShown});
+
+  final RejectionNotice notice;
+  final bool Function(String actionId) onShown;
+
+  @override
+  State<_RejectionMessage> createState() => _RejectionMessageState();
+}
+
+class _RejectionMessageState extends State<_RejectionMessage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!widget.onShown(widget.notice.actionId)) {
+        ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(widget.notice.message);
 }

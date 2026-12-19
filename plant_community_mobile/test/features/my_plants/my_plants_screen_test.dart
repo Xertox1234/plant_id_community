@@ -11,6 +11,8 @@ import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart'
     show SeenRejectionsStore;
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_repository.dart'
+    show MirrorSnapshot;
 import 'package:plant_community_mobile/features/my_plants/models/my_plant.dart';
 import 'package:plant_community_mobile/features/my_plants/my_plants_screen.dart';
 import 'package:plant_community_mobile/features/my_plants/providers.dart';
@@ -109,10 +111,15 @@ class _MemoryStore implements SeenRejectionsStore {
   Future<void> save(List<String> ids) async => this.ids = List.of(ids);
 }
 
-ScanJob _undecided(String id, String name) => ScanJob(
+ScanJob _undecided(
+  String id,
+  String name, {
+  DateTime? decideBy,
+  ScanJobStatus status = ScanJobStatus.done,
+}) => ScanJob(
   id: id,
   mode: ScanMode.diagnose,
-  status: ScanJobStatus.done,
+  status: status,
   chargedAs: 'diagnose',
   result: ScanJobResult(
     plantName: name,
@@ -125,14 +132,31 @@ ScanJob _undecided(String id, String name) => ScanJob(
   coverPhoto: null,
   createdAt: _now.subtract(const Duration(minutes: 10)),
   decision: ScanDecision.undecided,
-  decideBy: _now.add(const Duration(hours: 18)),
+  decideBy: decideBy ?? _now.add(const Duration(hours: 18)),
 );
 
+/// Records dismisses without the API.
+class _FakeDecisions extends ScanDecisions {
+  _FakeDecisions(super.ref, this.calls);
+
+  final List<String> calls;
+
+  @override
+  Future<void> dismiss(String jobId) async => calls.add('dismiss:$jobId');
+}
+
 class _Rig {
-  _Rig(this.db, this.store);
+  _Rig(this.db, this.store, this.tracker);
 
   final FakeFirebaseFirestore db;
   final _MemoryStore store;
+  final FakeScanJobTracker tracker;
+
+  /// How often the undecided list was fetched, what the next fetch returns
+  /// instead of the pumped list (when set), and the decisions made.
+  int undecidedFetches = 0;
+  List<ScanJob>? nextUndecided;
+  final decisions = <String>[];
 
   CollectionReference<Map<String, dynamic>> get actions =>
       db.collection('users').doc(_uid).collection('my_plants_actions');
@@ -141,6 +165,10 @@ class _Rig {
 Future<_Rig> _pumpScreen(
   WidgetTester tester, {
   List<ScanJob> undecided = const [],
+  Object? undecidedError,
+  ScanTrackerState tracker = const ScanTrackerState(),
+  DateTime Function()? clock,
+  String? uid = _uid,
   Future<void> Function(FakeFirebaseFirestore db)? seed,
   List<Override> extra = const [],
   double textScale = 1,
@@ -159,12 +187,13 @@ Future<_Rig> _pumpScreen(
   }
   await seed?.call(db);
   final store = _MemoryStore();
+  final rig = _Rig(db, store, FakeScanJobTracker(tracker));
   final router = GoRouter(
     initialLocation: AppRoutes.myPlants,
     routes: [
       GoRoute(
         path: AppRoutes.myPlants,
-        builder: (_, _) => const MyPlantsScreen(),
+        builder: (_, _) => MyPlantsScreen(now: clock ?? () => _now),
       ),
       GoRoute(
         path: AppRoutes.camera,
@@ -176,13 +205,20 @@ Future<_Rig> _pumpScreen(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        currentUserIdProvider.overrideWithValue(_uid),
+        currentUserIdProvider.overrideWithValue(uid),
         firebaseFirestoreProvider.overrideWithValue(db),
         apiServiceProvider.overrideWithValue(_FakeApi()),
         myPlantsClockProvider.overrideWithValue(() => _now),
         seenRejectionsStoreProvider.overrideWithValue(store),
-        undecidedScansProvider.overrideWith((ref) async => undecided),
-        scanJobTrackerProvider.overrideWith(FakeScanJobTracker.new),
+        undecidedScansProvider.overrideWith((ref) async {
+          rig.undecidedFetches++;
+          if (undecidedError != null) throw undecidedError;
+          return rig.nextUndecided ?? undecided;
+        }),
+        scanJobTrackerProvider.overrideWith(() => rig.tracker),
+        scanDecisionsProvider.overrideWith(
+          (ref) => _FakeDecisions(ref, rig.decisions),
+        ),
         ...extra,
       ],
       child: MaterialApp.router(
@@ -200,7 +236,7 @@ Future<_Rig> _pumpScreen(
   for (var i = 0; i < 5; i++) {
     await tester.pump();
   }
-  return _Rig(db, store);
+  return rig;
 }
 
 /// Scrolls the list until [finder] is built and on screen.
@@ -482,5 +518,284 @@ void main() {
     await _pumpScreen(tester, brightness: Brightness.dark);
     expect(tester.takeException(), isNull);
     expect(find.text('Water 2 plants'), findsOneWidget);
+  });
+
+  // ---- Rejections that meet a busy or cleared messenger (review fix 1) ----
+
+  Map<String, dynamic> rejected(String plant, {int minute = 0}) => {
+    'type': 'remove',
+    'payload': {'plant': plant},
+    'client_ts': Timestamp.fromDate(_now.add(Duration(minutes: minute))),
+    'status': 'rejected',
+    'reason': 'plant_gone',
+  };
+
+  ScaffoldMessengerState messengerOf(WidgetTester tester) =>
+      ScaffoldMessenger.of(tester.element(find.byType(MyPlantsScreen)));
+
+  Future<void> pumpFor(WidgetTester tester, int seconds) async {
+    for (var i = 0; i < seconds; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+  }
+
+  testWidgets('a rejection behind another SnackBar is acked only when it '
+      'shows', (tester) async {
+    final rig = await _pumpScreen(tester);
+    messengerOf(tester).showSnackBar(const SnackBar(content: Text('Saved.')));
+    await tester.pump();
+
+    await rig.actions.doc('r1').set(rejected('gone'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Saved.'), findsOneWidget);
+    expect(find.text('That plant was already removed.'), findsNothing);
+    expect(rig.store.ids, isEmpty, reason: 'queued, not shown');
+
+    await pumpFor(tester, 7);
+
+    expect(find.text('That plant was already removed.'), findsOneWidget);
+    expect(rig.store.ids, ['r1']);
+    await pumpFor(tester, 10);
+  });
+
+  testWidgets('a rejection dropped by clearSnackBars stays unseen and shows '
+      'later', (tester) async {
+    final rig = await _pumpScreen(tester);
+    messengerOf(
+      tester,
+    ).showSnackBar(const SnackBar(content: Text('Conflict'), persist: true));
+    await tester.pump();
+
+    await rig.actions.doc('r1').set(rejected('gone'));
+    await tester.pump();
+    await tester.pump();
+    // As main.dart does when an auth error replaces its SnackBar.
+    messengerOf(tester).clearSnackBars();
+    await pumpFor(tester, 2);
+
+    expect(find.text('That plant was already removed.'), findsNothing);
+    expect(rig.store.ids, isEmpty, reason: 'dropped, never shown');
+
+    // The waiting notices change: the dropped one is sent again, and the
+    // screen is not stuck waiting for it.
+    await rig.actions.doc('r2').set(rejected('also-gone', minute: 1));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('That plant was already removed.'), findsOneWidget);
+    expect(rig.store.ids, ['r1']);
+
+    await pumpFor(tester, 7);
+    expect(rig.store.ids, ['r1', 'r2'], reason: 'the next one follows');
+    await pumpFor(tester, 10);
+  });
+
+  // ---- The badge while offline with queued changes (review fix 2) ----
+
+  testWidgets('offline with pending changes says Offline and shows the '
+      'changes', (tester) async {
+    await _pumpScreen(
+      tester,
+      size: const Size(375, 2400),
+      seed: (db) async {
+        final actions = db
+            .collection('users')
+            .doc(_uid)
+            .collection('my_plants_actions');
+        await actions.doc('a1').set({
+          'type': 'remove',
+          'payload': {'plant': _snake},
+          'client_ts': Timestamp.fromDate(_now),
+        });
+        await actions.doc('a2').set({
+          'type': 'log_care',
+          'payload': {'plant': _lily, 'activity': 'watering'},
+          'client_ts': Timestamp.fromDate(_now),
+        });
+      },
+      extra: [
+        myPlantsMirrorProvider.overrideWith(
+          (ref) => ref
+              .watch(myPlantsRepositoryProvider)
+              .watchPlants(_uid)
+              .map((m) => MirrorSnapshot(plants: m.plants, fromCache: true)),
+        ),
+      ],
+    );
+
+    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text('Syncing…'), findsNothing);
+    expect(find.text('Snake plant'), findsNothing, reason: 'removal shown');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('plant-$_lily')),
+        matching: find.text('Watered'),
+      ),
+      findsOneWidget,
+      reason: 'watering shown',
+    );
+  });
+
+  // ---- Ported from the deleted collection_screen_test (review fix 3) ----
+
+  const tall = Size(375, 2400);
+
+  testWidgets('hides an undecided card whose decide_by passed', (tester) async {
+    await _pumpScreen(
+      tester,
+      size: tall,
+      undecided: [
+        _undecided(
+          'gone',
+          'Fern',
+          decideBy: _now.subtract(const Duration(minutes: 1)),
+        ),
+        _undecided('live', 'Pothos'),
+      ],
+    );
+
+    expect(find.byType(ShortScanCard), findsOneWidget);
+    expect(find.text('Pothos'), findsOneWidget);
+    expect(find.text('Fern'), findsNothing);
+  });
+
+  testWidgets('the minute tick drops a card once its time runs out', (
+    tester,
+  ) async {
+    var at = _now;
+    await _pumpScreen(
+      tester,
+      size: tall,
+      clock: () => at,
+      undecided: [
+        _undecided(
+          'soon',
+          'Fern',
+          decideBy: _now.add(const Duration(seconds: 90)),
+        ),
+      ],
+    );
+    expect(find.text('Deletes in 1 min'), findsOneWidget);
+
+    at = _now.add(const Duration(minutes: 2));
+    await tester.pump(const Duration(minutes: 1));
+
+    expect(find.byType(ShortScanCard), findsNothing);
+    expect(find.text('New scans'), findsNothing);
+  });
+
+  testWidgets('pull to refresh refetches the undecided list', (tester) async {
+    final rig = await _pumpScreen(tester, size: tall);
+    expect(rig.undecidedFetches, 1);
+    expect(find.byType(ShortScanCard), findsNothing);
+
+    rig.nextUndecided = [_undecided('fresh', 'Pothos')];
+    // Past a quarter of this tall view, so the indicator triggers.
+    await tester.fling(
+      find.byType(CustomScrollView),
+      const Offset(0, 900),
+      1000,
+    );
+    await tester.pumpAndSettle();
+
+    expect(rig.undecidedFetches, 2);
+    expect(find.text('Pothos'), findsOneWidget);
+  });
+
+  testWidgets('an undecided-list error still shows the grid', (tester) async {
+    await _pumpScreen(tester, size: tall, undecidedError: Exception('offline'));
+
+    expect(find.byType(ShortScanCard), findsNothing);
+    expect(find.text('New scans'), findsNothing);
+    expect(find.byType(PlantGridCard), findsNWidgets(4));
+  });
+
+  testWidgets('Dismiss on a card dismisses it and clears its pill', (
+    tester,
+  ) async {
+    final job = _undecided('deg', 'Fern');
+    final rig = await _pumpScreen(
+      tester,
+      size: tall,
+      undecided: [job],
+      tracker: ScanTrackerState(phase: TrackerPhase.ready, job: job),
+    );
+
+    await tester.tap(find.byKey(ShortScanCard.dismissKey));
+    await tester.pump();
+
+    expect(rig.decisions, ['dismiss:deg']);
+    expect(rig.tracker.calls, contains('dismiss'));
+  });
+
+  testWidgets('a degraded tracked scan offers Try again', (tester) async {
+    final job = _undecided('deg', 'Fern', status: ScanJobStatus.degraded);
+    final rig = await _pumpScreen(
+      tester,
+      size: tall,
+      undecided: [job, _undecided('other', 'Pothos')],
+      tracker: ScanTrackerState(
+        phase: TrackerPhase.ready,
+        job: job,
+        lastCapture: fakeCapture,
+      ),
+    );
+
+    expect(find.byKey(ShortScanCard.tryAgainKey), findsOneWidget);
+    await tester.tap(find.byKey(ShortScanCard.tryAgainKey));
+    await tester.pump();
+    expect(rig.tracker.calls, contains('retry'));
+  });
+
+  testWidgets('signed-out users see a sign-in prompt', (tester) async {
+    await _pumpScreen(tester, uid: null);
+
+    expect(find.text('Sign in to see your plants'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.byType(PlantGridCard), findsNothing);
+  });
+
+  testWidgets('an unverified account is told to verify, not to check its '
+      'connection', (tester) async {
+    // firestore.rules refuse a sign-in whose email is not verified (todo 707).
+    await _pumpScreen(
+      tester,
+      extra: [
+        myPlantsProvider.overrideWithValue(
+          AsyncError(
+            FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'permission-denied',
+            ),
+            StackTrace.empty,
+          ),
+        ),
+      ],
+    );
+
+    expect(find.text('Verify your email to see your plants'), findsOneWidget);
+    expect(find.text("Couldn't load your plants"), findsNothing);
+  });
+
+  testWidgets('any other load error keeps the connection message', (
+    tester,
+  ) async {
+    await _pumpScreen(
+      tester,
+      extra: [
+        myPlantsProvider.overrideWithValue(
+          AsyncError(
+            FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+            StackTrace.empty,
+          ),
+        ),
+      ],
+    );
+
+    expect(find.text("Couldn't load your plants"), findsOneWidget);
+    expect(find.text('Verify your email to see your plants'), findsNothing);
   });
 }
