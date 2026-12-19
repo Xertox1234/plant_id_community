@@ -145,6 +145,7 @@ def _claim_due_tasks(now: datetime) -> list[dict]:
                 "plant_id",
                 "plant__common_name",
                 "plant__owner_id",
+                "plant__garden_bed_id",
             )[:CARE_REMINDER_BATCH_SIZE]
         )
         if claimed:
@@ -394,17 +395,28 @@ def _push_to_owners(
         if not devices:
             # Opted out, no device, or only devices that remind locally: the
             # claim stands, so the task is not re-examined every sweep.
+            # Open hypothesis (PR #1508 review): a phone whose local alarm
+            # was cleared (Android force-stop, deep sleep) gets neither.
             outcomes[owner_id] = Outcome.SUPPRESSED
             done.add(owner_id)
             continue
         first = tasks[0]
+        # The care push's data keys (FCM data values are strings); the app
+        # reads them in careTargetOf (push_message_router_service.dart):
+        # - event: CARE_REMINDER_EVENT;
+        # - care_task_uuid, plant_uuid: the first task and its plant;
+        # - task_type: the first task's type: the app opens My Plants only
+        #   for watering and fertilizing (older builds ignore it);
+        # - my_plants: "1" when the first task's plant is a My Plants plant
+        #   (in no garden bed), else "0": a bed plant is not in My Plants,
+        #   so the app opens the Garden for it;
+        # - count: how many tasks the push covers.
         data = {
             "event": CARE_REMINDER_EVENT,
             "care_task_uuid": str(first["uuid"]),
             "plant_uuid": str(first["plant_id"]),
-            # The first task's type: the app opens My Plants only for
-            # watering and fertilizing (older builds ignore it).
             "task_type": str(first["task_type"]),
+            "my_plants": "1" if first["plant__garden_bed_id"] is None else "0",
             "count": str(len(tasks)),
         }
         content = _reminder_content(tasks)

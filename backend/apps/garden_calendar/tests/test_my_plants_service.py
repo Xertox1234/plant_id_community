@@ -332,6 +332,48 @@ def test_a_backdated_log_completes_a_task_that_existed_then(user):
     assert task.completed_at == when
 
 
+def test_a_tap_from_a_slightly_slow_phone_clock_still_completes_the_task(user):
+    # Keep a scan, tap Watered 30 s later on a phone whose clock is 90 s
+    # slow: the tap time reads a minute before the task was created.
+    plant = _plant(user)
+    task = _tasks(plant, "watering").get()
+    when = task.created_at + timedelta(seconds=30) - timedelta(seconds=90)
+    log_care(plant, user, "watering", logged_at=when)
+    task.refresh_from_db()
+    assert task.completed is True
+
+
+def test_an_offline_log_older_than_the_interval_never_dates_the_next_before_now(
+    user,
+):
+    # Every 3 days, watered offline a week ago, synced now: counted from the
+    # watering the next one would be due 4 days ago, past the reminder
+    # sweep's lookback, so it would never push. It is due now instead.
+    plant = _plant(user)
+    set_schedule(plant, watering_days=3)
+    task = _tasks(plant, "watering").get()
+    CareTask.objects.filter(pk=task.pk).update(
+        created_at=timezone.now() - timedelta(days=10)
+    )
+    before = timezone.now()
+    log_care(plant, user, "watering", logged_at=before - timedelta(days=7))
+    task.refresh_from_db()
+    assert task.completed is True
+    nxt = _tasks(plant, "watering").get()
+    assert before <= nxt.scheduled_date <= timezone.now()
+
+
+def test_a_recent_log_still_counts_the_next_from_when_it_happened(user):
+    # The 2026-12-19 rule is unchanged when the result is in the future:
+    # watered an hour ago on a weekly schedule, due a week after that.
+    plant = _plant(user)
+    task = _tasks(plant, "watering").get()
+    when = timezone.now() - timedelta(hours=1)
+    CareTask.objects.filter(pk=task.pk).update(created_at=when - timedelta(days=1))
+    log_care(plant, user, "watering", logged_at=when)
+    assert _tasks(plant, "watering").get().scheduled_date == when + timedelta(days=7)
+
+
 def test_log_care_without_pending_task_only_logs(user):
     plant = _plant(user)
     log = log_care(plant, user, "fertilizing")

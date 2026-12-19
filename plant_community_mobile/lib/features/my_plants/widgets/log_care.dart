@@ -12,7 +12,8 @@ import 'undo_snack_bar.dart';
 
 /// "Watered" / "Fed" / the Care list's check box: queues `log_care` with the
 /// undo window (the overlay shows it at once), gives a short buzz, and
-/// offers "Watered Pothos · Undo". [onUndo] runs after the outbox undo.
+/// offers "Watered Pothos · Undo". [onUndo] runs only when the outbox undo
+/// dropped the log; too late, the snack bar says it is already saved.
 void logDueCare(
   BuildContext context,
   WidgetRef ref,
@@ -33,8 +34,9 @@ void logDueCare(
     context,
     message: '$verb $name',
     onUndo: () {
-      outbox.undo(id);
+      if (!outbox.undo(id)) return false;
       onUndo?.call();
+      return true;
     },
   );
 }

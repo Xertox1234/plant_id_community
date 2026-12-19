@@ -265,6 +265,27 @@ class CareSweepLocalDeviceTest(TestCase):
         data = fcm.Message.call_args.kwargs["data"]
         self.assertEqual(data["task_type"], "pruning")
 
+    def test_sweep_payload_says_a_plant_in_no_bed_is_a_my_plants_plant(self):
+        self._task()
+
+        fcm = self._run()
+
+        self.assertEqual(fcm.Message.call_args.kwargs["data"]["my_plants"], "1")
+
+    def test_sweep_payload_says_a_garden_bed_plant_is_not(self):
+        bed = GardenBed.objects.create(owner=self.alice, name="Bed")
+        bed_plant = Plant.objects.create(
+            owner=self.alice,
+            common_name="Tomato",
+            planted_date=date(2026, 1, 1),
+            garden_bed=bed,
+        )
+        self._task(plant=bed_plant)
+
+        fcm = self._run()
+
+        self.assertEqual(fcm.Message.call_args.kwargs["data"]["my_plants"], "0")
+
     def test_sweep_logs_the_tasks_covered_locally(self):
         task = self._task()
         self._claim_on_phone(task)

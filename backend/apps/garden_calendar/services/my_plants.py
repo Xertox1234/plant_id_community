@@ -25,6 +25,7 @@ from django.utils import timezone
 from ..constants import (
     DEFAULT_WATERING_DAYS,
     MY_PLANTS_HAND_HEALTH,
+    MY_PLANTS_LOG_CLOCK_SLACK,
     MY_PLANTS_LOG_DEDUP_SECONDS,
 )
 from ..models import CareLog, CareTask, Plant, PlantImage
@@ -427,10 +428,12 @@ def log_care(
 ) -> CareLog:
     """Record a watering or feeding and complete its pending task.
 
-    The next occurrence follows ``CareTask``'s own rule (the later of the due
-    date and the completion, owner decision 2026-10-10, kept 2026-12-18), so an
-    early watering does not pull the next one earlier. With no pending task
-    there is just the log.
+    The next occurrence follows ``CareTask``'s own rule: it counts from when
+    the care happened, early or late (owner decision 2026-12-19), so watering
+    two days early on a weekly schedule makes the next one due a week after
+    it; but it is never dated before now, so an old offline log cannot leave
+    it overdue past the reminder sweep's lookback. With no pending task there
+    is just the log.
 
     Lock order Plant -> ScanJob -> CareTask: the plant row is locked before
     its task is completed. Raises ``PlantGone`` when the plant was removed
@@ -451,9 +454,10 @@ def log_care(
     the completion time the next occurrence is counted from, and the centre
     of the double-tap window. The outbox passes the phone's tap time, so a
     watering queued offline keeps its time (clamped by the caller). A
-    pending task created after ``logged_at`` (a schedule edit or another
-    log in the meantime) is not the one that care was for: it is left
-    pending and only the log is written.
+    pending task created more than ``MY_PLANTS_LOG_CLOCK_SLACK`` after
+    ``logged_at`` (a schedule edit or another log in the meantime) is not
+    the one that care was for: it is left pending and only the log is
+    written. The slack is for a phone clock running a little slow.
     """
     when = logged_at or timezone.now()
     window = timedelta(seconds=MY_PLANTS_LOG_DEDUP_SECONDS)
@@ -487,7 +491,7 @@ def log_care(
             if just_done
             else _pending(plant, activity).order_by("scheduled_date").first()
         )
-        if task is not None and task.created_at > when:
+        if task is not None and task.created_at > when + MY_PLANTS_LOG_CLOCK_SLACK:
             task = None
         if task is not None:
             try:

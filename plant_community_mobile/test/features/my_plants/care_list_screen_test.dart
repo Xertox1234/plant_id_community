@@ -288,6 +288,33 @@ void main() {
     expect(_inGroup('today', 'Monstera'), findsOneWidget);
   });
 
+  testWidgets('undo after the app went inactive says it is already saved', (
+    tester,
+  ) async {
+    // An iOS permission dialog, Control Center or Face ID makes the app
+    // inactive while the snack bar is up: the held log is written then, so
+    // Undo can no longer take it back and must not pretend to.
+    final rig = _Rig(tester);
+    await rig.pump(plants: _plants());
+
+    await tester.tap(find.byKey(DueRow.doneKeyFor(monsteraId, 'watering')));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 750));
+
+    expect(find.text('Already saved'), findsOneWidget);
+    expect(_inGroup('today', 'Monstera'), findsNothing);
+    expect(find.text('Today · 2'), findsOneWidget);
+    expect((await rig.actionDocs()).single['type'], 'log_care');
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+  });
+
   testWidgets('tab query opens Upcoming', (tester) async {
     final rig = _Rig(tester);
     await rig.pump(
