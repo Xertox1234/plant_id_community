@@ -445,6 +445,18 @@ CARE_REMINDER_SWEEP_INTERVAL_MINUTES = 15
 # in the app. It also bounds the catch-up after a worker outage.
 CARE_REMINDER_LOOKBACK_HOURS = 24
 
+# A phone that holds a local reminder for a task (``PushDevice
+# .local_care_claims``) gets no server push for it, but only until this long
+# after the task's ``scheduled_date``: nothing confirms the phone's alarm
+# still exists (a force-stopped app, a deep-sleeping phone). Until then the
+# sweep un-claims the task so it looks again each sweep; after it, a task
+# still pending is pushed once, to every device. The phone's alarm is 9:00
+# local on the due date, up to 9 h after ``scheduled_date`` (10 h across a
+# DST change), so this outlasts it with room for an inexact alarm. It must
+# end at least two sweeps inside CARE_REMINDER_LOOKBACK_HOURS or the task
+# leaves the window first (test_care_reminder_local_devices.py).
+CARE_LOCAL_REMINDER_GRACE = timedelta(hours=12)
+
 # Due tasks claimed per sweep. The rest wait for the next sweep. Sized to the
 # soft limit below at ~1 s per FCM send (the forum digest's measured budget);
 # the batch is per TASK, so owners, and therefore sends, are at most this.

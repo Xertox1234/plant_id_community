@@ -890,6 +890,31 @@ class CareReminderCredentialsErrorTest(TestCase):
                 self.assertIn("stopping the sweep", errors[0])
                 self.assertIn("1 untried tasks released", errors[0])
 
+    def test_the_stop_releases_an_untried_owner_covered_by_a_local_reminder(self):
+        """Frank's only phone holds a local reminder for his task, inside the
+        grace: untried when the sweep stops, his claim must not stand, or no
+        sweep would push it after the grace (PR #1508 review item 5)."""
+        from apps.core.push_devices import register_device
+        from firebase_admin import messaging
+
+        self._owner("carol", 3)
+        franks = self._owner("frank", 1, token=False)
+        register_device(
+            franks.plant.owner,
+            "frank-phone",
+            "install-frank",
+            "ios",
+            local_care_claims=[
+                {"task_uuid": franks.uuid, "scheduled_date": franks.scheduled_date}
+            ],
+        )
+
+        with self.assertLogs("apps.garden_calendar.tasks", "ERROR"):
+            fcm = self._run(send=messaging.SenderIdMismatchError("other project"))
+
+        self.assertNotIn("frank-phone", self._sent_tokens(fcm))
+        self.assertFalse(self._claimed(franks))
+
     def test_the_next_sweep_moves_past_the_owners_that_failed(self):
         """Pins the stop's choice to hold the failed owners' claims: released,
         they would be re-claimed first and stop the next sweep too. Held, the
