@@ -1,13 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import type { PlantHealth } from '../../types/myPlants';
-import { healthTone, type HealthTone } from '../../utils/myPlantsLabels';
-
-const DOT: Record<HealthTone, string> = {
-  ok: 'bg-ok',
-  warn: 'bg-warn',
-  bad: 'bg-berry',
-  unknown: 'bg-ink-3',
-};
+import { HEALTH_DOT, healthTone } from '../../utils/myPlantsLabels';
 
 interface HealthChipProps {
   health: PlantHealth;
@@ -24,7 +17,7 @@ export default function HealthChip({ health, onClick }: HealthChipProps) {
   const dot = (
     <span
       aria-hidden="true"
-      className={`h-2 w-2 flex-none rounded-pill ${DOT[healthTone(health.status)]}`}
+      className={`h-2 w-2 flex-none rounded-pill ${HEALTH_DOT[healthTone(health.status)]}`}
     />
   );
 

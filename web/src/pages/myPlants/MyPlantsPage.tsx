@@ -14,6 +14,7 @@ import Card from '../../components/ui/Card';
 import { SkeletonBlock, SkeletonStatus } from '../../components/forum/ForumSkeleton';
 import PlantCard from '../../components/myPlants/PlantCard';
 import DueStrip from '../../components/myPlants/DueStrip';
+import CareLogToast from '../../components/myPlants/CareLogToast';
 import PendingScanTile, { type ScanDecision } from '../../components/myPlants/PendingScanTile';
 import { useMyPlantsList } from '../../hooks/useMyPlants';
 import { useMorphCommitSignal } from '../../hooks/useMorphNavigate';
@@ -220,6 +221,9 @@ export default function MyPlantsPage() {
       </div>
 
       <Outlet context={outletContext} />
+      {/* A log held in the panel keeps its Undo (and any failure shows) after
+          the panel closes; while it is open the panel shows its own toast. */}
+      {!plantUuid && <CareLogToast />}
     </div>
   );
 }

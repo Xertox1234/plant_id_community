@@ -6,19 +6,32 @@
  * The photo box carries `plant-{uuid}` as its view-transition name, which the
  * card gives up while this is open, so the photo morphs between them. It
  * shows the list's card at once (the navigation commits before the detail
- * loads), then the detail. Task 5 fills the `actions` and `details` regions.
+ * loads), then the detail. The `actions` region (Log watering, Next care) and
+ * the `details` region (health, Likes, history, Schedule, About, Remove) are
+ * keyed on the plant, so nothing typed or open carries over to another plant.
+ *
+ * Writes go through `runWrite`: success reloads the detail and the list; a
+ * `MyPlantGone` from any write shows the gone state; any other failure is the
+ * section's own inline message. Escape closes an open picker or the Remove
+ * question first, never the panel under it.
  */
-import { useCallback, useEffect, useId, useRef } from 'react';
-import { useOutletContext, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { X } from 'lucide-react';
 import Button from '../../components/ui/Button';
 import HealthChip from '../../components/myPlants/HealthChip';
 import PlantPhoto from '../../components/myPlants/PlantPhoto';
+import PlantActions from '../../components/myPlants/PlantActions';
+import PlantDetails from '../../components/myPlants/PlantDetails';
+import CareLogToast from '../../components/myPlants/CareLogToast';
+import type { RunWrite, WriteOutcome } from '../../components/myPlants/plantWrite';
 import { SkeletonBlock } from '../../components/forum/ForumSkeleton';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useModalFocus } from '../../hooks/useModalFocus';
 import { useMorphNavigate } from '../../hooks/useMorphNavigate';
 import { usePlantDetail } from '../../hooks/useMyPlants';
+import { careLogQueue } from '../../services/careLogQueue';
+import { MyPlantGone, MyPlantsWriteError, myPlantsService } from '../../services/myPlantsService';
 import type { MyPlantsOutletContext } from '../../types/myPlants';
 
 const GONE_COPY = 'It may have been removed on another device.';
@@ -36,13 +49,26 @@ export default function PlantPanel() {
   const { plantUuid = '' } = useParams();
   const morphTo = useMorphNavigate();
   const { reloadList, plants } = useOutletContext<MyPlantsOutletContext>();
-  const { data, gone, error, reload } = usePlantDetail(plantUuid);
+  const navigate = useNavigate();
+  const { data, gone: loadGone, error, reload } = usePlantDetail(plantUuid);
+  // A write that found the plant gone (the detail itself may still load).
+  const [goneUuid, setGoneUuid] = useState<string | null>(null);
+  const gone = loadGone || goneUuid === plantUuid;
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  // Layers open over the panel (health picker, Remove question): Escape is theirs.
+  const layersRef = useRef(new Set<string>());
 
   const close = useCallback(() => morphTo('/my-plants'), [morphTo]);
+  const closeUnlessLayered = useCallback(() => {
+    if (layersRef.current.size === 0) close();
+  }, [close]);
+  const onLayer = useCallback((layer: string, open: boolean) => {
+    if (open) layersRef.current.add(layer);
+    else layersRef.current.delete(layer);
+  }, []);
 
-  useModalFocus(true, dialogRef, close);
+  useModalFocus(true, dialogRef, closeUnlessLayered);
   useBodyScrollLock(true);
 
   // Declared after useModalFocus, so this cleanup runs after its restore: on a
@@ -57,6 +83,48 @@ export default function PlantPanel() {
   useEffect(() => {
     if (gone) void reloadList();
   }, [gone, reloadList]);
+
+  const failure = useCallback(
+    (e: unknown): WriteOutcome => {
+      if (e instanceof MyPlantGone) {
+        setGoneUuid(plantUuid);
+        return { ok: false, message: '' };
+      }
+      return { ok: false, message: e instanceof MyPlantsWriteError ? e.message : CONNECTION_COPY };
+    },
+    [plantUuid]
+  );
+
+  const runWrite = useCallback<RunWrite>(
+    async (op) => {
+      try {
+        await op();
+      } catch (e) {
+        return failure(e);
+      }
+      await Promise.all([reload(), reloadList()]);
+      return { ok: true, message: '' };
+    },
+    [failure, reload, reloadList]
+  );
+
+  const removePlant = useCallback(async (): Promise<WriteOutcome> => {
+    // A log held for it would only fail ("removed on another device") in 5 s.
+    careLogQueue.undoPlant(plantUuid);
+    try {
+      await myPlantsService.remove(plantUuid);
+    } catch (e) {
+      return failure(e);
+    }
+    void reloadList();
+    void navigate('/my-plants');
+    return { ok: true, message: '' };
+  }, [plantUuid, failure, reloadList, navigate]);
+
+  const onScanDecided = useCallback(() => {
+    void reload();
+    void reloadList();
+  }, [reload, reloadList]);
 
   const plant = gone ? null : (data ?? plants.find((p) => p.uuid === plantUuid) ?? null);
   const vtName = plant ? `plant-${plant.uuid}` : undefined;
@@ -86,7 +154,16 @@ export default function PlantPanel() {
         >
           {plant && <PlantPhoto src={plant.photo_url} toneKey={plant.uuid} />}
         </div>
-        <div data-region="actions" className="plant-panel-rest" />
+        <div data-region="actions" className="plant-panel-rest">
+          {plant && (
+            <PlantActions
+              key={plant.uuid}
+              plant={plant}
+              care={data && data.uuid === plant.uuid ? data.care : null}
+              name={name}
+            />
+          )}
+        </div>
       </div>
     );
     right = (
@@ -101,9 +178,11 @@ export default function PlantPanel() {
                 {plant.scientific_name}
               </p>
             )}
-            <div className="mt-3">
-              <HealthChip health={plant.health} />
-            </div>
+            {!data && (
+              <div className="mt-3">
+                <HealthChip health={plant.health} />
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -126,7 +205,19 @@ export default function PlantPanel() {
             </Button>
           </div>
         )}
-        <div data-region="details" className="plant-panel-rest mt-6" />
+        <div data-region="details" className="plant-panel-rest mt-3">
+          {data && (
+            <PlantDetails
+              key={data.uuid}
+              plant={data}
+              name={name}
+              runWrite={runWrite}
+              onRemove={removePlant}
+              onScanDecided={onScanDecided}
+              onLayer={onLayer}
+            />
+          )}
+        </div>
       </div>
     );
   }
@@ -166,6 +257,8 @@ export default function PlantPanel() {
         >
           <X aria-hidden="true" className="h-5 w-5" />
         </button>
+        {/* Inside the dialog, so Undo is within its focus trap. */}
+        <CareLogToast placement="dialog" />
       </div>
     </div>
   );

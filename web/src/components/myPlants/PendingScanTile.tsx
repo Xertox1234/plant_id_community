@@ -7,7 +7,8 @@ import type { PendingScan } from '../../types/myPlants';
 export type ScanDecision = 'kept' | 'dismissed';
 
 interface PendingScanTileProps {
-  scan: PendingScan;
+  /** Only what the tile shows: the panel builds this from a plant's `pending_rescans`. */
+  scan: Pick<PendingScan, 'id' | 'cover_photo'>;
   /** "Re-scan of Monstera", or the scan's own plant name. */
   title: string;
   /** Called after the server accepted the decision. */

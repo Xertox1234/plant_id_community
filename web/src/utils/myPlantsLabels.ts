@@ -53,3 +53,15 @@ export function placeholderTone(key: string): PlaceholderTone {
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
   return TONES[Math.abs(h) % TONES.length];
 }
+
+/** A scan's photo roles, in the order a thumbnail tries them (the phone's cover order). */
+export const COVER_PHOTO_ORDER = ['whole', 'leaf', 'problem', 'flower'] as const;
+export type CoverPhotoRole = (typeof COVER_PHOTO_ORDER)[number];
+
+/** The status dot's colour class per tone (chip, picker and history share it). */
+export const HEALTH_DOT: Record<HealthTone, string> = {
+  ok: 'bg-ok',
+  warn: 'bg-warn',
+  bad: 'bg-berry',
+  unknown: 'bg-ink-3',
+};
