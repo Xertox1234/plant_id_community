@@ -84,7 +84,10 @@ void main() {
         forumApiProvider.overrideWithValue(FakeForumApi()),
         blogApiProvider.overrideWithValue(
           FakeBlogApi(
+            // Served in order: Home's newest-post card takes the first,
+            // the blog list the second.
             pages: [
+              BlogPostPage(items: [summary(1)], totalCount: 1),
               BlogPostPage(items: [summary(1)], totalCount: 1),
             ],
             posts: {
@@ -372,11 +375,11 @@ void main() {
   });
 
   group('the blog is reachable from Home (todo 385)', () {
-    testWidgets('Home -> Plant Journal -> a post, keeping the nav bar and a '
+    testWidgets('Home -> All posts -> a post, keeping the nav bar and a '
         'way back', (tester) async {
       final h = await pumpShell(tester, loggedIn: false);
 
-      final card = find.text('Plant Journal');
+      final card = find.text('All posts');
       await tester.ensureVisible(card);
       await tester.pump();
       await tester.tap(card);
@@ -401,7 +404,7 @@ void main() {
     testWidgets('Back from a post returns to the list, still under Home '
         '(todo 460)', (tester) async {
       final h = await pumpShell(tester, loggedIn: false);
-      final card = find.text('Plant Journal');
+      final card = find.text('All posts');
       await tester.ensureVisible(card);
       await tester.pump();
       await tester.tap(card);
@@ -417,7 +420,7 @@ void main() {
       expect(find.byType(BlogListScreen), findsOneWidget);
       expect(find.byType(BlogPostScreen), findsNothing);
       expect(find.byType(NavigationBar), findsOneWidget);
-      // The list's own app bar names the blog the way the Home card does.
+      // The list's own app bar names the blog.
       expect(
         find.descendant(
           of: find.byType(AppBar),

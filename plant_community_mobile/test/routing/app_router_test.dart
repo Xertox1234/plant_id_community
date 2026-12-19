@@ -31,6 +31,8 @@ import '../features/forum/support/forum_test_support.dart';
 import '../features/garden/support/garden_test_support.dart';
 import '../features/scan/fake_scan_camera.dart';
 
+import '../support/quiet_home.dart';
+
 // TODO: Add Firebase mocking to enable widget tests
 // See test/routing/TEST_STATUS.md for details
 //
@@ -49,6 +51,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -80,6 +83,7 @@ void main() {
     testWidgets('Should navigate to home screen', (WidgetTester tester) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -116,6 +120,7 @@ void main() {
       (WidgetTester tester) async {
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockUnauthenticatedAuthNotifier.new,
             ),
@@ -151,6 +156,7 @@ void main() {
       (WidgetTester tester) async {
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockUnauthenticatedAuthNotifier.new,
             ),
@@ -193,6 +199,7 @@ void main() {
         '(todo 350)', (WidgetTester tester) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -239,6 +246,7 @@ void main() {
           ..messages = [directMessage(id: 1, body: 'hello from bob')];
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
@@ -288,6 +296,7 @@ void main() {
           ..messages = [directMessage(id: 1, body: 'root rot?')];
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
@@ -336,6 +345,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -373,6 +383,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(_MockAuthenticatedAuthNotifier.new),
         ],
       );
@@ -409,6 +420,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(_MockAuthenticatedAuthNotifier.new),
           scanCameraFactoryProvider.overrideWithValue(() => FakeScanCamera()),
         ],
@@ -457,6 +469,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -487,6 +500,7 @@ void main() {
     testWidgets('Should handle invalid route', (WidgetTester tester) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -520,6 +534,7 @@ void main() {
     testWidgets('forumBoard route builds ForumTopicsScreen', (tester) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -548,6 +563,7 @@ void main() {
         'the topic list of its :slug sibling', (tester) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -591,6 +607,7 @@ void main() {
     testWidgets('forumTopic route builds ForumThreadScreen', (tester) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -630,6 +647,7 @@ void main() {
       ];
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -682,6 +700,7 @@ void main() {
         ];
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockUnauthenticatedAuthNotifier.new,
             ),
@@ -727,6 +746,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -779,6 +799,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
@@ -848,6 +869,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
@@ -915,6 +937,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
@@ -971,6 +994,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(_MockAuthenticatedAuthNotifier.new),
           forumApiProvider.overrideWithValue(FakeForumApi()),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
@@ -1003,6 +1027,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(_MockAuthenticatedAuthNotifier.new),
           forumApiProvider.overrideWithValue(FakeForumApi()),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
@@ -1034,6 +1059,7 @@ void main() {
     ) async {
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(_MockAuthenticatedAuthNotifier.new),
           forumApiProvider.overrideWithValue(FakeForumApi()),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
@@ -1065,6 +1091,7 @@ void main() {
           ..unreadCount = 1;
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
@@ -1109,6 +1136,7 @@ void main() {
         ..unreadCount = 1;
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(_MockAuthenticatedAuthNotifier.new),
           forumApiProvider.overrideWithValue(api),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
@@ -1152,6 +1180,7 @@ void main() {
           ..failMarkReadWith = ApiException('network error', statusCode: 500);
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
@@ -1205,6 +1234,7 @@ void main() {
         ..profile = profile(username: 'alice');
       final container = ProviderContainer(
         overrides: [
+          ...quietHomeOverrides,
           authServiceProvider.overrideWith(
             _MockUnauthenticatedAuthNotifier.new,
           ),
@@ -1248,6 +1278,7 @@ void main() {
           // Create container with unauthenticated state
           final container = ProviderContainer(
             overrides: [
+              ...quietHomeOverrides,
               authServiceProvider.overrideWith(
                 _MockUnauthenticatedAuthNotifier.new,
               ),
@@ -1292,6 +1323,7 @@ void main() {
           // exact-path set rather than a forum-branch prefix.
           final container = ProviderContainer(
             overrides: [
+              ...quietHomeOverrides,
               authServiceProvider.overrideWith(
                 _MockUnauthenticatedAuthNotifier.new,
               ),
@@ -1325,6 +1357,7 @@ void main() {
         (WidgetTester tester) async {
           final container = ProviderContainer(
             overrides: [
+              ...quietHomeOverrides,
               authServiceProvider.overrideWith(
                 _MockUnauthenticatedAuthNotifier.new,
               ),
@@ -1364,6 +1397,7 @@ void main() {
         (WidgetTester tester) async {
           final container = ProviderContainer(
             overrides: [
+              ...quietHomeOverrides,
               authServiceProvider.overrideWith(
                 _MockUnauthenticatedAuthNotifier.new,
               ),
@@ -1397,6 +1431,7 @@ void main() {
         (WidgetTester tester) async {
           final container = ProviderContainer(
             overrides: [
+              ...quietHomeOverrides,
               authServiceProvider.overrideWith(
                 _MockAuthenticatedAuthNotifier.new,
               ),
@@ -1436,6 +1471,7 @@ void main() {
         // Create container with authenticated state
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
@@ -1478,6 +1514,7 @@ void main() {
         // Create container with authenticated state
         final container = ProviderContainer(
           overrides: [
+            ...quietHomeOverrides,
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),

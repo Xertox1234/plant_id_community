@@ -54,14 +54,22 @@ final class HomeDisplayNameProvider
 
 String _$homeDisplayNameHash() => r'1cae73306d62a01624b44d52b55f4ba064e2609a';
 
-/// The newest blog post. Null when there is none or the feed failed: Home
-/// then shows no post card and no error.
+/// The newest blog post. Null when there is none or the request failed:
+/// Home then shows no post card and no error.
+///
+/// It asks the API itself and does not read `blogPostsProvider`: Home
+/// refetches on pull-to-refresh and on resume, and doing that through the
+/// blog list's provider would throw away the pages a reader has loaded there.
 
 @ProviderFor(homeLatestPost)
 final homeLatestPostProvider = HomeLatestPostProvider._();
 
-/// The newest blog post. Null when there is none or the feed failed: Home
-/// then shows no post card and no error.
+/// The newest blog post. Null when there is none or the request failed:
+/// Home then shows no post card and no error.
+///
+/// It asks the API itself and does not read `blogPostsProvider`: Home
+/// refetches on pull-to-refresh and on resume, and doing that through the
+/// blog list's provider would throw away the pages a reader has loaded there.
 
 final class HomeLatestPostProvider
     extends
@@ -71,8 +79,12 @@ final class HomeLatestPostProvider
           FutureOr<BlogPostSummary?>
         >
     with $FutureModifier<BlogPostSummary?>, $FutureProvider<BlogPostSummary?> {
-  /// The newest blog post. Null when there is none or the feed failed: Home
-  /// then shows no post card and no error.
+  /// The newest blog post. Null when there is none or the request failed:
+  /// Home then shows no post card and no error.
+  ///
+  /// It asks the API itself and does not read `blogPostsProvider`: Home
+  /// refetches on pull-to-refresh and on resume, and doing that through the
+  /// blog list's provider would throw away the pages a reader has loaded there.
   HomeLatestPostProvider._()
     : super(
         from: null,
@@ -99,16 +111,18 @@ final class HomeLatestPostProvider
   }
 }
 
-String _$homeLatestPostHash() => r'aaf5150142a0a2b2433a3db9667f4cc5485895ae';
+String _$homeLatestPostHash() => r'4c31b57e2af2f171d2701dd92ddcf4b5bf02d5d6';
 
 /// The most recent forum thread that is not pinned. Null when there is none
-/// or the feed failed.
+/// or the feed failed. It reads the forum home's own feed; invalidate
+/// `homeRecentTopicsProvider` to fetch it again.
 
 @ProviderFor(homeThread)
 final homeThreadProvider = HomeThreadProvider._();
 
 /// The most recent forum thread that is not pinned. Null when there is none
-/// or the feed failed.
+/// or the feed failed. It reads the forum home's own feed; invalidate
+/// `homeRecentTopicsProvider` to fetch it again.
 
 final class HomeThreadProvider
     extends
@@ -121,7 +135,8 @@ final class HomeThreadProvider
         $FutureModifier<ForumRecentTopic?>,
         $FutureProvider<ForumRecentTopic?> {
   /// The most recent forum thread that is not pinned. Null when there is none
-  /// or the feed failed.
+  /// or the feed failed. It reads the forum home's own feed; invalidate
+  /// `homeRecentTopicsProvider` to fetch it again.
   HomeThreadProvider._()
     : super(
         from: null,

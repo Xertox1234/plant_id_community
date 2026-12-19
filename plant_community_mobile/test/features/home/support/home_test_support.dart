@@ -7,6 +7,7 @@ import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
 import 'package:plant_community_mobile/features/blog/models/blog_post.dart';
 import 'package:plant_community_mobile/features/forum/models/forum_home.dart';
 import 'package:plant_community_mobile/features/home/home_providers.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
 import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
@@ -163,6 +164,7 @@ Widget wrapHome(
   Brightness brightness = Brightness.light,
   double textScale = 1,
   HomeNav? nav,
+  bool realReading = false,
   List<Object> overrides = const [],
 }) {
   final n = nav ?? HomeNav();
@@ -178,8 +180,10 @@ Widget wrapHome(
       ),
       myPlantsViewProvider.overrideWith((ref) => ref.watch(testViewProvider)),
       homeDisplayNameProvider.overrideWithValue(displayName),
-      homeLatestPostProvider.overrideWith((ref) async => post),
-      homeThreadProvider.overrideWith((ref) async => thread),
+      if (!realReading) ...[
+        homeLatestPostProvider.overrideWith((ref) async => post),
+        homeThreadProvider.overrideWith((ref) async => thread),
+      ],
       scanAllowanceProvider.overrideWith((ref) async => allowance),
       myPlantsClockProvider.overrideWithValue(
         now ?? () => DateTime(2026, 12, 19, 10),
@@ -232,3 +236,38 @@ ScanAllowance allowanceOf({
   slowAfterSeconds: 45,
   premiumDiagnoseLimit: premiumLimit,
 );
+
+/// An outbox that records what it is asked and sends nothing.
+class RecordingOutbox implements MyPlantsOutbox {
+  final sent = <PlantAction>[];
+  final dismissed = <String>[];
+
+  @override
+  String send(PlantAction a, {Duration undoWindow = Duration.zero}) {
+    sent.add(a);
+    return 'action-${sent.length}';
+  }
+
+  @override
+  bool undo(String actionId) => true;
+
+  @override
+  void dismissRejection(String actionId) => dismissed.add(actionId);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The lifecycle events of the app leaving and coming back.
+void backgroundAndResume(WidgetTester tester) {
+  for (final s in [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(s);
+  }
+}

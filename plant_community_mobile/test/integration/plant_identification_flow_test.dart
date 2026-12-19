@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
+import 'package:plant_community_mobile/features/home/home_page.dart';
 import 'package:plant_community_mobile/features/scan/scan_camera.dart';
 import 'package:plant_community_mobile/main.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
@@ -35,7 +36,7 @@ void main() {
       return signedIn;
     }
 
-    testWidgets('Get Started on Home opens the guided scan at its first step', (
+    testWidgets('Home opens the guided scan at its first step', (
       WidgetTester tester,
     ) async {
       // Build the app with mocked providers
@@ -48,11 +49,10 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 3));
 
       // Verify we're on the home screen
-      expect(find.text('Houseplant MD'), findsOneWidget);
-      expect(find.textContaining('Photograph the problem'), findsOneWidget);
+      expect(find.byType(HomePage), findsOneWidget);
 
       // Open the guided scan
-      final identifyButton = find.text('Get Started');
+      final identifyButton = find.byKey(HomePage.checkPlantKey);
       expect(identifyButton, findsOneWidget);
       // Scroll to button if off-screen (home page may scroll)
       await tester.ensureVisible(identifyButton);
@@ -76,7 +76,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 3));
 
       // Navigate to camera
-      final getStarted = find.text('Get Started');
+      final getStarted = find.byKey(HomePage.checkPlantKey);
       await tester.ensureVisible(getStarted);
       await tester.tap(getStarted);
       await tester.pumpAndSettle();
@@ -91,7 +91,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify we're back on home screen
-      expect(find.text('Houseplant MD'), findsOneWidget);
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.byKey(HomePage.checkPlantKey), findsOneWidget);
     });
 
     testWidgets('Error handling: Display error when identification fails', (

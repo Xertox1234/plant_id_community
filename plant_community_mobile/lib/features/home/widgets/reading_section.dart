@@ -30,8 +30,9 @@ class ReadingSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ext = context.canopy;
-    final post = ref.watch(homeLatestPostProvider).asData?.value;
-    final thread = ref.watch(homeThreadProvider).asData?.value;
+    // `.value`, not `.asData`: a card stays up while its feed reloads.
+    final post = ref.watch(homeLatestPostProvider).value;
+    final thread = ref.watch(homeThreadProvider).value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -1,22 +1,25 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/blog/models/blog_post.dart';
-import 'package:plant_community_mobile/features/blog/providers/blog_providers.dart';
+import 'package:plant_community_mobile/features/blog/services/blog_api.dart';
 import 'package:plant_community_mobile/features/forum/models/forum_home.dart';
 import 'package:plant_community_mobile/features/forum/models/forum_topic.dart';
 import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
 import 'package:plant_community_mobile/features/home/home_providers.dart';
 
-class _Posts extends BlogPosts {
-  _Posts(this.items);
+class _Api implements BlogApi {
+  _Api(this.items);
   final List<BlogPostSummary>? items;
 
   @override
-  Future<BlogFeed> build(String? tag) async {
+  Future<BlogPostPage> fetchPosts({String? tag, int offset = 0}) async {
     final items = this.items;
     if (items == null) throw Exception('offline');
-    return BlogFeed(items: items, totalCount: items.length, nextOffset: 0);
+    return BlogPostPage(items: items, totalCount: items.length);
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 ForumRecentTopic _topic(int id, {bool pinned = false}) => ForumRecentTopic(
@@ -36,7 +39,7 @@ ProviderContainer _container({
     retry: (_, _) => null,
     overrides: [
       forumViewerProvider.overrideWithValue(null),
-      blogPostsProvider(null).overrideWith(() => _Posts(posts)),
+      blogApiProvider.overrideWithValue(_Api(posts)),
       if (topics != null)
         homeRecentTopicsProvider(null).overrideWith((ref) => topics()),
     ],

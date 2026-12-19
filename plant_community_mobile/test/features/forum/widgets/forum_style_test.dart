@@ -52,7 +52,9 @@ void main() {
   });
 
   group('forumMeta', () {
-    testWidgets('is the body face on ink2, not the mono label face', (tester) async {
+    testWidgets('is the body face on ink2, not the mono label face', (
+      tester,
+    ) async {
       late TextStyle meta;
       await _pump(
         tester,

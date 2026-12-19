@@ -3,7 +3,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../services/auth_service.dart';
 import '../blog/models/blog_post.dart';
-import '../blog/providers/blog_providers.dart';
+import '../blog/services/blog_api.dart';
 import '../forum/models/forum_home.dart';
 import '../forum/providers/forum_providers.dart';
 
@@ -18,20 +18,25 @@ String? homeDisplayName(Ref ref) {
   return name == null || name.isEmpty ? null : name;
 }
 
-/// The newest blog post. Null when there is none or the feed failed: Home
-/// then shows no post card and no error.
+/// The newest blog post. Null when there is none or the request failed:
+/// Home then shows no post card and no error.
+///
+/// It asks the API itself and does not read `blogPostsProvider`: Home
+/// refetches on pull-to-refresh and on resume, and doing that through the
+/// blog list's provider would throw away the pages a reader has loaded there.
 @riverpod
 Future<BlogPostSummary?> homeLatestPost(Ref ref) async {
   try {
-    final feed = await ref.watch(blogPostsProvider(null).future);
-    return feed.items.isEmpty ? null : feed.items.first;
+    final page = await ref.watch(blogApiProvider).fetchPosts();
+    return page.items.isEmpty ? null : page.items.first;
   } catch (_) {
     return null;
   }
 }
 
 /// The most recent forum thread that is not pinned. Null when there is none
-/// or the feed failed.
+/// or the feed failed. It reads the forum home's own feed; invalidate
+/// `homeRecentTopicsProvider` to fetch it again.
 @riverpod
 Future<ForumRecentTopic?> homeThread(Ref ref) async {
   try {
