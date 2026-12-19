@@ -26,12 +26,12 @@ from ..tasks import _push_to_owners, send_due_care_task_reminders
 User = get_user_model()
 
 
-def _task_dict(task_type, scheduled_date, created_at=None):
+def _task_dict(task_type, scheduled_date, updated_at=None):
     return {
         "task_type": task_type,
         "scheduled_date": scheduled_date,
         # Before the device's last report unless a test says otherwise.
-        "created_at": created_at or timezone.now() - timedelta(days=1),
+        "updated_at": updated_at or timezone.now() - timedelta(days=1),
     }
 
 
@@ -104,7 +104,7 @@ class CareTokensTest(TestCase):
 
         self.assertEqual(sorted(tokens), ["legacy-only", "plain-tablet"])
 
-    def test_care_tokens_keep_device_for_task_created_after_its_report(self):
+    def test_care_tokens_keep_device_for_task_changed_after_its_report(self):
         synced_at = PushDevice.objects.get(token="local-phone").local_care_synced_at
 
         tokens = self._care(
@@ -112,17 +112,17 @@ class CareTokensTest(TestCase):
                 _task_dict(
                     "watering",
                     self.now,
-                    created_at=synced_at + timedelta(seconds=1),
+                    updated_at=synced_at + timedelta(seconds=1),
                 )
             ]
         )
 
         self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
 
-    def test_care_tokens_skip_device_for_task_created_before_its_report(self):
+    def test_care_tokens_skip_device_for_task_changed_before_its_report(self):
         synced_at = PushDevice.objects.get(token="local-phone").local_care_synced_at
 
-        tokens = self._care([_task_dict("watering", self.now, created_at=synced_at)])
+        tokens = self._care([_task_dict("watering", self.now, updated_at=synced_at)])
 
         self.assertEqual(tokens, ["plain-tablet"])
 
@@ -187,6 +187,27 @@ class CareSweepLocalDeviceTest(TestCase):
         task.refresh_from_db()
         self.assertTrue(task.notification_sent)
 
+    def test_sweep_pushes_a_task_edited_after_the_phone_reported(self):
+        # Moved to now (e.g. from next week, on the web) after the phone's
+        # last report: the phone still holds only the old reminder.
+        task = self._task()
+        PushDevice.objects.filter(token="local-phone").update(
+            local_care_synced_at=task.updated_at
+        )
+        task.scheduled_date = self.now - timedelta(minutes=1)
+        task.save()
+        self.assertGreater(
+            task.updated_at,
+            PushDevice.objects.get(token="local-phone").local_care_synced_at,
+        )
+
+        fcm = self._run()
+
+        self.assertEqual(
+            [c.kwargs["token"] for c in fcm.Message.call_args_list],
+            ["local-phone"],
+        )
+
     def test_sweep_outcome_is_suppressed(self):
         task = self._task()
         by_owner = {
@@ -195,7 +216,7 @@ class CareSweepLocalDeviceTest(TestCase):
                     "uuid": task.uuid,
                     "title": task.title,
                     "scheduled_date": task.scheduled_date,
-                    "created_at": task.created_at,
+                    "updated_at": task.updated_at,
                     "plant_id": self.plant.pk,
                     "plant__common_name": "Monstera",
                     "plant__owner_id": self.alice.pk,

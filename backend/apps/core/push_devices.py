@@ -275,13 +275,14 @@ def care_tokens_for_users(
 
     A device is left out when ``tasks_by_owner[user_id]`` is non-empty and
     every task is a watering or fertilizing one scheduled at or before the
-    device's ``local_care_until`` and created at or before its
-    ``local_care_synced_at`` (the phone has seen it). A task of another
-    type, one past that time, or one created after the device last reported
-    keeps the device, and a device with no ``local_care_synced_at`` is never
-    left out, so nothing is dropped that the phone will not remind about.
-    Each task dict needs ``task_type``, ``scheduled_date`` and
-    ``created_at``. The legacy ``ForumProfile.fcm_token`` goes too when it
+    device's ``local_care_until`` and last changed (``updated_at``: created
+    or edited, e.g. rescheduled from the web or another device) at or before
+    its ``local_care_synced_at``, so the phone has seen it as it is now. A
+    task of another type, one past that time, or one created or edited
+    after the device last reported keeps the device, and a device with no
+    ``local_care_synced_at`` is never left out, so nothing is dropped that
+    the phone will not remind about. Each task dict needs ``task_type``,
+    ``scheduled_date`` and ``updated_at``. The legacy ``ForumProfile.fcm_token`` goes too when it
     equals a left-out device's token. An owner left with no token is absent,
     as one with no device is. Forum pushes keep using
     ``device_tokens_for_users``.
@@ -308,7 +309,7 @@ def care_tokens_for_users(
             and all(
                 t["task_type"] in PUSH_LOCAL_CARE_TASK_TYPES
                 and t["scheduled_date"] <= until
-                and t["created_at"] <= synced_at
+                and t["updated_at"] <= synced_at
                 for t in tasks
             )
         }

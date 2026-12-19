@@ -141,7 +141,10 @@ def _claim_due_tasks(now: datetime) -> list[dict]:
                 "uuid",
                 "title",
                 "scheduled_date",
-                "created_at",
+                # The phone covers it only if it saw this version
+                # (``care_tokens_for_users``). The claim's queryset
+                # ``.update()`` below never bumps this auto_now field.
+                "updated_at",
                 "task_type",
                 "plant_id",
                 "plant__common_name",
