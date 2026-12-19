@@ -66,6 +66,23 @@ void main() {
     expect(nav.extra, 'Watering in winter');
   });
 
+  testWidgets('a post with no cover image has no empty cover box', (
+    tester,
+  ) async {
+    setPhone(tester);
+    await tester.pumpWidget(
+      _section(
+        post: const BlogPostSummary(id: 1, slug: 's', title: 'A post'),
+      ),
+    );
+    await tester.pump();
+    // Title and padding only: a 16:10 box at this width is 215 on its own.
+    expect(
+      tester.getSize(find.byKey(ReadingSection.postKey)).height,
+      lessThan(120),
+    );
+  });
+
   testWidgets('no reading time, no reading-time line', (tester) async {
     setPhone(tester);
     await tester.pumpWidget(

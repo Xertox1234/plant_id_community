@@ -105,20 +105,21 @@ class _PostCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AspectRatio(
-              aspectRatio: 16 / 10,
-              // Decorative: the title under it names the post.
-              child: ExcludeSemantics(
-                child: thumb == null
-                    ? blank
-                    : CachedNetworkImage(
-                        imageUrl: mediaUrl(thumb.url),
-                        fit: BoxFit.cover,
-                        placeholder: (_, _) => blank,
-                        errorWidget: (_, _, _) => blank,
-                      ),
+            // A post with no cover is a text card: an empty box in the
+            // cover's place says nothing.
+            if (thumb != null)
+              AspectRatio(
+                aspectRatio: 16 / 10,
+                // Decorative: the title under it names the post.
+                child: ExcludeSemantics(
+                  child: CachedNetworkImage(
+                    imageUrl: mediaUrl(thumb.url),
+                    fit: BoxFit.cover,
+                    placeholder: (_, _) => blank,
+                    errorWidget: (_, _, _) => blank,
+                  ),
+                ),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               child: Column(
@@ -148,7 +149,7 @@ class _PostCard extends StatelessWidget {
   }
 }
 
-/// What a post without a cover shows in its place.
+/// What shows while a cover loads, or when it fails to.
 class _CoverBlank extends StatelessWidget {
   const _CoverBlank();
 
