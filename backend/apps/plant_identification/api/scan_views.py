@@ -17,13 +17,10 @@ from typing import Any, Dict
 
 from apps.core.exceptions import get_request_id
 from apps.core.ratelimit import ratelimit
-from apps.garden_calendar.models import Plant
 from apps.garden_calendar.services.my_plants import (
     PlantGone,
-    apply_kept_diagnosis,
     link_rescan,
     my_plants_queryset,
-    plant_from_kept_scan,
 )
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -68,6 +65,7 @@ from ..scan_jobs import (
 )
 from ..scan_models import ScanJob, ScanJobImage
 from ..scan_storage import normalize_scan_photo, scan_photo_storage
+from ..services.scan_keep import keep_scan
 from ..tasks import run_scan_job
 from ..utils import validate_image_file
 from .scan_serializers import SCAN_ROLES, ScanJobCreateSerializer, ScanJobSerializer
@@ -542,6 +540,14 @@ class ScanJobViewSet(GenericViewSet):
             ).update(status="cancelled", finished_at=timezone.now())
             if cancelled:
                 delete_scan_photos([job.pk])
+                # Local import: mirror_signals imports garden_calendar.tasks,
+                # which (via the scan services) imports this app.
+                from apps.garden_calendar.mirror_signals import (
+                    schedule_mirror_rebuild_for_scans,
+                )
+
+                # A queryset UPDATE sends no post_save: tell the mirror.
+                schedule_mirror_rebuild_for_scans([job.pk])
         if not cancelled:
             return _error(
                 request,
@@ -602,73 +608,18 @@ class ScanJobViewSet(GenericViewSet):
     def keep(self, request: Request, uuid=None) -> Response:
         """Keep a finished scan. Keeping a kept scan again changes nothing.
 
-        Lock order Plant -> ScanJob -> CareTask (``services/my_plants.py``):
-        a re-scan's plant is locked before the decision UPDATE locks the job,
-        the order ``remove_plant`` takes them in, so the two cannot deadlock.
+        The work is ``services/scan_keep.keep_scan``, which keeps the lock
+        order Plant -> ScanJob -> CareTask (``services/my_plants.py``).
         """
         job = self.get_object()
-        # One transaction: a failure in the plant step rolls the keep back, so
-        # the scan stays undecided and a retry starts clean.
-        with transaction.atomic():
-            if job.plant_id is not None:
-                # A job's plant is set at create and never changes, so the
-                # value read by get_object() is the one to lock.
-                Plant.objects.select_for_update().filter(pk=job.plant_id).first()
-            kept = ScanJob.objects.filter(
-                pk=job.pk, decision="undecided", status__in=("done", "degraded")
-            ).update(decision="kept", decided_at=timezone.now())
-            if not kept:
-                current = ScanJob.objects.get(pk=job.pk)
-                already = current.decision == "kept" and current.status in (
-                    "done",
-                    "degraded",
-                )
-                if not already:
-                    return _error(
-                        request,
-                        status.HTTP_409_CONFLICT,
-                        "not_undecided",
-                        "This scan is not waiting for a decision.",
-                    )
-            else:
-                logger.info("[SCAN] job=%s kept by user=%s", job.pk, request.user.pk)
-            self._apply_keep_to_plant(job, first_keep=bool(kept))
-        return self._job_response(job, include_erased=True)
-
-    @staticmethod
-    def _apply_keep_to_plant(job: ScanJob, first_keep: bool) -> None:
-        """Create the My Plants record, or take the kept diagnosis as health.
-
-        A repeat keep only repairs a missing plant, and re-applies the
-        diagnosis only while the plant's health is no newer than this keep, so
-        a replayed keep never overwrites a newer hand edit or re-scan.
-
-        Lock order Plant -> ScanJob -> CareTask: ``keep`` already holds the
-        plant lock taken here (re-locking in the same transaction is a no-op),
-        and a new plant's tasks are created after its job is locked.
-        """
-        job = ScanJob.objects.select_related("plant").get(pk=job.pk)
-        if job.plant_id is None:
-            plant_from_kept_scan(job)
-            return
-        # Lock the plant: a concurrent remove_plant cannot slip between the
-        # read below and the write.
-        plant = Plant.objects.select_for_update().get(pk=job.plant_id)
-        if plant.is_active:
-            if plant.owner_id != job.user_id:
-                return
-            stale = (
-                plant.health_updated_at is None
-                or job.decided_at is None
-                or plant.health_updated_at < job.decided_at
+        if keep_scan(job) is None:
+            return _error(
+                request,
+                status.HTTP_409_CONFLICT,
+                "not_undecided",
+                "This scan is not waiting for a decision.",
             )
-            if first_keep or stale:
-                apply_kept_diagnosis(plant, job)
-        else:
-            # The plant was removed since this re-scan started: the keep
-            # stands but changes nothing on the plant, and with no plant to
-            # show it the scan's photos and result are erased.
-            erase_scan(job.pk, "removed", from_decisions=("kept",))
+        return self._job_response(job, include_erased=True)
 
     def _erase(
         self, request: Request, job: ScanJob, decision: str, from_decisions

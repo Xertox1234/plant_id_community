@@ -1586,6 +1586,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.garden_calendar.tasks.send_due_care_task_reminders",
         "schedule": crontab(minute="*/15"),
     },
+    # My Plants slice 2: apply the phone's queued actions that no flush picked
+    # up. Keep */5 equal to OUTBOX_SWEEP_MINUTES (garden_calendar/constants.py).
+    "my-plants-outbox-sweep": {
+        "task": "apps.garden_calendar.tasks.sweep_my_plants_actions",
+        "schedule": crontab(minute="*/5"),
+    },
     # Todo 619: the delivery outbox. Re-drives forum email/browser-push and
     # account-mail deliveries whose enqueue was lost, whose transient failure
     # is due again, or whose worker died (apps/core/delivery.py).

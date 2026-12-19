@@ -6,6 +6,8 @@ Follows pattern from apps/forum/constants.py and apps/plant_identification/const
 All configuration values are defined here to avoid magic numbers.
 """
 
+from typing import Final
+
 # =============================================================================
 # Cache Configuration
 # =============================================================================
@@ -150,6 +152,35 @@ MY_PLANTS_LOG_DEDUP_SECONDS = 60
 # entries from each source (kept scans, hand-set health), are listed.
 MY_PLANTS_RECENT_CARE_LIMIT = 10
 MY_PLANTS_HEALTH_HISTORY_LIMIT = 50
+
+# My Plants action outbox: the phone queues these and the server applies each
+# id once (services/my_plants_actions.py).
+MY_PLANTS_ACTION_TYPES = (
+    "log_care",
+    "set_schedule",
+    "set_health",
+    "edit",
+    "remove",
+    "keep_scan",
+)
+MY_PLANTS_ACTION_ID_MAX_LENGTH = 64
+MY_PLANTS_ACTION_TYPE_MAX_LENGTH = 32
+MY_PLANTS_ACTION_APPLIED: Final = "applied"
+MY_PLANTS_ACTION_REJECTED: Final = "rejected"
+MY_PLANTS_ACTION_STATUS_CHOICES = [
+    (MY_PLANTS_ACTION_APPLIED, "Applied"),
+    (MY_PLANTS_ACTION_REJECTED, "Rejected"),
+]
+# Why an action was rejected (stored on the action row and sent back).
+MY_PLANTS_REASON_PLANT_GONE = "plant_gone"
+MY_PLANTS_REASON_INVALID_PAYLOAD = "invalid_payload"
+MY_PLANTS_REASON_UNKNOWN_TYPE = "unknown_type"
+MY_PLANTS_REASON_SCAN_NOT_FOUND = "scan_not_found"
+MY_PLANTS_REASON_NOT_UNDECIDED = "not_undecided"
+MY_PLANTS_REASON_ALREADY_APPLIED = "already_applied"
+# Returned (never stored) for an action that failed unexpectedly, so a later
+# flush retries it.
+MY_PLANTS_REASON_ERROR = "error"
 HEALTH_LABELS_MY_PLANTS = {
     "thriving": "Thriving",
     "healthy": "Healthy",
@@ -422,3 +453,67 @@ CARE_REMINDER_EVENT = "care_task_due"
 # Task titles are user-written; cap them in the tray.
 CARE_REMINDER_TITLE_MAX_CHARS = 60
 CARE_REMINDER_BODY_MAX_TASKS = 3
+
+# My Plants Firestore mirror (slice 2): users/{uid}/my_plants/{plant_uuid}.
+# MIRROR_SCHEMA_VERSION is written into every document so a client can refuse
+# a shape it does not know; bump it on a breaking change to the document.
+MIRROR_COLLECTION = "my_plants"
+MIRROR_SCHEMA_VERSION = 1
+# Firestore caps a batch at 500 writes; chunk below it.
+MIRROR_BATCH_SIZE = 400
+# A burst of changes (log_care touches a log, two tasks and the plant) schedules
+# one rebuild: the first change claims the pending key, the rest see it taken.
+# The task deletes the key before it reads, so a change made while it runs
+# schedules the next rebuild. The TTL is the safety net if the task is lost.
+MIRROR_DEBOUNCE_SECONDS = 3
+MIRROR_PENDING_KEY = "my_plants:mirror:pending:{user_id}"
+MIRROR_PENDING_TTL_SECONDS = 60
+# One rebuild per user at a time: two overlapping rebuilds could let the older
+# one delete a document the newer one just wrote. A rebuild that finds the lock
+# held re-enqueues itself (a fresh message carrying a ``lock_waits`` count, so
+# the waits never use up the Firestore-error retries); the wait (retry seconds
+# x max waits) outlasts the lock TTL, so a holder that died without releasing
+# never drops a change. An account deletion's Firestore erase takes the same
+# lock (apps/users/deletion.py), so no rebuild re-creates what it deletes.
+MIRROR_REBUILD_LOCK_KEY = "my_plants:mirror:lock:{user_id}"
+MIRROR_REBUILD_LOCK_SECONDS = 120
+MIRROR_REBUILD_LOCK_RETRY_SECONDS = 10
+MIRROR_REBUILD_LOCK_MAX_RETRIES = 15
+
+# My Plants action outbox pickup (slice 2): the phone writes queued actions to
+# users/{uid}/my_plants_actions/{action_id}; the flush endpoint and the beat
+# sweep apply them and write the outcome back (services/my_plants_outbox.py).
+ACTIONS_COLLECTION = "my_plants_actions"
+# One pickup per user at a time. The lock must outlive the sweep's hard time
+# limit (OUTBOX_SWEEP_TIME_LIMIT below), so it cannot expire mid-pickup and let
+# a flush run the same user alongside it; a test pins the relation.
+OUTBOX_LOCK_KEY = "my_plants:outbox:lock:{user_id}"
+OUTBOX_LOCK_SECONDS = 4 * 60
+# The beat sweep's interval (settings.CELERY_BEAT_SCHEDULE["my-plants-outbox-sweep"]).
+# Keep this equal to that entry's crontab: a test asserts they match.
+OUTBOX_SWEEP_MINUTES = 5
+# The sweep's own limits, inside the beat interval so two sweeps never overlap
+# (the global 90/120 s is request-shaped, docs/rules/celery.md). The gap before
+# the hard kill lets the soft limit's ``finally`` blocks free the outbox locks.
+OUTBOX_SWEEP_SOFT_TIME_LIMIT = 3 * 60 + 30
+OUTBOX_SWEEP_TIME_LIMIT = 4 * 60
+# The last owner pk a sweep finished. The next sweep starts after it and wraps
+# round to the start, so owners late in pk order are not starved by a sweep
+# that keeps running out of time. Cleared once a sweep finishes a full pass.
+OUTBOX_SWEEP_CURSOR_KEY = "my_plants:outbox:sweep_cursor"
+OUTBOX_SWEEP_CURSOR_TTL_SECONDS = 24 * 60 * 60
+# An owner whose pickup keeps outlasting the soft limit would be retried first
+# by every sweep and starve everyone after it. ``{"pk", "hits"}`` of the owner
+# the last sweep timed out on; after OUTBOX_SWEEP_TIMEOUT_SKIP_AFTER timeouts in
+# a row on the same owner the cursor moves past it.
+OUTBOX_SWEEP_TIMEOUT_KEY = "my_plants:outbox:sweep_timeout"
+OUTBOX_SWEEP_TIMEOUT_SKIP_AFTER = 2
+# A rejected doc stays this long so the phone can show why, then is deleted.
+REJECTED_ACTION_KEEP_DAYS = 7
+RATE_LIMIT_MY_PLANTS_FLUSH = "30/m"
+
+# One-time migration into My Plants (slice 2, migrate_my_plants): the phone's
+# older saved plants live at users/{uid}/identified_plants/{scan_uuid}.
+IDENTIFIED_PLANTS_COLLECTION = "identified_plants"
+# Field cap shared with Plant.common_name / scientific_name.
+MY_PLANTS_NAME_MAX_LENGTH = 200

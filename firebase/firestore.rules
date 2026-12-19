@@ -21,7 +21,39 @@ service cloud.firestore {
       allow read, write: if isVerifiedOwner(userId);
     }
 
-    // Everything else is closed. The rules for the user document,
+    // My Plants mirror: the server writes it (Admin SDK) and the phone only
+    // reads it, so no client write is ever allowed.
+    match /users/{userId}/my_plants/{plantId} {
+      allow read: if isVerifiedOwner(userId);
+      allow write: if false;
+    }
+
+    // My Plants action outbox: the phone creates one doc per action (doc id =
+    // action id) and the server applies it, then marks it processed or
+    // rejected through the Admin SDK. The phone never sets `status`, never
+    // edits and never deletes an action.
+    function validAction(actionId) {
+      return request.resource.data.keys().hasOnly(['type', 'payload', 'client_ts'])
+          && request.resource.data.keys().hasAll(['type', 'payload', 'client_ts'])
+          && request.resource.data.type in [
+               'log_care', 'set_schedule', 'set_health',
+               'edit', 'remove', 'keep_scan'
+             ]
+          && request.resource.data.payload is map
+          && request.resource.data.payload.size() <= 8
+          && request.resource.data.client_ts is timestamp
+          && actionId.size() <= 64;
+    }
+
+    match /users/{userId}/my_plants_actions/{actionId} {
+      allow read: if isVerifiedOwner(userId);
+      allow create: if isVerifiedOwner(userId) && validAction(actionId);
+      allow update, delete: if false;
+    }
+
+    // Everything else is closed (this includes every other path under users/,
+    // and anything not named above: only identified_plants, my_plants and
+    // my_plants_actions are open, each as written). The rules for the user document,
     // plant_identifications, user_plants, disease_diagnoses, user_preferences
     // and sync_queue were removed 2026-11-10: no client or server code reads
     // or writes them, and they let any signed-in Firebase account store data.

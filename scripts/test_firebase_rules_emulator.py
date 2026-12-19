@@ -107,6 +107,24 @@ ADA = token("ada", verified=True)
 ADA_UNVERIFIED = token("ada", verified=False)
 BOB = token("bob", verified=True)
 ADA_PLANT = "users/ada/identified_plants/p1"
+MIRROR = "users/ada/my_plants/m1"
+ACTIONS = "users/ada/my_plants_actions"
+CREATE_ONLY = "?currentDocument.exists=false"  # PATCH that must create
+
+
+def _action(**overrides: dict) -> dict:
+    """A well-formed outbox action; overrides replace or (None) drop fields."""
+    fields = {
+        "type": {"stringValue": "log_care"},
+        "payload": {"mapValue": {"fields": {"kind": {"stringValue": "water"}}}},
+        "client_ts": {"timestampValue": "2026-12-18T12:00:00Z"},
+    }
+    for key, value in overrides.items():
+        if value is None:
+            fields.pop(key, None)
+        else:
+            fields[key] = value
+    return {"fields": fields}
 
 
 class RulesCase(unittest.TestCase):
@@ -162,6 +180,119 @@ class IdentifiedPlants(RulesCase):
         anonymous = token("ada", verified=False, provider="anonymous")
         self.assertEqual(call("GET", ADA_PLANT, anonymous), DENIED)
         self.assertEqual(call("PATCH", ADA_PLANT, anonymous, PLANT), DENIED)
+
+
+class MyPlantsMirror(RulesCase):
+    """users/{uid}/my_plants/{plantId}: the server writes it (Admin SDK); the
+    phone only reads it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertEqual(call("PATCH", MIRROR, ADMIN, PLANT), ALLOWED)
+
+    def test_the_verified_owner_reads_and_lists(self) -> None:
+        self.assertEqual(call("GET", MIRROR, ADA), ALLOWED)
+        self.assertEqual(call("GET", "users/ada/my_plants", ADA), ALLOWED)
+
+    def test_the_owner_cannot_write_it(self) -> None:
+        self.assertEqual(
+            call("PATCH", "users/ada/my_plants/m2" + CREATE_ONLY, ADA, PLANT), DENIED
+        )
+        self.assertEqual(call("PATCH", MIRROR, ADA, PLANT), DENIED)
+        self.assertEqual(call("DELETE", MIRROR, ADA), DENIED)
+
+    def test_another_verified_user_cannot_read_it(self) -> None:
+        self.assertEqual(call("GET", MIRROR, BOB), DENIED)
+        self.assertEqual(call("GET", "users/ada/my_plants", BOB), DENIED)
+
+    def test_an_unverified_owner_cannot_read_it(self) -> None:
+        self.assertEqual(call("GET", MIRROR, ADA_UNVERIFIED), DENIED)
+        self.assertEqual(call("GET", "users/ada/my_plants", ADA_UNVERIFIED), DENIED)
+
+    def test_no_sign_in_cannot_read_it(self) -> None:
+        self.assertEqual(call("GET", MIRROR, None), DENIED)
+
+
+class MyPlantsActionOutbox(RulesCase):
+    """users/{uid}/my_plants_actions/{actionId}: the phone creates an action;
+    the server (Admin SDK) marks it processed or rejected. Nothing is edited."""
+
+    def _create(self, action_id: str, body: dict, who: str | None = ADA) -> int:
+        path = f"{ACTIONS}/{action_id}{CREATE_ONLY}"
+        return call("PATCH", path, who, body)
+
+    def test_the_owner_creates_a_valid_action_of_every_type(self) -> None:
+        for kind in (
+            "log_care",
+            "set_schedule",
+            "set_health",
+            "edit",
+            "remove",
+            "keep_scan",
+        ):
+            with self.subTest(type=kind):
+                body = _action(type={"stringValue": kind})
+                self.assertEqual(self._create(f"a-{kind}", body), ALLOWED)
+
+    def test_the_owner_reads_the_outbox(self) -> None:
+        self.assertEqual(call("PATCH", f"{ACTIONS}/a1", ADMIN, _action()), ALLOWED)
+        self.assertEqual(call("GET", f"{ACTIONS}/a1", ADA), ALLOWED)
+        self.assertEqual(call("GET", ACTIONS, ADA), ALLOWED)
+
+    def test_a_malformed_action_is_rejected(self) -> None:
+        cases = {
+            "extra status field": _action(status={"stringValue": "applied"}),
+            "extra unknown field": _action(note={"stringValue": "x"}),
+            "unknown type": _action(type={"stringValue": "delete_account"}),
+            "numeric type": _action(type={"integerValue": "1"}),
+            "string client_ts": _action(client_ts={"stringValue": "2026-12-18"}),
+            "payload not a map": _action(payload={"stringValue": "water"}),
+            "payload over 8 keys": _action(
+                payload={
+                    "mapValue": {
+                        "fields": {
+                            f"k{i}": {"integerValue": str(i)} for i in range(9)
+                        }
+                    }
+                }
+            ),
+            "missing type": _action(type=None),
+            "missing payload": _action(payload=None),
+            "missing client_ts": _action(client_ts=None),
+        }
+        for label, body in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self._create("bad", body), DENIED)
+
+    def test_a_payload_of_exactly_eight_keys_is_accepted(self) -> None:
+        payload = {
+            "mapValue": {
+                "fields": {f"k{i}": {"integerValue": str(i)} for i in range(8)}
+            }
+        }
+        self.assertEqual(self._create("eight", _action(payload=payload)), ALLOWED)
+
+    def test_an_action_id_over_64_characters_is_rejected(self) -> None:
+        self.assertEqual(self._create("x" * 64, _action()), ALLOWED)
+        self.assertEqual(self._create("x" * 65, _action()), DENIED)
+
+    def test_the_owner_cannot_update_or_delete_an_action(self) -> None:
+        self.assertEqual(call("PATCH", f"{ACTIONS}/a1", ADMIN, _action()), ALLOWED)
+        self.assertEqual(call("PATCH", f"{ACTIONS}/a1", ADA, _action()), DENIED)
+        self.assertEqual(call("DELETE", f"{ACTIONS}/a1", ADA), DENIED)
+
+    def test_another_user_cannot_create_under_the_owners_path(self) -> None:
+        self.assertEqual(self._create("a1", _action(), BOB), DENIED)
+        self.assertEqual(self._create("a1", _action(), None), DENIED)
+
+    def test_an_unverified_owner_cannot_create_or_read(self) -> None:
+        self.assertEqual(self._create("a1", _action(), ADA_UNVERIFIED), DENIED)
+        self.assertEqual(call("PATCH", f"{ACTIONS}/a2", ADMIN, _action()), ALLOWED)
+        self.assertEqual(call("GET", f"{ACTIONS}/a2", ADA_UNVERIFIED), DENIED)
+
+    def test_another_verified_user_cannot_read_the_outbox(self) -> None:
+        self.assertEqual(call("PATCH", f"{ACTIONS}/a1", ADMIN, _action()), ALLOWED)
+        self.assertEqual(call("GET", f"{ACTIONS}/a1", BOB), DENIED)
 
 
 class EverythingElseIsClosed(RulesCase):

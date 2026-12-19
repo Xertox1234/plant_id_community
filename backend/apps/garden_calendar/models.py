@@ -20,6 +20,9 @@ from .constants import (
     HEALTH_SOURCE_CHOICES,
     HEALTH_STATUS_CHOICES,
     HEALTH_STATUS_DEFAULT,
+    MY_PLANTS_ACTION_ID_MAX_LENGTH,
+    MY_PLANTS_ACTION_STATUS_CHOICES,
+    MY_PLANTS_ACTION_TYPE_MAX_LENGTH,
 )
 
 User = get_user_model()
@@ -1494,3 +1497,32 @@ class Harvest(models.Model):
     def days_from_planting(self):
         """Calculate days from planting to harvest."""
         return (self.harvest_date - self.plant.planted_date).days
+
+
+class MyPlantsAction(models.Model):
+    """One applied (or rejected) action from the phone's My Plants outbox.
+
+    The unique (user, action_id) row is what makes an action apply once: a
+    replay finds it and gets the stored result back. No payload is stored, so
+    a plant's name and notes stay out of this audit row.
+    """
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="my_plants_actions"
+    )
+    action_id = models.CharField(max_length=MY_PLANTS_ACTION_ID_MAX_LENGTH)
+    action_type = models.CharField(max_length=MY_PLANTS_ACTION_TYPE_MAX_LENGTH)
+    client_ts = models.DateTimeField()
+    status = models.CharField(max_length=16, choices=MY_PLANTS_ACTION_STATUS_CHOICES)
+    reason = models.CharField(max_length=64, blank=True)
+    applied_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "action_id"], name="myplantsaction_user_action_uniq"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.action_type} {self.action_id} ({self.status})"
