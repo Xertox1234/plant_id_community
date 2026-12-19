@@ -141,10 +141,6 @@ def _claim_due_tasks(now: datetime) -> list[dict]:
                 "uuid",
                 "title",
                 "scheduled_date",
-                # The phone covers it only if it saw this version
-                # (``care_tokens_for_users``). The claim's queryset
-                # ``.update()`` below never bumps this auto_now field.
-                "updated_at",
                 "task_type",
                 "plant_id",
                 "plant__common_name",
@@ -384,7 +380,7 @@ def _push_to_owners(
         ).values_list("pk", flat=True)
     )
     # Every device of each owner (todo 621), legacy token included, except
-    # a phone that schedules these tasks' reminders locally (My Plants
+    # a phone that holds a local reminder for exactly these tasks (My Plants
     # slice 3): an owner left with none is suppressed below, the claim
     # standing, exactly as one with no device.
     tokens = care_tokens_for_users(opted_in, by_owner)
@@ -406,6 +402,9 @@ def _push_to_owners(
             "event": CARE_REMINDER_EVENT,
             "care_task_uuid": str(first["uuid"]),
             "plant_uuid": str(first["plant_id"]),
+            # The first task's type: the app opens My Plants only for
+            # watering and fertilizing (older builds ignore it).
+            "task_type": str(first["task_type"]),
             "count": str(len(tasks)),
         }
         content = _reminder_content(tasks)

@@ -44,6 +44,8 @@ class HealthSerializer(serializers.Serializer):
 
 
 class NextTaskSerializer(serializers.Serializer):
+    # The CareTask's uuid: the phone claims its local reminder by it.
+    uuid = serializers.UUIDField()
     task_type = serializers.CharField()
     scheduled_date = serializers.DateTimeField()
 
@@ -227,7 +229,11 @@ class MyPlantCardSerializer(serializers.ModelSerializer):
         for task in getattr(plant, "mp_tasks", ()):
             seen.setdefault(
                 task.task_type,
-                {"task_type": task.task_type, "scheduled_date": task.scheduled_date},
+                {
+                    "uuid": task.uuid,
+                    "task_type": task.task_type,
+                    "scheduled_date": task.scheduled_date,
+                },
             )
         return NextTaskSerializer(list(seen.values()), many=True).data
 

@@ -316,3 +316,26 @@ def test_rebuild_query_count_constant_with_applied_actions(user):
     for i in range(4):
         _plant(user, f"More{i}")
     assert _rebuild_query_count(user) == one
+
+
+def test_mirror_next_tasks_carry_the_task_uuid(user):
+    """The phone claims a reminder by the task's uuid (My Plants slice 3)."""
+    from apps.garden_calendar.models import CareTask
+    from apps.garden_calendar.services.my_plants_mirror import _mirror_queryset
+
+    plant = _plant(user)
+    task = CareTask.objects.filter(
+        plant=plant, task_type="watering", completed=False, skipped=False
+    ).earliest("scheduled_date")
+
+    doc = mirror_document(_mirror_queryset(user).get(pk=plant.pk))
+
+    watering = [t for t in doc["next_tasks"] if t["task_type"] == "watering"]
+    assert watering == [
+        {
+            "uuid": str(task.uuid),
+            "task_type": "watering",
+            "scheduled_date": watering[0]["scheduled_date"],
+        }
+    ]
+    assert watering[0]["scheduled_date"]

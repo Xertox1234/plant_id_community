@@ -233,77 +233,138 @@ class PushDeviceApiTest(TestCase):
         self.assertIn(response.status_code, (401, 403))
         self.assertFalse(PushDevice.objects.exists())
 
-    def test_register_sets_local_care_until(self):
+    def _claims(self, token="fake-token-1"):
+        return PushDevice.objects.get(token=token).local_care_claims
+
+    def test_a_new_token_with_claims_stores_them_normalised(self):
         self.client.force_authenticate(self.alice)
-        until = timezone.now() + timedelta(days=14)
+        task = "1b4e28ba-2fa1-41d2-883f-0016d3cca427"
 
         response = self.client.post(
             REGISTER,
-            {"token": "fake-token-1", "local_care_until": until.isoformat()},
+            {
+                "token": "fake-token-1",
+                "local_care_claims": [
+                    {
+                        "task_uuid": task.upper(),
+                        "scheduled_date": "2027-01-15T10:30:00.123456+02:00",
+                    }
+                ],
+            },
             format="json",
         )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            PushDevice.objects.get(token="fake-token-1").local_care_until, until
+            self._claims(),
+            [{"task_uuid": task, "scheduled_date": "2027-01-15T08:30:00.123456+00:00"}],
         )
 
-    def test_register_without_field_keeps_value(self):
+    def test_a_new_token_without_claims_has_none(self):
         self.client.force_authenticate(self.alice)
-        until = timezone.now() + timedelta(days=14)
+
+        self.client.post(REGISTER, {"token": "fake-token-1"}, format="json")
+
+        self.assertEqual(self._claims(), [])
+
+    def test_omitted_claims_keep_the_stored_list(self):
+        self.client.force_authenticate(self.alice)
+        claims = [
+            {
+                "task_uuid": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+                "scheduled_date": "2027-01-15T08:30:00+00:00",
+            }
+        ]
         self.client.post(
             REGISTER,
-            {"token": "fake-token-1", "local_care_until": until.isoformat()},
+            {"token": "fake-token-1", "local_care_claims": claims},
             format="json",
         )
 
         self.client.post(REGISTER, {"token": "fake-token-1"}, format="json")
 
-        self.assertEqual(
-            PushDevice.objects.get(token="fake-token-1").local_care_until, until
-        )
+        self.assertEqual(self._claims(), claims)
 
-    def test_register_with_field_records_when_the_device_reported(self):
+    def test_an_empty_claim_list_clears_them(self):
         self.client.force_authenticate(self.alice)
-        self.client.post(REGISTER, {"token": "fake-token-1"}, format="json")
-        self.assertIsNone(
-            PushDevice.objects.get(token="fake-token-1").local_care_synced_at
-        )
-
-        before = timezone.now()
         self.client.post(
             REGISTER,
-            {"token": "fake-token-1", "local_care_until": None},
-            format="json",
-        )
-        synced_at = PushDevice.objects.get(token="fake-token-1").local_care_synced_at
-        self.assertIsNotNone(synced_at)
-        self.assertGreaterEqual(synced_at, before)
-
-        # Omitted: both fields stay as they are.
-        self.client.post(REGISTER, {"token": "fake-token-1"}, format="json")
-        self.assertEqual(
-            PushDevice.objects.get(token="fake-token-1").local_care_synced_at,
-            synced_at,
-        )
-
-    def test_register_null_clears(self):
-        self.client.force_authenticate(self.alice)
-        until = timezone.now() + timedelta(days=14)
-        self.client.post(
-            REGISTER,
-            {"token": "fake-token-1", "local_care_until": until.isoformat()},
+            {
+                "token": "fake-token-1",
+                "local_care_claims": [
+                    {
+                        "task_uuid": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+                        "scheduled_date": "2027-01-15T08:30:00Z",
+                    }
+                ],
+            },
             format="json",
         )
 
         response = self.client.post(
             REGISTER,
-            {"token": "fake-token-1", "local_care_until": None},
+            {"token": "fake-token-1", "local_care_claims": []},
             format="json",
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIsNone(PushDevice.objects.get(token="fake-token-1").local_care_until)
+        self.assertEqual(self._claims(), [])
+
+    def test_malformed_claims_are_a_400_and_change_nothing(self):
+        self.client.force_authenticate(self.alice)
+        good = {
+            "task_uuid": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+            "scheduled_date": "2027-01-15T08:30:00Z",
+        }
+        for claims in (
+            None,
+            "not-a-list",
+            [{"task_uuid": "not-a-uuid", "scheduled_date": good["scheduled_date"]}],
+            [{"task_uuid": good["task_uuid"], "scheduled_date": "tomorrow"}],
+            [{"task_uuid": good["task_uuid"]}],
+            [{"scheduled_date": good["scheduled_date"]}],
+            ["junk"],
+            [good] * 65,
+        ):
+            with self.subTest(claims=str(claims)[:60]):
+                response = self.client.post(
+                    REGISTER,
+                    {"token": "fake-token-1", "local_care_claims": claims},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 400)
+        self.assertFalse(PushDevice.objects.exists())
+
+    def test_sixty_four_claims_are_accepted(self):
+        self.client.force_authenticate(self.alice)
+        claim = {
+            "task_uuid": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+            "scheduled_date": "2027-01-15T08:30:00Z",
+        }
+
+        response = self.client.post(
+            REGISTER,
+            {"token": "fake-token-1", "local_care_claims": [claim] * 64},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(self._claims()), 64)
+
+    def test_the_legacy_mirror_never_touches_claims(self):
+        claims = [
+            {
+                "task_uuid": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+                "scheduled_date": timezone.now(),
+            }
+        ]
+        register_device(self.alice, "fake-token-1", local_care_claims=claims)
+        stored = self._claims()
+        self.assertEqual(len(stored), 1)
+
+        register_device(self.alice, "fake-token-1", legacy=True)
+
+        self.assertEqual(self._claims(), stored)
 
     def test_register_two_devices_then_sign_out_of_one(self):
         self.client.force_authenticate(self.alice)

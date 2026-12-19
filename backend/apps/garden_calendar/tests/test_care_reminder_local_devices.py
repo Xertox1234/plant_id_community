@@ -1,10 +1,15 @@
-"""My Plants slice 3: a phone that schedules care reminders locally gets no
-server care push for the tasks it already covers.
+"""My Plants slice 3: a phone that holds a local reminder for a care task
+gets no server care push for it.
 
-``care_tokens_for_users`` narrows ``device_tokens_for_users`` for the care
-sweep only; forum pushes keep every device.
+The phone reports, per device, the reminders it holds as claims: a task uuid
+and the ``scheduled_date`` it was scheduled for. ``care_tokens_for_users``
+narrows ``device_tokens_for_users`` for the care sweep only: a device is
+left out only when its claims match every task of the push exactly. Anything
+else (a reschedule, a second pending task, a garden-bed plant, a task the
+phone never saw) is pushed. Forum pushes keep every device.
 """
 
+import uuid
 from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -20,32 +25,36 @@ from django.test import TestCase
 from django.utils import timezone
 from wagtail_forum.models import ForumProfile
 
-from ..models import CareTask, Plant
+from ..models import CareTask, GardenBed, Plant
 from ..tasks import _push_to_owners, send_due_care_task_reminders
 
 User = get_user_model()
 
 
-def _task_dict(task_type, scheduled_date, updated_at=None):
+def _task_dict(task_uuid, scheduled_date, task_type="watering"):
     return {
+        "uuid": task_uuid,
         "task_type": task_type,
         "scheduled_date": scheduled_date,
-        # Before the device's last report unless a test says otherwise.
-        "updated_at": updated_at or timezone.now() - timedelta(days=1),
     }
+
+
+def _claim(task_uuid, scheduled_date):
+    return {"task_uuid": task_uuid, "scheduled_date": scheduled_date}
 
 
 class CareTokensTest(TestCase):
     def setUp(self):
         self.alice = User.objects.create_user(username="alice", email="a@x.com")
-        self.now = timezone.now()
-        self.until = self.now + timedelta(days=14)
+        # Microseconds on purpose: the claim must match the stored instant.
+        self.due = timezone.now().replace(microsecond=123456)
+        self.task = uuid.uuid4()
         register_device(
             self.alice,
             "local-phone",
             "install-phone",
             "ios",
-            local_care_until=self.until,
+            local_care_claims=[_claim(self.task, self.due)],
         )
         register_device(self.alice, "plain-tablet", "install-tablet", "android")
 
@@ -54,44 +63,63 @@ class CareTokensTest(TestCase):
             self.alice.pk
         )
 
-    def test_care_tokens_exclude_device_covering_all_tasks(self):
-        tokens = self._care([_task_dict("watering", self.now)])
+    def test_care_tokens_skip_a_device_whose_claim_matches(self):
+        tokens = self._care([_task_dict(self.task, self.due)])
 
         self.assertEqual(tokens, ["plain-tablet"])
 
-    def test_care_tokens_cover_fertilizing_too_and_the_boundary(self):
+    def test_care_tokens_match_the_instant_not_the_string(self):
+        # The phone reports in UTC; the task's datetime may carry any zone.
+        other_zone = self.due.astimezone(timezone.get_fixed_timezone(-420))
+
+        tokens = self._care([_task_dict(self.task, other_zone)])
+
+        self.assertEqual(tokens, ["plain-tablet"])
+
+    def test_care_tokens_push_a_rescheduled_task(self):
+        # Same task, moved (from the web, another device): no matching claim.
+        tokens = self._care([_task_dict(self.task, self.due + timedelta(hours=1))])
+
+        self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
+
+    def test_care_tokens_push_a_second_pending_task_of_the_same_type(self):
         tokens = self._care(
             [
-                _task_dict("watering", self.now),
-                _task_dict("fertilizing", self.until),
+                _task_dict(self.task, self.due),
+                _task_dict(uuid.uuid4(), self.due, task_type="watering"),
             ]
         )
 
+        self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
+
+    def test_care_tokens_push_a_task_of_any_type_that_is_claimed(self):
+        # No task-type rule any more: only the claim decides.
+        tokens = self._care([_task_dict(self.task, self.due, task_type="pruning")])
+
         self.assertEqual(tokens, ["plain-tablet"])
 
-    def test_care_tokens_keep_device_for_task_past_horizon(self):
-        tokens = self._care([_task_dict("watering", self.until + timedelta(minutes=1))])
+    def test_care_tokens_push_to_a_device_without_claims(self):
+        PushDevice.objects.filter(token="local-phone").update(local_care_claims=[])
+
+        tokens = self._care([_task_dict(self.task, self.due)])
 
         self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
 
-    def test_care_tokens_keep_device_for_other_task_type(self):
-        tokens = self._care([_task_dict("pruning", self.now)])
-
-        self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
-
-    def test_care_tokens_keep_device_when_any_task_is_uncovered(self):
-        tokens = self._care(
-            [_task_dict("watering", self.now), _task_dict("pruning", self.now)]
+    def test_care_tokens_ignore_a_malformed_stored_claim(self):
+        PushDevice.objects.filter(token="local-phone").update(
+            local_care_claims=[{"task_uuid": "x"}, "junk", None]
         )
 
+        tokens = self._care([_task_dict(self.task, self.due)])
+
         self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
 
-    def test_care_tokens_exclude_legacy_duplicate_of_local_device(self):
+    def test_care_tokens_exclude_legacy_duplicate_of_a_claiming_device(self):
         profile = ForumProfile.for_user(self.alice)
         profile.fcm_token = "local-phone"
         profile.save(update_fields=["fcm_token"])
 
-        tokens = self._care([_task_dict("watering", self.now)])
+        tokens = self._care([_task_dict(self.task, self.due)])
 
         self.assertEqual(tokens, ["plain-tablet"])
 
@@ -100,48 +128,25 @@ class CareTokensTest(TestCase):
         profile.fcm_token = "legacy-only"
         profile.save(update_fields=["fcm_token"])
 
-        tokens = self._care([_task_dict("watering", self.now)])
+        tokens = self._care([_task_dict(self.task, self.due)])
 
         self.assertEqual(sorted(tokens), ["legacy-only", "plain-tablet"])
-
-    def test_care_tokens_keep_device_for_task_changed_after_its_report(self):
-        synced_at = PushDevice.objects.get(token="local-phone").local_care_synced_at
-
-        tokens = self._care(
-            [
-                _task_dict(
-                    "watering",
-                    self.now,
-                    updated_at=synced_at + timedelta(seconds=1),
-                )
-            ]
-        )
-
-        self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
-
-    def test_care_tokens_skip_device_for_task_changed_before_its_report(self):
-        synced_at = PushDevice.objects.get(token="local-phone").local_care_synced_at
-
-        tokens = self._care([_task_dict("watering", self.now, updated_at=synced_at)])
-
-        self.assertEqual(tokens, ["plain-tablet"])
-
-    def test_care_tokens_never_skip_a_device_without_synced_at(self):
-        PushDevice.objects.filter(token="local-phone").update(local_care_synced_at=None)
-
-        tokens = self._care([_task_dict("watering", self.now)])
-
-        self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
 
     def test_forum_tokens_unchanged(self):
         tokens = device_tokens_for_users([self.alice.pk])
 
         self.assertEqual(sorted(tokens[self.alice.pk]), ["local-phone", "plain-tablet"])
 
-    def test_an_owner_with_only_covered_devices_is_absent(self):
+    def test_an_owner_whose_every_device_claims_the_task_is_absent(self):
         PushDevice.objects.filter(token="plain-tablet").delete()
 
-        self.assertIsNone(self._care([_task_dict("watering", self.now)]))
+        with self.assertLogs("apps.core.push_devices", level="INFO") as logs:
+            self.assertIsNone(self._care([_task_dict(self.task, self.due)]))
+
+        self.assertTrue(
+            any("[CARE_PUSH]" in line and " 1 " in line for line in logs.output),
+            logs.output,
+        )
 
 
 class CareSweepLocalDeviceTest(TestCase):
@@ -152,19 +157,23 @@ class CareSweepLocalDeviceTest(TestCase):
         )
         self.now = timezone.now()
         register_device(self.alice, "local-phone", "install-phone", "ios")
-        # The phone reported after every task in these tests was created.
-        PushDevice.objects.filter(token="local-phone").update(
-            local_care_until=self.now + timedelta(days=14),
-            local_care_synced_at=self.now + timedelta(hours=1),
-        )
 
-    def _task(self, task_type="watering"):
+    def _task(self, task_type="watering", plant=None):
         return CareTask.objects.create(
-            plant=self.plant,
+            plant=plant or self.plant,
             created_by=self.alice,
             task_type=task_type,
             title="Water the Monstera",
             scheduled_date=self.now - timedelta(minutes=5),
+        )
+
+    def _claim_on_phone(self, *tasks):
+        register_device(
+            self.alice,
+            "local-phone",
+            "install-phone",
+            "ios",
+            local_care_claims=[_claim(t.uuid, t.scheduled_date) for t in tasks],
         )
 
     def _run(self):
@@ -175,8 +184,12 @@ class CareSweepLocalDeviceTest(TestCase):
             send_due_care_task_reminders.run()
         return fcm
 
-    def test_sweep_skips_local_only_owner_without_retry(self):
+    def _sent_to(self, fcm):
+        return [c.kwargs["token"] for c in fcm.Message.call_args_list]
+
+    def test_sweep_skips_a_claimed_task_without_retry(self):
         task = self._task()
+        self._claim_on_phone(task)
 
         with patch("apps.garden_calendar.tasks.send_fcm_message") as send:
             fcm = self._run()
@@ -187,36 +200,86 @@ class CareSweepLocalDeviceTest(TestCase):
         task.refresh_from_db()
         self.assertTrue(task.notification_sent)
 
-    def test_sweep_pushes_a_task_edited_after_the_phone_reported(self):
-        # Moved to now (e.g. from next week, on the web) after the phone's
-        # last report: the phone still holds only the old reminder.
+    def test_sweep_pushes_a_task_rescheduled_after_the_claim(self):
         task = self._task()
-        PushDevice.objects.filter(token="local-phone").update(
-            local_care_synced_at=task.updated_at
-        )
+        self._claim_on_phone(task)
         task.scheduled_date = self.now - timedelta(minutes=1)
         task.save()
-        self.assertGreater(
-            task.updated_at,
-            PushDevice.objects.get(token="local-phone").local_care_synced_at,
-        )
 
         fcm = self._run()
 
-        self.assertEqual(
-            [c.kwargs["token"] for c in fcm.Message.call_args_list],
-            ["local-phone"],
+        self.assertEqual(self._sent_to(fcm), ["local-phone"])
+
+    def test_sweep_pushes_a_second_pending_task_of_the_same_type(self):
+        claimed = self._task()
+        self._task()  # never in the mirror's next_tasks, so never claimed
+        self._claim_on_phone(claimed)
+
+        fcm = self._run()
+
+        self.assertEqual(self._sent_to(fcm), ["local-phone"])
+
+    def test_sweep_pushes_a_garden_bed_plant_task(self):
+        bed = GardenBed.objects.create(owner=self.alice, name="Bed")
+        bed_plant = Plant.objects.create(
+            owner=self.alice,
+            common_name="Tomato",
+            planted_date=date(2026, 1, 1),
+            garden_bed=bed,
+        )
+        self._claim_on_phone(self._task(plant=self.plant))
+        CareTask.objects.filter(plant=self.plant).update(completed=True)
+        self._task(plant=bed_plant)
+
+        fcm = self._run()
+
+        self.assertEqual(self._sent_to(fcm), ["local-phone"])
+
+    def test_sweep_pushes_to_a_device_without_claims(self):
+        self._task()
+
+        fcm = self._run()
+
+        self.assertEqual(self._sent_to(fcm), ["local-phone"])
+
+    def test_sweep_pushes_only_the_unclaimed_device(self):
+        task = self._task()
+        self._claim_on_phone(task)
+        register_device(self.alice, "plain-tablet", "install-tablet", "android")
+
+        fcm = self._run()
+
+        self.assertEqual(self._sent_to(fcm), ["plain-tablet"])
+
+    def test_sweep_payload_carries_the_task_type(self):
+        self._task("pruning")
+
+        fcm = self._run()
+
+        data = fcm.Message.call_args.kwargs["data"]
+        self.assertEqual(data["task_type"], "pruning")
+
+    def test_sweep_logs_the_tasks_covered_locally(self):
+        task = self._task()
+        self._claim_on_phone(task)
+
+        with self.assertLogs("apps.core.push_devices", level="INFO") as logs:
+            self._run()
+
+        self.assertTrue(
+            any("[CARE_PUSH]" in line and " 1 " in line for line in logs.output),
+            logs.output,
         )
 
     def test_sweep_outcome_is_suppressed(self):
         task = self._task()
+        self._claim_on_phone(task)
         by_owner = {
             self.alice.pk: [
                 {
                     "uuid": task.uuid,
                     "title": task.title,
                     "scheduled_date": task.scheduled_date,
-                    "updated_at": task.updated_at,
                     "plant_id": self.plant.pk,
                     "plant__common_name": "Monstera",
                     "plant__owner_id": self.alice.pk,
@@ -234,14 +297,3 @@ class CareSweepLocalDeviceTest(TestCase):
         self.assertEqual(outcomes, {self.alice.pk: Outcome.SUPPRESSED})
         self.assertEqual(done, {self.alice.pk})
         self.assertEqual(retry_later, [])
-
-    def test_sweep_still_pushes_a_task_the_phone_does_not_cover(self):
-        self._task("pruning")
-        register_device(self.alice, "plain-tablet", "install-tablet", "android")
-
-        fcm = self._run()
-
-        self.assertEqual(
-            [c.kwargs["token"] for c in fcm.Message.call_args_list],
-            ["local-phone", "plain-tablet"],
-        )
