@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_spacing.dart';
@@ -418,7 +417,7 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
               const SizedBox(height: AppSpacing.sm),
               Center(
                 child: TextButton(
-                  onPressed: () => _remove(plant),
+                  onPressed: _removing ? null : () => _remove(plant),
                   style: TextButton.styleFrom(
                     foregroundColor: ext.berry,
                     minimumSize: const Size(44, 48),
@@ -504,8 +503,6 @@ String _nameOf(MyPlant plant) {
   final latin = plant.scientificName.trim();
   return latin.isEmpty ? 'Unnamed plant' : latin;
 }
-
-String _shortDate(DateTime at) => DateFormat('MMM d').format(at.toLocal());
 
 // ------------------------------------------------------------------ parts
 
@@ -704,7 +701,7 @@ class _NextCare extends StatelessWidget {
     String meta(int? days, String activity) => [
       every(days),
       if (plant.lastLogOf(activity) case final last?)
-        'last ${_shortDate(last.logDate)}',
+        'last ${shortDate(last.logDate)}',
     ].where((s) => s.isNotEmpty).join(' · ');
 
     return IntrinsicHeight(

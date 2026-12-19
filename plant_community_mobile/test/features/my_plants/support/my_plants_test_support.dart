@@ -95,6 +95,7 @@ Map<String, dynamic> mirrorDoc({
       'scan_uuid': '0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e',
       'finished_at': '2026-12-10T18:04:51-07:00',
       'status': 'fair',
+      'label': 'Needs attention',
       'summary': 'Leaf spot',
       'source': 'scan',
     },

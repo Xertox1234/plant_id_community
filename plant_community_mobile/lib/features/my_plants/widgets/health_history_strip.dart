@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_typography.dart';
@@ -10,7 +9,6 @@ import '../../scan/capture_steps.dart';
 import '../../scan/scan_job_api.dart';
 import '../../scan/widgets/short_scan_card.dart' show DashedBorderPainter;
 import '../models/my_plant.dart';
-import '../my_plants_constants.dart';
 import 'health_chip.dart';
 
 /// The roles a scan's cover photo is taken from, in the server's
@@ -45,9 +43,8 @@ class HealthHistoryStrip extends StatelessWidget {
 
   String _day(DateTime? at) {
     if (at == null) return '';
-    final local = at.toLocal();
     if (daysUntil(at, now) == 0) return 'Today';
-    return DateFormat('MMM d').format(local);
+    return shortDate(at);
   }
 
   @override
@@ -72,6 +69,7 @@ class HealthHistoryStrip extends StatelessWidget {
             h.scanUuid == null ? 'you' : 'scan',
           ].where((s) => s.isNotEmpty).join(' · '),
           status: h.status,
+          label: h.label,
         ),
     ];
     // A Row in a horizontal scroll view, not a fixed-height list: the tiles
@@ -100,6 +98,7 @@ class _Tile extends StatelessWidget {
     required this.scanUuid,
     required this.date,
     this.status,
+    this.label,
     this.pending = false,
     this.onTap,
   });
@@ -109,6 +108,7 @@ class _Tile extends StatelessWidget {
 
   /// Null for a pending re-scan.
   final String? status;
+  final String? label;
   final bool pending;
   final VoidCallback? onTap;
 
@@ -119,7 +119,7 @@ class _Tile extends StatelessWidget {
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
     final s = status;
-    final label = s == null ? null : healthHistoryLabels[s] ?? s;
+    final label = this.label;
     final body = Padding(
       padding: const EdgeInsets.fromLTRB(9, 7, 9, 9),
       child: Column(
@@ -139,14 +139,14 @@ class _Tile extends StatelessWidget {
                 color: ext.clay,
               ),
             )
-          else if (label != null)
+          else if (s != null && label != null)
             Row(
               children: [
                 Container(
                   width: 7,
                   height: 7,
                   decoration: BoxDecoration(
-                    color: healthColorOf(s!, ext),
+                    color: healthColorOf(s, ext),
                     shape: BoxShape.circle,
                   ),
                 ),

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_typography.dart';
@@ -37,7 +36,7 @@ class HealthChip extends StatelessWidget {
     if (h.source == 'manual') return '· set by you';
     final at = h.updatedAt;
     if (h.source == 'scan' && at != null) {
-      return '· scan ${DateFormat('MMM d').format(at.toLocal())}';
+      return '· scan ${shortDate(at)}';
     }
     return null;
   }

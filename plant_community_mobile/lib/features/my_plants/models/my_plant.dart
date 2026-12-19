@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:intl/intl.dart';
 
 import '../my_plants_constants.dart';
 
@@ -293,6 +294,7 @@ class HealthEntry {
     this.scanUuid,
     this.at,
     required this.status,
+    required this.label,
     this.summary = '',
     required this.source,
   });
@@ -301,6 +303,9 @@ class HealthEntry {
     scanUuid: _stringOrNull(j['scan_uuid']),
     at: _date(j['finished_at']),
     status: _string(j['status']),
+    label: _string(j['label']).isNotEmpty
+        ? _string(j['label'])
+        : _labelFromStatus(_string(j['status'])),
     summary: _string(j['summary']),
     source: _string(j['source']),
   );
@@ -311,6 +316,9 @@ class HealthEntry {
   /// When this became the plant's health (`finished_at`).
   final DateTime? at;
   final String status;
+
+  /// The status in words (`HEALTH_LABELS_MY_PLANTS` on the server).
+  final String label;
   final String summary;
 
   /// `scan` or `manual`.
@@ -364,7 +372,18 @@ DateTime nextAfterLog(DateTime due, DateTime loggedAt, int intervalDays) {
   return base.add(Duration(days: intervalDays));
 }
 
+/// "Dec 3": a date as the plant card shows it, in local time.
+String shortDate(DateTime at) => DateFormat('MMM d').format(at.toLocal());
+
 // ------------------------------------------------------------------- parsing
+
+/// A label for a history entry mirrored before entries carried one:
+/// `pest_damage` reads "Pest damage".
+String _labelFromStatus(String status) {
+  if (status.isEmpty) return '';
+  final words = status.replaceAll('_', ' ');
+  return words[0].toUpperCase() + words.substring(1);
+}
 
 String _string(Object? v) => v is String ? v : '';
 

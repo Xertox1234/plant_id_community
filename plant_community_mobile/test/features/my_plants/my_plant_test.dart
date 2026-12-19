@@ -33,6 +33,9 @@ void main() {
       expect(p.healthHistory.first.scanUuid, isNotNull);
       expect(p.healthHistory.last.scanUuid, isNull);
       expect(p.healthHistory.last.source, 'manual');
+      expect(p.healthHistory.first.label, 'Needs attention');
+      // Mirrored before entries carried a label: the status, in words.
+      expect(p.healthHistory.last.label, 'Healthy');
       expect(p.pendingRescans, isEmpty);
       expect(p.mirroredAt, DateTime.utc(2026, 12, 18, 16));
     });
@@ -137,5 +140,20 @@ void main() {
     expect(resolvePlantPhotoUrl(null, base), isNull);
     expect(resolvePlantPhotoUrl('', base), isNull);
     expect(resolvePlantPhotoUrl('relative.jpg', base), isNull);
+  });
+
+  test('a history entry without a label reads its status in words', () {
+    final doc = mirrorDoc()
+      ..['health_history'] = [
+        {
+          'scan_uuid': null,
+          'finished_at': '2026-11-20T10:00:00-07:00',
+          'status': 'pest_damage',
+          'summary': '',
+          'source': 'scan',
+        },
+      ];
+    final p = MyPlant.fromMirror(monsteraId, doc);
+    expect(p.healthHistory.single.label, 'Pest damage');
   });
 }

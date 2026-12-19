@@ -38,12 +38,14 @@ const _rescan = '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a';
 /// in its history, a re-scan waiting for keep or dismiss.
 Map<String, dynamic> _monstera({
   bool withConditions = true,
+  int? wateringDays = 7,
   int? fertilizingDays = 30,
   List<Map<String, dynamic>>? pendingRescans,
 }) {
   final doc = mirrorDoc(
     photoUrl: null,
     withConditions: withConditions,
+    wateringDays: wateringDays,
     fertilizingDays: fertilizingDays,
     nextTasks: [
       {
@@ -81,6 +83,7 @@ Map<String, dynamic> _monstera({
       'scan_uuid': _scanA,
       'finished_at': _iso(DateTime(2026, 12, 3, 12)),
       'status': 'fair',
+      'label': 'Needs attention',
       'summary': 'Leaf yellowing',
       'source': 'scan',
     },
@@ -717,6 +720,57 @@ void main() {
     expect(doc['payload'], {'plant': monsteraId, 'watering_days': 8});
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the steppers stop at 60 and 180 on the screen', (tester) async {
+    final rig = _Rig(tester);
+    await rig.pump(plants: [_monstera(wateringDays: 58, fertilizingDays: 178)]);
+
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(_plus('water'));
+      await tester.tap(_plus('fertilize'));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(
+      find.descendant(of: _stepperOf('water'), matching: find.text('60 days')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _stepperOf('fertilize'),
+        matching: find.text('180 days'),
+      ),
+      findsOneWidget,
+    );
+    for (final key in ['water', 'fertilize']) {
+      final plus = find.descendant(
+        of: _plus(key),
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(plus).onPressed, isNull, reason: key);
+    }
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    final doc = (await rig.actionDocs()).single;
+    expect(doc['payload'], {
+      'plant': monsteraId,
+      'watering_days': 60,
+      'fertilizing_days': 180,
+    });
+  });
+
+  testWidgets('Log watering then Undo writes nothing', (tester) async {
+    final rig = _Rig(tester);
+    await rig.pump(plants: [_monstera()]);
+
+    await tester.tap(find.text('Log watering'));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 400)); // snackbar in
+    await tester.tap(find.text('Undo'));
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    expect(await rig.actionDocs(), isEmpty);
+    expect(find.text('every 7 days · last Dec 11'), findsOneWidget);
   });
 
   testWidgets('text scale 2.0 no overflow', (tester) async {

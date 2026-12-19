@@ -443,7 +443,12 @@ MyPlant _apply(
           updatedAt: at,
         ),
         healthHistory: [
-          HealthEntry(at: at, status: status, source: 'manual'),
+          HealthEntry(
+            at: at,
+            status: status,
+            label: handHealthLabels[status] ?? status,
+            source: 'manual',
+          ),
           ...plant.healthHistory,
         ],
       );

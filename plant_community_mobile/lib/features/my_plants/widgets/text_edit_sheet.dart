@@ -67,7 +67,7 @@ class _TextEditSheetState extends State<TextEditSheet> {
   String? get _error {
     final text = _controller.text;
     // Code points, as the server's max_length counts them.
-    if (text.runes.length > widget.maxLength) {
+    if (text.trim().runes.length > widget.maxLength) {
       return 'Use ${widget.maxLength} characters or fewer.';
     }
     if (!widget.allowBlank && text.trim().isEmpty) {
@@ -125,6 +125,9 @@ class _TextEditSheetState extends State<TextEditSheet> {
                 // A blank name only disables Save; the error is for a limit
                 // the owner went past.
                 errorText: blankName ? null : error,
+                // The built-in counter counts characters, not code points,
+                // and could disagree with the error.
+                counterText: '',
                 filled: true,
                 fillColor: ext.surface2,
                 border: OutlineInputBorder(
