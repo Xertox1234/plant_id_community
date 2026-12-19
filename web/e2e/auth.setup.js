@@ -9,8 +9,9 @@ const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 /**
  * Authentication Setup for E2E Tests
  *
- * This file backs BOTH setup projects — `setup-chromium` and `setup-firefox` —
- * one per authenticated browser (todo 329). Each runs in its own browser, logs in
+ * This file backs every setup project — `setup-chromium` and `setup-firefox`,
+ * one per authenticated browser (todo 329), plus `setup-chromium-my-plants`,
+ * which runs after both authenticated projects for my-plants.spec.ts. Each runs in its own browser, logs in
  * separately, and writes its own state file, so `chromium-authenticated` and
  * `firefox-authenticated` never share a refresh token that either one's logout
  * test could blacklist out from under the other.
@@ -25,7 +26,7 @@ const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
  * 3. Save the authentication state (cookies, localStorage)
  * 4. Store it in this project's own .auth/user-<browser>.json for reuse
  *
- * Both setup projects call reset_ratelimits. Running it twice is safe: a reset only
+ * Every setup project calls reset_ratelimits. Running it more than once is safe: a reset only
  * ever frees budget, never consumes it, and no E2E test asserts a 429 (the two 429
  * checks in login.spec.js are diagnostics that throw, not expectations).
  *

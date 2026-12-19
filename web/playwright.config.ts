@@ -9,6 +9,7 @@ import { authFileFor } from './e2e/config.js';
  */
 const SETUP_CHROMIUM = 'setup-chromium';
 const SETUP_FIREFOX = 'setup-firefox';
+const SETUP_MY_PLANTS = 'setup-chromium-my-plants';
 
 /**
  * Playwright E2E Testing Configuration
@@ -201,16 +202,26 @@ export default defineConfig({
 
     // my-plants.spec.ts reseeds with `--reset`, which removes every plant of the
     // e2e user, and both authenticated projects above create plants for that same
-    // user (canopy-areas-authenticated.spec.js). A project waits for all of its
-    // dependencies to finish, so depending on both makes the reset run after them
-    // at any worker count. Reuses the chromium state file: no extra login.
+    // user (canopy-areas-authenticated.spec.js). So it runs last, as a chain: its
+    // setup project depends on both authenticated projects (a project starts only
+    // after its dependencies finish), and it depends on that setup. The setup logs
+    // in again and writes its own state file (constraint 2): auth.spec.js's logout
+    // in chromium-authenticated has blacklisted the refresh token behind
+    // user-chromium.json by then. The setup resets the rate limit first, so its
+    // login costs 1 of a fresh 5 (constraint 1).
+    {
+      name: SETUP_MY_PLANTS,
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /auth\.setup\.js/,
+      dependencies: ['chromium-authenticated', 'firefox-authenticated'],
+    },
     {
       name: 'chromium-my-plants',
       use: {
         ...devices['Desktop Chrome'],
-        storageState: authFileFor(SETUP_CHROMIUM),
+        storageState: authFileFor(SETUP_MY_PLANTS),
       },
-      dependencies: ['chromium-authenticated', 'firefox-authenticated'],
+      dependencies: [SETUP_MY_PLANTS],
       testMatch: /my-plants\.spec\.ts/,
     },
   ],

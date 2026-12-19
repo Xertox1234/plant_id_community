@@ -15,8 +15,9 @@ import { E2E_TEST_USER } from './config.js';
  * plant to the same user; the assertions below name the seeded plants instead
  * of counting cards, so that spec's fixture never breaks this one. The reset
  * could remove that spec's fixture between its beforeAll and its check, so
- * `chromium-my-plants` depends on both authenticated projects
- * (playwright.config.ts) and starts only after they finish.
+ * `chromium-my-plants` runs only after both authenticated projects finish
+ * (through its own setup project, `setup-chromium-my-plants`, which also gives
+ * it its own login and state file; see playwright.config.ts).
  */
 
 const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../backend');
