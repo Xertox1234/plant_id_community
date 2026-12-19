@@ -130,17 +130,15 @@ void main() {
       );
     });
 
-    test('nextAfterLog late and early', () {
-      final due = DateTime.utc(2026, 12, 15, 17);
-      // Late: counted from the log.
+    test('nextAfterLog counts from the log, late or early', () {
+      // Due Dec 15: logged late on the 18th, or early on the 13th.
       expect(
-        nextAfterLog(due, DateTime.utc(2026, 12, 18, 9), 7),
+        nextAfterLog(DateTime.utc(2026, 12, 18, 9), 7),
         DateTime.utc(2026, 12, 25, 9),
       );
-      // Early: counted from the due date, never pulled earlier.
       expect(
-        nextAfterLog(due, DateTime.utc(2026, 12, 13, 9), 7),
-        DateTime.utc(2026, 12, 22, 17),
+        nextAfterLog(DateTime.utc(2026, 12, 13, 9), 7),
+        DateTime.utc(2026, 12, 20, 9),
       );
     });
   });

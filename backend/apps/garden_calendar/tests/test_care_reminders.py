@@ -488,11 +488,25 @@ class RecurrenceAfterLateCompletionTest(TestCase):
         # Not already overdue, so the reminder sweep will see it fall due.
         self.assertGreater(nxt.scheduled_date, timezone.now())
 
-    def test_an_early_completion_keeps_the_schedule(self):
+    def test_an_early_completion_dates_the_next_one_from_the_completion(self):
+        # Watered 2 days early on a weekly schedule: next in 7 days from the
+        # watering, not 9 (owner decision 2026-12-19).
         due = timezone.now() + timedelta(days=2)
         task = self._weekly(due)
 
         task.mark_complete(self.alice)
+
+        task.refresh_from_db()
+        self.assertEqual(
+            self._next(task).scheduled_date, task.completed_at + timedelta(days=7)
+        )
+
+    def test_an_early_skip_keeps_the_schedule(self):
+        # Skipping is not care: the next one still counts from the due date.
+        due = timezone.now() + timedelta(days=2)
+        task = self._weekly(due)
+
+        task.mark_skip(self.alice)
 
         self.assertEqual(self._next(task).scheduled_date, due + timedelta(days=7))
 

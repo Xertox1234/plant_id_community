@@ -392,7 +392,7 @@ MyPlant _apply(
             else if (interval != null && interval > 0)
               NextTask(
                 taskType: t.taskType,
-                scheduledDate: nextAfterLog(t.scheduledDate, at, interval),
+                scheduledDate: nextAfterLog(at, interval),
               ),
         ],
       );

@@ -377,13 +377,11 @@ String dueLabel(DateTime due, DateTime now) {
   return 'In $days days';
 }
 
-/// The server's next occurrence after a log: the later of [due] and
-/// [loggedAt], plus [intervalDays] (`CareTask._create_next_occurrence`), so
-/// an early log never pulls the next one earlier.
-DateTime nextAfterLog(DateTime due, DateTime loggedAt, int intervalDays) {
-  final base = due.isAfter(loggedAt) ? due : loggedAt;
-  return base.add(Duration(days: intervalDays));
-}
+/// The server's next occurrence after a log: [loggedAt] plus
+/// [intervalDays] (`CareTask._create_next_occurrence`), early or late, so
+/// watering early starts the cycle again from that watering.
+DateTime nextAfterLog(DateTime loggedAt, int intervalDays) =>
+    loggedAt.add(Duration(days: intervalDays));
 
 /// "Dec 3": a date as the plant card shows it, in local time.
 String shortDate(DateTime at) => DateFormat('MMM d').format(at.toLocal());

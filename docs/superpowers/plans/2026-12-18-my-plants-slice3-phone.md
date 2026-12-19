@@ -147,7 +147,7 @@
 - **Day maths:**
   - `int daysUntil(DateTime due, DateTime now)` compares local calendar dates.
   - `String dueLabel(DateTime due, DateTime now)` returns "Today", "1 day late", "N days late", "Tomorrow" or "In N days".
-  - `DateTime nextAfterLog(DateTime due, DateTime loggedAt, int intervalDays)` is the later of due and logged time, plus the interval (the server's rule).
+  - `DateTime nextAfterLog(DateTime loggedAt, int intervalDays)` is the logged time plus the interval (the server's rule; changed 2026-12-19 from the later of due and logged time).
 - **Mirror (`my_plants_mirror.dart`):**
   - `@riverpod Stream<MirrorSnapshot> myPlantsMirror(Ref, String uid)` reads `users/{uid}/my_plants` with `snapshots(includeMetadataChanges: true)`.
   - `MirrorSnapshot` holds `plants`, `isFromCache` and `hasPendingWrites`.

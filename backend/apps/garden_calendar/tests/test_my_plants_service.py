@@ -448,7 +448,8 @@ def test_log_care_sequential_double_tap_logs_once_and_keeps_the_cycle(user):
     watering = CareTask.objects.filter(plant=plant, task_type="watering")
     done = watering.get(completed=True)
     pending = _tasks(plant, "watering").get()
-    assert pending.scheduled_date == done.scheduled_date + timedelta(days=7)
+    # Counted from the watering itself, not the old due date.
+    assert pending.scheduled_date == done.completed_at + timedelta(days=7)
 
 
 def test_log_care_after_the_dedup_window_logs_again(user):
