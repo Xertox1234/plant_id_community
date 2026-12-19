@@ -50,6 +50,8 @@ from .constants import (
     OUTBOX_SWEEP_CURSOR_TTL_SECONDS,
     OUTBOX_SWEEP_SOFT_TIME_LIMIT,
     OUTBOX_SWEEP_TIME_LIMIT,
+    OUTBOX_SWEEP_TIMEOUT_KEY,
+    OUTBOX_SWEEP_TIMEOUT_SKIP_AFTER,
 )
 from .services.my_plants_mirror import MirrorUnavailable, rebuild_user_mirror
 from .services.my_plants_outbox import (
@@ -687,14 +689,17 @@ def sweep_my_plants_actions() -> int:
 
     One owner's failure, including a Firestore error on that owner's call
     alone (``OutboxCallFailed``), is logged and the sweep goes on; Firestore
-    being down (no client, unavailable, retries given up, credentials) stops
+    being down (no client, unavailable or overloaded, retries given up, the
+    server's credentials or permissions) stops
     it after one log line, since every later owner would fail the same way.
 
     The sweep resumes where the last one stopped: it starts after the owner
     in ``OUTBOX_SWEEP_CURSOR_KEY`` (the last one it finished) and wraps round
-    to the start, and clears the cursor after a full pass. On its soft time
-    limit it re-raises, so each pickup's ``finally`` frees that owner's lock
-    before the hard kill. Returns how many owners were processed without an
+    to the start, stopping before that owner, and clears the cursor after a
+    full pass. On its soft time limit it re-raises, so each pickup's
+    ``finally`` frees that owner's lock before the hard kill; an owner that
+    times out ``OUTBOX_SWEEP_TIMEOUT_SKIP_AFTER`` sweeps in a row is moved
+    past, so it cannot hold up everyone after it. Returns how many owners were processed without an
     error.
     """
     from apps.plant_identification.scan_models import ScanJob
@@ -726,9 +731,10 @@ def sweep_my_plants_actions() -> int:
 
 
 def _owners_from_cursor(owners: Any, cursor: int) -> Generator[Any, None, None]:
-    """``owners`` after ``cursor``, then wrapped round to the start."""
+    """``owners`` after ``cursor``, then wrapped round to the start. The
+    cursor's own owner was finished by the last sweep, so it is not repeated."""
     yield from owners.filter(pk__gt=cursor).iterator()
-    yield from owners.filter(pk__lte=cursor).iterator()
+    yield from owners.filter(pk__lt=cursor).iterator()
 
 
 def _sweep_owners(owners: Iterator[Any]) -> int:
@@ -740,12 +746,7 @@ def _sweep_owners(owners: Iterator[Any]) -> int:
         try:
             process_user_outbox(user)
         except SoftTimeLimitExceeded:
-            # Not advanced past this owner: the next sweep starts with it.
-            logger.warning(
-                "[CELERY] My Plants outbox sweep hit its time limit at user=%s; "
-                "the next sweep resumes there",
-                user.pk,
-            )
+            _record_timeout(user.pk)
             raise
         except OutboxCallFailed as exc:
             # The error's type name only: its text can name the user's path.
@@ -767,7 +768,44 @@ def _sweep_owners(owners: Iterator[Any]) -> int:
             )
         else:
             processed += 1
+        _clear_timeout(user.pk)
         cache.set(OUTBOX_SWEEP_CURSOR_KEY, user.pk, OUTBOX_SWEEP_CURSOR_TTL_SECONDS)
     else:
         cache.delete(OUTBOX_SWEEP_CURSOR_KEY)
     return processed
+
+
+def _record_timeout(user_pk: int) -> None:
+    """The sweep's soft limit hit while this owner's pickup ran. The cursor
+    stays put, so the next sweep starts with this owner, unless it has now
+    timed out ``OUTBOX_SWEEP_TIMEOUT_SKIP_AFTER`` sweeps in a row: then the
+    cursor moves past it, so the owners after it get a turn."""
+    last = cache.get(OUTBOX_SWEEP_TIMEOUT_KEY) or {}
+    hits = last.get("hits", 0) + 1 if last.get("pk") == user_pk else 1
+    if hits >= OUTBOX_SWEEP_TIMEOUT_SKIP_AFTER:
+        logger.error(
+            "[CELERY] My Plants outbox pickup for user=%s outlasted the sweep's "
+            "time limit %d times in a row; moving past it",
+            user_pk,
+            hits,
+        )
+        cache.delete(OUTBOX_SWEEP_TIMEOUT_KEY)
+        cache.set(OUTBOX_SWEEP_CURSOR_KEY, user_pk, OUTBOX_SWEEP_CURSOR_TTL_SECONDS)
+        return
+    logger.warning(
+        "[CELERY] My Plants outbox sweep hit its time limit at user=%s; the "
+        "next sweep resumes there",
+        user_pk,
+    )
+    cache.set(
+        OUTBOX_SWEEP_TIMEOUT_KEY,
+        {"pk": user_pk, "hits": hits},
+        OUTBOX_SWEEP_CURSOR_TTL_SECONDS,
+    )
+
+
+def _clear_timeout(user_pk: int) -> None:
+    """A finished pickup ends that owner's run of timeouts."""
+    last = cache.get(OUTBOX_SWEEP_TIMEOUT_KEY)
+    if last and last.get("pk") == user_pk:
+        cache.delete(OUTBOX_SWEEP_TIMEOUT_KEY)

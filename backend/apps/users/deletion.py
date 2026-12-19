@@ -445,17 +445,23 @@ def _erase_firestore(record: DeletedAccount) -> None:
         if record.user_id is not None
         else None
     )
-    owned = lock_key is not None and _take_mirror_lock(lock_key, record)
+    token = uuid.uuid4().hex
+    owned = lock_key is not None and _take_mirror_lock(lock_key, token, record)
     try:
         client.recursive_delete(
             client.collection("users").document(record.firebase_uid)
         )
     finally:
-        if owned and lock_key is not None:
+        # Release only our own lock: if it expired mid-delete and a rebuild
+        # took the key, that lock is the rebuild's. Compare-then-delete is not
+        # atomic; a takeover between the two lines is possible but needs the
+        # lock to expire at exactly that moment, and the rebuild's
+        # active-account check stops it anyway.
+        if owned and lock_key is not None and cache.get(lock_key) == token:
             cache.delete(lock_key)
 
 
-def _take_mirror_lock(lock_key: str, record: DeletedAccount) -> bool:
+def _take_mirror_lock(lock_key: str, token: str, record: DeletedAccount) -> bool:
     """Take the mirror rebuild lock, waiting up to
     ``ERASE_MIRROR_LOCK_WAIT_SECONDS`` for a running rebuild to finish.
 
@@ -467,7 +473,7 @@ def _take_mirror_lock(lock_key: str, record: DeletedAccount) -> bool:
     polls = int(ERASE_MIRROR_LOCK_WAIT_SECONDS / ERASE_MIRROR_LOCK_POLL_SECONDS)
     for attempt in range(polls + 1):
         try:
-            if cache.add(lock_key, "erase", MIRROR_REBUILD_LOCK_SECONDS):
+            if cache.add(lock_key, token, MIRROR_REBUILD_LOCK_SECONDS):
                 return True
         except SoftTimeLimitExceeded:
             raise

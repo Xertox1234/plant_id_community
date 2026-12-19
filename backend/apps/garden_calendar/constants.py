@@ -484,9 +484,11 @@ MIRROR_REBUILD_LOCK_MAX_RETRIES = 15
 # users/{uid}/my_plants_actions/{action_id}; the flush endpoint and the beat
 # sweep apply them and write the outcome back (services/my_plants_outbox.py).
 ACTIONS_COLLECTION = "my_plants_actions"
-# One pickup per user at a time; the lock outlives a slow Firestore round trip.
+# One pickup per user at a time. The lock must outlive the sweep's hard time
+# limit (OUTBOX_SWEEP_TIME_LIMIT below), so it cannot expire mid-pickup and let
+# a flush run the same user alongside it; a test pins the relation.
 OUTBOX_LOCK_KEY = "my_plants:outbox:lock:{user_id}"
-OUTBOX_LOCK_SECONDS = 120
+OUTBOX_LOCK_SECONDS = 4 * 60
 # The beat sweep's interval (settings.CELERY_BEAT_SCHEDULE["my-plants-outbox-sweep"]).
 # Keep this equal to that entry's crontab: a test asserts they match.
 OUTBOX_SWEEP_MINUTES = 5
@@ -500,6 +502,12 @@ OUTBOX_SWEEP_TIME_LIMIT = 4 * 60
 # that keeps running out of time. Cleared once a sweep finishes a full pass.
 OUTBOX_SWEEP_CURSOR_KEY = "my_plants:outbox:sweep_cursor"
 OUTBOX_SWEEP_CURSOR_TTL_SECONDS = 24 * 60 * 60
+# An owner whose pickup keeps outlasting the soft limit would be retried first
+# by every sweep and starve everyone after it. ``{"pk", "hits"}`` of the owner
+# the last sweep timed out on; after OUTBOX_SWEEP_TIMEOUT_SKIP_AFTER timeouts in
+# a row on the same owner the cursor moves past it.
+OUTBOX_SWEEP_TIMEOUT_KEY = "my_plants:outbox:sweep_timeout"
+OUTBOX_SWEEP_TIMEOUT_SKIP_AFTER = 2
 # A rejected doc stays this long so the phone can show why, then is deleted.
 REJECTED_ACTION_KEEP_DAYS = 7
 RATE_LIMIT_MY_PLANTS_FLUSH = "30/m"

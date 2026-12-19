@@ -14,6 +14,7 @@ from apps.users.models import DeletedAccount
 from celery.exceptions import SoftTimeLimitExceeded
 from django.core.cache import cache
 from firebase_admin import auth
+from google.api_core.exceptions import GoogleAPIError
 
 pytestmark = pytest.mark.django_db
 
@@ -230,3 +231,25 @@ def test_erase_lock_wait_does_not_swallow_the_soft_time_limit(
         with pytest.raises(SoftTimeLimitExceeded):
             erase_firebase_data(record_with_user_id)
     calls.client.recursive_delete.assert_not_called()
+
+
+def test_a_failed_erase_releases_its_lock_and_is_not_recorded(
+    record_with_user_id, calls
+):
+    calls.client.recursive_delete.side_effect = GoogleAPIError("boom")
+    with pytest.raises(GoogleAPIError):
+        erase_firebase_data(record_with_user_id)
+    record_with_user_id.refresh_from_db()
+    assert ERASE_STEP_FIRESTORE not in record_with_user_id.steps_done
+    assert cache.get(LOCK_KEY) is None
+
+
+def test_erase_does_not_release_a_lock_it_no_longer_holds(record_with_user_id, calls):
+    """Its lock expired mid-delete and a rebuild took the key: not ours."""
+
+    def lock_taken_over(ref):
+        cache.set(LOCK_KEY, "rebuild", 120)
+
+    calls.client.recursive_delete.side_effect = lock_taken_over
+    erase_firebase_data(record_with_user_id)
+    assert cache.get(LOCK_KEY) == "rebuild"

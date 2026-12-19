@@ -36,10 +36,17 @@ from django.core.cache import cache
 from django.utils import timezone
 from firebase_admin import firestore
 from google.api_core.exceptions import (
+    DeadlineExceeded,
+    GatewayTimeout,
     GoogleAPIError,
+    InternalServerError,
     NotFound,
+    PermissionDenied,
+    ResourceExhausted,
     RetryError,
     ServiceUnavailable,
+    TooManyRequests,
+    Unauthenticated,
 )
 from google.auth.exceptions import GoogleAuthError
 
@@ -68,18 +75,32 @@ class OutboxUnavailable(Exception):
 
 class OutboxCallFailed(OutboxUnavailable):
     """One user's Firestore call failed in a way that says nothing about
-    Firestore as a whole (``PermissionDenied``, ``NotFound``, ...).
+    Firestore as a whole (``NotFound``, ``InvalidArgument``, ...).
 
     A subclass, so the flush endpoint still answers 503; the beat sweep logs
     it and goes on to the next owner instead of stopping for everyone.
     """
 
 
-# Errors that mean Firestore itself is down or cannot be reached, so every
-# later owner would fail the same way: the sweep stops on these. RetryError is
-# the default retry giving up on a sustained outage; GoogleAuthError (refresh,
-# transport) is the server's credentials, never one user's.
-_FIRESTORE_DOWN = (ServiceUnavailable, RetryError, GoogleAuthError)
+# Errors that mean Firestore itself is down, overloaded or refusing this
+# server, so every later owner would fail the same way: the sweep stops on
+# these. RetryError is the default retry giving up on a sustained outage;
+# GoogleAuthError (refresh, transport), Unauthenticated and PermissionDenied
+# are the server's credentials (the Admin SDK bypasses security rules, so a
+# denial is project-wide, never one user's). Everything else (NotFound,
+# InvalidArgument, FailedPrecondition, ...) is about one user's data.
+_FIRESTORE_DOWN = (
+    ServiceUnavailable,
+    RetryError,
+    DeadlineExceeded,
+    InternalServerError,
+    GatewayTimeout,
+    ResourceExhausted,
+    TooManyRequests,
+    Unauthenticated,
+    PermissionDenied,
+    GoogleAuthError,
+)
 
 
 def _rejected_update(reason: str) -> Dict[str, Any]:
