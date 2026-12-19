@@ -408,7 +408,12 @@ class PushRegistrationService {
   /// unless [force] (the settings tile's retry). Never asks for permission
   /// and never throws. Starts a fresh round of bounded retries.
   Future<void> reconcile({bool force = false}) async {
-    if (!_active) return;
+    if (!_active) {
+      // Signed out, or the launch exchange never completed: still read the
+      // permission (local only; the care-reminder scheduler needs it).
+      await refreshPermission();
+      return;
+    }
     final now = DateTime.now();
     final last = _lastReconcile;
     if (!force && last != null && now.difference(last) < reconcileInterval) {
@@ -442,6 +447,13 @@ class PushRegistrationService {
     }
   }
 
+  /// Reads the notification permission without asking and without any
+  /// network: at app start and on resume, signed in or not, so the
+  /// care-reminder scheduler gets a real value even when the launch token
+  /// exchange fails. Never throws.
+  Future<void> refreshPermission() =>
+      _refreshPermission(askIfUndetermined: false);
+
   Future<void> _refreshPermission({required bool askIfUndetermined}) async {
     // Its own guard: reading the permission must never stop the token from
     // being registered (a denied Android device still receives data).
@@ -458,8 +470,10 @@ class PushRegistrationService {
       }
       _setStatus(permission: _permissionOf(settings.authorizationStatus));
     } catch (e) {
+      // A transient failure keeps the last known value (unknown only until
+      // a read first succeeds): dropping to unknown would read as "no
+      // permission" downstream.
       if (kDebugMode) debugPrint('[PUSH] Permission check failed: $e');
-      _setStatus(permission: PushPermission.unknown);
     }
   }
 
@@ -651,10 +665,6 @@ String _currentPlatform() => switch (defaultTargetPlatform) {
   _ => '',
 };
 
-/// Singleton service provider, mirroring [apiServiceProvider]'s manual style —
-/// a stateless-between-sessions service object, no codegen needed (the
-/// docs/patterns/riverpod.md "plain Provider" DI pattern). Reconciles on
-/// every return to the foreground.
 /// Whether this phone schedules its own care reminders: written by the
 /// care-reminder scheduler, read by [PushRegistrationService] as
 /// `local_care_reminders`. Its own leaf provider, so neither of the two
@@ -665,6 +675,10 @@ final localCareRemindersFlagProvider = Provider<ValueNotifier<bool>>((ref) {
   return flag;
 });
 
+/// Singleton service provider, mirroring [apiServiceProvider]'s manual style —
+/// a stateless-between-sessions service object, no codegen needed (the
+/// docs/patterns/riverpod.md "plain Provider" DI pattern). Reconciles on
+/// every return to the foreground.
 final pushRegistrationServiceProvider = Provider<PushRegistrationService>((
   ref,
 ) {
@@ -680,6 +694,9 @@ final pushRegistrationServiceProvider = Provider<PushRegistrationService>((
   } catch (_) {
     // No widgets binding (a plain unit test): nothing to reconcile on.
   }
+  // Read once at start, before any sign-in completes (see
+  // refreshPermission); never throws.
+  unawaited(service.refreshPermission());
   ref.onDispose(() {
     lifecycle?.dispose();
     service.detach();

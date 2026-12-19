@@ -273,6 +273,64 @@ void main() {
     expect(notifications.scheduled, isEmpty);
   });
 
+  test('permission unknown: a sync leaves pending reminders alone', () async {
+    final fern = _plant(
+      _fern,
+      'Boston fern',
+      tasks: [NextTask(type: CareType.watering, due: _at(2026, 12, 21))],
+    );
+    await scheduler.sync([fern]);
+    expect(notifications.scheduled, hasLength(1));
+
+    // A cold start whose permission read has not happened (or failed): the
+    // server may still skip this phone, so nothing is cancelled.
+    status.value = const PushStatus();
+    await scheduler.idle;
+    await scheduler.sync([]);
+    expect(notifications.scheduled, hasLength(1));
+    expect(notifications.cancelled, isEmpty);
+  });
+
+  test('permission unknown from the start: nothing cancelled', () async {
+    notifications.scheduled[careReminderId(
+      _ivy,
+      CareType.watering,
+    )] = _Scheduled(
+      careReminderId(_ivy, CareType.watering),
+      'Time to water Ivy',
+      'Tap to log it.',
+      '/my-plants/$_ivy',
+      tz.TZDateTime(_edmonton, 2026, 12, 22, 9),
+    );
+    scheduler.dispose();
+    status.value = const PushStatus();
+    scheduler = CareReminderScheduler(
+      notifications: notifications,
+      log: log,
+      pushStatus: status,
+      clock: () => now,
+      location: () => _edmonton,
+    );
+    await scheduler.start(onTap: (_) {});
+    await scheduler.sync([]);
+    expect(notifications.cancelled, isEmpty);
+    expect(notifications.scheduled, hasLength(1));
+  });
+
+  test('denied: owned reminders cancelled and the flag false', () async {
+    await scheduler.sync([
+      _plant(
+        _fern,
+        'Boston fern',
+        tasks: [NextTask(type: CareType.watering, due: _at(2026, 12, 21))],
+      ),
+    ]);
+    status.value = const PushStatus(permission: PushPermission.denied);
+    await scheduler.idle;
+    expect(notifications.scheduled, isEmpty);
+    expect(scheduler.enabled, isFalse);
+  });
+
   test('ids are stable, distinct per type and 31-bit', () {
     final water = careReminderId(_fern, CareType.watering);
     final feed = careReminderId(_fern, CareType.fertilizing);

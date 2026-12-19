@@ -190,6 +190,10 @@ class CareReminderScheduler {
     _lastPlants = plants;
     return _queue = _queue.then((_) async {
       if (_disposed || !_ready) return;
+      // Permission not read yet (or never readable): the server may still
+      // be skipping this phone on the last value it was sent, so leave
+      // whatever is scheduled alone until there is a real answer.
+      if (_pushStatus.value.permission == PushPermission.unknown) return;
       try {
         await _sync(plants);
       } catch (e) {
@@ -199,6 +203,7 @@ class CareReminderScheduler {
   }
 
   void _onPushStatus() {
+    if (_pushStatus.value.permission == PushPermission.unknown) return;
     if (_recompute()) {
       final plants = _lastPlants;
       // Enabled → schedule; disabled → cancel what is scheduled.
@@ -208,6 +213,8 @@ class CareReminderScheduler {
 
   /// Returns whether [enabled] changed.
   bool _recompute() {
+    // Unknown is not "denied": keep the last value rather than flip it.
+    if (_pushStatus.value.permission == PushPermission.unknown) return false;
     final next =
         _ready && _pushStatus.value.permission == PushPermission.granted;
     if (next == _enabledFlag.value) return false;

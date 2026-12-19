@@ -762,6 +762,32 @@ void main() {
       },
     );
 
+    test('a transient permission read failure keeps the last value', () async {
+      fakeMessaging.token = 'device-token-1';
+      await flagged.syncAfterLogin();
+      expect(flagged.status.value.permission, PushPermission.granted);
+
+      fakeMessaging.settingsError = Exception('platform channel gone');
+      await flagged.reconcile(force: true);
+      await flagged.reconcile();
+
+      expect(flagged.status.value.permission, PushPermission.granted);
+    });
+
+    test('the permission is read without a sign-in (cold start, no '
+        'exchange)', () async {
+      fakeMessaging.authorization = AuthorizationStatus.authorized;
+      await flagged.refreshPermission();
+      expect(flagged.status.value.permission, PushPermission.granted);
+
+      // A resume while signed out re-reads it too, and sends nothing.
+      fakeMessaging.authorization = AuthorizationStatus.denied;
+      await flagged.reconcile();
+      expect(flagged.status.value.permission, PushPermission.denied);
+      expect(fakeMessaging.requestPermissionCalls, 0);
+      expect(fakeApi.calls, isEmpty);
+    });
+
     test('signed out: a flag change sends nothing', () async {
       flag.value = true;
       await pumpEventQueue();
