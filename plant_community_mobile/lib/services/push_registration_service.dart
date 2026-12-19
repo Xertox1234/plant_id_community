@@ -352,8 +352,8 @@ class PushRegistrationService {
   }
 
   /// Sets how far ahead this phone reminds about care itself. Re-registers
-  /// when it differs from what the server holds by more than a day, or
-  /// when one side is null and the other not; otherwise the next
+  /// when it is earlier than what the server holds, later by more than a
+  /// day, or when one side is null and the other not; otherwise the next
   /// registration carries it. Never throws.
   void setLocalCareHorizon(DateTime? until) {
     _localCareUntil = until;
@@ -372,13 +372,16 @@ class PushRegistrationService {
     await _registerToken(token, force: true);
   }
 
-  /// Whether the server's `local_care_until` is out of date: a legacy
-  /// registration has no such field.
+  /// Whether the server's `local_care_until` is out of date: any move
+  /// earlier (the server would skip pushes the phone no longer covers), a
+  /// move later by more than [localCareHorizonTolerance], or a change to or
+  /// from null. A legacy registration has no such field.
   bool get _horizonStale {
     if (_syncedViaLegacy) return false;
     final sent = _sentLocalCareUntil, now = _localCareUntil;
     if (sent == null || now == null) return sent != now;
-    return sent.difference(now).abs() > localCareHorizonTolerance;
+    if (now.isBefore(sent)) return true;
+    return now.difference(sent) > localCareHorizonTolerance;
   }
 
   /// A network error, a 5xx or a lost race (409) may pass on retry. A 400
@@ -585,7 +588,8 @@ class PushRegistrationService {
   }
 }
 
-/// A reminder horizon that moved less than this is not worth a request.
+/// A reminder horizon that moved LATER by less than this is not worth a
+/// request (an earlier one always is).
 const Duration localCareHorizonTolerance = Duration(days: 1);
 
 /// Where the installation id lives (todo 650 #7). Under a new key: the one

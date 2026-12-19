@@ -50,6 +50,7 @@ class _Scheduled {
 /// Hand fake of the plugin: what is pending, what was cancelled.
 class _FakeNotifier implements LocalNotifier {
   bool granted = true;
+  Object? scheduleError;
   bool grantOnAsk = true;
   int asks = 0;
   final Map<int, _Scheduled> pending = {};
@@ -73,6 +74,8 @@ class _FakeNotifier implements LocalNotifier {
     String body,
     String payload,
   ) async {
+    final error = scheduleError;
+    if (error != null) throw error;
     pending[id] = _Scheduled(id, at, title, body, payload);
   }
 
@@ -152,6 +155,48 @@ void main() {
       _plant(_monstera, 'Monstera', water: DateTime(2026, 12, 19, 17)),
     ], DateTime(2026, 12, 19, 10));
     expect(notifier.pending, isEmpty);
+  });
+
+  test('a task due today after its 9:00 keeps the horizon below it', () async {
+    final tenAm = DateTime(2026, 12, 19, 10);
+    await scheduler.sync([
+      _plant(
+        _monstera,
+        'Monstera',
+        // 9:00 gone: not reminded, so the server must still push it.
+        water: DateTime(2026, 12, 19, 17),
+        feed: DateTime(2026, 12, 25, 17),
+      ),
+    ], tenAm);
+
+    expect(notifier.pending.keys, [stableId(_monstera, 'fertilizing')]);
+    expect(
+      scheduler.horizon,
+      DateTime(2026, 12, 19, 17).subtract(const Duration(seconds: 1)),
+    );
+
+    // Due earlier today than now: nothing ahead is covered, so no horizon.
+    await scheduler.sync([
+      _plant(
+        _monstera,
+        'Monstera',
+        water: DateTime(2026, 12, 19, 7),
+        feed: DateTime(2026, 12, 25, 17),
+      ),
+    ], tenAm);
+    expect(notifier.pending, hasLength(1));
+    expect(scheduler.horizon, isNull);
+
+    // A late task (an earlier day) does not lower the horizon.
+    await scheduler.sync([
+      _plant(
+        _monstera,
+        'Monstera',
+        water: DateTime(2026, 12, 17, 17),
+        feed: DateTime(2026, 12, 25, 17),
+      ),
+    ], tenAm);
+    expect(scheduler.horizon, tenAm.add(careReminderWindow));
   });
 
   test('skips tasks beyond the 30-day window', () async {
@@ -411,6 +456,43 @@ void _providerTests() {
     container.read(_session.notifier).set(null, const MyPlantsView());
     await _drain(tester);
     expect(notifier.pending, isEmpty);
+    expect(registration.horizons.last, isNull);
+  });
+
+  testWidgets('a failed sync reports a null horizon', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final notifier = _FakeNotifier();
+    final registration = _Registration();
+    final container = ProviderContainer(
+      overrides: [
+        localNotifierProvider.overrideWithValue(notifier),
+        pushRegistrationServiceProvider.overrideWithValue(registration),
+        currentUserIdProvider.overrideWith((ref) => ref.watch(_session).$1),
+        myPlantsViewProvider.overrideWith((ref) => ref.watch(_session).$2),
+        myPlantsClockProvider.overrideWithValue(() => _now),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(careReminderSyncProvider, (_, _) {});
+    MyPlantsView view(DateTime water) => MyPlantsView(
+      loaded: true,
+      plants: [_plant(_monstera, 'Monstera', water: water)],
+    );
+
+    container
+        .read(_session.notifier)
+        .set('user-1', view(DateTime(2026, 12, 21, 17)));
+    await tester.pump(const Duration(seconds: 2));
+    await _drain(tester);
+    expect(registration.horizons.last, isNotNull);
+
+    notifier.scheduleError = StateError('plugin down');
+    container
+        .read(_session.notifier)
+        .set('user-1', view(DateTime(2026, 12, 22, 17)));
+    await tester.pump(const Duration(seconds: 2));
+    await _drain(tester);
+
     expect(registration.horizons.last, isNull);
   });
 }

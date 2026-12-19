@@ -432,6 +432,28 @@ void main() {
       expect(service.status.value.registration, PushRegistration.registered);
     });
 
+    test(
+      'any move earlier re-registers; a small move later does not',
+      () async {
+        fakeMessaging.token = 'device-token-1';
+        service.setLocalCareHorizon(horizon);
+        await service.syncAfterLogin();
+        expect(fakeApi.calls, hasLength(1));
+
+        service.setLocalCareHorizon(horizon.add(const Duration(hours: 2)));
+        await pumpEventQueue();
+        expect(fakeApi.calls, hasLength(1));
+
+        service.setLocalCareHorizon(horizon.subtract(const Duration(hours: 2)));
+        await pumpEventQueue();
+        expect(fakeApi.calls, hasLength(2));
+        expect(
+          fakeApi.calls.last.data!['local_care_until'],
+          '2027-01-15T07:00:00.000Z',
+        );
+      },
+    );
+
     test('a horizon that failed to reach the server is sent on the next '
         'reconcile', () async {
       fakeMessaging.token = 'device-token-1';
