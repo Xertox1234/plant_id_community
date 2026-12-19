@@ -465,6 +465,29 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('an unset watering interval reads Not set; + saves the '
+      'suggestion', (tester) async {
+    final rig = _Rig(tester);
+    await rig.pump(plants: [_monstera(wateringDays: null)]);
+    await tester.ensureVisible(_stepperOf('water'));
+    expect(
+      find.descendant(of: _stepperOf('water'), matching: find.text('Not set')),
+      findsOneWidget,
+    );
+
+    // The first tap sets the species' suggested 7, not 8.
+    await tester.tap(_plus('water'));
+    await tester.pump();
+    expect(
+      find.descendant(of: _stepperOf('water'), matching: find.text('7 days')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    final doc = (await rig.actionDocs()).single;
+    expect(doc['payload'], {'plant': monsteraId, 'watering_days': 7});
+  });
+
   testWidgets('edit name over 200 chars is refused in the sheet', (
     tester,
   ) async {

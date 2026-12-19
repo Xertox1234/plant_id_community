@@ -539,6 +539,7 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
           trailing: IntervalStepper(
             key: const ValueKey('stepper-water'),
             value: water,
+            unset: _waterDraft == null && care.wateringDays == null,
             min: wateringDaysMin,
             max: wateringDaysMax,
             semanticLabel: 'watering interval',

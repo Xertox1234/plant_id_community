@@ -342,11 +342,12 @@ def care_tokens_for_users(
             result[user_id] = kept
         elif covered:
             covered_tasks += len(tasks)
-    logger.info(
-        "[CARE_PUSH] %s due task(s) not pushed: covered by a local reminder "
-        "on every device",
-        covered_tasks,
-    )
+    if covered_tasks:
+        logger.info(
+            "[CARE_PUSH] %s due task(s) not pushed: covered by a local reminder "
+            "on every device",
+            covered_tasks,
+        )
     return result
 
 

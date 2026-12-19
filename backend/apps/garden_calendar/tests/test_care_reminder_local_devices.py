@@ -132,6 +132,12 @@ class CareTokensTest(TestCase):
 
         self.assertEqual(sorted(tokens), ["legacy-only", "plain-tablet"])
 
+    def test_care_tokens_log_nothing_when_no_task_is_covered(self):
+        with self.assertNoLogs("apps.core.push_devices", level="INFO"):
+            tokens = self._care([_task_dict(uuid.uuid4(), self.due)])
+
+        self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
+
     def test_forum_tokens_unchanged(self):
         tokens = device_tokens_for_users([self.alice.pk])
 
