@@ -19,8 +19,8 @@ const _register = {
   'token': 'device-token-1',
   'installation_id': 'install-1',
   'platform': 'ios',
-  // Always sent, null without a local reminder horizon (My Plants slice 3).
-  'local_care_until': null,
+  // Always sent, empty without local reminders (My Plants slice 3).
+  'local_care_claims': <Object?>[],
 };
 
 Map<String, Object?> _registration(String token) => {
@@ -381,104 +381,168 @@ void main() {
     });
   });
 
-  group('local_care_until (My Plants slice 3)', () {
-    final horizon = DateTime.utc(2027, 1, 15, 9);
+  group('local_care_claims (My Plants slice 3)', () {
+    final a = LocalCareClaim(
+      taskUuid: '11111111-1111-4111-8111-111111111111',
+      scheduledDate: DateTime.utc(2027, 1, 15, 17),
+    );
+    final b = LocalCareClaim(
+      taskUuid: '22222222-2222-4222-8222-222222222222',
+      scheduledDate: DateTime.utc(2027, 1, 16, 17, 0, 0, 123, 456),
+    );
+    const aJson = {
+      'task_uuid': '11111111-1111-4111-8111-111111111111',
+      'scheduled_date': '2027-01-15T17:00:00.000Z',
+    };
+    const bJson = {
+      'task_uuid': '22222222-2222-4222-8222-222222222222',
+      'scheduled_date': '2027-01-16T17:00:00.123456Z',
+    };
 
-    test('registration sends the local reminder horizon as ISO UTC', () async {
+    test('registration sends the claims, dates as ISO UTC', () async {
       fakeMessaging.token = 'device-token-1';
-      service.setLocalCareHorizon(horizon.toLocal());
+      service.setLocalCareClaims([
+        LocalCareClaim(
+          taskUuid: a.taskUuid,
+          scheduledDate: a.scheduledDate.toLocal(),
+        ),
+      ]);
 
       await service.syncAfterLogin();
 
-      expect(
-        fakeApi.calls.single.data!['local_care_until'],
-        '2027-01-15T09:00:00.000Z',
-      );
+      expect(fakeApi.calls.single.data!['local_care_claims'], [aJson]);
     });
 
-    test('re-registers when the horizon moves by more than a day or becomes '
-        'null', () async {
+    testWidgets('claim changes within the window go out as one POST', (
+      tester,
+    ) async {
       fakeMessaging.token = 'device-token-1';
       await service.syncAfterLogin();
       expect(fakeApi.calls, hasLength(1));
 
-      // null -> a horizon: the server must learn it.
-      service.setLocalCareHorizon(horizon);
-      await pumpEventQueue();
+      service.setLocalCareClaims([a]);
+      await tester.pump(const Duration(seconds: 10));
+      service.setLocalCareClaims([a, b]);
+      await tester.pump(const Duration(seconds: 30));
+      expect(fakeApi.calls, hasLength(1), reason: 'still coalescing');
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
       expect(fakeApi.calls, hasLength(2));
       expect(fakeApi.calls.last.data, {
         ..._register,
-        'local_care_until': '2027-01-15T09:00:00.000Z',
+        'local_care_claims': [aJson, bJson],
       });
-
-      // Under a day: not worth a request.
-      service.setLocalCareHorizon(horizon.add(const Duration(hours: 20)));
-      await pumpEventQueue();
+      await tester.pump(const Duration(minutes: 5));
       expect(fakeApi.calls, hasLength(2));
+    });
 
-      // Over a day from what the server holds.
-      service.setLocalCareHorizon(horizon.add(const Duration(days: 2)));
-      await pumpEventQueue();
-      expect(fakeApi.calls, hasLength(3));
+    testWidgets('the same claim set sends nothing', (tester) async {
+      fakeMessaging.token = 'device-token-1';
+      service.setLocalCareClaims([a, b]);
+      await service.syncAfterLogin();
+      expect(fakeApi.calls, hasLength(1));
 
-      service.setLocalCareHorizon(null);
-      await pumpEventQueue();
-      expect(fakeApi.calls, hasLength(4));
-      expect(fakeApi.calls.last.data!['local_care_until'], isNull);
+      // Same set, another order.
+      service.setLocalCareClaims([b, a]);
+      // A change undone before the window closes.
+      service.setLocalCareClaims([a]);
+      service.setLocalCareClaims([a, b]);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump();
 
-      service.setLocalCareHorizon(null);
-      await pumpEventQueue();
-      expect(fakeApi.calls, hasLength(4));
+      expect(fakeApi.calls, hasLength(1));
+    });
+
+    testWidgets('a claims-only update never shows the status as pending', (
+      tester,
+    ) async {
+      fakeMessaging.token = 'device-token-1';
+      await service.syncAfterLogin();
+      final seen = <PushRegistration>[];
+      void record() => seen.add(service.status.value.registration);
+      service.status.addListener(record);
+      addTearDown(() => service.status.removeListener(record));
+
+      service.setLocalCareClaims([a]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+
+      expect(fakeApi.calls, hasLength(2));
+      expect(seen, isNot(contains(PushRegistration.pending)));
       expect(service.status.value.registration, PushRegistration.registered);
     });
 
-    test(
-      'any move earlier re-registers; a small move later does not',
-      () async {
-        fakeMessaging.token = 'device-token-1';
-        service.setLocalCareHorizon(horizon);
-        await service.syncAfterLogin();
-        expect(fakeApi.calls, hasLength(1));
-
-        service.setLocalCareHorizon(horizon.add(const Duration(hours: 2)));
-        await pumpEventQueue();
-        expect(fakeApi.calls, hasLength(1));
-
-        service.setLocalCareHorizon(horizon.subtract(const Duration(hours: 2)));
-        await pumpEventQueue();
-        expect(fakeApi.calls, hasLength(2));
-        expect(
-          fakeApi.calls.last.data!['local_care_until'],
-          '2027-01-15T07:00:00.000Z',
-        );
-      },
-    );
-
-    test('a horizon that failed to reach the server is sent on the next '
-        'reconcile', () async {
+    testWidgets('a 429 keeps the claims pending until the next change or '
+        'resume', (tester) async {
       fakeMessaging.token = 'device-token-1';
       await service.syncAfterLogin();
 
-      fakeApi.error = ApiException('offline', statusCode: 503);
-      service.setLocalCareHorizon(horizon);
-      await pumpEventQueue();
+      fakeApi.error = ApiException('slow down', statusCode: 429);
+      service.setLocalCareClaims([a]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
       expect(fakeApi.calls, hasLength(2));
-      // The token itself is still registered.
+      // Not retried on its own, and the token is still registered.
+      await tester.pump(const Duration(minutes: 15));
+      expect(fakeApi.calls, hasLength(2));
       expect(service.status.value.registration, PushRegistration.registered);
 
+      // The next change sends the whole current set.
+      fakeApi.error = null;
+      service.setLocalCareClaims([a, b]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+      expect(fakeApi.calls, hasLength(3));
+      expect(fakeApi.calls.last.data!['local_care_claims'], [aJson, bJson]);
+
+      // A resume sends a set the server still lacks.
+      fakeApi.error = ApiException('slow down', statusCode: 429);
+      service.setLocalCareClaims([b]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+      expect(fakeApi.calls, hasLength(4));
       fakeApi.error = null;
       await service.reconcile(force: true);
-      expect(fakeApi.calls, hasLength(3));
+      expect(fakeApi.calls, hasLength(5));
+      expect(fakeApi.calls.last.data!['local_care_claims'], [bJson]);
+    });
+
+    testWidgets('at most 64 claims are reported', (tester) async {
+      fakeMessaging.token = 'device-token-1';
+      service.setLocalCareClaims([
+        for (var i = 0; i < 70; i++)
+          LocalCareClaim(
+            taskUuid: a.taskUuid,
+            scheduledDate: a.scheduledDate.add(Duration(minutes: i)),
+          ),
+      ]);
+
+      await service.syncAfterLogin();
+
       expect(
-        fakeApi.calls.last.data!['local_care_until'],
-        '2027-01-15T09:00:00.000Z',
+        fakeApi.calls.single.data!['local_care_claims'] as List,
+        hasLength(PushRegistrationService.localCareClaimsMax),
       );
     });
 
-    test('signed out: a horizon change sends nothing', () async {
-      service.setLocalCareHorizon(horizon);
+    test('signed out: a claims change sends nothing', () async {
+      service.setLocalCareClaims([a]);
       await pumpEventQueue();
       expect(fakeApi.calls, isEmpty);
+    });
+
+    testWidgets('no request ever carries local_care_until', (tester) async {
+      fakeMessaging.token = 'device-token-1';
+      await service.syncAfterLogin();
+      service.setLocalCareClaims([a]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+
+      expect(fakeApi.calls, hasLength(2));
+      for (final call in fakeApi.calls) {
+        expect(call.data!.containsKey('local_care_until'), isFalse);
+      }
     });
   });
 
@@ -541,7 +605,7 @@ void main() {
         expect(fakeApi.calls.single.data, {
           'token': 'device-token-1',
           'platform': 'ios',
-          'local_care_until': null,
+          'local_care_claims': <Object?>[],
         });
       },
     );

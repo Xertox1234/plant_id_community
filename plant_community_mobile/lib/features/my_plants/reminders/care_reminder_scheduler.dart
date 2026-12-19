@@ -16,9 +16,9 @@ import '../data/pending_actions.dart';
 import '../models/my_plant.dart';
 
 /// Local care reminders (My Plants slice 3): the phone reminds about each
-/// plant's next watering and fertilizing itself, and tells the server how
-/// far ahead it covers (`local_care_until`) so the server skips the push
-/// that would duplicate it.
+/// plant's next watering and fertilizing itself, and tells the server which
+/// reminders it holds (`local_care_claims`: task uuid and scheduled date) so
+/// the server skips exactly the pushes that would duplicate them.
 
 /// Reminders fire at this local hour on the due date.
 const int careReminderHour = 9;
@@ -33,8 +33,12 @@ const int careReminderCap = 48;
 /// How long the mirror must be quiet before a resync.
 const Duration careReminderDebounce = Duration(seconds: 2);
 
-/// `SharedPreferences` key of the ids scheduled by the last sync.
-const String careReminderIdsKey = 'my_plants.care_reminder_ids';
+/// `SharedPreferences` key of the reminders the last sync scheduled: one
+/// JSON object per reminder (`id`, `task`, `due`, `at`).
+const String careReminderRecordsKey = 'my_plants.care_reminder_records';
+
+/// The ids-only list older builds kept: read once, to cancel them all.
+const String _legacyIdsKey = 'my_plants.care_reminder_ids';
 
 /// `SharedPreferences` key set once notification permission was asked.
 const String careReminderAskedKey = 'my_plants.care_reminder_permission_asked';
@@ -87,18 +91,47 @@ abstract interface class LocalNotifier {
   Future<void> cancelIds(Iterable<int> ids);
 }
 
+/// One scheduled reminder, as recorded in prefs.
 class _Reminder {
-  const _Reminder(this.id, this.due, this.at, this.title, this.payload);
+  const _Reminder(this.id, this.taskUuid, this.due, this.at);
 
   final int id;
 
-  /// The task's `scheduled_date`, which the server compares to the horizon.
+  /// The care task's uuid; null for a task the mirror gave none (never
+  /// claimed).
+  final String? taskUuid;
+
+  /// The task's `scheduled_date`, which the server matches a claim against.
   final DateTime due;
 
   /// 9:00 local on the due date.
   final DateTime at;
-  final String title;
-  final String payload;
+
+  String encode() => jsonEncode({
+    'id': id,
+    'task': taskUuid,
+    'due': due.toUtc().toIso8601String(),
+    'at': at.toUtc().toIso8601String(),
+  });
+
+  static _Reminder? decode(String raw) {
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      return _Reminder(
+        j['id'] as int,
+        j['task'] as String?,
+        DateTime.parse(j['due'] as String),
+        DateTime.parse(j['at'] as String),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+bool _sameLocalDay(DateTime a, DateTime b) {
+  final x = a.toLocal(), y = b.toLocal();
+  return x.year == y.year && x.month == y.month && x.day == y.day;
 }
 
 /// Keeps the phone's pending care reminders equal to the plants' next tasks.
@@ -111,15 +144,13 @@ class CareReminderScheduler {
   /// Syncs and cancels run one at a time, in call order.
   Future<void> _tail = Future.value();
 
-  DateTime? _horizon;
+  List<LocalCareClaim> _claims = const [];
 
-  /// After a sync with permission granted: the end of the 30-day window, or,
-  /// when the cap cut the list short, the due time of the last scheduled
-  /// reminder (kept below the first dropped one), and in either case below
-  /// any task due today whose 9:00 had already gone. The server never skips
-  /// a push for a task the phone does not remind about; null when that
-  /// leaves nothing ahead of now, or without permission.
-  DateTime? get horizon => _horizon;
+  /// After a sync: every recorded reminder with a task uuid that has not
+  /// fired yet, or fired today (it keeps its claim, so opening the app at
+  /// 10:00 does not unclaim the 9:00 reminder of a task due at 17:00).
+  /// Empty without permission, after a failed sync and after [cancelAll].
+  List<LocalCareClaim> get claims => _claims;
 
   /// Replaces the scheduled reminders with those of [plants] as of [now].
   Future<void> sync(List<MyPlant> plants, DateTime now) =>
@@ -127,9 +158,17 @@ class CareReminderScheduler {
 
   /// Cancels every reminder this app scheduled (sign-out).
   Future<void> cancelAll() => _serial(() async {
-    _horizon = null;
-    await _cancelPrevious();
+    _claims = const [];
+    final previous = _readRecords();
+    await _notifier.cancelIds([...previous.map((r) => r.id), ..._legacyIds()]);
+    await _prefs.remove(careReminderRecordsKey);
+    await _prefs.remove(_legacyIdsKey);
   });
+
+  /// Whether a previous sync left reminders recorded on this phone.
+  bool get hasRecords =>
+      (_prefs.getStringList(careReminderRecordsKey) ?? const []).isNotEmpty ||
+      (_prefs.getStringList(_legacyIdsKey) ?? const []).isNotEmpty;
 
   Future<void> _serial(Future<void> Function() body) {
     final next = _tail.then((_) => body());
@@ -138,7 +177,7 @@ class CareReminderScheduler {
   }
 
   Future<void> _sync(List<MyPlant> plants, DateTime now) async {
-    _horizon = null;
+    _claims = const [];
     final withReminders = plants.where((p) => p.care.remindersEnabled);
     final bool granted;
     if (withReminders.isNotEmpty &&
@@ -149,91 +188,85 @@ class CareReminderScheduler {
       granted = await _notifier.hasPermission();
     }
 
-    await _cancelPrevious();
-    if (!granted) return;
+    // Reminders still to fire are cancelled and rebuilt. One that fired
+    // today is left in the tray and keeps its record (and claim); older
+    // ones are dropped. A legacy ids-only list is cancelled whole.
+    final previous = _readRecords();
+    final firedToday = [
+      for (final r in previous)
+        if (!r.at.isAfter(now) && _sameLocalDay(r.at, now)) r,
+    ];
+    await _notifier.cancelIds([
+      for (final r in previous)
+        if (r.at.isAfter(now)) r.id,
+      ..._legacyIds(),
+    ]);
+    await _prefs.remove(_legacyIdsKey);
+    if (!granted) {
+      await _prefs.remove(careReminderRecordsKey);
+      return;
+    }
 
     final windowEnd = now.add(careReminderWindow);
-    final candidates = <_Reminder>[];
-    // The earliest task due today whose 9:00 has already gone: the phone
-    // does not remind about it, so the horizon must not cover it.
-    DateTime? missedToday;
+    final candidates = <(_Reminder, String, String)>[];
     for (final plant in withReminders) {
       for (final entry in _verbs.entries) {
         final task = plant.nextTaskOf(entry.key);
         if (task == null || task.scheduledDate.isAfter(windowEnd)) continue;
-        final reminder = _reminderOf(plant, task, entry.value, now);
+        final reminder = _reminderOf(plant, task, now);
         if (reminder != null) {
-          candidates.add(reminder);
-        } else if (daysUntil(task.scheduledDate, now) >= 0) {
-          final due = task.scheduledDate;
-          if (missedToday == null || due.isBefore(missedToday)) {
-            missedToday = due;
-          }
+          candidates.add((
+            reminder,
+            '${entry.value} ${plant.commonName}',
+            careReminderPayload(plant.uuid),
+          ));
         }
       }
     }
-    candidates.sort((a, b) => a.due.compareTo(b.due));
+    candidates.sort((a, b) => a.$1.due.compareTo(b.$1.due));
 
-    final kept = candidates.take(careReminderCap).toList();
-    final scheduled = <int>[];
+    final scheduled = <_Reminder>[];
     try {
-      for (final r in kept) {
-        scheduled.add(r.id);
-        await _notifier.schedule(r.id, r.at, r.title, 'Due today', r.payload);
+      for (final (r, title, payload) in candidates.take(careReminderCap)) {
+        await _notifier.schedule(r.id, r.at, title, 'Due today', payload);
+        scheduled.add(r);
       }
     } finally {
-      await _prefs.setStringList(careReminderIdsKey, [
-        for (final id in scheduled) '$id',
+      await _prefs.setStringList(careReminderRecordsKey, [
+        for (final r in [...firedToday, ...scheduled]) r.encode(),
       ]);
     }
-
-    var horizon = windowEnd;
-    if (candidates.length > careReminderCap) {
-      final last = kept.last.due;
-      final firstDropped = candidates[careReminderCap].due;
-      horizon = last.isBefore(firstDropped)
-          ? last
-          : firstDropped.subtract(const Duration(seconds: 1));
-    }
-    if (missedToday != null) {
-      final below = missedToday.subtract(const Duration(seconds: 1));
-      if (below.isBefore(horizon)) horizon = below;
-    }
-    // A horizon already past covers nothing the phone still reminds about.
-    _horizon = horizon.isAfter(now) ? horizon : null;
+    _claims = List.unmodifiable([
+      for (final r in [...scheduled, ...firedToday])
+        if (r.taskUuid case final uuid?)
+          LocalCareClaim(taskUuid: uuid, scheduledDate: r.due),
+    ]);
   }
 
-  /// [task]'s reminder, or null when its 9:00 has already gone.
-  static _Reminder? _reminderOf(
-    MyPlant plant,
-    NextTask task,
-    String verb,
-    DateTime now,
-  ) {
-    final taskType = task.taskType;
+  /// [task]'s reminder, or null when its 9:00 has already gone (late, or
+  /// due today after 9:00: the in-app list covers it, and with no claim
+  /// the server pushes it).
+  static _Reminder? _reminderOf(MyPlant plant, NextTask task, DateTime now) {
     final local = task.scheduledDate.toLocal();
     final at = DateTime(local.year, local.month, local.day, careReminderHour);
-    // Late, or due today with 9:00 gone: the in-app list covers it, and
-    // the horizon stays below a task due today (see _sync).
     if (!at.isAfter(now)) return null;
     return _Reminder(
-      stableId(plant.uuid, taskType),
+      stableId(plant.uuid, task.taskType),
+      task.uuid,
       task.scheduledDate,
       at,
-      '$verb ${plant.commonName}',
-      careReminderPayload(plant.uuid),
     );
   }
 
-  Future<void> _cancelPrevious() async {
-    final previous = [
-      for (final s in _prefs.getStringList(careReminderIdsKey) ?? const [])
-        ?int.tryParse(s),
-    ];
-    if (previous.isEmpty) return;
-    await _notifier.cancelIds(previous);
-    await _prefs.remove(careReminderIdsKey);
-  }
+  List<_Reminder> _readRecords() => [
+    for (final raw in _prefs.getStringList(careReminderRecordsKey) ?? const [])
+      ?_Reminder.decode(raw),
+  ];
+
+  List<int> _legacyIds() => [
+    for (final s in _prefs.getStringList(_legacyIdsKey) ?? const [])
+      ?int.tryParse(s),
+  ];
 }
 
 // ------------------------------------------------------------------- plugin
@@ -371,7 +404,7 @@ final localNotifierProvider = Provider<LocalNotifier>(
 
 /// Keeps the reminders in step with My Plants for the app's lifetime:
 /// resyncs [careReminderDebounce] after the view settles, cancels
-/// everything on sign-out, and hands the horizon to push registration.
+/// everything on sign-out, and hands the claims to push registration.
 /// Watched from `MyApp`.
 final careReminderSyncProvider = Provider<void>((ref) {
   Timer? debounce;
@@ -384,8 +417,8 @@ final careReminderSyncProvider = Provider<void>((ref) {
         await ref.read(myPlantsPrefsProvider),
       );
 
-  void report(DateTime? horizon) =>
-      ref.read(pushRegistrationServiceProvider).setLocalCareHorizon(horizon);
+  void report(List<LocalCareClaim> claims) =>
+      ref.read(pushRegistrationServiceProvider).setLocalCareClaims(claims);
 
   Future<void> run(Future<void> Function(CareReminderScheduler s) body) async {
     CareReminderScheduler? s;
@@ -395,9 +428,9 @@ final careReminderSyncProvider = Provider<void>((ref) {
     } catch (e) {
       if (kDebugMode) debugPrint('[REMINDERS] Sync failed: $e');
     } finally {
-      // Also after a failure: the horizon is null then, and the server must
+      // Also after a failure: the claims are empty then, and the server must
       // not keep counting on reminders the phone may no longer have.
-      report(s?.horizon);
+      report(s?.claims ?? const []);
     }
   }
 

@@ -76,6 +76,36 @@ class PushStatus {
   String toString() => 'PushStatus($permission, $registration)';
 }
 
+/// One local care reminder the phone holds (My Plants slice 3): the care
+/// task and the `scheduled_date` it was scheduled for. The server skips the
+/// care push for that task on this device only while the task still has
+/// exactly that date.
+@immutable
+class LocalCareClaim {
+  const LocalCareClaim({required this.taskUuid, required this.scheduledDate});
+
+  final String taskUuid;
+  final DateTime scheduledDate;
+
+  Map<String, Object?> toJson() => {
+    'task_uuid': taskUuid,
+    'scheduled_date': scheduledDate.toUtc().toIso8601String(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is LocalCareClaim &&
+      other.taskUuid == taskUuid &&
+      other.scheduledDate.isAtSameMomentAs(scheduledDate);
+
+  @override
+  int get hashCode =>
+      Object.hash(taskUuid, scheduledDate.microsecondsSinceEpoch);
+
+  @override
+  String toString() => 'LocalCareClaim($taskUuid, $scheduledDate)';
+}
+
 /// Registers this device's FCM token with the backend so forum and care
 /// pushes reach it (todos 253 slice 6, 621).
 ///
@@ -131,6 +161,14 @@ class PushRegistrationService {
   /// A resume reconciles at most this often, unless forced.
   static const Duration defaultReconcileInterval = Duration(minutes: 5);
 
+  /// Claim changes within this window go out as one registration: the
+  /// endpoint allows 30 requests an hour per account.
+  static const Duration claimsCoalesceWindow = Duration(seconds: 45);
+
+  /// The server's `PUSH_DEVICE_LOCAL_CARE_CLAIMS_MAX`. Past it a claim is
+  /// left out, which costs a duplicate push at worst.
+  static const int localCareClaimsMax = 64;
+
   final List<Duration> retryDelays;
   final Duration reconcileInterval;
 
@@ -180,13 +218,16 @@ class PushRegistrationService {
   int _retryAttempt = 0;
   DateTime? _lastReconcile;
 
-  /// How far ahead this phone schedules its own care reminders (My Plants
-  /// slice 3); every registration sends it as `local_care_until`, null
-  /// included, so a token that moved accounts never keeps an old value.
-  DateTime? _localCareUntil;
+  /// The local care reminders this phone holds (My Plants slice 3); every
+  /// registration sends them as `local_care_claims`, an empty list
+  /// included, so a token that moved accounts never keeps old claims.
+  List<LocalCareClaim> _localCareClaims = const [];
 
-  /// The `local_care_until` of the last registration the server accepted.
-  DateTime? _sentLocalCareUntil;
+  /// The claims of the last registration the server accepted.
+  Set<LocalCareClaim> _sentClaims = const {};
+
+  /// Pending send of changed claims ([claimsCoalesceWindow]).
+  Timer? _claimsTimer;
 
   /// Last token successfully registered this session. Exposed so the
   /// on-device E2E can poll for registration completion instead of
@@ -263,7 +304,7 @@ class PushRegistrationService {
     }
     if (token != _lastSyncedToken) {
       await registerToken(token);
-    } else if (_horizonStale) {
+    } else if (_claimsStale) {
       await _registerToken(token, force: true);
     } else {
       _setStatus(registration: PushRegistration.registered);
@@ -280,7 +321,7 @@ class PushRegistrationService {
   Future<void> registerToken(String token) => _registerToken(token);
 
   /// [registerToken]; [force] re-sends an already registered token, to
-  /// update its `local_care_until`.
+  /// update its `local_care_claims`.
   Future<void> _registerToken(String token, {bool force = false}) async {
     if (!force && token == _lastSyncedToken) {
       // FCM emits an onTokenRefresh for the token's FIRST generation too —
@@ -291,9 +332,13 @@ class PushRegistrationService {
     final epoch = _epoch;
     final done = Completer<void>();
     _inFlight = done.future;
-    _setStatus(registration: PushRegistration.pending);
+    // A claims-only update of a registered token is not a new registration:
+    // the status stays as it is.
+    if (token != _lastSyncedToken) {
+      _setStatus(registration: PushRegistration.pending);
+    }
     try {
-      final (viaLegacy, sentUntil) = await _register(token);
+      final (viaLegacy, sentClaims) = await _register(token);
       if (epoch != _epoch) {
         // Signed out while the request was in flight — the marker must not
         // resurrect for the next account on this device.
@@ -301,7 +346,7 @@ class PushRegistrationService {
       }
       _lastSyncedToken = token;
       _syncedViaLegacy = viaLegacy;
-      _sentLocalCareUntil = sentUntil;
+      _sentClaims = sentClaims;
       _retryAttempt = 0;
       _retryTimer?.cancel();
       _setStatus(registration: PushRegistration.registered);
@@ -313,7 +358,9 @@ class PushRegistrationService {
         debugPrint('[PUSH] FCM token registration failed: $e');
       }
       if (epoch == _epoch && _active) {
-        // Only the horizon failed to update: the token is still registered.
+        // Only the claims failed to update: the token is still registered.
+        // A 429 is not retried: the claims stay pending until the next
+        // change, resume, rotation or login.
         _setStatus(
           registration: token == _lastSyncedToken
               ? PushRegistration.registered
@@ -328,10 +375,10 @@ class PushRegistrationService {
   }
 
   /// One registration request: whether it had to use the legacy field, and
-  /// the `local_care_until` it sent.
-  Future<(bool, DateTime?)> _register(String token) async {
+  /// the claims it sent.
+  Future<(bool, Set<LocalCareClaim>)> _register(String token) async {
     final installationId = await _installationId();
-    final until = _localCareUntil;
+    final claims = _localCareClaims;
     try {
       await _apiService.post(
         devicesPath,
@@ -339,50 +386,54 @@ class PushRegistrationService {
           'token': token,
           'installation_id': ?installationId,
           if (_platform.isNotEmpty) 'platform': _platform,
-          'local_care_until': until?.toUtc().toIso8601String(),
+          'local_care_claims': [for (final c in claims) c.toJson()],
         },
       );
-      return (false, until);
+      return (false, claims.toSet());
     } on ApiException catch (e) {
       if (e.statusCode != 404) rethrow;
       // A backend from before todo 621 (deploy skew).
       await _apiService.patch(legacyProfilePath, data: {'fcm_token': token});
-      return (true, until);
+      return (true, claims.toSet());
     }
   }
 
-  /// Sets how far ahead this phone reminds about care itself. Re-registers
-  /// when it is earlier than what the server holds, later by more than a
-  /// day, or when one side is null and the other not; otherwise the next
-  /// registration carries it. Never throws.
-  void setLocalCareHorizon(DateTime? until) {
-    _localCareUntil = until;
-    final token = _lastSyncedToken;
-    if (!_active || token == null || !_horizonStale) return;
-    unawaited(_resendHorizon(_epoch, token));
+  /// Sets the local care reminders this phone holds (at most
+  /// [localCareClaimsMax]). When they differ from what the server last
+  /// accepted, re-registers after [claimsCoalesceWindow], carrying whatever
+  /// the claims are by then; otherwise the next registration carries them.
+  /// Never throws.
+  void setLocalCareClaims(List<LocalCareClaim> claims) {
+    _localCareClaims = List.unmodifiable(claims.take(localCareClaimsMax));
+    if (!_claimsStale) {
+      _claimsTimer?.cancel();
+      _claimsTimer = null;
+      return;
+    }
+    if (!_active || _lastSyncedToken == null || _claimsTimer != null) return;
+    final epoch = _epoch;
+    _claimsTimer = Timer(claimsCoalesceWindow, () {
+      _claimsTimer = null;
+      final token = _lastSyncedToken;
+      if (epoch != _epoch || !_active || token == null) return;
+      unawaited(_resendClaims(epoch, token));
+    });
   }
 
-  Future<void> _resendHorizon(int epoch, String token) async {
-    // After any registration in flight, which may already carry it.
+  Future<void> _resendClaims(int epoch, String token) async {
+    // After any registration in flight, which may already carry them.
     final pending = _inFlight;
     if (pending != null) await pending;
-    if (epoch != _epoch || token != _lastSyncedToken || !_horizonStale) {
+    if (epoch != _epoch || token != _lastSyncedToken || !_claimsStale) {
       return;
     }
     await _registerToken(token, force: true);
   }
 
-  /// Whether the server's `local_care_until` is out of date: any move
-  /// earlier (the server would skip pushes the phone no longer covers), a
-  /// move later by more than [localCareHorizonTolerance], or a change to or
-  /// from null. A legacy registration has no such field.
-  bool get _horizonStale {
-    if (_syncedViaLegacy) return false;
-    final sent = _sentLocalCareUntil, now = _localCareUntil;
-    if (sent == null || now == null) return sent != now;
-    if (now.isBefore(sent)) return true;
-    return now.difference(sent) > localCareHorizonTolerance;
-  }
+  /// Whether the claims differ from what the server last accepted. A
+  /// legacy registration has no such field.
+  bool get _claimsStale =>
+      !_syncedViaLegacy && !setEquals(_localCareClaims.toSet(), _sentClaims);
 
   /// A network error, a 5xx or a lost race (409) may pass on retry. A 400
   /// will not, and a 429 must not be retried (docs/rules/flutter.md): both
@@ -568,12 +619,14 @@ class PushRegistrationService {
     _refreshSubscription = null;
     _retryTimer?.cancel();
     _retryTimer = null;
+    _claimsTimer?.cancel();
+    _claimsTimer = null;
     _retryAttempt = 0;
     _lastReconcile = null;
     _lastSyncedToken = null;
     _syncedViaLegacy = false;
-    _localCareUntil = null;
-    _sentLocalCareUntil = null;
+    _localCareClaims = const [];
+    _sentClaims = const {};
     _setStatus(registration: PushRegistration.signedOut);
   }
 
@@ -587,10 +640,6 @@ class PushRegistrationService {
     );
   }
 }
-
-/// A reminder horizon that moved LATER by less than this is not worth a
-/// request (an earlier one always is).
-const Duration localCareHorizonTolerance = Duration(days: 1);
 
 /// Where the installation id lives (todo 650 #7). Under a new key: the one
 /// before it was stored with the default iOS accessibility (WhenUnlocked),

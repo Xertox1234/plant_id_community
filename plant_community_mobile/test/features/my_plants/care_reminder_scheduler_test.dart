@@ -1,5 +1,5 @@
 // Local care reminders (My Plants slice 3, task 8): what the scheduler puts
-// on the phone, and the horizon it reports to the server. Dates are built
+// on the phone, and the claims it reports to the server. Dates are built
 // with local `DateTime(...)` constructors so "9:00 local" holds in any zone.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,23 +19,41 @@ const _pothos = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
 /// Saturday 2026-12-19, 08:00 local.
 final _now = DateTime(2026, 12, 19, 8);
 
+/// The task uuid the mirror gives [plant]'s [type] task in these tests.
+String _taskUuid(String plant, String type) =>
+    '${type == 'watering' ? 'a' : 'b'}${plant.substring(1)}';
+
 MyPlant _plant(
   String uuid,
   String name, {
   DateTime? water,
   DateTime? feed,
   bool reminders = true,
+  bool withTaskUuids = true,
 }) => MyPlant(
   uuid: uuid,
   commonName: name,
   scientificName: '',
   health: const MyPlantHealth(status: 'healthy', label: 'Healthy', source: ''),
   nextTasks: [
-    if (water != null) NextTask(taskType: 'watering', scheduledDate: water),
-    if (feed != null) NextTask(taskType: 'fertilizing', scheduledDate: feed),
+    if (water != null)
+      NextTask(
+        uuid: withTaskUuids ? _taskUuid(uuid, 'watering') : null,
+        taskType: 'watering',
+        scheduledDate: water,
+      ),
+    if (feed != null)
+      NextTask(
+        uuid: withTaskUuids ? _taskUuid(uuid, 'fertilizing') : null,
+        taskType: 'fertilizing',
+        scheduledDate: feed,
+      ),
   ],
   care: CareSettings(remindersEnabled: reminders),
 );
+
+LocalCareClaim _claim(String plant, String type, DateTime due) =>
+    LocalCareClaim(taskUuid: _taskUuid(plant, type), scheduledDate: due);
 
 class _Scheduled {
   _Scheduled(this.id, this.at, this.title, this.body, this.payload);
@@ -150,54 +168,106 @@ void main() {
 
     expect(notifier.pending.keys, [stableId(_monstera, 'watering')]);
 
-    // Past 9:00 on the due day: today's reminder is no longer scheduled.
+    // Past 9:00 on the due day: today's reminder is not scheduled again,
+    // and the one that fired at 9:00 is left alone (not cancelled).
+    notifier.pending.clear(); // delivered
     await scheduler.sync([
       _plant(_monstera, 'Monstera', water: DateTime(2026, 12, 19, 17)),
     ], DateTime(2026, 12, 19, 10));
     expect(notifier.pending, isEmpty);
+    expect(notifier.cancelled, isEmpty);
   });
 
-  test('a task due today after its 9:00 keeps the horizon below it', () async {
-    final tenAm = DateTime(2026, 12, 19, 10);
+  test('claims are exactly the scheduled reminders', () async {
     await scheduler.sync([
       _plant(
         _monstera,
         'Monstera',
-        // 9:00 gone: not reminded, so the server must still push it.
-        water: DateTime(2026, 12, 19, 17),
-        feed: DateTime(2026, 12, 25, 17),
+        water: DateTime(2026, 12, 21, 17),
+        // Late: not scheduled, so not claimed.
+        feed: DateTime(2026, 12, 17, 17),
       ),
-    ], tenAm);
+      _plant(_pothos, 'Pothos', water: DateTime(2026, 12, 22, 17)),
+    ], _now);
 
-    expect(notifier.pending.keys, [stableId(_monstera, 'fertilizing')]);
-    expect(
-      scheduler.horizon,
-      DateTime(2026, 12, 19, 17).subtract(const Duration(seconds: 1)),
-    );
+    expect(notifier.pending, hasLength(2));
+    expect(scheduler.claims.toSet(), {
+      _claim(_monstera, 'watering', DateTime(2026, 12, 21, 17)),
+      _claim(_pothos, 'watering', DateTime(2026, 12, 22, 17)),
+    });
+  });
 
-    // Due earlier today than now: nothing ahead is covered, so no horizon.
+  test('a reminder that already fired today stays claimed', () async {
+    final dueToday = DateTime(2026, 12, 19, 17);
+    await scheduler.sync([
+      _plant(_monstera, 'Monstera', water: dueToday),
+    ], _now);
+    expect(scheduler.claims, [_claim(_monstera, 'watering', dueToday)]);
+    notifier.cancelled.clear();
+
+    // 10:00, a new app run: the 9:00 reminder fired, and the server must
+    // still skip its push at 17:00.
+    final next = CareReminderScheduler(notifier, prefs);
+    await next.sync([
+      _plant(_monstera, 'Monstera', water: dueToday),
+    ], DateTime(2026, 12, 19, 10));
+
+    expect(next.claims, [_claim(_monstera, 'watering', dueToday)]);
+    // A delivered reminder is never cancelled out of the tray.
+    expect(notifier.cancelled, isEmpty);
+
+    // The next day it no longer counts.
+    await next.sync([
+      _plant(_monstera, 'Monstera', water: dueToday),
+    ], DateTime(2026, 12, 20, 8));
+    expect(next.claims, isEmpty);
+  });
+
+  test(
+    'a task first seen after its 9:00 is neither scheduled nor claimed',
+    () async {
+      await scheduler.sync([
+        _plant(_monstera, 'Monstera', water: DateTime(2026, 12, 19, 17)),
+      ], DateTime(2026, 12, 19, 10));
+
+      expect(notifier.pending, isEmpty);
+      expect(scheduler.claims, isEmpty);
+    },
+  );
+
+  test('a task without a uuid is scheduled but not claimed', () async {
     await scheduler.sync([
       _plant(
         _monstera,
         'Monstera',
-        water: DateTime(2026, 12, 19, 7),
-        feed: DateTime(2026, 12, 25, 17),
+        water: DateTime(2026, 12, 21, 17),
+        withTaskUuids: false,
       ),
-    ], tenAm);
+    ], _now);
+
     expect(notifier.pending, hasLength(1));
-    expect(scheduler.horizon, isNull);
-
-    // A late task (an earlier day) does not lower the horizon.
-    await scheduler.sync([
-      _plant(
-        _monstera,
-        'Monstera',
-        water: DateTime(2026, 12, 17, 17),
-        feed: DateTime(2026, 12, 25, 17),
-      ),
-    ], tenAm);
-    expect(scheduler.horizon, tenAm.add(careReminderWindow));
+    expect(scheduler.claims, isEmpty);
   });
+
+  test(
+    'a reminder list from an older build is cancelled and rebuilt',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'my_plants.care_reminder_ids': ['111', '222'],
+      });
+      prefs = await SharedPreferences.getInstance();
+      final next = CareReminderScheduler(notifier, prefs);
+
+      await next.sync([
+        _plant(_monstera, 'Monstera', water: DateTime(2026, 12, 21, 17)),
+      ], _now);
+
+      expect(notifier.cancelled, containsAll([111, 222]));
+      expect(prefs.getStringList('my_plants.care_reminder_ids'), isNull);
+      expect(notifier.pending.keys, [stableId(_monstera, 'watering')]);
+      expect(next.claims, hasLength(1));
+    },
+  );
 
   test('skips tasks beyond the 30-day window', () async {
     await scheduler.sync([
@@ -233,8 +303,7 @@ void main() {
     expect(latest, DateTime(2027, 1, 12, careReminderHour));
   });
 
-  test('horizon is the last scheduled time when capped', () async {
-    // 48 tasks twelve hours apart, then one more that the cap drops.
+  test('claims leave out the tasks the cap dropped', () async {
     final plants = [
       for (var i = 0; i < 48; i++)
         _plant(
@@ -247,35 +316,11 @@ void main() {
     await scheduler.sync(plants, _now);
 
     expect(notifier.pending, hasLength(careReminderCap));
+    expect(scheduler.claims, hasLength(careReminderCap));
     expect(
-      notifier.pending.containsKey(stableId(_pothos, 'watering')),
-      isFalse,
+      scheduler.claims.map((c) => c.taskUuid),
+      isNot(contains(_taskUuid(_pothos, 'watering'))),
     );
-    // The last kept task's due time: the server skips only tasks due by
-    // the horizon, and every one of those is on the phone.
-    expect(
-      scheduler.horizon,
-      DateTime(2026, 12, 20, 6).add(const Duration(hours: 12 * 47)),
-    );
-  });
-
-  test('a cap that splits a due time keeps the horizon below the dropped '
-      'task', () async {
-    // 49 tasks due at the same moment: one is dropped, and the horizon
-    // must not cover it.
-    final dropped = DateTime(2026, 12, 25, 17);
-    await scheduler.sync([
-      for (var i = 0; i < 49; i++)
-        _plant(
-          '00000000-0000-4000-8000-${i.toString().padLeft(12, '0')}',
-          'Plant $i',
-          water: dropped,
-        ),
-    ], _now);
-
-    expect(notifier.pending, hasLength(careReminderCap));
-    expect(scheduler.horizon, isNotNull);
-    expect(scheduler.horizon!.isBefore(dropped), isTrue);
   });
 
   test('resync cancels previous ids', () async {
@@ -314,19 +359,19 @@ void main() {
         feed: DateTime(2026, 12, 30, 17),
       ),
     ], _now);
-    expect(scheduler.horizon, isNotNull);
+    expect(scheduler.claims, hasLength(2));
 
     await scheduler.cancelAll();
 
     expect(notifier.pending, isEmpty);
-    expect(scheduler.horizon, isNull);
+    expect(scheduler.claims, isEmpty);
     // Nothing left for the next account's first sync to cancel.
     notifier.cancelled.clear();
     await CareReminderScheduler(notifier, prefs).cancelAll();
     expect(notifier.cancelled, isEmpty);
   });
 
-  test('reports horizon only when permission granted', () async {
+  test('claims only when permission granted', () async {
     final plants = [
       _plant(_monstera, 'Monstera', water: DateTime(2026, 12, 21, 17)),
     ];
@@ -337,25 +382,24 @@ void main() {
     await scheduler.sync(plants, _now);
     expect(notifier.asks, 1);
     expect(notifier.pending, isEmpty);
-    expect(scheduler.horizon, isNull);
+    expect(scheduler.claims, isEmpty);
 
     // Asked once per install: a second sync does not ask again.
     await scheduler.sync(plants, _now);
     expect(notifier.asks, 1);
-    expect(scheduler.horizon, isNull);
+    expect(scheduler.claims, isEmpty);
 
     // Turned on in the OS settings: the next sync schedules.
     notifier.granted = true;
     await scheduler.sync(plants, _now);
     expect(notifier.pending, hasLength(1));
-    // Uncapped: the end of the 30-day window.
-    expect(scheduler.horizon, _now.add(careReminderWindow));
+    expect(scheduler.claims, hasLength(1));
 
-    // Revoked again: nothing scheduled, no horizon.
+    // Revoked again: nothing scheduled, nothing claimed.
     notifier.granted = false;
     await scheduler.sync(plants, _now);
     expect(notifier.pending, isEmpty);
-    expect(scheduler.horizon, isNull);
+    expect(scheduler.claims, isEmpty);
   });
 
   test('does not ask for permission before a plant has reminders on', () async {
@@ -392,7 +436,7 @@ final _session = NotifierProvider<_Session, (String?, MyPlantsView)>(
   _Session.new,
 );
 
-/// Records the horizons handed to push registration.
+/// Records the claims handed to push registration.
 class _Registration extends PushRegistrationService {
   _Registration()
     : super(
@@ -401,10 +445,10 @@ class _Registration extends PushRegistrationService {
         platform: 'ios',
       );
 
-  final List<DateTime?> horizons = [];
+  final List<List<LocalCareClaim>> reports = [];
 
   @override
-  void setLocalCareHorizon(DateTime? until) => horizons.add(until);
+  void setLocalCareClaims(List<LocalCareClaim> claims) => reports.add(claims);
 }
 
 /// Lets the sync's fake-zone microtasks and real prefs futures settle.
@@ -419,7 +463,7 @@ Future<void> _drain(WidgetTester tester) async {
 
 void _providerTests() {
   testWidgets('the sync provider schedules after the debounce, reports the '
-      'horizon, and cancels everything on sign-out', (tester) async {
+      'claims, and cancels everything on sign-out', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final notifier = _FakeNotifier();
     final registration = _Registration();
@@ -451,15 +495,17 @@ void _providerTests() {
     await tester.pump(const Duration(seconds: 1));
     await _drain(tester);
     expect(notifier.pending, hasLength(1));
-    expect(registration.horizons.last, _now.add(careReminderWindow));
+    expect(registration.reports.last, [
+      _claim(_monstera, 'watering', DateTime(2026, 12, 21, 17)),
+    ]);
 
     container.read(_session.notifier).set(null, const MyPlantsView());
     await _drain(tester);
     expect(notifier.pending, isEmpty);
-    expect(registration.horizons.last, isNull);
+    expect(registration.reports.last, isEmpty);
   });
 
-  testWidgets('a failed sync reports a null horizon', (tester) async {
+  testWidgets('a failed sync reports no claims', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final notifier = _FakeNotifier();
     final registration = _Registration();
@@ -484,7 +530,7 @@ void _providerTests() {
         .set('user-1', view(DateTime(2026, 12, 21, 17)));
     await tester.pump(const Duration(seconds: 2));
     await _drain(tester);
-    expect(registration.horizons.last, isNotNull);
+    expect(registration.reports.last, hasLength(1));
 
     notifier.scheduleError = StateError('plugin down');
     container
@@ -493,6 +539,6 @@ void _providerTests() {
     await tester.pump(const Duration(seconds: 2));
     await _drain(tester);
 
-    expect(registration.horizons.last, isNull);
+    expect(registration.reports.last, isEmpty);
   });
 }

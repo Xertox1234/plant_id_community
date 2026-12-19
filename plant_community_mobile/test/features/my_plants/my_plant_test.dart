@@ -19,6 +19,8 @@ void main() {
       expect(p.health.updatedAt, DateTime.utc(2026, 12, 11, 1, 4, 51));
       expect(p.nextTasks.map((t) => t.taskType), ['watering', 'fertilizing']);
       expect(p.nextTasks.first.scheduledDate, DateTime.utc(2026, 12, 21));
+      // A slice-2 doc carries no task uuid: parsed, never claimed.
+      expect(p.nextTasks.map((t) => t.uuid), [null, null]);
       expect(p.addedAt, DateTime.utc(2026, 11, 2, 16, 30, 12, 418, 230));
       expect(p.notes, 'By the east window.');
       expect(p.care.wateringDays, 7);
@@ -38,6 +40,25 @@ void main() {
       expect(p.healthHistory.last.label, 'Healthy');
       expect(p.pendingRescans, isEmpty);
       expect(p.mirroredAt, DateTime.utc(2026, 12, 18, 16));
+    });
+
+    test('a next task carries its uuid when the doc has one', () {
+      final p = MyPlant.fromMirror(
+        monsteraId,
+        mirrorDoc(
+          nextTasks: [
+            {
+              'uuid': '9b2f8c1e-3d4a-4b5c-8d6e-7f8a9b0c1d2e',
+              'task_type': 'watering',
+              'scheduled_date': '2026-12-20T17:00:00.123456-07:00',
+            },
+          ],
+        ),
+      );
+
+      final task = p.nextTasks.single;
+      expect(task.uuid, '9b2f8c1e-3d4a-4b5c-8d6e-7f8a9b0c1d2e');
+      expect(task.scheduledDate, DateTime.utc(2026, 12, 21, 0, 0, 0, 123, 456));
     });
 
     test('null conditions, empty lists and a relative photo_url', () {

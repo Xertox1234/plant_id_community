@@ -161,15 +161,28 @@ class MyPlantHealth {
 
 @immutable
 class NextTask {
-  const NextTask({required this.taskType, required this.scheduledDate});
+  const NextTask({
+    required this.taskType,
+    required this.scheduledDate,
+    this.uuid,
+  });
 
   static NextTask? fromJson(Map<String, dynamic> j) {
     final date = _date(j['scheduled_date']);
     final type = _string(j['task_type']);
     if (date == null || type.isEmpty) return null;
-    return NextTask(taskType: type, scheduledDate: date);
+    final uuid = _string(j['uuid']);
+    return NextTask(
+      taskType: type,
+      scheduledDate: date,
+      uuid: uuid.isEmpty ? null : uuid,
+    );
   }
 
+  /// The CareTask's uuid, which a local reminder is claimed by. Null on a
+  /// mirror doc from before it was written, and on a pending overlay's
+  /// predicted task: such a task is reminded about but never claimed.
+  final String? uuid;
   final String taskType;
   final DateTime scheduledDate;
 }
