@@ -571,6 +571,22 @@ void main() {
     });
 
     testWidgets(
+      'a cold-start pruning tap opens the Garden, not the login page',
+      (tester) async {
+        final (router, _) = await _startCare(
+          tester,
+          initial: _carePush(count: '1', taskType: 'pruning'),
+        );
+
+        await _settleTap(tester);
+        expect(_path(router), AppRoutes.garden);
+
+        await _drainSplashTimer(tester);
+        expect(_path(router), AppRoutes.garden);
+      },
+    );
+
+    testWidgets(
       'a cold-start care tap opens the plant and survives the splash redirect',
       (tester) async {
         final (router, _) = await _startCare(

@@ -58,4 +58,4 @@ final class MyPlantsOutboxProvider
   }
 }
 
-String _$myPlantsOutboxHash() => r'41496efcb743e925efe5f4e1c59274d574e14db4';
+String _$myPlantsOutboxHash() => r'ccac876c3e832288abb21ce911ca7c98b948789f';

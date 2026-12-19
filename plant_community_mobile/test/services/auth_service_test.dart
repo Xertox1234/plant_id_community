@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,8 @@ import 'package:plant_community_mobile/features/forum/models/models.dart'
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_unlock_store.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
+import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart'
+    show LogCare;
 import 'package:plant_community_mobile/models/user_profile.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
@@ -874,27 +877,76 @@ void main() {
       );
     });
 
+    test('a watering in its undo window is in Firestore under its account '
+        'after sign-out (the real outbox)', () async {
+      _initBindingKeepingHttp();
+      final firestore = FakeFirebaseFirestore();
+      final harness = _Harness(
+        overrides: [firebaseFirestoreProvider.overrideWithValue(firestore)],
+      );
+      addTearDown(harness.dispose);
+      harness.container.read(authServiceProvider);
+      await harness.signIn(_FakeUser(uid: 'ada'));
+      expect(harness.container.read(currentUserIdProvider), 'ada');
+      harness.container.listen(myPlantsOutboxProvider, (_, _) {});
+
+      final id = harness.container
+          .read(myPlantsOutboxProvider)
+          .send(
+            const LogCare(
+              plant: '6f1c2d3e-0000-4000-8000-000000000002',
+              activity: 'watering',
+            ),
+            undoWindow: const Duration(seconds: 30),
+          );
+      await harness.container.read(authServiceProvider.notifier).signOut();
+      await pumpEventQueue();
+
+      expect(harness.container.read(currentUserIdProvider), isNull);
+      final doc = await firestore
+          .collection('users')
+          .doc('ada')
+          .collection('my_plants_actions')
+          .doc(id)
+          .get();
+      expect(doc.exists, isTrue);
+      expect(doc.data()!['type'], 'log_care');
+    });
+
     test('My Plants actions in their undo window are written BEFORE Firebase '
         'sign-out', () async {
       // The Firestore write queue is per user: written after the sign-out,
       // a just-tapped "Watered" would be lost or land under the next user.
+      // The REAL outbox: a fake one hid that AuthService could not read it
+      // (a circular provider dependency), so nothing was ever committed.
+      _initBindingKeepingHttp();
       late _Harness harness;
       harness = _Harness(
-        currentUser: _FakeUser(uid: 'ada'),
         overrides: [
-          myPlantsOutboxProvider.overrideWith(
-            (ref) => _RecordingOutbox(ref, () => harness.events),
-          ),
+          myPlantsActionWriterProvider.overrideWithValue((uid, id, data) async {
+            harness.events.add('myPlants.write $uid');
+          }),
         ],
       );
       addTearDown(harness.dispose);
-      harness.container.read(myPlantsOutboxProvider);
+      harness.container.read(authServiceProvider);
+      await harness.signIn(_FakeUser(uid: 'ada'));
+      harness.container.listen(myPlantsOutboxProvider, (_, _) {});
+      harness.container
+          .read(myPlantsOutboxProvider)
+          .send(
+            const LogCare(
+              plant: '6f1c2d3e-0000-4000-8000-000000000002',
+              activity: 'watering',
+            ),
+            undoWindow: const Duration(seconds: 30),
+          );
 
       await harness.container.read(authServiceProvider.notifier).signOut();
 
       expect(
         harness.events,
-        containsAllInOrder(<String>['outbox.commitHeld', 'firebase.signOut']),
+        containsAllInOrder(<String>['myPlants.write ada', 'firebase.signOut']),
       );
     });
   });
@@ -2860,14 +2912,14 @@ class _Harness {
   }
 }
 
-/// Records when sign-out commits the held My Plants actions.
-class _RecordingOutbox extends MyPlantsOutbox {
-  _RecordingOutbox(super.ref, this._events);
-
-  final List<String> Function() _events;
-
-  @override
-  Future<void> commitHeld() async => _events().add('outbox.commitHeld');
+/// The real My Plants outbox listens to the app lifecycle, so it needs a
+/// binding. The test binding also installs a global HttpOverrides that
+/// answers every real request 400, which would break the tests here that
+/// run a local HTTP server: restore it once the test ends.
+void _initBindingKeepingHttp() {
+  final http = HttpOverrides.current;
+  TestWidgetsFlutterBinding.ensureInitialized();
+  addTearDown(() => HttpOverrides.global = http);
 }
 
 /// Injects the fake FirebaseAuth through the production `@visibleForTesting`

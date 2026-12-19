@@ -214,7 +214,12 @@ MyPlantsOutbox myPlantsOutbox(Ref ref) {
     onPause: () => unawaited(outbox.commitHeld()),
     onResume: () => unawaited(outbox.flush()),
   );
+  // Sign-out writes what is held before Firebase signs out.
+  final hooks = ref.read(preSignOutHooksProvider);
+  final Future<void> Function() commit = outbox.commitHeld;
+  hooks.add(commit);
   ref.onDispose(() {
+    hooks.remove(commit);
     lifecycle.dispose();
     outbox._dispose();
   });

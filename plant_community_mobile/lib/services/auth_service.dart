@@ -12,8 +12,6 @@ import '../features/forum/services/forum_sync_store.dart'
     show forumSyncStoreProvider;
 import '../features/forum/services/forum_unlock_store.dart'
     show forumUnlockStoreProvider;
-import '../features/my_plants/data/my_plants_outbox.dart'
-    show myPlantsOutboxProvider;
 import 'api_service.dart';
 import 'firestore_service.dart'
     show
@@ -205,6 +203,36 @@ const reauthUnsupportedMessage =
 /// or read user-scoped data should watch this rather than the full auth state.
 final currentUserIdProvider = Provider<String?>(
   (ref) => ref.watch(authServiceProvider).firebaseUser?.uid,
+);
+
+/// Work that must finish while the user is still signed in, run by every
+/// sign-out path before the Firebase sign-out. A provider that depends on
+/// the signed-in user (the My Plants outbox) cannot be read from
+/// [AuthService] (Riverpod reports a circular dependency), so it registers
+/// here instead and removes itself when disposed.
+class PreSignOutHooks {
+  final Set<Future<void> Function()> _hooks = {};
+
+  void add(Future<void> Function() hook) => _hooks.add(hook);
+
+  void remove(Future<void> Function() hook) => _hooks.remove(hook);
+
+  /// Runs every hook in turn; one that throws does not stop the others.
+  Future<void> runAll() async {
+    for (final hook in List.of(_hooks)) {
+      try {
+        await hook();
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('[AUTH] Pre-sign-out hook failed: ${e.runtimeType}');
+        }
+      }
+    }
+  }
+}
+
+final preSignOutHooksProvider = Provider<PreSignOutHooks>(
+  (ref) => PreSignOutHooks(),
 );
 
 /// Authentication service that handles Firebase Auth + Django JWT
@@ -1837,7 +1865,7 @@ class AuthService extends _$AuthService {
     _offlineCacheSafeToClear = false;
     // My Plants changes still in their undo window go into this user's
     // write queue first, so the wait below covers them too.
-    await _commitHeldMyPlantsActions();
+    await _runPreSignOutHooks();
     try {
       final flush = ref.read(firestorePendingWritesFlusherProvider);
       await flush().timeout(pendingWritesFlushTimeout);
@@ -1847,15 +1875,14 @@ class AuthService extends _$AuthService {
     }
   }
 
-  /// Writes the My Plants actions still in their undo window, while the
-  /// Firestore write queue is still this user's. Only when the outbox
-  /// exists: nothing can be held otherwise. Never throws.
-  Future<void> _commitHeldMyPlantsActions() async {
+  /// Runs [PreSignOutHooks] (the My Plants outbox writing actions still in
+  /// their undo window) while the Firestore write queue is still this
+  /// user's. Never throws.
+  Future<void> _runPreSignOutHooks() async {
     try {
-      if (!ref.read(myPlantsOutboxProvider.exists)) return;
-      await ref.read(myPlantsOutboxProvider).commitHeld();
+      await ref.read(preSignOutHooksProvider).runAll();
     } catch (e) {
-      if (kDebugMode) debugPrint('[AUTH] Held My Plants actions: $e');
+      if (kDebugMode) debugPrint('[AUTH] Pre-sign-out hook: ${e.runtimeType}');
     }
   }
 
