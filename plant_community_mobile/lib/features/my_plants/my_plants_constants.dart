@@ -34,6 +34,17 @@ const Map<String, String> handHealthLabels = {
   'struggling': 'Struggling',
 };
 
+/// Every status a plant's health history can hold, with its label
+/// (`HEALTH_LABELS_MY_PLANTS` in `backend/apps/garden_calendar/constants.py`).
+/// History entries carry the status only; the screen labels them with this.
+const Map<String, String> healthHistoryLabels = {
+  ...handHealthLabels,
+  'diseased': 'Needs attention',
+  'pest_damage': 'Needs attention',
+  'dying': 'Struggling',
+  'dead': 'Struggling',
+};
+
 /// The mirror document version this build was written against
 /// (`MIRROR_SCHEMA_VERSION`).
 const int myPlantsMirrorSchema = 1;

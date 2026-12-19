@@ -29,6 +29,7 @@ import '../models/my_plant.dart';
 import '../my_plants_constants.dart';
 import '../widgets/due_row.dart';
 import '../widgets/plant_tile.dart';
+import '../widgets/rejection_snack_bars.dart';
 import '../widgets/sync_badge.dart';
 import '../widgets/undo_snack_bar.dart';
 
@@ -51,12 +52,12 @@ class MyPlantsScreen extends ConsumerStatefulWidget {
   ConsumerState<MyPlantsScreen> createState() => _MyPlantsScreenState();
 }
 
-class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen> {
+class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen>
+    with RejectionSnackBars {
   final _search = TextEditingController();
   String _query = '';
   Timer? _midnight;
   late final AppLifecycleListener _lifecycle;
-  final _shownRejections = <String>{};
 
   DateTime _now() {
     final DateTime Function() clock =
@@ -69,11 +70,7 @@ class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen> {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _refreshDays);
     _scheduleMidnight();
-    ref.listenManual(
-      myPlantsViewProvider.select((v) => v.rejections),
-      (_, next) => _showRejections(next),
-      fireImmediately: true,
-    );
+    listenForRejections();
   }
 
   @override
@@ -99,24 +96,6 @@ class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen> {
       if (!mounted) return;
       _refreshDays();
       _scheduleMidnight();
-    });
-  }
-
-  /// Shows each new rejection once as a SnackBar, then dismisses it.
-  void _showRejections(List<RejectionNotice> notices) {
-    final fresh = [
-      for (final n in notices)
-        if (_shownRejections.add(n.actionId)) n,
-    ];
-    if (fresh.isEmpty) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      final outbox = ref.read(myPlantsOutboxProvider);
-      for (final n in fresh) {
-        messenger?.showSnackBar(SnackBar(content: Text(n.message)));
-        outbox.dismissRejection(n.actionId);
-      }
     });
   }
 
