@@ -21,7 +21,7 @@ const double forumSectionGap = 20;
 /// Size of every trailing chevron in the forum.
 const double forumChevronSize = 20;
 
-/// Counts, dates and other details: Geist, never Geist Mono, on `ink2` so it
+/// Counts, dates and other details: the body face, never the mono, on `ink2` so it
 /// passes 4.5:1 on a card in both modes. Tabular figures keep columns of
 /// numbers from shifting.
 TextStyle forumMeta(BuildContext context) => AppTypography.meta.copyWith(
@@ -29,7 +29,7 @@ TextStyle forumMeta(BuildContext context) => AppTypography.meta.copyWith(
   fontFeatures: const [FontFeature.tabularFigures()],
 );
 
-/// The title of a row or card: Geist 15/600, the same step the Home tab's
+/// The title of a row or card: body face 15/600, the same step the Home tab's
 /// feature cards use.
 TextStyle? forumItemTitle(BuildContext context) =>
     Theme.of(context).textTheme.titleMedium;

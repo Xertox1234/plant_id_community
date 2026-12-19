@@ -12,7 +12,8 @@ relying on it (Context7 library `/flutter/website`, or flutter.dev) — Flutter 
 Thesis: *liveliness comes from light, not noise* — one green world, raised surfaces are
 gradients (never flat fills), three warm accents (pollen/bloom/orchid) confined to small
 elements, dark mode is the identity, light mode is derived. Type: Bricolage Grotesque 600
-(display), Geist 400-600 (body/UI), Geist Mono (data, eyebrows, tabular numbers).
+(display), Atkinson Hyperlegible Next 400-600 (body/UI; replaced Geist 2026-12-18, owner's pick, same as
+the web), Atkinson Hyperlegible Mono (data, eyebrows, tabular numbers).
 
 **Already done in Flutter** (do not redo, do not hand-edit):
 
@@ -107,13 +108,13 @@ Cause analysis below is from the code (`lib/core/routing/main_shell.dart` etc.),
 4. **Low-contrast micro-text.** Section labels ("Profile Details", "Settings"), the
    "0 PLANTS IDENTIFIED" eyebrow and meta text use `ink3` at small sizes on `surface2`;
    verify against 4.5:1. Dates render as raw ISO (`2026-09-24`) — use relative time in
-   Geist Mono. Thread meta rows truncate names ("William T...") — rebalance the row.
+   Atkinson Hyperlegible Mono. Thread meta rows truncate names ("William T...") — rebalance the row.
    **FORUM DONE (2026-11-18).** The forum's shared look lives in
-   `lib/features/forum/widgets/forum_style.dart`: `forumItemTitle` (Geist 15/600),
-   `forumMeta` (Geist 12.5 on `ink2`, tabular figures) for every count and date,
-   `ForumSectionHeader`, `ForumListRow`, `ForumEmptyState`, 20pt chevrons. Geist Mono is
+   `lib/features/forum/widgets/forum_style.dart`: `forumItemTitle` (Atkinson Hyperlegible Next 15/600),
+   `forumMeta` (Atkinson Hyperlegible Next 12.5 on `ink2`, tabular figures) for every count and date,
+   `ForumSectionHeader`, `ForumListRow`, `ForumEmptyState`, 20pt chevrons. Atkinson Hyperlegible Mono is
    for the uppercase eyebrow only, NOT for counts or dates (this supersedes "relative
-   time in Geist Mono" above). `forumRelativeTime` returns "Aug 16" past a week, never
+   time in Atkinson Hyperlegible Mono" above). `forumRelativeTime` returns "Aug 16" past a week, never
    ISO. A new forum screen uses these instead of picking its own styles.
 5. **Layout inconsistencies.** Profile stat tiles have different widths/heights
    ("Plants Identified" wraps and makes tile 1 wider); settings rows let long copy run
@@ -215,7 +216,7 @@ new routes; `SafeArea` + generous thumb-zone placement of primary actions.
 - Viewfinder: scanning reticle / corner brackets drawn with `CustomPainter` over the
   preview, isolated in a `RepaintBoundary`; shutter button with haptic + brief flash.
 - Result reveal: Hero the captured photo into the result screen, then fade/slide the
-  specimen card in; confidence as a `ProgressBar`-style gradient meter with Geist Mono
+  specimen card in; confidence as a `ProgressBar`-style gradient meter with Atkinson Hyperlegible Mono
   percentage (tabular figures).
 - Specimen cards: photo, common name (display face), Latin name (italic/mono eyebrow),
   status chips for care state.
