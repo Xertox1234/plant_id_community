@@ -18,7 +18,8 @@ import '../models/my_plant.dart';
 /// Local care reminders (My Plants slice 3): the phone reminds about each
 /// plant's next watering and fertilizing itself, and tells the server which
 /// reminders it holds (`local_care_claims`: task uuid and scheduled date) so
-/// the server skips exactly the pushes that would duplicate them.
+/// the server skips exactly the pushes that would duplicate them. iOS only:
+/// Android gets the server's push ([localCareRemindersOnProvider]).
 
 /// Reminders fire at this local hour on the due date.
 const int careReminderHour = 9;
@@ -434,6 +435,15 @@ final localNotificationTapsProvider = Provider<Stream<String?>>(
 /// overrides it.
 final localNotificationLaunchPayloadProvider = Provider<String?>((ref) => null);
 
+/// Whether this phone schedules its own care reminders. Not on Android: a
+/// force-stop there clears every scheduled alarm (confirmed on a Samsung,
+/// 2026-12-19), so Android relies on the server's care push instead, and a
+/// sync cancels any reminders an earlier build scheduled. Push registration
+/// reports no claims on Android either.
+final localCareRemindersOnProvider = Provider<bool>(
+  (ref) => defaultTargetPlatform != TargetPlatform.android,
+);
+
 final localNotifierProvider = Provider<LocalNotifier>(
   (ref) => PluginLocalNotifier(FlutterLocalNotificationsPlugin()),
 );
@@ -507,7 +517,10 @@ final careReminderSyncProvider = Provider<void>((ref) {
     debounce = Timer(careReminderDebounce, () {
       if (ref.read(currentUserIdProvider) != uid) return;
       final now = ref.read(myPlantsClockProvider)();
-      unawaited(run((s) => s.sync(view.plants, now)));
+      final plants = ref.read(localCareRemindersOnProvider)
+          ? view.plants
+          : const <MyPlant>[];
+      unawaited(run((s) => s.sync(plants, now)));
     });
   }
 
