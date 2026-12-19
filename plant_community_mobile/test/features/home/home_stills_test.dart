@@ -162,6 +162,12 @@ typedef _State = ({String name, String? uid, MyPlantsView view, double scroll});
 final _states = <_State>[
   (name: 'today', uid: 'u1', view: viewOf(_plants, _now), scroll: 0),
   (name: 'today-scrolled', uid: 'u1', view: viewOf(_plants, _now), scroll: 620),
+  (
+    name: 'today-bottom',
+    uid: 'u1',
+    view: viewOf(_plants, _now),
+    scroll: double.infinity,
+  ),
   (name: 'today-nothing-due', uid: 'u1', view: viewOf(_quiet, _now), scroll: 0),
   (name: 'new-signed-in', uid: 'u1', view: viewOf([], _now), scroll: 0),
   (name: 'new-signed-out', uid: null, view: viewOf([], _now), scroll: 0),
@@ -277,10 +283,12 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
         await tester.pump();
         if (s.scroll > 0) {
-          tester
+          final position = tester
               .state<ScrollableState>(find.byType(Scrollable).first)
-              .position
-              .jumpTo(s.scroll);
+              .position;
+          position.jumpTo(
+            s.scroll.clamp(0, position.maxScrollExtent).toDouble(),
+          );
           await tester.pump();
         }
         expect(tester.takeException(), isNull);

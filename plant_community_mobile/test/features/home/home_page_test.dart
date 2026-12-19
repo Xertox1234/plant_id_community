@@ -26,6 +26,7 @@ import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
 import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
 import 'package:plant_community_mobile/features/onboarding/onboarding_checklist_card.dart';
+import 'package:plant_community_mobile/features/onboarding/onboarding_checklist_service.dart';
 import 'package:plant_community_mobile/features/scan/capture_session.dart';
 import 'package:plant_community_mobile/features/scan/capture_steps.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
@@ -191,6 +192,19 @@ class _CountingBlogApi implements BlogApi {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Uid extends Notifier<String?> {
+  @override
+  String? build() => 'u1';
+  void set(String? uid) => state = uid;
+}
+
+final _uid = NotifierProvider<_Uid, String?>(_Uid.new);
+
+class _NoChecklist extends OnboardingChecklistService {
+  @override
+  Future<OnboardingChecklist?> build() async => null;
 }
 
 void main() {
@@ -451,6 +465,51 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'another account signing in on this phone waits for its own server answer',
+    (tester) async {
+      setPhone(tester);
+      FlutterSecureStorage.setMockInitialValues({});
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserIdProvider.overrideWith((ref) => ref.watch(_uid)),
+            myPlantsViewProvider.overrideWith(
+              (ref) => ref.watch(testViewProvider),
+            ),
+            myPlantsClockProvider.overrideWithValue(() => _now),
+            homeDisplayNameProvider.overrideWithValue(null),
+            homeLatestPostProvider.overrideWith((ref) async => null),
+            homeThreadProvider.overrideWith((ref) async => null),
+            scanAllowanceProvider.overrideWith((ref) async => null),
+            onboardingChecklistServiceProvider.overrideWith(_NoChecklist.new),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.build(Brightness.light, AppDensity.cozy),
+            home: const HomePage(),
+          ),
+        ),
+      );
+      final container = containerOf(tester, find.byType(HomePage));
+      container.read(testViewProvider.notifier).set(viewOf([], _now));
+      await tester.pumpAndSettle();
+      expect(find.text(_newUserTitle), findsOneWidget);
+
+      // The first account has no plants. The second one's first snapshot is
+      // an empty cache read, which says nothing about its plants.
+      container.read(_uid.notifier).set('u2');
+      container
+          .read(testViewProvider.notifier)
+          .set(viewOf([], _now, fromCache: true));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(HomeSkeleton), findsOneWidget);
+      expect(find.text(_newUserTitle), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+    },
+  );
 
   group('today', () {
     testWidgets('sections in order', (tester) async {
