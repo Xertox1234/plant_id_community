@@ -33,6 +33,7 @@ import '../../features/forum/screens/forum_notifications_screen.dart';
 import '../../features/forum/screens/forum_search_screen.dart';
 import '../../features/forum/screens/forum_user_profile_screen.dart';
 import '../../features/my_plants/my_plants_screen.dart';
+import '../../features/my_plants/plant_screen.dart';
 
 import '../../services/auth_service.dart';
 import 'error_screen.dart';
@@ -65,8 +66,7 @@ abstract class AppRoutes {
   static const splash = '/';
   static const home = '/home';
   static const camera = '/camera';
-  // The My Plants list and one plant's page (`/my-plants/<uuid>`); the
-  // screens arrive in later slice-3 tasks.
+  // The My Plants list and one plant's page (`/my-plants/<uuid>`).
   static const myPlants = '/my-plants';
   // A finished background scan, opened by job id: `/scans/<id>` (use
   // [scanResultPath]). Auth-only: the job and its photos are the caller's own.
@@ -272,6 +272,17 @@ GoRouter appRouter(Ref ref) {
                   state: state,
                   child: const MyPlantsScreen(),
                 ),
+                routes: [
+                  // Task 7's `care` (the care list) goes HERE, before
+                  // `:uuid`; `:uuid` sends anything that is not a UUID back
+                  // to the list, so it never shadows a sibling.
+                  GoRoute(
+                    path: ':uuid',
+                    name: 'myPlant',
+                    redirect: plantRouteRedirect,
+                    pageBuilder: plantPage,
+                  ),
+                ],
               ),
               // The tab's old path, kept for links and bookmarks.
               GoRoute(

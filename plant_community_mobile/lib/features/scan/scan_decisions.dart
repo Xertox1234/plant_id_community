@@ -52,6 +52,14 @@ class ScanDecisions {
     _ref.invalidate(undecidedScansProvider);
   }
 
+  /// Keeps a scan known only by its id (a plant page's waiting re-scan,
+  /// which the mirror lists without its result). Same outbox write as
+  /// [keep]; the server refuses a scan with no result (`scan_not_found`).
+  Future<void> keepScanById(String scanId) async {
+    await _ref.read(myPlantsOutboxProvider).keepScan(scanId);
+    _ref.invalidate(undecidedScansProvider);
+  }
+
   Future<void> dismiss(String jobId) async {
     await _refreshIfRefused(
       jobId,

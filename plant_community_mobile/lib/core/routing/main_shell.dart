@@ -90,6 +90,8 @@ class MainShell extends StatelessWidget {
     RegExp('^${AppRoutes.forumMessages}/[^/]+\$'), // a DM conversation
     // A group conversation, and the new-group form at /forum/groups/new.
     RegExp('^${AppRoutes.forumGroups}/[^/]+\$'),
+    // A My Plants plant page: its own Re-scan is the primary action.
+    RegExp('^${AppRoutes.myPlants}/[0-9a-fA-F-]{36}\$'),
   ];
 
   /// Bottom padding a scroll view under this shell adds INSIDE its own
