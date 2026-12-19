@@ -12,8 +12,6 @@ import '../../core/routing/error_screen.dart';
 import '../../core/theme/green_thumb_extension.dart';
 import '../../models/plant.dart';
 import '../../services/api_service.dart';
-import '../../services/auth_service.dart';
-import '../../services/firestore_service.dart';
 import '../../shared/widgets/clay_button.dart';
 import '../profile/forum_notification_settings_card.dart' show apiErrorMessage;
 import '../results/results_screen.dart';
@@ -273,13 +271,11 @@ class ScanFullResultScreen extends ConsumerWidget {
 }
 
 /// Under a full result: Add to My Collection and Dismiss for an undecided
-/// scan, "In My Collection" for a kept one, and Add alone for a kept scan
-/// missing from the user's plants.
+/// scan, "In My Collection" for a kept one.
 ///
 /// While Add runs both buttons are off and Add shows progress; the app bar's
-/// back still works (the Firestore write can stay pending offline after the
-/// server has kept the scan). A failure shows a SnackBar and turns them back
-/// on.
+/// back still works. Offline, Add queues the keep and shows it kept. A
+/// failure shows a SnackBar and turns them back on.
 class ScanDecisionBar extends ConsumerStatefulWidget {
   const ScanDecisionBar({super.key, required this.job});
 
@@ -352,23 +348,14 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
   /// Whether a scan the server has kept is also a saved plant. Only a
   /// collection that has loaded and lacks it says no, so Add never flashes
   /// while the plants stream loads or after it fails.
-  bool _inCollection() {
-    final uid = ref.watch(currentUserIdProvider);
-    if (uid == null) return true;
-    final plants = ref.watch(plantsStreamProvider(uid)).value?.plants;
-    return plants == null || plants.any((p) => p.id == widget.job.id);
-  }
-
   @override
   Widget build(BuildContext context) {
     final ext = context.canopy;
     final theme = Theme.of(context);
     final serverKept = widget.job.decision == ScanDecision.kept;
-    // Kept on the server but missing from Firestore (the write never
-    // landed): offer Add again. Keep is a no-op on the server for a kept
-    // scan, then writes the same plant doc.
-    final readd = serverKept && !_kept && !_inCollection();
-    if (!readd && (_kept || serverKept)) {
+    // The server's decision is the whole truth: a kept scan is in My
+    // Plants (the mirror shows it), so there is nothing to add again.
+    if (_kept || serverKept) {
       return Semantics(
         container: true,
         child: ConstrainedBox(
@@ -409,20 +396,18 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
             onPressed: idle ? _add : null,
           ),
         ),
-        if (!readd) ...[
-          const SizedBox(height: AppSpacing.sm),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: ClayButton(
-              key: ScanDecisionBar.dismissKey,
-              label: 'Dismiss',
-              fullWidth: true,
-              variant: ClayButtonVariant.outline,
-              loading: _busy == _Busy.dismissing,
-              onPressed: idle ? _dismiss : null,
-            ),
+        const SizedBox(height: AppSpacing.sm),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: ClayButton(
+            key: ScanDecisionBar.dismissKey,
+            label: 'Dismiss',
+            fullWidth: true,
+            variant: ClayButtonVariant.outline,
+            loading: _busy == _Busy.dismissing,
+            onPressed: idle ? _dismiss : null,
           ),
-        ],
+        ),
       ],
     );
   }
