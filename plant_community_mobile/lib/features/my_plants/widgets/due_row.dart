@@ -26,9 +26,8 @@ enum DueRowStyle {
 ///
 /// With [DueRowStyle.checkBox] it is a Care list row instead: "Water · was
 /// due yesterday" / "· every 7 days" / "· Sun, Dec 21", a check box when
-/// [onDone] is set, and [onOpen] on the rest of the row. With [done] the
-/// task is a care log ([NextTask.scheduledDate] its time): "Watered · Tue
-/// 9:14" and a filled box.
+/// [onDone] is set, and [onOpen] on the rest of the row. [DueRow.done] is a
+/// care log there: "Watered · Tue 9:14" and a filled box.
 class DueRow extends StatelessWidget {
   const DueRow({
     super.key,
@@ -38,11 +37,26 @@ class DueRow extends StatelessWidget {
     this.now,
     this.style = DueRowStyle.button,
     this.onOpen,
-    this.done = false,
-  });
+  }) : entry = null;
+
+  /// A Care list row for care already logged ([entry]); no check box.
+  const DueRow.done({
+    super.key,
+    required this.plant,
+    required CareEntry this.entry,
+    this.now,
+    this.onOpen,
+  }) : task = null,
+       onDone = null,
+       style = DueRowStyle.checkBox;
 
   final MyPlant plant;
-  final NextTask task;
+
+  /// The pending task; null for a [DueRow.done] row.
+  final NextTask? task;
+
+  /// The care log of a [DueRow.done] row.
+  final CareEntry? entry;
 
   /// Logs the task; null shows no button or check box.
   final VoidCallback? onDone;
@@ -55,13 +69,14 @@ class DueRow extends StatelessWidget {
   /// Opens the plant ([DueRowStyle.checkBox] only).
   final VoidCallback? onOpen;
 
-  /// The task was done ([DueRowStyle.checkBox] only).
-  final bool done;
-
   static Key doneKeyFor(String plantUuid, String taskType) =>
       ValueKey('due-done-$plantUuid-$taskType');
 
-  bool get _watering => task.taskType == 'watering';
+  bool get done => entry != null;
+
+  String get _type => task?.taskType ?? entry!.activityType;
+
+  bool get _watering => _type == 'watering';
 
   String get _name =>
       plant.commonName.trim().isEmpty ? plant.scientificName : plant.commonName;
@@ -71,6 +86,7 @@ class DueRow extends StatelessWidget {
     if (style == DueRowStyle.checkBox) return _CareListRow(row: this);
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
+    final task = this.task!;
     final days = daysUntil(task.scheduledDate, (now ?? DateTime.now)());
     final what = _watering ? 'Water' : 'Fertilize';
     final when = days == 0
@@ -171,9 +187,9 @@ class _CareListRow extends StatelessWidget {
   /// "was due yesterday", "3 days late", "every 7 days" (or "due today"
   /// with no interval), "Sun, Dec 21"; for a log, "Tue 9:14".
   String _when(BuildContext context, int days) {
-    final task = row.task;
-    if (row.done) {
-      final at = task.scheduledDate.toLocal();
+    final entry = row.entry;
+    if (entry != null) {
+      final at = entry.logDate.toLocal();
       final time = MediaQuery.alwaysUse24HourFormatOf(context)
           ? DateFormat.Hm().format(at)
           : DateFormat.jm().format(at);
@@ -188,15 +204,19 @@ class _CareListRow extends StatelessWidget {
       if (interval == null || interval <= 0) return 'due today';
       return interval == 1 ? 'every day' : 'every $interval days';
     }
-    return DateFormat('EEE, MMM d').format(task.scheduledDate.toLocal());
+    return DateFormat('EEE, MMM d').format(row.task!.scheduledDate.toLocal());
   }
 
   @override
   Widget build(BuildContext context) {
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
-    final days = daysUntil(row.task.scheduledDate, (row.now ?? DateTime.now)());
-    final late = !row.done && days < 0;
+    final task = row.task;
+    // A log has no due day: only a pending task is counted against the clock.
+    final days = task == null
+        ? 0
+        : daysUntil(task.scheduledDate, (row.now ?? DateTime.now)());
+    final late = task != null && days < 0;
     final what = row.done
         ? (row._watering ? 'Watered' : 'Fed')
         : (row._watering ? 'Water' : 'Fertilize');
@@ -308,7 +328,7 @@ class _CareListRow extends StatelessWidget {
                   onTap: onDone,
                   excludeSemantics: true,
                   child: InkResponse(
-                    key: DueRow.doneKeyFor(row.plant.uuid, row.task.taskType),
+                    key: DueRow.doneKeyFor(row.plant.uuid, row._type),
                     onTap: onDone,
                     radius: 26,
                     child: const SizedBox.square(

@@ -55,8 +55,12 @@ List<Map<String, dynamic>> _plants() => [
     _task('watering', DateTime(2026, 12, 18, 17)),
     _task('fertilizing', DateTime(2027, 1, 2, 17)),
   ]),
-  _plant(pothosId, 'Pothos', [_task('watering', DateTime(2026, 12, 17, 23, 30))]),
-  _plant(_snakeId, 'Snake plant', [_task('watering', DateTime(2026, 12, 15, 9))]),
+  _plant(pothosId, 'Pothos', [
+    _task('watering', DateTime(2026, 12, 17, 23, 30)),
+  ]),
+  _plant(_snakeId, 'Snake plant', [
+    _task('watering', DateTime(2026, 12, 15, 9)),
+  ]),
   _plant(_queenId, "Epipremnum aureum 'Marble Queen'", [
     _task('watering', DateTime(2026, 12, 25, 8)),
   ]),
@@ -236,7 +240,9 @@ void main() {
 
     await tester.tap(find.byKey(DueRow.doneKeyFor(pothosId, 'watering')));
     await settle(tester);
-    expect(rig.haptics, isNotEmpty, reason: 'a short buzz');
+    expect(rig.haptics, [
+      'HapticFeedbackType.lightImpact',
+    ], reason: 'a short buzz');
     expect(find.text('Watered Pothos'), findsOneWidget);
     expect(find.text('Undo'), findsOneWidget);
     expect(find.text('Today · 2'), findsOneWidget, reason: 'count ticks');
@@ -319,6 +325,11 @@ void main() {
     final rig = _Rig(tester);
     await rig.pump(plants: _plants());
 
+    for (final tab in ['today', 'upcoming', 'done']) {
+      final segment = tester.getSize(find.byKey(CareListScreen.tabKey(tab)));
+      expect(segment.height, greaterThanOrEqualTo(44), reason: tab);
+      expect(segment.width, greaterThanOrEqualTo(44), reason: tab);
+    }
     final box = find.byKey(DueRow.doneKeyFor(pothosId, 'watering'));
     expect(tester.getSize(box).width, greaterThanOrEqualTo(44));
     expect(tester.getSize(box).height, greaterThanOrEqualTo(44));

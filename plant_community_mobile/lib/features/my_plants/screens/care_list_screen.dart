@@ -209,7 +209,8 @@ class _CareListScreenState extends ConsumerState<CareListScreen>
         final leavingKeys = <String>{};
         for (final l in leaving) {
           final k = _keyOf(l.due);
-          if (shown.contains(k)) continue; // Undone: back in the list.
+          // Undone: the overlay is gone, so the row is back in the list.
+          if (shown.contains(k)) continue;
           today.insert(l.index.clamp(0, today.length), l.due);
           leavingKeys.add(k);
         }
@@ -275,15 +276,10 @@ class _CareListScreenState extends ConsumerState<CareListScreen>
             title: null,
             children: [
               for (final d in view.doneRecently)
-                DueRow(
+                DueRow.done(
                   key: ValueKey('care-done-${d.entry.uuid}'),
-                  style: DueRowStyle.checkBox,
                   plant: d.plant,
-                  task: NextTask(
-                    taskType: d.entry.activityType,
-                    scheduledDate: d.entry.logDate,
-                  ),
-                  done: true,
+                  entry: d.entry,
                   now: _now,
                   onOpen: () => _open(d.plant),
                 ),
@@ -320,7 +316,6 @@ class _CareListScreenState extends ConsumerState<CareListScreen>
                 plant: d.plant,
                 task: d.task,
                 now: _now,
-                done: false,
               ),
             )
           else
@@ -450,7 +445,7 @@ class _Segments extends StatelessWidget {
                           ? Duration.zero
                           : const Duration(milliseconds: 160),
                       curve: Curves.easeOutCubic,
-                      constraints: const BoxConstraints(minHeight: 40),
+                      constraints: const BoxConstraints(minHeight: 44),
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
