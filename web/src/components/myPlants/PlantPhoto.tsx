@@ -7,6 +7,13 @@ interface PlantPhotoProps {
   /** Picks the placeholder's accent, so it is stable per plant. */
   toneKey: string;
   className?: string;
+  /**
+   * Load at once, not lazily. The open panel's photo must be on screen when
+   * the card → panel view transition takes its snapshot (right after the
+   * route commits), or the morph lands on an empty box and the photo pops in
+   * after it.
+   */
+  eager?: boolean;
 }
 
 /**
@@ -15,7 +22,12 @@ interface PlantPhotoProps {
  * broken-image icon. The failure is remembered per URL, so a new URL after a
  * reload is tried again.
  */
-export default function PlantPhoto({ src, toneKey, className = '' }: PlantPhotoProps) {
+export default function PlantPhoto({
+  src,
+  toneKey,
+  className = '',
+  eager = false,
+}: PlantPhotoProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   if (src && failedSrc !== src) {
@@ -23,8 +35,8 @@ export default function PlantPhoto({ src, toneKey, className = '' }: PlantPhotoP
       <img
         src={src}
         alt=""
-        loading="lazy"
-        decoding="async"
+        loading={eager ? 'eager' : 'lazy'}
+        decoding={eager ? 'sync' : 'async'}
         onError={() => setFailedSrc(src)}
         className={`block h-full w-full object-cover ${className}`}
       />

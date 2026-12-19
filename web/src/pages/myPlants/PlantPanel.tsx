@@ -149,11 +149,11 @@ export default function PlantPanel() {
     left = (
       <div className="flex flex-col gap-4 p-4">
         <div
-          className="plant-photo-vt aspect-[4/3] overflow-hidden rounded-lg bg-surface-3"
+          className="plant-photo-vt plant-panel-photo-vt aspect-[4/3] overflow-hidden rounded-lg bg-surface-3"
           style={vtName ? { viewTransitionName: vtName } : undefined}
           data-vt-name={vtName}
         >
-          {plant && <PlantPhoto src={plant.photo_url} toneKey={plant.uuid} />}
+          {plant && <PlantPhoto src={plant.photo_url} toneKey={plant.uuid} eager />}
         </div>
         <div data-region="actions" className="plant-panel-rest">
           {plant && (

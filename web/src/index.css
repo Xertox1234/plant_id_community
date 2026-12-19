@@ -580,6 +580,16 @@
   view-transition-name: plant-panel;
   view-transition-class: plant-panel;
 }
+/* The panel's own photo box. Groups stack in the OLD page's paint order, and on
+   open the photo existed there (as the card's) before the panel did, so the
+   panel's group painted over the photo's and hid it until the morph ended.
+   Only this group is lifted: the other cards' photos stay under the dim. */
+.plant-panel-photo-vt {
+  view-transition-class: plant-photo panel-photo;
+}
+::view-transition-group(*.panel-photo) {
+  z-index: 1;
+}
 @keyframes plant-vt-fade-in {
   from {
     opacity: 0;
@@ -607,7 +617,8 @@
 }
 /* Reduced motion: a 150 ms opacity fade, no travel. A class argument outranks
    the `*` of the block above, so these win over its `animation: none`; the
-   photo's group keeps no animation and its two snapshots crossfade in place. */
+   photo's group keeps no animation, so it cuts to where it lands and its two
+   snapshots crossfade there. */
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(*.plant-photo),
   ::view-transition-old(*.plant-panel) {
