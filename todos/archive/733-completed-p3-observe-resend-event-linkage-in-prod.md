@@ -1,5 +1,5 @@
 ---
-status: pending
+status: completed
 priority: p3
 issue_id: "733"
 tags: [notifications, email, observability, backend]
@@ -31,9 +31,9 @@ Todo 726 is archived with step 1 only. Its remaining steps live here:
 
 ## Acceptance Criteria
 
-- [ ] A forum email's Resend events link to its `EmailNotification` and set its
+- [x] A forum email's Resend events link to its `EmailNotification` and set its
   `delivered_at` / `bounced_at` (observed in production, dated)
-- [ ] A baseline re-read records `delivered_at − sent_at` p50/p90 over a stated
+- [x] A baseline re-read records `delivered_at − sent_at` p50/p90 over a stated
   window in `docs/operations/notification-baseline.md`
 
 ## Work Log
@@ -60,3 +60,17 @@ Todo 726 is archived with step 1 only. Its remaining steps live here:
 - So the first carried-over step's answer is "nothing usable": the fix is
   726's Option 2, filed as todo 740 (owner decision 2026-12-18). Both criteria
   stay open until 740 ships; then this read is run again.
+
+### 2026-12-18 - Re-read after todo 740: linked; completed
+
+- Read-only, counts-only read on production (owner-approved 2026-12-18, run by
+  Claude), after PR #1502 deployed and the owner's forum reply was delivered.
+  No ids, addresses or subjects were printed.
+- Since the deploy (01:56 UTC 2026-12-19): 6 `EmailNotification` rows, 2
+  `delivered` with Resend's email id and 4 `failed` (wrong key, 401, before the
+  owner corrected it); 4 events (2 `email.sent`, 2 `email.delivered`), the 2
+  delivered events linked to their rows.
+- `delivered_at − sent_at`: n = 2, 0.82 s and 0.92 s (p50 ≈ 0.87 s; too few
+  for a p90), window 2026-12-19 01:56 to 02:50 UTC. Recorded in
+  `docs/operations/notification-baseline.md`, "Event linkage through the API
+  (2026-12-18)".
