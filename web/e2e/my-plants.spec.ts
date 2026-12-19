@@ -6,16 +6,17 @@ import { E2E_TEST_USER } from './config.js';
 
 /**
  * My Plants golden path (slice 4, Task 8), as the seeded e2e_test_user
- * (auth.setup.js → storageState; runs in `chromium-authenticated` only).
+ * (auth.setup.js → storageState; runs in the `chromium-my-plants` project only).
  *
  * The four plants come from `seed_my_plants_demo --reset` (DEBUG only), run
  * here the way auth.setup.js runs `reset_ratelimits`. `--reset` removes every
  * plant the user has, so this file runs in one browser project only and its
  * steps run in order in one test. canopy-areas-authenticated.spec.js adds a
  * plant to the same user; the assertions below name the seeded plants instead
- * of counting cards, so that spec's fixture never breaks this one. Run the two
- * files with `--workers=1`: this file's reset can otherwise remove that
- * spec's fixture between its beforeAll and its check.
+ * of counting cards, so that spec's fixture never breaks this one. The reset
+ * could remove that spec's fixture between its beforeAll and its check, so
+ * `chromium-my-plants` depends on both authenticated projects
+ * (playwright.config.ts) and starts only after they finish.
  */
 
 const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../backend');

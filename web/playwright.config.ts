@@ -184,11 +184,8 @@ export default defineConfig({
         storageState: authFileFor(SETUP_CHROMIUM),
       },
       dependencies: [SETUP_CHROMIUM],
-      // my-plants.spec.ts resets the user's plants, so it runs in this project only.
-      testMatch: [
+      testMatch:
         /(forum-authenticated|canopy-areas-authenticated|forum-mention|forum-image-upload|blog-comments|auth)\.spec\.js/,
-        /my-plants\.spec\.ts/,
-      ],
     },
 
     {
@@ -200,6 +197,21 @@ export default defineConfig({
       dependencies: [SETUP_FIREFOX],
       testMatch:
         /(forum-authenticated|canopy-areas-authenticated|forum-mention|forum-image-upload|blog-comments|auth)\.spec\.js/,
+    },
+
+    // my-plants.spec.ts reseeds with `--reset`, which removes every plant of the
+    // e2e user, and both authenticated projects above create plants for that same
+    // user (canopy-areas-authenticated.spec.js). A project waits for all of its
+    // dependencies to finish, so depending on both makes the reset run after them
+    // at any worker count. Reuses the chromium state file: no extra login.
+    {
+      name: 'chromium-my-plants',
+      use: {
+        ...devices['Desktop Chrome'],
+        storageState: authFileFor(SETUP_CHROMIUM),
+      },
+      dependencies: ['chromium-authenticated', 'firefox-authenticated'],
+      testMatch: /my-plants\.spec\.ts/,
     },
   ],
 });
