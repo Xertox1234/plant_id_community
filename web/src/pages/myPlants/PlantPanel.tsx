@@ -9,7 +9,7 @@
  * loads), then the detail. Task 5 fills the `actions` and `details` regions.
  */
 import { useCallback, useEffect, useId, useRef } from 'react';
-import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { useOutletContext, useParams } from 'react-router-dom';
 import { X } from 'lucide-react';
 import Button from '../../components/ui/Button';
 import HealthChip from '../../components/myPlants/HealthChip';
@@ -17,6 +17,7 @@ import PlantPhoto from '../../components/myPlants/PlantPhoto';
 import { SkeletonBlock } from '../../components/forum/ForumSkeleton';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useModalFocus } from '../../hooks/useModalFocus';
+import { useMorphNavigate } from '../../hooks/useMorphNavigate';
 import { usePlantDetail } from '../../hooks/useMyPlants';
 import type { MyPlantsOutletContext } from '../../types/myPlants';
 
@@ -33,15 +34,13 @@ function cardLink(uuid: string): HTMLElement | undefined {
 
 export default function PlantPanel() {
   const { plantUuid = '' } = useParams();
-  const navigate = useNavigate();
+  const morphTo = useMorphNavigate();
   const { reloadList, plants } = useOutletContext<MyPlantsOutletContext>();
   const { data, gone, error, reload } = usePlantDetail(plantUuid);
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
-  const close = useCallback(() => {
-    void navigate('/my-plants', { viewTransition: true });
-  }, [navigate]);
+  const close = useCallback(() => morphTo('/my-plants'), [morphTo]);
 
   useModalFocus(true, dialogRef, close);
   useBodyScrollLock(true);
@@ -145,12 +144,19 @@ export default function PlantPanel() {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`relative h-full w-full overflow-y-auto overscroll-contain bg-surface-2 md:h-auto md:max-h-[min(680px,calc(100dvh-3rem))] md:max-w-[860px] md:rounded-xl md:shadow-3 ${
-          left ? 'md:grid md:grid-cols-[380px_minmax(0,1fr)]' : 'p-5 md:p-7'
-        }`}
+        className="relative flex h-full w-full flex-col overflow-hidden bg-surface-2 md:h-auto md:max-h-[min(680px,calc(100dvh-3rem))] md:max-w-[860px] md:rounded-xl md:shadow-3"
       >
-        {left}
-        {right}
+        {/* Only this inner box scrolls, so the close button (its sibling) stays
+            in reach on the full-screen sheet however far the content scrolls. */}
+        <div
+          data-testid="plant-panel-scroll"
+          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${
+            left ? 'md:grid md:grid-cols-[380px_minmax(0,1fr)]' : 'p-5 md:p-7'
+          }`}
+        >
+          {left}
+          {right}
+        </div>
         <button
           type="button"
           data-autofocus

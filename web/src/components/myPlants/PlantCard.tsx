@@ -1,4 +1,6 @@
+import type { MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useMorphNavigate } from '../../hooks/useMorphNavigate';
 import HealthChip from './HealthChip';
 import PlantPhoto from './PlantPhoto';
 import type { MyPlantCard } from '../../types/myPlants';
@@ -17,13 +19,24 @@ interface PlantCardProps {
  * name is mirrored in `data-vt-name` because jsdom drops it from `style`.
  */
 export default function PlantCard({ plant, open }: PlantCardProps) {
+  const morphTo = useMorphNavigate();
   const vtName = open ? undefined : `plant-${plant.uuid}`;
+  const to = `/my-plants/${plant.uuid}`;
+
+  // A plain left click opens the panel inside a View Transition; a modified or
+  // middle click keeps the link's own behaviour (new tab, new window).
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.defaultPrevented || e.button !== 0) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    morphTo(to);
+  };
   const name = plant.common_name || plant.scientific_name;
 
   return (
     <Link
-      to={`/my-plants/${plant.uuid}`}
-      viewTransition
+      to={to}
+      onClick={onClick}
       className="canopy-card block h-full rounded-md shadow-1 hover:border-line-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary active:opacity-80 motion-safe:transition-[translate,border-color,opacity] motion-safe:duration-150 motion-safe:hover:-translate-y-0.5"
     >
       <div

@@ -182,6 +182,15 @@ describe('PlantPanel', () => {
     expect(document.querySelectorAll('[data-vt-name="plant-p-2"]')).toHaveLength(1);
   });
 
+  it('the close button stays put while the panel content scrolls', async () => {
+    renderAt('/my-plants/p-1');
+    const dialog = await screen.findByRole('dialog', { name: 'Monstera' });
+    const scroller = within(dialog).getByTestId('plant-panel-scroll');
+    expect(scroller.className).toMatch(/overflow-y-auto/);
+    expect(dialog.className).not.toMatch(/overflow-y-auto/);
+    expect(scroller).not.toContainElement(within(dialog).getByRole('button', { name: 'Close' }));
+  });
+
   it('/my-plants/care is the Care page, not a plant uuid', async () => {
     renderAt('/my-plants/care');
     expect(await screen.findByRole('heading', { level: 1, name: 'Care' })).toBeInTheDocument();

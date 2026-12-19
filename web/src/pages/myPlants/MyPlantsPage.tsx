@@ -16,6 +16,7 @@ import PlantCard from '../../components/myPlants/PlantCard';
 import DueStrip from '../../components/myPlants/DueStrip';
 import PendingScanTile, { type ScanDecision } from '../../components/myPlants/PendingScanTile';
 import { useMyPlantsList } from '../../hooks/useMyPlants';
+import { useMorphCommitSignal } from '../../hooks/useMorphNavigate';
 import { myPlantsService } from '../../services/myPlantsService';
 import type { MyPlantCard, MyPlantsOutletContext, PendingScan } from '../../types/myPlants';
 
@@ -62,6 +63,8 @@ function GridSkeleton() {
 export default function MyPlantsPage() {
   const { plantUuid } = useParams();
   const { data, error, loading, reload } = useMyPlantsList();
+  // The card ↔ panel morph waits for this page to commit the new location.
+  useMorphCommitSignal();
   const [query, setQuery] = useState('');
   const [retrying, setRetrying] = useState(false);
   const [scans, setScans] = useState<PendingScan[]>([]);
