@@ -131,36 +131,46 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
 
     {
       name: 'firefox',
       use: { ...devices['Desktop Firefox'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
 
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
 
     // Mobile viewports (unauthenticated)
     {
       name: 'Mobile Chrome',
       use: { ...devices['Pixel 5'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
     {
       name: 'Mobile Safari',
       use: { ...devices['iPhone 12'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
 
     // Authenticated tests (forum, protected routes). Each loads the state file
@@ -174,8 +184,11 @@ export default defineConfig({
         storageState: authFileFor(SETUP_CHROMIUM),
       },
       dependencies: [SETUP_CHROMIUM],
-      testMatch:
+      // my-plants.spec.ts resets the user's plants, so it runs in this project only.
+      testMatch: [
         /(forum-authenticated|canopy-areas-authenticated|forum-mention|forum-image-upload|blog-comments|auth)\.spec\.js/,
+        /my-plants\.spec\.ts/,
+      ],
     },
 
     {
