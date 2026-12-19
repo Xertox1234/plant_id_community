@@ -141,22 +141,17 @@ void main() {
   });
 
   group('applied gap', () {
-    testWidgets("overlay kept until that plant's mirror changes", (
-      tester,
-    ) async {
-      // The phone clock is a day ahead of the server: only mirrored_at values
-      // (server time) are ever compared.
+    int waterings(MyPlantsView v) => v
+        .plantById(monsteraId)!
+        .recentCare
+        .where((e) => e.activityType == 'watering')
+        .length;
+
+    testWidgets('settles on applied_actions, never on a clock', (tester) async {
+      // The phone clock is a day ahead of the server.
       final h = Harness(now: DateTime.utc(2026, 12, 19, 16));
-      await h.putPlant(
-        mirrorDoc(mirroredAt: '2026-12-18T16:00:00.000000+00:00'),
-      );
-      await h.putPlant(
-        mirrorDoc(
-          uuid: pothosId,
-          commonName: 'Pothos',
-          mirroredAt: '2026-12-18T15:00:00.000000+00:00',
-        ),
-      );
+      await h.putPlant(mirrorDoc());
+      await h.putPlant(mirrorDoc(uuid: pothosId, commonName: 'Pothos'));
       await settle(tester);
 
       final id = h.outbox.send(
@@ -171,28 +166,111 @@ void main() {
       expect(h.view.plantById(monsteraId)!.commonName, 'Swiss cheese');
       expect(h.view.syncing, isTrue);
 
-      // Another plant's rebuild does not end it.
-      await h.putPlant(
-        mirrorDoc(
-          uuid: pothosId,
-          commonName: 'Pothos',
-          mirroredAt: '2026-12-18T16:00:01.000000+00:00',
-        ),
-      );
-      await settle(tester);
-      expect(h.view.plantById(monsteraId)!.commonName, 'Swiss cheese');
-
-      // The rebuilt mirror arrives, dated earlier than the phone's clock.
+      // The rebuild lists it, dated earlier than the phone's clock.
       await h.putPlant(
         mirrorDoc(
           commonName: 'Swiss cheese',
           mirroredAt: '2026-12-18T16:00:03.000000+00:00',
+          appliedActions: [id],
         ),
       );
       await settle(tester);
       expect(h.view.syncing, isFalse);
       expect(h.view.plantById(monsteraId)!.commonName, 'Swiss cheese');
       h.container.dispose();
+    });
+
+    testWidgets('mirror first: no duplicate', (tester) async {
+      final h = Harness();
+      await h.putPlant(mirrorDoc(recentCare: []));
+      await settle(tester);
+      final id = h.outbox.send(
+        const LogCare(plant: monsteraId, activity: 'watering'),
+      );
+      await settle(tester);
+      expect(waterings(h.view), 1);
+
+      // The rebuild (with the log) lands while the outbox doc is still there.
+      await h.putPlant(
+        mirrorDoc(
+          mirroredAt: '2026-12-18T16:00:05.000000+00:00',
+          recentCare: [
+            {
+              'uuid': 'log-1',
+              'activity_type': 'watering',
+              'notes': '',
+              'log_date': '2026-12-18T16:00:00+00:00',
+            },
+          ],
+          appliedActions: [id],
+        ),
+      );
+      await settle(tester);
+      expect(waterings(h.view), 1);
+      expect(h.view.syncing, isFalse);
+
+      // Then the outbox doc goes: still one.
+      await h.actions.doc(id).delete();
+      await settle(tester);
+      expect(waterings(h.view), 1);
+      expect(h.view.syncing, isFalse);
+      h.container.dispose();
+    });
+
+    testWidgets('stale rebuild: no flicker', (tester) async {
+      final h = Harness();
+      await h.putPlant(mirrorDoc());
+      await settle(tester);
+      final id = h.outbox.send(
+        const EditPlant(plant: monsteraId, commonName: 'Swiss cheese'),
+      );
+      await settle(tester);
+      await h.actions.doc(id).delete();
+      await settle(tester);
+
+      // A rebuild that read Postgres before the action applied: new
+      // mirrored_at, old name, id not listed. The overlay stays.
+      await h.putPlant(
+        mirrorDoc(mirroredAt: '2026-12-18T16:00:02.000000+00:00'),
+      );
+      await settle(tester);
+      expect(h.view.plantById(monsteraId)!.commonName, 'Swiss cheese');
+      expect(h.view.syncing, isTrue);
+
+      await h.putPlant(
+        mirrorDoc(
+          commonName: 'Swiss cheese',
+          mirroredAt: '2026-12-18T16:00:04.000000+00:00',
+          appliedActions: [id],
+        ),
+      );
+      await settle(tester);
+      expect(h.view.plantById(monsteraId)!.commonName, 'Swiss cheese');
+      expect(h.view.syncing, isFalse);
+      h.container.dispose();
+    });
+
+    test('a listed id is not overlaid even while still pending', () {
+      final plant = _plant(mirrorDoc(appliedActions: ['a-1'], recentCare: []));
+      final out = overlay(
+        [plant],
+        [_p('a-1', const LogCare(plant: monsteraId, activity: 'watering'))],
+        _now,
+      );
+      expect(out.single.recentCare, isEmpty);
+    });
+
+    test("an applied overlay settles when its plant's doc is gone", () {
+      final applied = _p(
+        'a-1',
+        const EditPlant(plant: monsteraId, commonName: 'X'),
+      ).asApplied(_now);
+      expect(applied.settled(const [], _now), isTrue);
+      expect(applied.settled([_plant()], _now), isFalse);
+      expect(
+        applied.settled([_plant()], _now.add(myPlantsAppliedBackstop)),
+        isTrue,
+      );
     });
 
     testWidgets('a mirror that never rebuilds releases it after 2 minutes', (
@@ -218,6 +296,14 @@ void main() {
   });
 
   group('rejections', () {
+    Future<void> rejectedDoc(Harness h, String id) => h.actions.doc(id).set({
+      'type': 'keep_scan',
+      'payload': {'scan': 'scan-1'},
+      'client_ts': DateTime.utc(2026, 12, 18),
+      'status': 'rejected',
+      'reason': 'not_undecided',
+    });
+
     testWidgets('rejected action drops overlay and yields one notice', (
       tester,
     ) async {
@@ -252,20 +338,38 @@ void main() {
       h.container.dispose();
     });
 
-    testWidgets('rejection shown once', (tester) async {
+    testWidgets('an undismissed notice comes back after a restart', (
+      tester,
+    ) async {
       final first = Harness();
-      await first.actions.doc('a-1').set({
-        'type': 'keep_scan',
-        'payload': {'scan': 'scan-1'},
-        'client_ts': DateTime.utc(2026, 12, 18),
-        'status': 'rejected',
-        'reason': 'not_undecided',
-      });
+      await rejectedDoc(first, 'a-1');
       await settle(tester);
       expect(
         first.view.rejections.single.message,
         'That scan was already handled.',
       );
+      first.container.dispose(); // killed before the owner saw it
+
+      final second = Harness(firestore: first.firestore);
+      await settle(tester);
+      expect(second.view.rejections.single.actionId, 'a-1');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList(seenRejectionsKey), isNull);
+      second.container.dispose();
+    });
+
+    testWidgets('a dismissed notice never comes back', (tester) async {
+      final first = Harness();
+      await rejectedDoc(first, 'a-1');
+      await settle(tester);
+      first.outbox.dismissRejection('a-1');
+      await settle(tester);
+      expect(first.view.rejections, isEmpty);
+
+      // The same doc again in this session: nothing.
+      await first.actions.doc('a-1').update({'reason': 'not_undecided'});
+      await settle(tester);
+      expect(first.view.rejections, isEmpty);
       first.container.dispose();
 
       // A restart: same device storage, same outbox doc still there.
@@ -277,7 +381,25 @@ void main() {
       second.container.dispose();
     });
 
-    test('seen ids are capped', () {
+    testWidgets('seen ids are capped at the newest 200', (tester) async {
+      final seeded = [for (var i = 0; i < 201; i++) 's-$i'];
+      SharedPreferences.setMockInitialValues({seenRejectionsKey: seeded});
+      final h = Harness();
+      await rejectedDoc(h, 'a-new');
+      await settle(tester);
+      expect(h.view.rejections.single.actionId, 'a-new');
+      h.outbox.dismissRejection('a-new');
+      await settle(tester);
+
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getStringList(seenRejectionsKey)!;
+      expect(stored, hasLength(seenRejectionsCap));
+      expect(stored.first, 's-2');
+      expect(stored.last, 'a-new');
+      h.container.dispose();
+    });
+
+    test('rejection copy', () {
       expect(seenRejectionsCap, 200);
       expect(rejectionMessage('anything'), "A change couldn't be saved.");
       expect(

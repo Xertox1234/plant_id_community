@@ -23,6 +23,7 @@ class MyPlant {
     this.healthHistory = const [],
     this.pendingRescans = const [],
     this.mirroredAt,
+    this.appliedActions = const [],
   });
 
   /// Parses mirror document [id]. Missing optional keys get empty values. A
@@ -49,6 +50,7 @@ class MyPlant {
       healthHistory: _list(data['health_history'], HealthEntry.fromJson),
       pendingRescans: _list(data['pending_rescans'], PendingRescan.fromJson),
       mirroredAt: _date(data['mirrored_at']),
+      appliedActions: _ids(data['applied_actions']),
     );
   }
 
@@ -79,6 +81,11 @@ class MyPlant {
 
   /// When the server built this document (server clock).
   final DateTime? mirroredAt;
+
+  /// Ids of the user's outbox actions applied in the last few minutes; this
+  /// document already shows every one of them. The same list is on every
+  /// plant's document from one rebuild.
+  final List<String> appliedActions;
 
   /// This plant's pending task of [taskType], if any.
   NextTask? nextTaskOf(String taskType) {
@@ -120,6 +127,7 @@ class MyPlant {
     healthHistory: healthHistory ?? this.healthHistory,
     pendingRescans: pendingRescans ?? this.pendingRescans,
     mirroredAt: mirroredAt,
+    appliedActions: appliedActions,
   );
 }
 
@@ -376,3 +384,10 @@ List<T> _list<T>(Object? v, T? Function(Map<String, dynamic>) parse) {
       if (item is Map) ?parse(Map<String, dynamic>.from(item)),
   ];
 }
+
+List<String> _ids(Object? raw) => raw is List
+    ? [
+        for (final v in raw)
+          if (v is String) v,
+      ]
+    : const [];

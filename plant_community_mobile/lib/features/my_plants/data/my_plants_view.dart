@@ -51,7 +51,8 @@ class MyPlantsView {
   /// Due in 1 to 14 days, soonest first.
   final List<DueCare> upcoming;
 
-  /// Every `recentCare` entry of the last 7 days, newest first.
+  /// Every watering and fertilizing `recentCare` entry of the last 7 days,
+  /// newest first.
   final List<DoneCare> doneRecently;
   final bool isFromCache;
 
@@ -110,6 +111,9 @@ MyPlantsView myPlantsView(Ref ref) {
       }
     }
     for (final entry in plant.recentCare) {
+      // Watering and fertilizing only: a `health:<status>` observation is
+      // a care log too, but it is not care the owner did.
+      if (!_careTypes.contains(entry.activityType)) continue;
       if (now.difference(entry.logDate) <= const Duration(days: 7)) {
         done.add(DoneCare(plant: plant, entry: entry));
       }

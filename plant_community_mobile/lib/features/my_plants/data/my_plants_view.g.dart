@@ -48,4 +48,4 @@ final class MyPlantsViewProvider
   }
 }
 
-String _$myPlantsViewHash() => r'529c9285b81b7e0b6b50fe2c49d1730e46b6acb0';
+String _$myPlantsViewHash() => r'54c8f71db8aa1e2fc53688f6dd4882e6d33348da';

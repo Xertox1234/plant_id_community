@@ -253,8 +253,8 @@ Stream<List<ActionDoc>> myPlantsActions(Ref ref, String uid) {
 // ------------------------------------------------------------------- overlay
 
 /// An action the mirror does not show yet: held in its undo window, written
-/// and waiting, or applied by the server and waiting for its plant's mirror
-/// doc to be rebuilt ([applied]).
+/// and waiting, or applied by the server and waiting for a mirror rebuild
+/// that includes it ([applied]).
 @immutable
 class PendingOverlay {
   const PendingOverlay({
@@ -262,9 +262,7 @@ class PendingOverlay {
     required this.action,
     required this.clientTs,
     this.applied = false,
-    this.mirroredAtWhenApplied,
     this.appliedAt,
-    this.targetPlant,
   });
 
   final String id;
@@ -274,38 +272,31 @@ class PendingOverlay {
   /// True once the action doc left the outbox without a rejection.
   final bool applied;
 
-  /// The target plant's `mirroredAt` when the doc left the outbox (server
-  /// time). Null when the plant had no doc.
-  final DateTime? mirroredAtWhenApplied;
-
   /// Phone time the doc left the outbox, for the [myPlantsAppliedBackstop].
   final DateTime? appliedAt;
 
-  /// The plant whose mirror rebuild ends this overlay.
-  final String? targetPlant;
+  PendingOverlay asApplied(DateTime now) => PendingOverlay(
+    id: id,
+    action: action,
+    clientTs: clientTs,
+    applied: true,
+    appliedAt: now,
+  );
 
-  PendingOverlay asApplied(List<MyPlant> mirror, DateTime now) {
-    final target = action.plantUuid ?? _keepScanPlant(mirror, action);
-    return PendingOverlay(
-      id: id,
-      action: action,
-      clientTs: clientTs,
-      applied: true,
-      mirroredAtWhenApplied: _find(mirror, target)?.mirroredAt,
-      appliedAt: now,
-      targetPlant: target,
-    );
-  }
-
-  /// Whether an applied overlay is now shown by the mirror itself: its
-  /// plant's `mirroredAt` changed (server time against server time), its
-  /// plant has no doc, or the backstop ran out. Never true while not
-  /// [applied].
+  /// Whether the mirror itself now shows this action, so it must not be laid
+  /// over again:
+  /// - its id is in some mirror doc's `applied_actions` (the server lists an
+  ///   action there only in a rebuild that already includes it), whether or
+  ///   not its outbox doc is gone yet;
+  /// - or, once [applied], its plant has no mirror doc, or the backstop ran
+  ///   out (a mirror that never rebuilds cannot pin the change).
+  ///
+  /// Nothing here compares a phone time with a server time.
   bool settled(List<MyPlant> mirror, DateTime now) {
+    if (mirror.any((p) => p.appliedActions.contains(id))) return true;
     if (!applied) return false;
-    final plant = _find(mirror, targetPlant);
-    if (plant == null) return true;
-    if (plant.mirroredAt != mirroredAtWhenApplied) return true;
+    final plant = action.plantUuid;
+    if (plant != null && _find(mirror, plant) == null) return true;
     final at = appliedAt;
     return at != null && now.difference(at) >= myPlantsAppliedBackstop;
   }
@@ -332,14 +323,6 @@ MyPlant? _find(List<MyPlant> plants, String? uuid) {
   if (uuid == null) return null;
   for (final p in plants) {
     if (p.uuid == uuid) return p;
-  }
-  return null;
-}
-
-String? _keepScanPlant(List<MyPlant> mirror, PlantAction action) {
-  if (action is! KeepScan) return null;
-  for (final p in mirror) {
-    if (p.pendingRescans.any((r) => r.scanUuid == action.scan)) return p.uuid;
   }
   return null;
 }
@@ -495,13 +478,14 @@ class PendingState {
 /// 2. written but not yet in the outbox stream ([writing]);
 /// 3. in the outbox stream with no status;
 /// 4. then one of: gone from the stream (applied; kept until its plant's
-///    mirror `mirroredAt` changes, see [PendingOverlay.settled]), present
+///    mirror lists its id in `applied_actions`, see
+///    [PendingOverlay.settled]), present
 ///    with a status (rejected: no overlay, one notice), or its `set()`
 ///    failed ([failed]: no overlay, one notice). A failure retracts an
 ///    applied record, whichever arrives first.
 ///
-/// Rejected ids already noticed are remembered in [seenRejectionsKey], so a
-/// notice is produced once, across restarts.
+/// Rejected ids the owner dismissed are remembered in [seenRejectionsKey], so
+/// a notice is shown until dismissed and never again after, across restarts.
 @Riverpod(keepAlive: true)
 class MyPlantsPending extends _$MyPlantsPending {
   final Map<String, PendingOverlay> _held = {};
@@ -600,9 +584,22 @@ class MyPlantsPending extends _$MyPlantsPending {
     _emit();
   }
 
-  /// The notice for [actionId] has been shown.
+  /// The owner has seen the notice for [actionId]. Only now is its id saved
+  /// to [seenRejectionsKey]: a notice the app never got to show (killed
+  /// first) comes back after a restart.
   void dismissRejection(String actionId) {
     _rejections.removeWhere((n) => n.actionId == actionId);
+    final seen = _seen;
+    if (seen != null && !seen.contains(actionId)) {
+      seen.add(actionId);
+      while (seen.length > seenRejectionsCap) {
+        seen.removeAt(0);
+      }
+      unawaited(
+        _prefs?.setStringList(seenRejectionsKey, List.of(seen)) ??
+            Future<void>.value(),
+      );
+    }
     _emit();
   }
 
@@ -645,7 +642,7 @@ class MyPlantsPending extends _$MyPlantsPending {
   }
 
   void _markApplied(PendingOverlay p) {
-    final applied = p.asApplied(_mirror, _now());
+    final applied = p.asApplied(_now());
     _applied[p.id] = applied;
     _backstops.remove(p.id)?.cancel();
     _backstops[p.id] = Timer(myPlantsAppliedBackstop, () {
@@ -668,26 +665,18 @@ class MyPlantsPending extends _$MyPlantsPending {
     _emit();
   }
 
+  /// One notice per rejected doc not yet dismissed (and not already listed).
+  /// Nothing is saved here; [dismissRejection] saves the id.
   void _noticeRejections() {
     final seen = _seen;
     if (seen == null) return; // after the load
-    var changed = false;
     for (final d in _rejectedDocs) {
       if (seen.contains(d.id)) continue;
-      seen.add(d.id);
-      changed = true;
+      if (_rejections.any((n) => n.actionId == d.id)) continue;
       _rejections.add(
         RejectionNotice(actionId: d.id, type: d.type, reason: d.reason ?? ''),
       );
     }
-    if (!changed) return;
-    while (seen.length > seenRejectionsCap) {
-      seen.removeAt(0);
-    }
-    unawaited(
-      _prefs?.setStringList(seenRejectionsKey, List.of(seen)) ??
-          Future<void>.value(),
-    );
   }
 
   void _emit() {
@@ -707,8 +696,13 @@ class MyPlantsPending extends _$MyPlantsPending {
       ..._held,
       ..._inStream,
     };
+    // An action the mirror already lists is shown by the mirror, even while
+    // its outbox doc (or its write ack) has not caught up: no overlay, and it
+    // does not count as syncing.
     return PendingState(
-      overlays: List.unmodifiable(all.values),
+      overlays: List.unmodifiable(
+        all.values.where((p) => !p.settled(_mirror, now)),
+      ),
       rejections: List.unmodifiable(_rejections),
     );
   }

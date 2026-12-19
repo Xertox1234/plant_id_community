@@ -1,9 +1,18 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_mirror.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
 import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
 import 'package:plant_community_mobile/features/my_plants/my_plants_constants.dart';
+import 'package:plant_community_mobile/services/api_service.dart';
+import 'package:plant_community_mobile/services/auth_service.dart';
+import 'package:plant_community_mobile/services/firestore_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/my_plants_test_support.dart';
@@ -99,6 +108,101 @@ void main() {
     expect((await h.actions.doc(id).get()).exists, isTrue);
     expect(h.outbox.undo(id), isFalse);
     h.container.dispose();
+  });
+
+  for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden]) {
+    testWidgets('a held action is written on ${state.name} alone', (
+      tester,
+    ) async {
+      final h = Harness();
+      final id = h.outbox.send(_water, undoWindow: const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 1));
+      expect((await h.actions.doc(id).get()).exists, isFalse);
+
+      // iOS can suspend the app here, before any `paused`.
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await settle(tester);
+      expect((await h.actions.doc(id).get()).exists, isTrue);
+      expect(h.outbox.undo(id), isFalse);
+      h.container.dispose();
+    });
+  }
+
+  testWidgets('a flush runs on resume', (tester) async {
+    final h = Harness();
+    goToBackground(tester);
+    await settle(tester);
+    expect(h.api.flushes, 0);
+
+    for (final s in [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await tester.pump(myPlantsFlushCoalesce);
+    await settle(tester);
+    expect(h.api.flushes, 1);
+    h.container.dispose();
+  });
+
+  testWidgets('a 503 flush is swallowed and the next one still runs', (
+    tester,
+  ) async {
+    final h = Harness();
+    h.api.busy = true;
+    final done = h.outbox.flush();
+    await tester.pump(myPlantsFlushCoalesce);
+    await settle(tester);
+    await expectLater(done, completes);
+    expect(h.api.flushes, 1);
+
+    h.api.busy = false;
+    unawaited(h.outbox.flush());
+    await tester.pump(myPlantsFlushCoalesce);
+    await settle(tester);
+    expect(h.api.flushes, 2);
+    h.container.dispose();
+  });
+
+  testWidgets('a flush runs when the mirror goes from cached to live', (
+    tester,
+  ) async {
+    final mirror = StreamController<MirrorSnapshot>();
+    final api = FlushApi();
+    final container = ProviderContainer(
+      overrides: [
+        firebaseFirestoreProvider.overrideWithValue(FakeFirebaseFirestore()),
+        currentUserIdProvider.overrideWithValue(uid),
+        apiServiceProvider.overrideWithValue(api),
+        myPlantsMirrorProvider(uid).overrideWith((ref) => mirror.stream),
+      ],
+    );
+    container.listen(myPlantsViewProvider, (_, _) {});
+    container.read(myPlantsOutboxProvider);
+
+    mirror.add(const MirrorSnapshot(plants: [], isFromCache: true));
+    await tester.pump(myPlantsFlushCoalesce);
+    await settle(tester);
+    mirror.add(const MirrorSnapshot(plants: [], isFromCache: true));
+    await tester.pump(myPlantsFlushCoalesce);
+    await settle(tester);
+    expect(api.flushes, 0);
+
+    mirror.add(const MirrorSnapshot(plants: [], isFromCache: false));
+    await settle(tester);
+    await tester.pump(myPlantsFlushCoalesce);
+    await settle(tester);
+    expect(api.flushes, 1);
+
+    // Live to live is not a reconnect.
+    mirror.add(const MirrorSnapshot(plants: [], isFromCache: false));
+    await tester.pump(myPlantsFlushCoalesce);
+    await settle(tester);
+    expect(api.flushes, 1);
+    container.dispose();
+    unawaited(mirror.close());
   });
 
   testWidgets('flush runs after the write ack', (tester) async {

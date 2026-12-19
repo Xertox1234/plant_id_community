@@ -20,7 +20,7 @@ const pothosId = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
 
 /// A mirror document as `mirror_document` writes it: the
 /// `MyPlantDetailSerializer` output (DRF dates as ISO strings with offset)
-/// plus `schema` and `mirrored_at`.
+/// plus `schema`, `mirrored_at` and `applied_actions`.
 Map<String, dynamic> mirrorDoc({
   String uuid = monsteraId,
   String commonName = 'Monstera',
@@ -37,6 +37,7 @@ Map<String, dynamic> mirrorDoc({
   int? fertilizingDays = 30,
   bool withConditions = true,
   int schema = 1,
+  List<String> appliedActions = const [],
 }) => {
   'uuid': uuid,
   'common_name': commonName,
@@ -108,9 +109,11 @@ Map<String, dynamic> mirrorDoc({
   'pending_rescans': pendingRescans ?? [],
   'schema': schema,
   'mirrored_at': mirroredAt,
+  'applied_actions': appliedActions,
 };
 
-/// [RecordingApiService] whose POSTs fail as offline while [offline] is set.
+/// [RecordingApiService] whose POSTs fail as offline while [offline] is set,
+/// and with a 503 while [busy] is set.
 class FlushApi extends RecordingApiService {
   FlushApi()
     : super({
@@ -118,6 +121,7 @@ class FlushApi extends RecordingApiService {
       });
 
   bool offline = false;
+  bool busy = false;
 
   int get flushes =>
       requests.where((r) => r.$1 == 'POST' && r.$2 == myPlantsFlushPath).length;
@@ -134,6 +138,10 @@ class FlushApi extends RecordingApiService {
     if (offline) {
       requests.add(('POST', path, data, queryParameters));
       throw ApiException('offline', connectivity: true);
+    }
+    if (busy) {
+      requests.add(('POST', path, data, queryParameters));
+      throw ApiException('busy', statusCode: 503);
     }
     return super.post(path, data: data, queryParameters: queryParameters);
   }

@@ -104,13 +104,14 @@ final class MyPlantsActionsFamily extends $Family
 /// 2. written but not yet in the outbox stream ([writing]);
 /// 3. in the outbox stream with no status;
 /// 4. then one of: gone from the stream (applied; kept until its plant's
-///    mirror `mirroredAt` changes, see [PendingOverlay.settled]), present
+///    mirror lists its id in `applied_actions`, see
+///    [PendingOverlay.settled]), present
 ///    with a status (rejected: no overlay, one notice), or its `set()`
 ///    failed ([failed]: no overlay, one notice). A failure retracts an
 ///    applied record, whichever arrives first.
 ///
-/// Rejected ids already noticed are remembered in [seenRejectionsKey], so a
-/// notice is produced once, across restarts.
+/// Rejected ids the owner dismissed are remembered in [seenRejectionsKey], so
+/// a notice is shown until dismissed and never again after, across restarts.
 
 @ProviderFor(MyPlantsPending)
 final myPlantsPendingProvider = MyPlantsPendingProvider._();
@@ -122,13 +123,14 @@ final myPlantsPendingProvider = MyPlantsPendingProvider._();
 /// 2. written but not yet in the outbox stream ([writing]);
 /// 3. in the outbox stream with no status;
 /// 4. then one of: gone from the stream (applied; kept until its plant's
-///    mirror `mirroredAt` changes, see [PendingOverlay.settled]), present
+///    mirror lists its id in `applied_actions`, see
+///    [PendingOverlay.settled]), present
 ///    with a status (rejected: no overlay, one notice), or its `set()`
 ///    failed ([failed]: no overlay, one notice). A failure retracts an
 ///    applied record, whichever arrives first.
 ///
-/// Rejected ids already noticed are remembered in [seenRejectionsKey], so a
-/// notice is produced once, across restarts.
+/// Rejected ids the owner dismissed are remembered in [seenRejectionsKey], so
+/// a notice is shown until dismissed and never again after, across restarts.
 final class MyPlantsPendingProvider
     extends $NotifierProvider<MyPlantsPending, PendingState> {
   /// Tracks every action of the signed-in user from the tap until the mirror
@@ -138,13 +140,14 @@ final class MyPlantsPendingProvider
   /// 2. written but not yet in the outbox stream ([writing]);
   /// 3. in the outbox stream with no status;
   /// 4. then one of: gone from the stream (applied; kept until its plant's
-  ///    mirror `mirroredAt` changes, see [PendingOverlay.settled]), present
+  ///    mirror lists its id in `applied_actions`, see
+  ///    [PendingOverlay.settled]), present
   ///    with a status (rejected: no overlay, one notice), or its `set()`
   ///    failed ([failed]: no overlay, one notice). A failure retracts an
   ///    applied record, whichever arrives first.
   ///
-  /// Rejected ids already noticed are remembered in [seenRejectionsKey], so a
-  /// notice is produced once, across restarts.
+  /// Rejected ids the owner dismissed are remembered in [seenRejectionsKey], so
+  /// a notice is shown until dismissed and never again after, across restarts.
   MyPlantsPendingProvider._()
     : super(
         from: null,
@@ -172,7 +175,7 @@ final class MyPlantsPendingProvider
   }
 }
 
-String _$myPlantsPendingHash() => r'ca0fde05018deec60db81ae40d35ccbb2db3f4f4';
+String _$myPlantsPendingHash() => r'99aef19739b591499ebc8581b0d04b287aa8906d';
 
 /// Tracks every action of the signed-in user from the tap until the mirror
 /// shows it, so the change never flickers back:
@@ -181,13 +184,14 @@ String _$myPlantsPendingHash() => r'ca0fde05018deec60db81ae40d35ccbb2db3f4f4';
 /// 2. written but not yet in the outbox stream ([writing]);
 /// 3. in the outbox stream with no status;
 /// 4. then one of: gone from the stream (applied; kept until its plant's
-///    mirror `mirroredAt` changes, see [PendingOverlay.settled]), present
+///    mirror lists its id in `applied_actions`, see
+///    [PendingOverlay.settled]), present
 ///    with a status (rejected: no overlay, one notice), or its `set()`
 ///    failed ([failed]: no overlay, one notice). A failure retracts an
 ///    applied record, whichever arrives first.
 ///
-/// Rejected ids already noticed are remembered in [seenRejectionsKey], so a
-/// notice is produced once, across restarts.
+/// Rejected ids the owner dismissed are remembered in [seenRejectionsKey], so
+/// a notice is shown until dismissed and never again after, across restarts.
 
 abstract class _$MyPlantsPending extends $Notifier<PendingState> {
   PendingState build();

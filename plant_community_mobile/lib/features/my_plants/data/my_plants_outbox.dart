@@ -205,7 +205,12 @@ MyPlantsOutbox myPlantsOutbox(Ref ref) {
   final uid = ref.watch(currentUserIdProvider);
   final outbox = MyPlantsOutbox(ref);
   final writer = ref.read(myPlantsActionWriterProvider);
+  // Held actions are written at the first sign of leaving: iOS may suspend
+  // the app right after `inactive`/`hidden`, before `paused` ever arrives.
+  // commitHeld is idempotent (a second call finds nothing held).
   final lifecycle = AppLifecycleListener(
+    onInactive: () => unawaited(outbox.commitHeld()),
+    onHide: () => unawaited(outbox.commitHeld()),
     onPause: () => unawaited(outbox.commitHeld()),
     onResume: () => unawaited(outbox.flush()),
   );

@@ -48,7 +48,11 @@ void main() {
           _task('fertilizing', DateTime(2027, 1, 20, 9)), // beyond 14 days
           _task('repotting', DateTime(2026, 12, 10, 9)), // not care
         ],
-        recentCare: [_log('l3', 'watering', DateTime(2026, 12, 17, 18))],
+        recentCare: [
+          // A hand-set health is logged as an observation: not done care.
+          _log('l4', 'health:healthy', DateTime(2026, 12, 17, 19)),
+          _log('l3', 'watering', DateTime(2026, 12, 17, 18)),
+        ],
       ),
     );
     await settle(tester);
