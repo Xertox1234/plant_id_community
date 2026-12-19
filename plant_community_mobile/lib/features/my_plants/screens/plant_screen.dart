@@ -114,6 +114,12 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
     listenForRejections();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    SwipeDownScope.find(context)?.trackScroll(_scroll);
+  }
+
   void _flushSchedule() {
     if (!(_debounce?.isActive ?? false)) return;
     _debounce!.cancel();

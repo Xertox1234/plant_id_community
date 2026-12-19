@@ -81,7 +81,7 @@ class PlantTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final flying = ref.watch(
-      morphInFlightProvider.select((id) => id == plant.uuid),
+      morphInFlightProvider.select((f) => f?.uuid == plant.uuid),
     );
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;

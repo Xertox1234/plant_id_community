@@ -12,6 +12,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/theme/green_thumb_extension.dart';
 import '../data/my_plants_view.dart';
+import '../models/my_plant.dart';
 import '../screens/plant_screen.dart';
 import 'plant_tile.dart';
 
@@ -37,21 +38,37 @@ class MorphOrigin {
   final String uuid;
 }
 
-/// The plant whose card is flying (or being dragged) between its tile and
-/// the expanded page, or null. Its tile paints only its empty slot
-/// meanwhile, so the plant never shows twice.
+/// One card in flight: its plant and the page flying it.
+@immutable
+class MorphFlight {
+  const MorphFlight(this.uuid, this.owner);
+
+  final String uuid;
+
+  /// The flight's page; only it can end the flight.
+  final Object owner;
+}
+
+/// The card flying (or being dragged) between its tile and the expanded
+/// page, or null. Its tile paints only its empty slot meanwhile, so the
+/// plant never shows twice.
 @Riverpod(keepAlive: true)
 class MorphInFlight extends _$MorphInFlight {
   @override
-  String? build() => null;
+  MorphFlight? build() => null;
 
-  void start(String uuid) => state = uuid;
+  void start(String uuid, Object owner) {
+    if (!ref.mounted) return;
+    if (state?.uuid == uuid && identical(state?.owner, owner)) return;
+    state = MorphFlight(uuid, owner);
+  }
 
-  /// Clears [uuid], and only [uuid]: a newer flight is left alone.
-  void end(String uuid) {
+  /// Ends [owner]'s flight, and only that: a newer flight of the same plant
+  /// (it was opened again while flying home) is left alone.
+  void end(Object owner) {
     // A deferred end can land after the app's providers are torn down.
     if (!ref.mounted) return;
-    if (state == uuid) state = null;
+    if (identical(state?.owner, owner)) state = null;
   }
 }
 
@@ -138,6 +155,9 @@ abstract interface class SwipeDownTarget {
 
   /// The finger left with [downVelocity] px/s (positive is down).
   void release(double downVelocity);
+
+  /// The page's scroll view, so the photo flies home from where it is.
+  void trackScroll(ScrollController controller);
 }
 
 /// Hands the [SwipeDownTarget] to the page's scroll view.
@@ -315,6 +335,7 @@ class _CardMorphState extends ConsumerState<_CardMorph>
   late CurvedAnimation _curve;
   late final MorphInFlight _inFlight;
   bool _closing = false;
+  ScrollController? _pageScroll;
 
   @override
   void initState() {
@@ -349,8 +370,7 @@ class _CardMorphState extends ConsumerState<_CardMorph>
     widget.animation.removeStatusListener(_onStatus);
     _curve.dispose();
     _drag.dispose();
-    final uuid = widget.origin?.uuid;
-    if (uuid != null) scheduleMicrotask(() => _inFlight.end(uuid));
+    if (widget.origin != null) scheduleMicrotask(() => _inFlight.end(this));
     super.dispose();
   }
 
@@ -361,7 +381,7 @@ class _CardMorphState extends ConsumerState<_CardMorph>
   void _setInFlight(bool on) {
     final uuid = widget.origin?.uuid;
     if (uuid == null) return;
-    void apply() => on ? _inFlight.start(uuid) : _inFlight.end(uuid);
+    void apply() => on ? _inFlight.start(uuid, this) : _inFlight.end(this);
     // A declarative pop runs inside the navigator's build, where providers
     // cannot change; the card covers the tile at that moment anyway.
     final phase = SchedulerBinding.instance.schedulerPhase;
@@ -385,6 +405,16 @@ class _CardMorphState extends ConsumerState<_CardMorph>
   double get offset => math.max(0, _drag.value);
 
   @override
+  void trackScroll(ScrollController controller) => _pageScroll = controller;
+
+  /// How far the page is scrolled down (0 at the top or when unknown).
+  double get _scrolled {
+    final scroll = _pageScroll;
+    if (scroll == null || !scroll.hasClients) return 0;
+    return math.max(0, scroll.positions.first.pixels);
+  }
+
+  @override
   void dragBy(double dy) {
     if (_drag.isAnimating) _drag.stop();
     final was = offset;
@@ -398,9 +428,20 @@ class _CardMorphState extends ConsumerState<_CardMorph>
         downVelocity >= CardMorphPage.closeVelocity) {
       _closing = true;
       // The card flies home from where the finger left it.
-      unawaited(Navigator.of(context).maybePop());
+      unawaited(
+        Navigator.of(context).maybePop().then((popped) {
+          if (popped || !mounted) return;
+          // Refused (a PopScope): back to full screen.
+          _closing = false;
+          _springBack(0);
+        }),
+      );
       return;
     }
+    _springBack(downVelocity);
+  }
+
+  void _springBack(double velocity) {
     if (MediaQuery.disableAnimationsOf(context)) {
       _drag.value = 0;
       _setInFlight(false);
@@ -413,7 +454,7 @@ class _CardMorphState extends ConsumerState<_CardMorph>
       ratio: 1,
     );
     _drag
-        .animateWith(SpringSimulation(spring, offset, 0, downVelocity))
+        .animateWith(SpringSimulation(spring, offset, 0, velocity))
         .whenComplete(() {
           if (!mounted) return;
           _drag.value = 0;
@@ -425,6 +466,10 @@ class _CardMorphState extends ConsumerState<_CardMorph>
 
   @override
   Widget build(BuildContext context) {
+    final uuid = widget.origin?.uuid;
+    final plant = uuid == null
+        ? null
+        : ref.watch(myPlantsViewProvider.select((v) => v.plantById(uuid)));
     final page = SwipeDownScope(
       target: this,
       child: KeyedSubtree(key: _pageKey, child: widget.child),
@@ -433,12 +478,12 @@ class _CardMorphState extends ConsumerState<_CardMorph>
       animation: Listenable.merge([widget.animation, _drag]),
       // The route's own box, not the window: the two match in the app.
       builder: (context, _) => LayoutBuilder(
-        builder: (context, box) => _layers(context, box.biggest, page),
+        builder: (context, box) => _layers(context, box.biggest, page, plant),
       ),
     );
   }
 
-  Widget _layers(BuildContext context, Size size, Widget page) {
+  Widget _layers(BuildContext context, Size size, Widget page, MyPlant? plant) {
     final theme = Theme.of(context);
     final ext = context.canopy;
     final origin = widget.origin;
@@ -464,7 +509,7 @@ class _CardMorphState extends ConsumerState<_CardMorph>
     if (morph) {
       t = _curve.value;
       card = Rect.lerp(origin.card, dragged, t)!;
-      radius = lerpDouble(AppSpacing.rLg, dragRadius, t)!;
+      radius = lerpDouble(PlantTile.radius, dragRadius, t)!;
       fade = 1;
       surface = Color.lerp(ext.surface2, theme.scaffoldBackgroundColor, t)!;
     } else {
@@ -478,36 +523,51 @@ class _CardMorphState extends ConsumerState<_CardMorph>
     final dim = (morph ? t : (d > 0 ? 1.0 : 0.0)) * (1 - pull);
 
     Widget? flying;
-    if (morph && t < 1) {
+    // From the first frame of the way back too, where t is still 1.
+    final flight = t < 1 || widget.animation.status == AnimationStatus.reverse;
+    if (morph && flight && plant != null) {
+      // Where the page's photo is now: scrolled up by the page's scroll,
+      // above the top edge when scrolled off (the card clips it).
       final photo = PlantScreen.photoRectFor(
         size,
         MediaQuery.paddingOf(context),
-      );
+      ).shift(Offset(0, -_scrolled));
       final end = Rect.fromLTWH(
         dragged.left + photo.left * dragScale,
         dragged.top + photo.top * dragScale,
         photo.width * dragScale,
         photo.height * dragScale,
       );
-      final plant = ref.watch(myPlantsViewProvider).plantById(origin.uuid);
-      if (plant != null) {
-        flying = Positioned.fromRect(
-          rect: Rect.lerp(origin.photo, end, t)!,
-          child: IgnorePointer(
-            child: ClipRRect(
-              key: CardMorphPage.flyingPhotoKey,
-              borderRadius: BorderRadius.lerp(
-                const BorderRadius.vertical(
-                  top: Radius.circular(PlantTile.radius),
+      final at = Rect.lerp(origin.photo, end, t)!;
+      flying = Positioned.fromRect(
+        rect: card,
+        child: IgnorePointer(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(radius),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fromRect(
+                  rect: at.shift(-card.topLeft),
+                  child: ClipRRect(
+                    key: CardMorphPage.flyingPhotoKey,
+                    borderRadius: BorderRadius.lerp(
+                      const BorderRadius.vertical(
+                        top: Radius.circular(PlantTile.radius),
+                      ),
+                      BorderRadius.circular(
+                        PlantScreen.photoRadius * dragScale,
+                      ),
+                      t,
+                    )!,
+                    child: PlantPhoto(plant: plant, iconScale: 0.3),
+                  ),
                 ),
-                BorderRadius.circular(PlantScreen.photoRadius * dragScale),
-                t,
-              )!,
-              child: PlantPhoto(plant: plant, iconScale: 0.3),
+              ],
             ),
           ),
-        );
-      }
+        ),
+      );
     }
 
     final full = card == Offset.zero & size && radius == 0;

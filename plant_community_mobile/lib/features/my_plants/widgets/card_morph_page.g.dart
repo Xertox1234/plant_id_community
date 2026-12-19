@@ -8,21 +8,21 @@ part of 'card_morph_page.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// The plant whose card is flying (or being dragged) between its tile and
-/// the expanded page, or null. Its tile paints only its empty slot
-/// meanwhile, so the plant never shows twice.
+/// The card flying (or being dragged) between its tile and the expanded
+/// page, or null. Its tile paints only its empty slot meanwhile, so the
+/// plant never shows twice.
 
 @ProviderFor(MorphInFlight)
 final morphInFlightProvider = MorphInFlightProvider._();
 
-/// The plant whose card is flying (or being dragged) between its tile and
-/// the expanded page, or null. Its tile paints only its empty slot
-/// meanwhile, so the plant never shows twice.
+/// The card flying (or being dragged) between its tile and the expanded
+/// page, or null. Its tile paints only its empty slot meanwhile, so the
+/// plant never shows twice.
 final class MorphInFlightProvider
-    extends $NotifierProvider<MorphInFlight, String?> {
-  /// The plant whose card is flying (or being dragged) between its tile and
-  /// the expanded page, or null. Its tile paints only its empty slot
-  /// meanwhile, so the plant never shows twice.
+    extends $NotifierProvider<MorphInFlight, MorphFlight?> {
+  /// The card flying (or being dragged) between its tile and the expanded
+  /// page, or null. Its tile paints only its empty slot meanwhile, so the
+  /// plant never shows twice.
   MorphInFlightProvider._()
     : super(
         from: null,
@@ -42,31 +42,31 @@ final class MorphInFlightProvider
   MorphInFlight create() => MorphInFlight();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(String? value) {
+  Override overrideWithValue(MorphFlight? value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<String?>(value),
+      providerOverride: $SyncValueProvider<MorphFlight?>(value),
     );
   }
 }
 
-String _$morphInFlightHash() => r'4e755a8ace0c605ffebfbef1f8ceba33ee2ce6c4';
+String _$morphInFlightHash() => r'408988f3efe7e285e55b3e3776099d67866b0d2e';
 
-/// The plant whose card is flying (or being dragged) between its tile and
-/// the expanded page, or null. Its tile paints only its empty slot
-/// meanwhile, so the plant never shows twice.
+/// The card flying (or being dragged) between its tile and the expanded
+/// page, or null. Its tile paints only its empty slot meanwhile, so the
+/// plant never shows twice.
 
-abstract class _$MorphInFlight extends $Notifier<String?> {
-  String? build();
+abstract class _$MorphInFlight extends $Notifier<MorphFlight?> {
+  MorphFlight? build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
-    final ref = this.ref as $Ref<String?, String?>;
+    final ref = this.ref as $Ref<MorphFlight?, MorphFlight?>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<String?, String?>,
-              String?,
+              AnyNotifier<MorphFlight?, MorphFlight?>,
+              MorphFlight?,
               Object?,
               Object?
             >;

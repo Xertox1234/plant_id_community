@@ -379,4 +379,55 @@ void main() {
       Offset.zero & const Size(375, 812),
     );
   });
+
+  testWidgets('from a scrolled page the photo flies home from where it is', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump();
+    await rig.open();
+    await tester.pumpAndSettle();
+    final list = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(PlantScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    list.position.jumpTo(400);
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+
+    final at = tester.getRect(find.byKey(_flying));
+    final slot = rig.photoEnd(const Size(375, 812));
+    expect(at.top, moreOrLessEquals(slot.top - 400, epsilon: 0.5));
+    expect(at.left, moreOrLessEquals(slot.left, epsilon: 0.5));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlantScreen), findsNothing);
+  });
+
+  testWidgets('opening the plant again while it flies home keeps the tile '
+      'hidden under the new card', (tester) async {
+    final rig = _Rig(tester);
+    await rig.pump();
+    await rig.open();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    PlantTile.open(tester.element(find.byType(MyPlantsScreen)), monsteraId);
+    await tester.pump();
+    await tester.pump();
+    // The first card lands (300 ms) while the second is still flying.
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(PlantScreen), findsOneWidget);
+    expect(rig.tileShown, isFalse);
+
+    await tester.pumpAndSettle();
+    expect(rig.tileShown, isTrue);
+  });
 }
