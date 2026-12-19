@@ -126,9 +126,11 @@ class CareReminderScheduler {
     required CareReminderLog log,
     required ValueListenable<PushStatus> pushStatus,
     ValueNotifier<bool>? enabledFlag,
+    VoidCallback? onResynced,
     DateTime Function()? clock,
     tz.Location Function()? location,
   }) : _notifications = notifications,
+       _onResynced = onResynced,
        _log = log,
        _pushStatus = pushStatus,
        _enabledFlag = enabledFlag ?? ValueNotifier(false),
@@ -143,6 +145,12 @@ class CareReminderScheduler {
   final ValueListenable<PushStatus> _pushStatus;
   final ValueNotifier<bool> _enabledFlag;
   final bool _ownsFlag;
+
+  /// Called after a sync that changed what is scheduled while [enabled]
+  /// stayed on (a change of [enabled] reaches the server through the flag
+  /// itself). The push registration re-registers, so the server's care
+  /// push skips this phone only for tasks it has scheduled.
+  final VoidCallback? _onResynced;
   final DateTime Function() _clock;
   final tz.Location Function() _location;
 
@@ -254,6 +262,8 @@ class CareReminderScheduler {
     };
     final log = await _log.load();
     final before = {...log};
+    final wasEnabled = enabled;
+    var changed = false;
 
     final wanted = <int, _Reminder>{};
     final keep = <int>{};
@@ -312,6 +322,7 @@ class CareReminderScheduler {
     for (final id in owned) {
       if (wanted.containsKey(id) || keep.contains(id)) continue;
       await _notifications.cancel(id);
+      changed = true;
       _scheduled.remove(id);
       log.removeWhere((k) => k.startsWith('$id@'));
     }
@@ -328,11 +339,13 @@ class CareReminderScheduler {
         at: r.at,
       );
       _scheduled[r.id] = signature;
+      changed = true;
       // Recorded per due date, so once its 09:00 has passed (fired while
       // the app was closed, say) a later sync never adds a second one.
       log.add(r.key);
     }
     if (!setEquals(log, before)) await _log.save(log);
+    if (changed && wasEnabled && enabled) _onResynced?.call();
   }
 
   static String _title(CareType type, MyPlant plant) {

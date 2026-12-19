@@ -116,6 +116,7 @@ final careReminderSchedulerProvider = Provider<CareReminderScheduler>((ref) {
     log: ref.watch(careReminderLogProvider),
     pushStatus: push.status,
     enabledFlag: ref.watch(localCareRemindersFlagProvider),
+    onResynced: push.careRemindersResynced,
   );
   final taps = CareReminderTaps(
     go: (route) => ref.read(appRouterProvider).go(route),

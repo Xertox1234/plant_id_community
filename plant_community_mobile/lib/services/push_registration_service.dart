@@ -110,7 +110,9 @@ class PushRegistrationService {
     this.reconcileInterval = defaultReconcileInterval,
     String? platform,
     ValueListenable<bool>? localCareReminders,
-  }) : _installationId = installationId ?? _secureInstallationId,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now,
+       _installationId = installationId ?? _secureInstallationId,
        _platform = platform ?? _currentPlatform(),
        _localCareReminders = localCareReminders {
     _localCareReminders?.addListener(_onLocalCareRemindersChanged);
@@ -125,6 +127,7 @@ class PushRegistrationService {
   /// starts false, so a registration without it would bring back a second
   /// (server) notification per due task. Null = false.
   final ValueListenable<bool>? _localCareReminders;
+  final DateTime Function() _clock;
   final Future<String?> Function() _installationId;
   final String _platform;
 
@@ -142,6 +145,12 @@ class PushRegistrationService {
 
   /// A resume reconciles at most this often, unless forced.
   static const Duration defaultReconcileInterval = Duration(minutes: 5);
+
+  /// After a registration, a re-registration for a care-reminder resync
+  /// waits at least this long (resyncs in the meantime coalesce into one).
+  /// At most 12 an hour, inside the server's 30/h `PUSH_DEVICE_RATE_LIMIT`
+  /// with room for logins, rotations and flag changes.
+  static const Duration careResyncCooldown = Duration(minutes: 5);
 
   final List<Duration> retryDelays;
   final Duration reconcileInterval;
@@ -196,6 +205,26 @@ class PushRegistrationService {
 
   Timer? _retryTimer;
   int _retryAttempt = 0;
+
+  /// Care-reminder resyncs asked for ([careRemindersResynced]) and the
+  /// count the last successful registration covered: more asked than
+  /// covered = a re-registration is owed.
+  int _resyncsAsked = 0;
+  int _resyncsCovered = 0;
+  bool get _resyncOwed => _resyncsAsked > _resyncsCovered;
+
+  /// When the last registration succeeded; a resync waits until
+  /// [careResyncCooldown] after it.
+  DateTime? _lastRegisteredAt;
+
+  /// The owed resync's send, waiting out the cooldown.
+  Timer? _resyncTimer;
+
+  bool get _inResyncCooldown {
+    final last = _lastRegisteredAt;
+    return last != null && _clock().difference(last) < careResyncCooldown;
+  }
+
   DateTime? _lastReconcile;
 
   /// Last token successfully registered this session. Exposed so the
@@ -271,9 +300,11 @@ class PushRegistrationService {
       _scheduleRetry(epoch);
       return;
     }
+    final resync = _resyncOwed && !_inResyncCooldown;
     if (token != _lastSyncedToken ||
-        _localRemindersNow != _lastSyncedLocalReminders) {
-      await registerToken(token);
+        _localRemindersNow != _lastSyncedLocalReminders ||
+        resync) {
+      await registerToken(token, force: resync);
     } else {
       _setStatus(registration: PushRegistration.registered);
       if (kDebugMode) {
@@ -286,8 +317,13 @@ class PushRegistrationService {
   /// are logged (redacted), [status] says so, and a bounded retry is
   /// scheduled; the sync marker stays unset, so the next login, rotation or
   /// resume retries too.
-  Future<void> registerToken(String token) async {
-    if (token == _lastSyncedToken &&
+  ///
+  /// [force] sends an unchanged token and flag anyway: a care-reminder
+  /// resync, so the server's `updated_at` for this device says when the
+  /// phone last scheduled its reminders.
+  Future<void> registerToken(String token, {bool force = false}) async {
+    if (!force &&
+        token == _lastSyncedToken &&
         _localRemindersNow == _lastSyncedLocalReminders) {
       // FCM emits an onTokenRefresh for the token's FIRST generation too —
       // observed live in the on-device E2E as a duplicate request right
@@ -295,6 +331,7 @@ class PushRegistrationService {
       return;
     }
     final epoch = _epoch;
+    final resyncsAsked = _resyncsAsked;
     final done = Completer<void>();
     _inFlight = done.future;
     _setStatus(registration: PushRegistration.pending);
@@ -312,6 +349,11 @@ class PushRegistrationService {
       _retryAttempt = 0;
       _retryTimer?.cancel();
       succeeded = true;
+      // Any registration touches the device row: it covers every resync
+      // asked for before it was sent.
+      _resyncsCovered = resyncsAsked;
+      _lastRegisteredAt = _clock();
+      if (_resyncOwed) _scheduleResync(epoch);
       _setStatus(registration: PushRegistration.registered);
       if (kDebugMode) {
         debugPrint('[PUSH] FCM token registered (${token.length} chars)');
@@ -362,6 +404,43 @@ class PushRegistrationService {
       await _apiService.patch(legacyProfilePath, data: {'fcm_token': token});
       return (true, localReminders);
     }
+  }
+
+  /// The care-reminder scheduler changed what it has scheduled: re-register
+  /// (same token and flag) so the server skips this phone only for tasks it
+  /// has seen. Coalesced by [careResyncCooldown]; a failure is left to the
+  /// bounded retry and the next resume, never re-sent at once. Signed out,
+  /// or registered through the legacy field: nothing.
+  void careRemindersResynced() {
+    if (!_active || _lastSyncedToken == null || _syncedViaLegacy) return;
+    _resyncsAsked++;
+    // A registration in flight schedules it when it lands.
+    if (_inFlight == null) _scheduleResync(_epoch);
+  }
+
+  void _sendResync() {
+    final token = _lastSyncedToken;
+    if (!_active || token == null || _syncedViaLegacy || !_resyncOwed) return;
+    unawaited(registerToken(token, force: true));
+  }
+
+  /// Sends the owed resync once the cooldown is over (at once if it is).
+  void _scheduleResync(int epoch) {
+    if (_resyncTimer != null) return; // already waiting: coalesced
+    final last = _lastRegisteredAt;
+    final wait = last == null
+        ? Duration.zero
+        : careResyncCooldown - _clock().difference(last);
+    if (wait <= Duration.zero) {
+      _sendResync();
+      return;
+    }
+    _resyncTimer = Timer(wait, () {
+      _resyncTimer = null;
+      if (epoch != _epoch) return;
+      if (_inFlight != null) return; // it schedules again when it lands
+      _sendResync();
+    });
   }
 
   /// The scheduler turned on or off (permission granted or revoked, the
@@ -578,6 +657,10 @@ class PushRegistrationService {
     _retryTimer?.cancel();
     _retryTimer = null;
     _retryAttempt = 0;
+    _resyncTimer?.cancel();
+    _resyncTimer = null;
+    _resyncsCovered = _resyncsAsked;
+    _lastRegisteredAt = null;
     _lastReconcile = null;
     _lastSyncedToken = null;
     _lastSyncedLocalReminders = null;

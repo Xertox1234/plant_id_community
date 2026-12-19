@@ -656,13 +656,16 @@ void main() {
   group('local care reminders (slice 3 Task 8)', () {
     late ValueNotifier<bool> flag;
     late _TestablePushRegistrationService flagged;
+    late DateTime now;
 
     setUp(() {
       flag = ValueNotifier(false);
+      now = DateTime.utc(2026, 12, 19, 9);
       flagged = _TestablePushRegistrationService(
         fakeApi,
         fakeMessaging,
         localCareReminders: flag,
+        clock: () => now,
       );
     });
 
@@ -755,6 +758,87 @@ void main() {
         expect(fakeApi.calls.last.data!['local_care_reminders'], true);
       });
     }
+
+    group('care reminder resync (PR review #3 follow-up)', () {
+      const cooldown = PushRegistrationService.careResyncCooldown;
+
+      /// Moves the service's clock and the fake timers together.
+      Future<void> advance(WidgetTester tester, Duration d) async {
+        now = now.add(d);
+        await tester.pump(d);
+      }
+
+      testWidgets('re-registers the same token and flag once, after the '
+          'cooldown, coalescing resyncs', (tester) async {
+        flag.value = true;
+        fakeMessaging.token = 'device-token-1';
+        await flagged.syncAfterLogin();
+        expect(fakeApi.calls, hasLength(1));
+
+        flagged.careRemindersResynced();
+        flagged.careRemindersResynced();
+        await advance(tester, cooldown - const Duration(seconds: 1));
+        expect(fakeApi.calls, hasLength(1), reason: 'inside the cooldown');
+
+        await advance(tester, const Duration(seconds: 1));
+        await tester.pump();
+        expect(fakeApi.calls, hasLength(2));
+        expect(fakeApi.calls.last.data, {
+          ..._registration('device-token-1'),
+          'local_care_reminders': true,
+        });
+
+        // Nothing owed: the next cooldown sends nothing.
+        await advance(tester, cooldown * 2);
+        expect(fakeApi.calls, hasLength(2));
+      });
+
+      testWidgets('after the cooldown a resync re-registers at once', (
+        tester,
+      ) async {
+        fakeMessaging.token = 'device-token-1';
+        await flagged.syncAfterLogin();
+        await advance(tester, cooldown);
+
+        flagged.careRemindersResynced();
+        await tester.pump();
+        expect(fakeApi.calls, hasLength(2));
+      });
+
+      testWidgets('signed out: nothing is sent', (tester) async {
+        flagged.careRemindersResynced();
+        await advance(tester, cooldown * 2);
+        expect(fakeApi.calls, isEmpty);
+
+        fakeMessaging.token = 'device-token-1';
+        await flagged.syncAfterLogin();
+        flagged.careRemindersResynced();
+        flagged.detach();
+        await advance(tester, cooldown * 2);
+        expect(fakeApi.calls, hasLength(1));
+      });
+
+      testWidgets('a 429 is not retried; the next resume sends it', (
+        tester,
+      ) async {
+        fakeMessaging.token = 'device-token-1';
+        await flagged.syncAfterLogin();
+        await advance(tester, cooldown);
+
+        fakeApi.error = ApiException('rate limited', statusCode: 429);
+        flagged.careRemindersResynced();
+        await tester.pump();
+        expect(fakeApi.calls, hasLength(2));
+        await advance(tester, const Duration(hours: 1));
+        expect(fakeApi.calls, hasLength(2), reason: 'a 429 is never retried');
+
+        fakeApi.error = null;
+        await flagged.reconcile(force: true);
+        expect(fakeApi.calls, hasLength(3));
+        await flagged.reconcile(force: true);
+        expect(fakeApi.calls, hasLength(3), reason: 'owed only once');
+      });
+    });
 
     test(
       'a resume inside the throttle still re-reads the permission',
@@ -911,6 +995,7 @@ class _TestablePushRegistrationService extends PushRegistrationService {
     Future<String?> Function()? installationId,
     super.retryDelays,
     super.localCareReminders,
+    super.clock,
   }) : super(
          installationId: installationId ?? () async => 'install-1',
          platform: 'ios',

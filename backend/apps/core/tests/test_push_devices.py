@@ -265,6 +265,29 @@ class PushDeviceApiTest(TestCase):
             PushDevice.objects.get(token="fake-token-1").local_care_reminders
         )
 
+    def test_an_unchanged_re_registration_still_bumps_updated_at(self):
+        """PR #1509 review #3: the phone re-registers after each care
+        reminder resync with the same token and flag; ``updated_at`` is then
+        when it last scheduled, which the care sweep compares against."""
+        self.client.force_authenticate(self.alice)
+        body = {
+            "token": "fake-token-1",
+            "installation_id": "install-1",
+            "platform": "ios",
+            "local_care_reminders": True,
+        }
+        with freeze_time("2026-12-19 09:00:00"):
+            self.client.post(REGISTER, body, format="json")
+        first = PushDevice.objects.get(token="fake-token-1").updated_at
+
+        with freeze_time("2026-12-19 10:00:00"):
+            response = self.client.post(REGISTER, body, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        device = PushDevice.objects.get(token="fake-token-1")
+        self.assertEqual(device.updated_at - first, timedelta(hours=1))
+        self.assertTrue(device.local_care_reminders)
+
     def test_skip_local_care_excludes_flagged_device_and_its_legacy_copy(self):
         register_device(
             self.alice, "flagged-token", "install-1", local_care_reminders=True

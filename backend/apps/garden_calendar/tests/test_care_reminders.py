@@ -333,6 +333,38 @@ class CareReminderSweepTest(TestCase):
         task.refresh_from_db()
         self.assertTrue(task.notification_sent)
 
+    def test_care_push_skips_a_phone_that_resynced_after_care_was_logged(self):
+        """PR #1509 review #3 follow-up: logging care on the phone creates the
+        next occurrence; the phone reschedules and re-registers (same token
+        and flag), so the sweep at that task's due time skips it."""
+        from apps.core.models import PushDevice
+        from apps.core.push_devices import register_device
+
+        register_device(
+            self.alice, "alice-device", "install-a", local_care_reminders=True
+        )
+        PushDevice.objects.filter(token="alice-device").update(
+            updated_at=self.now - timedelta(days=7)
+        )
+        # The next occurrence, created when care was logged (after the
+        # device last registered) ...
+        logged = self.now - timedelta(days=3)
+        task = _task(self.plant, due=self.now - timedelta(minutes=5))
+        CareTask.objects.filter(pk=task.pk).update(updated_at=logged)
+        # ... then the phone's resync re-registration, unchanged fields.
+        register_device(
+            self.alice, "alice-device", "install-a", local_care_reminders=True
+        )
+        self.assertGreater(
+            PushDevice.objects.get(token="alice-device").updated_at, logged
+        )
+
+        fcm = self._run()
+
+        fcm.send.assert_not_called()
+        task.refresh_from_db()
+        self.assertTrue(task.notification_sent)
+
     def test_care_push_data_has_plant_uuid(self):
         _task(self.plant, due=self.now - timedelta(minutes=5))
 

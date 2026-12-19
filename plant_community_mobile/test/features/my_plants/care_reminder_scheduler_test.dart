@@ -331,6 +331,63 @@ void main() {
     expect(scheduler.enabled, isFalse);
   });
 
+  group('resync re-registration (PR review #3 follow-up)', () {
+    late int resyncs;
+    late CareReminderScheduler counted;
+
+    setUp(() async {
+      resyncs = 0;
+      counted = CareReminderScheduler(
+        notifications: notifications,
+        log: log,
+        pushStatus: status,
+        onResynced: () => resyncs++,
+        clock: () => now,
+        location: () => _edmonton,
+      );
+      await counted.start(onTap: (_) {});
+    });
+
+    tearDown(() => counted.dispose());
+
+    List<MyPlant> ivy(DateTime due) => [
+      _plant(
+        _ivy,
+        'Ivy',
+        tasks: [NextTask(type: CareType.watering, due: due)],
+      ),
+    ];
+
+    test('a sync that changes the schedule asks once; an unchanged one '
+        'does not', () async {
+      await counted.sync(ivy(_at(2026, 12, 21, 15)));
+      expect(resyncs, 1);
+
+      await counted.sync(ivy(_at(2026, 12, 21, 15)));
+      expect(resyncs, 1, reason: 'nothing changed');
+
+      // The next occurrence (care logged): rescheduled, asks again.
+      await counted.sync(ivy(_at(2026, 12, 28, 15)));
+      expect(resyncs, 2);
+
+      // The plant removed: its reminder cancelled, asks again.
+      await counted.sync(const []);
+      expect(resyncs, 3);
+    });
+
+    test('a sync that turns local reminders off does not ask (the flag '
+        'reaches the server itself)', () async {
+      await counted.sync(ivy(_at(2026, 12, 21, 15)));
+      expect(resyncs, 1);
+
+      status.value = const PushStatus(permission: PushPermission.denied);
+      await counted.idle;
+
+      expect(counted.enabled, isFalse);
+      expect(resyncs, 1);
+    });
+  });
+
   group('iOS pending-notification cap (PR review #4)', () {
     String uuid(int i) =>
         '00000000-0000-4000-8000-${i.toString().padLeft(12, '0')}';

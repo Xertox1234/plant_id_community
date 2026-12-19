@@ -381,10 +381,13 @@ def _push_to_owners(
     )
     # Every device of each owner (todo 621), legacy token included, except
     # phones that remind locally (My Plants slice 3) and have registered
-    # since the owner's tasks last changed: such a phone schedules only what
-    # it saw, so a task changed after that (on the web, say) still pushes to
-    # it (PR #1509 review). An owner with only skipped devices is suppressed
-    # below and the claim stands, so the task is not re-examined every sweep.
+    # since the owner's tasks last changed. The phone re-registers (same
+    # token and flag) after each reminder resync that changed its schedule,
+    # coalesced to one per 5 minutes, so PushDevice.updated_at is when it
+    # last scheduled: a task changed after that (on the web, say) still
+    # pushes to it, one it has scheduled does not (PR #1509 review). An
+    # owner with only skipped devices is suppressed below and the claim
+    # stands, so the task is not re-examined every sweep.
     tokens = device_tokens_for_users(
         opted_in,
         skip_local_care=True,
