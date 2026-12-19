@@ -80,6 +80,7 @@ RemoteMessage _carePush({
   String count = '2',
   String plant = _plantUuid,
   String? taskType,
+  String? myPlants = '1',
 }) => RemoteMessage(
   data: {
     'event': 'care_task_due',
@@ -87,6 +88,7 @@ RemoteMessage _carePush({
     'plant_uuid': plant,
     'count': count,
     'task_type': ?taskType,
+    'my_plants': ?myPlants,
   },
 );
 
@@ -248,17 +250,25 @@ class _DoneScanApi extends ScanJobApi {
 
 void main() {
   group('careTargetOf task_type', () {
-    Map<String, dynamic> push(String count, [String? type]) => {
+    Map<String, dynamic> push(
+      String count, [
+      String? type,
+      String? myPlants = '1',
+    ]) => {
       'event': 'care_task_due',
       'plant_uuid': _plantUuid,
       'count': count,
       'task_type': ?type,
+      'my_plants': ?myPlants,
     };
 
     test('a watering or fertilizing push opens My Plants', () {
       expect(careTargetOf(push('1', 'watering')), myPlantPath(_plantUuid));
       expect(careTargetOf(push('1', 'fertilizing')), myPlantPath(_plantUuid));
       expect(careTargetOf(push('3', 'watering')), AppRoutes.careList);
+      // A My Plants push from a server that sends no task_type.
+      expect(careTargetOf(push('1')), myPlantPath(_plantUuid));
+      expect(careTargetOf(push('1', '')), myPlantPath(_plantUuid));
     });
 
     test('another task type opens the Garden', () {
@@ -267,10 +277,18 @@ void main() {
       expect(careTargetOf(push('2', 'harvesting')), AppRoutes.garden);
     });
 
-    test('a push without task_type (an older server) routes as before', () {
-      expect(careTargetOf(push('1')), myPlantPath(_plantUuid));
-      expect(careTargetOf(push('2')), AppRoutes.careList);
-      expect(careTargetOf(push('1', '')), myPlantPath(_plantUuid));
+    test('a garden-bed plant opens the Garden, not My Plants', () {
+      // A bed plant is not in My Plants: its page would say "not found".
+      expect(careTargetOf(push('1', 'watering', '0')), AppRoutes.garden);
+      // Several tasks, the first a bed plant's: the Garden too.
+      expect(careTargetOf(push('2', 'watering', '0')), AppRoutes.garden);
+    });
+
+    test('a push without my_plants (an older server) opens the Garden', () {
+      // It cannot say the plant is a My Plants one; the Garden always
+      // opens, as every care push did before My Plants.
+      expect(careTargetOf(push('1', 'watering', null)), AppRoutes.garden);
+      expect(careTargetOf(push('2', null, null)), AppRoutes.garden);
     });
   });
 

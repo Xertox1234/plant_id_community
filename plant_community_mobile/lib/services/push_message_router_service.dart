@@ -153,8 +153,8 @@ class PushMessageRouterService {
       return;
     }
 
-    // A care reminder carries `care_task_uuid`/`plant_uuid`/`count` and no
-    // `topic_id`, so it must be recognised before the forum parse below
+    // A care reminder carries `care_task_uuid`/`plant_uuid`/`task_type`/
+    // `my_plants`/`count` and no `topic_id`, so it must be recognised before the forum parse below
     // discards it as unroutable.
     if (message.data['event'] == careTaskDueEvent) {
       unawaited(
@@ -290,13 +290,20 @@ const String careTaskDueEvent = 'care_task_due';
 /// backend scans app); its data also carries `job_id` and `status`.
 const String scanJobFinishedEvent = 'scan_job_finished';
 
-/// Where a care-reminder push opens: the Garden when its (first) task is
-/// not a watering or fertilizing one, which My Plants does not show; else
-/// the Care list when it covers several tasks or names no well-formed plant,
-/// otherwise that plant's page. A push without `task_type` (a server from
-/// before it was sent) skips the Garden check. The uuid is only a hint: the
-/// page says so when the plant is not the user's.
+/// Where a care-reminder push opens (its data keys are documented at the
+/// payload in `backend/apps/garden_calendar/tasks.py`): the Garden when its
+/// (first) task's plant is not a My Plants plant (`my_plants` is not "1":
+/// a garden-bed plant, whose My Plants page would say "not found") or the
+/// task is not a watering or fertilizing one, which My Plants does not
+/// show; else the Care list when it covers several tasks or names no
+/// well-formed plant, otherwise that plant's page. A push without
+/// `my_plants` (a server from before it was sent) opens the Garden: it
+/// cannot say the plant is in My Plants, and the Garden always opens, as
+/// every care push did before My Plants. A push without `task_type` skips
+/// the type check. The uuid is only a hint: the page says so when the
+/// plant is not the user's.
 String careTargetOf(Map<String, dynamic> data) {
+  if (data['my_plants'] != '1') return AppRoutes.garden;
   final type = data['task_type'];
   if (type is String && type.isNotEmpty && !_myPlantsTaskTypes.contains(type)) {
     return AppRoutes.garden;
