@@ -4,6 +4,24 @@ import { useMyPlantsList, usePlantDetail } from './useMyPlants';
 import { MyPlantGone, myPlantsService } from '../services/myPlantsService';
 import type { MyPlantDetail, MyPlantList } from '../types/myPlants';
 
+// Records every state-setter call, so "no state update after unmount" is observable:
+// React 18+ no longer warns about it, and a hook's result is frozen once unmounted.
+const setterCalls = vi.hoisted(() => ({ count: 0 }));
+vi.mock('react', async (orig) => {
+  const actual = await orig<typeof import('react')>();
+  return {
+    ...actual,
+    useState: ((initial: unknown) => {
+      const [value, set] = actual.useState(initial);
+      const counted = (...args: unknown[]) => {
+        setterCalls.count += 1;
+        return (set as (...a: unknown[]) => void)(...args);
+      };
+      return [value, counted];
+    }) as typeof actual.useState,
+  };
+});
+
 vi.mock('../services/myPlantsService', async (orig) => {
   const actual = await orig<typeof import('../services/myPlantsService')>();
   return { ...actual, myPlantsService: { list: vi.fn(), get: vi.fn() } };
@@ -59,14 +77,37 @@ describe('useMyPlants hooks', () => {
         resolve = r;
       })
     );
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { result, unmount } = renderHook(() => useMyPlantsList());
+    const { unmount } = renderHook(() => useMyPlantsList());
     unmount();
+    const before = setterCalls.count;
     await act(async () => {
       resolve(list);
     });
+    expect(setterCalls.count).toBe(before);
+  });
+
+  it('a changed uuid clears the old plant at once and loads the new one', async () => {
+    let resolveB!: (v: MyPlantDetail) => void;
+    const b = { uuid: 'b' } as MyPlantDetail;
+    vi.mocked(myPlantsService.get).mockImplementation((id) =>
+      id === 'a'
+        ? Promise.reject(new MyPlantGone())
+        : new Promise<MyPlantDetail>((r) => {
+            resolveB = r;
+          })
+    );
+    const { result, rerender } = renderHook(({ id }) => usePlantDetail(id), {
+      initialProps: { id: 'a' },
+    });
+    await waitFor(() => expect(result.current.gone).toBe(true));
+    rerender({ id: 'b' });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.gone).toBe(false);
     expect(result.current.data).toBeNull();
-    expect(errorSpy).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
+    await act(async () => {
+      resolveB(b);
+    });
+    expect(result.current.data).toBe(b);
+    expect(result.current.loading).toBe(false);
   });
 });

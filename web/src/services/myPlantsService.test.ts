@@ -81,8 +81,12 @@ describe('myPlantsService', () => {
   });
 
   it('setHealth POSTs health; remove POSTs remove', async () => {
-    adapter.mockImplementation(async (config) => ok(config, {}));
-    await myPlantsService.setHealth(UUID, 'fair');
+    adapter.mockImplementation(async (config) =>
+      ok(config, { uuid: UUID, common_name: 'Fern', health: { status: 'fair' }, next_tasks: [] })
+    );
+    await expect(myPlantsService.setHealth(UUID, 'fair')).resolves.toMatchObject({
+      health: { status: 'fair' },
+    });
     expect(fullUrl(adapter.mock.calls[0][0])).toMatch(new RegExp(`${UUID}/health/$`));
     expect(JSON.parse(adapter.mock.calls[0][0].data)).toEqual({ status: 'fair' });
     await myPlantsService.remove(UUID);
@@ -116,6 +120,23 @@ describe('myPlantsService', () => {
     });
     await expect(myPlantsService.get(UUID)).rejects.toBeInstanceOf(MyPlantGone);
     await expect(myPlantsService.log(UUID, 'watering')).rejects.toBeInstanceOf(MyPlantGone);
+  });
+
+  it('a 404 outside plant scope is a write error, not MyPlantGone', async () => {
+    adapter.mockImplementation(async (config) => {
+      throw httpError(config, 404, { message: 'Not found.' });
+    });
+    for (const call of [
+      () => myPlantsService.keepScan('s1'),
+      () => myPlantsService.dismissScan('s1'),
+      () => myPlantsService.create({ common_name: 'Fern' }),
+    ]) {
+      const err = await call().catch((e) => e);
+      expect(err).not.toBeInstanceOf(MyPlantGone);
+      expect(err).toBeInstanceOf(MyPlantsWriteError);
+      expect(err.kind).toBe('invalid');
+    }
+    await expect(myPlantsService.undecidedScans()).rejects.not.toBeInstanceOf(MyPlantGone);
   });
 
   it('a 429 on setSchedule is a rate_limited write error with its message', async () => {

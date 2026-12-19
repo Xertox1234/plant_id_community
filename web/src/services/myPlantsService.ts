@@ -13,6 +13,7 @@ import { API_ORIGIN } from '@/config/api';
 import type {
   CareActivity,
   HandHealth,
+  MyPlantCard,
   MyPlantDetail,
   MyPlantList,
   PendingScan,
@@ -42,11 +43,12 @@ export class MyPlantsWriteError extends Error {
   }
 }
 
-function translate(error: unknown): unknown {
+/** `plantScoped`: a 404 means this plant is gone. Elsewhere (scans, create) it is just a failed request. */
+function translate(error: unknown, plantScoped: boolean): unknown {
   if (!axios.isAxiosError(error) || axios.isCancel(error)) return error;
   const response = error.response;
   if (!response) return new MyPlantsWriteError('offline', CONNECTION_MESSAGE);
-  if (response.status === 404) return new MyPlantGone();
+  if (response.status === 404 && plantScoped) return new MyPlantGone();
   if (response.status === 429) {
     return new MyPlantsWriteError('rate_limited', 'Too many changes. Try again in a minute.');
   }
@@ -54,11 +56,11 @@ function translate(error: unknown): unknown {
   return new MyPlantsWriteError('invalid', httpErrorMessage(response.data, response.status));
 }
 
-async function call<T>(request: Promise<{ data: T }>): Promise<T> {
+async function call<T>(request: Promise<{ data: T }>, plantScoped = true): Promise<T> {
   try {
     return (await request).data;
   } catch (error) {
-    throw translate(error);
+    throw translate(error, plantScoped);
   }
 }
 
@@ -76,7 +78,7 @@ export const myPlantsService = {
   },
 
   create(body: { common_name: string; scientific_name?: string }): Promise<MyPlantDetail> {
-    return call(apiClient.post<MyPlantDetail>(PLANTS, body));
+    return call(apiClient.post<MyPlantDetail>(PLANTS, body), false);
   },
 
   log(
@@ -101,8 +103,8 @@ export const myPlantsService = {
     }).catch(() => undefined);
   },
 
-  setHealth(uuid: string, status: HandHealth): Promise<MyPlantDetail> {
-    return call(apiClient.post<MyPlantDetail>(plantUrl(uuid, 'health/'), { status }));
+  setHealth(uuid: string, status: HandHealth): Promise<MyPlantCard> {
+    return call(apiClient.post<MyPlantCard>(plantUrl(uuid, 'health/'), { status }));
   },
 
   setSchedule(
@@ -121,15 +123,15 @@ export const myPlantsService = {
   },
 
   undecidedScans(): Promise<PendingScan[]> {
-    return call(apiClient.get<PendingScan[]>(SCANS, { params: { decision: 'undecided' } }));
+    return call(apiClient.get<PendingScan[]>(SCANS, { params: { decision: 'undecided' } }), false);
   },
 
   keepScan(scanUuid: string): Promise<PendingScan> {
-    return call(apiClient.post<PendingScan>(`${SCANS}${scanUuid}/keep/`));
+    return call(apiClient.post<PendingScan>(`${SCANS}${scanUuid}/keep/`), false);
   },
 
   dismissScan(scanUuid: string): Promise<PendingScan> {
-    return call(apiClient.post<PendingScan>(`${SCANS}${scanUuid}/dismiss/`));
+    return call(apiClient.post<PendingScan>(`${SCANS}${scanUuid}/dismiss/`), false);
   },
 
   scanPhotoUrl(scanUuid: string, role: string): string {

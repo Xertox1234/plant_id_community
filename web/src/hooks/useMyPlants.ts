@@ -15,36 +15,47 @@ interface Loaded<T> {
   reload: () => Promise<void>;
 }
 
+interface Settled<T> {
+  /** The fetcher this result belongs to: a result for another one is not shown. */
+  fetcher: () => Promise<T>;
+  data: T | null;
+  gone: boolean;
+  error: Error | null;
+}
+
 /**
  * Shared loader. A request counter drops a response that a newer request (or
  * an unmount, which bumps it) has overtaken, so nothing stale or late lands.
+ * The result is stamped with its fetcher, so when the fetcher changes (a new
+ * plant uuid) the old plant's data, `gone` and error vanish at once and
+ * `loading` is true until the new one settles.
  */
 function useLoader<T>(fetcher: () => Promise<T>): Loaded<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [gone, setGone] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [settled, setSettled] = useState<Settled<T> | null>(null);
   const latestRef = useRef(0);
 
   const reload = useCallback(async () => {
     const id = ++latestRef.current;
+    let next: (prev: Settled<T> | null) => Settled<T>;
     try {
-      const next = await fetcher();
-      if (id !== latestRef.current) return;
-      setData(next);
-      setGone(false);
-      setError(null);
+      const data = await fetcher();
+      next = () => ({ fetcher, data, gone: false, error: null });
     } catch (e) {
-      if (id !== latestRef.current) return;
       if (e instanceof MyPlantGone) {
-        setGone(true);
-        setData(null);
+        next = () => ({ fetcher, data: null, gone: true, error: null });
       } else {
-        setError(e instanceof Error ? e : new Error('Something went wrong.'));
+        const error = e instanceof Error ? e : new Error('Something went wrong.');
+        // A failed refresh keeps what this fetcher already showed.
+        next = (prev) => ({
+          fetcher,
+          data: prev && prev.fetcher === fetcher ? prev.data : null,
+          gone: false,
+          error,
+        });
       }
-    } finally {
-      if (id === latestRef.current) setLoading(false);
     }
+    if (id !== latestRef.current) return;
+    setSettled(next);
   }, [fetcher]);
 
   useEffect(() => {
@@ -57,7 +68,14 @@ function useLoader<T>(fetcher: () => Promise<T>): Loaded<T> {
     };
   }, [reload]);
 
-  return { data, gone, error, loading, reload };
+  const current = settled && settled.fetcher === fetcher ? settled : null;
+  return {
+    data: current?.data ?? null,
+    gone: current?.gone ?? false,
+    error: current?.error ?? null,
+    loading: current === null,
+    reload,
+  };
 }
 
 const fetchList = () => myPlantsService.list();
