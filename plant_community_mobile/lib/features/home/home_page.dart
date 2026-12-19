@@ -60,6 +60,10 @@ class _HomePageState extends ConsumerState<HomePage>
   Timer? _emptyCacheTimer;
   bool _emptyCacheTimedOut = false;
 
+  /// The server has answered for this user, so an empty list is a fact and
+  /// a later cached copy of it (the signal dropped) is not "still loading".
+  bool _serverAnswered = false;
+
   DateTime _now() {
     final DateTime Function() clock =
         widget.now ?? ref.read(myPlantsClockProvider);
@@ -72,6 +76,10 @@ class _HomePageState extends ConsumerState<HomePage>
     startDayRollover(_now);
     listenForRejections();
     _lifecycle = AppLifecycleListener(onResume: _refreshReading);
+    ref.listenManual(currentUserIdProvider, (_, _) => _serverAnswered = false);
+    ref.listenManual(myPlantsViewProvider, (_, view) {
+      if (view.loaded && !view.isFromCache) _serverAnswered = true;
+    }, fireImmediately: true);
     ref.listenManual(
       myPlantsViewProvider.select(
         (v) => v.loaded && v.plants.isEmpty && v.isFromCache && v.error == null,
@@ -137,7 +145,7 @@ class _HomePageState extends ConsumerState<HomePage>
     final kind = homeScreenKind(
       uid: uid,
       view: view,
-      emptyCacheTimedOut: _emptyCacheTimedOut,
+      emptyCacheTimedOut: _emptyCacheTimedOut || _serverAnswered,
     );
     final still = MediaQuery.disableAnimationsOf(context);
 
@@ -180,24 +188,31 @@ class _HomePageState extends ConsumerState<HomePage>
                         HomeScreenKind.newUser => _NewUser(
                           signedIn: uid != null,
                         ),
-                        HomeScreenKind.loading => const HomeSkeleton(),
-                        HomeScreenKind.loadError => _Message(
-                          icon: LucideIcons.cloudOff,
-                          title: "Couldn't load your plants",
-                          action: 'Try again',
-                          onAction: uid == null
-                              ? null
-                              : () =>
-                                    ref.invalidate(myPlantsMirrorProvider(uid)),
+                        HomeScreenKind.loading => const _WithoutPlants(
+                          HomeSkeleton(),
+                        ),
+                        HomeScreenKind.loadError => _WithoutPlants(
+                          _Message(
+                            icon: LucideIcons.cloudOff,
+                            title: "Couldn't load your plants",
+                            action: 'Try again',
+                            onAction: uid == null
+                                ? null
+                                : () => ref.invalidate(
+                                    myPlantsMirrorProvider(uid),
+                                  ),
+                          ),
                         ),
                         // firestore.rules refuse a sign-in whose email is
                         // not verified, so "try again" would be no help.
-                        HomeScreenKind.verifyEmail => const _Message(
-                          icon: LucideIcons.mailCheck,
-                          title: 'Verify your email to see your plants',
-                          body:
-                              'Open the link we emailed you, then finish '
-                              'signing in.',
+                        HomeScreenKind.verifyEmail => const _WithoutPlants(
+                          _Message(
+                            icon: LucideIcons.mailCheck,
+                            title: 'Verify your email to see your plants',
+                            body:
+                                'Open the link we emailed you, then finish '
+                                'signing in.',
+                          ),
                         ),
                       },
                     ),
@@ -239,6 +254,18 @@ class _Today extends ConsumerWidget {
     ];
     return _Sections(sections);
   }
+}
+
+/// Today while the plants are loading or could not be read: [top] stands in
+/// for the plant sections; reading and the scan controls stay reachable.
+class _WithoutPlants extends StatelessWidget {
+  const _WithoutPlants(this.top);
+
+  final Widget top;
+
+  @override
+  Widget build(BuildContext context) =>
+      _Sections([top, const ReadingSection(), const CheckRow()]);
 }
 
 class _NewUser extends StatelessWidget {

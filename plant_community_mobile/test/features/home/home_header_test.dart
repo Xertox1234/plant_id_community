@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -20,6 +21,20 @@ void main() {
     await tester.tap(find.byKey(HomeHeader.avatarKey));
     await tester.pumpAndSettle();
     expect(nav.location, '/profile');
+  });
+
+  testWidgets('a screen reader can activate the avatar', (tester) async {
+    final handle = tester.ensureSemantics();
+    final nav = HomeNav();
+    await tester.pumpWidget(
+      wrapHome(const HomeHeader(), displayName: 'sam', nav: nav),
+    );
+    final node = tester.getSemantics(find.bySemanticsLabel('Profile'));
+    expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    tester.semantics.tap(find.semantics.byLabel('Profile'));
+    await tester.pumpAndSettle();
+    expect(nav.location, '/profile');
+    handle.dispose();
   });
 
   testWidgets('no display name shows a person icon', (tester) async {

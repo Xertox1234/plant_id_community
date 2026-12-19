@@ -309,14 +309,15 @@ void main() {
         tester,
         find.byType(HomePage),
       ).read(testViewProvider.notifier);
-      view.set(viewOf([_monstera], _now));
+      // Still the cache talking: the server has not answered yet.
+      view.set(viewOf([_monstera], _now, fromCache: true));
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(find.text('Monstera needs you today.'), findsOneWidget);
       expect(find.text(_newUserTitle), findsNothing);
 
-      // The plants go again (a cache read after sign-in on another phone):
-      // the wait starts over; it does not carry on from the first one.
+      // The cached plants go again before the server answers: the wait
+      // starts over; it does not carry on from the first one.
       view.set(viewOf([], _now, fromCache: true));
       await tester.pump(const Duration(milliseconds: 2500));
       expect(find.byType(HomeSkeleton), findsOneWidget);
@@ -379,6 +380,76 @@ void main() {
       );
       expect(find.text('Try again'), findsNothing);
     });
+  });
+
+  group('plants not on screen yet', () {
+    final states = {
+      'loading': viewOf([], _now, loaded: false),
+      'load error': viewOf(
+        [],
+        _now,
+        loaded: false,
+        error: Exception('offline'),
+      ),
+      'verify email': viewOf(
+        [],
+        _now,
+        loaded: false,
+        error: FirebaseException(plugin: 'x', code: 'permission-denied'),
+      ),
+    };
+    for (final MapEntry(key: name, value: view) in states.entries) {
+      testWidgets('$name: reading and the scan controls stay reachable', (
+        tester,
+      ) async {
+        setPhone(tester);
+        await tester.pumpWidget(
+          wrapHome(const HomePage(), view: view, post: _post, thread: _thread),
+        );
+        await tester.pump();
+        expect(
+          find.byType(ReadingSection, skipOffstage: false),
+          findsOneWidget,
+        );
+        expect(find.byType(CheckRow, skipOffstage: false), findsOneWidget);
+        expect(
+          find.byKey(HomePage.checkPlantKey, skipOffstage: false),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(HomePage.justIdentifyKey, skipOffstage: false),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Winter watering', skipOffstage: false),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets(
+      'a user the server said has no plants is not sent back to placeholders '
+      'by a later cached snapshot',
+      (tester) async {
+        setPhone(tester);
+        FlutterSecureStorage.setMockInitialValues({});
+        await tester.pumpWidget(
+          wrapHome(const HomePage(), view: viewOf([], _now)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(_newUserTitle), findsOneWidget);
+
+        // Signal drops: Firestore re-emits the same empty list from cache.
+        containerOf(tester, find.byType(HomePage))
+            .read(testViewProvider.notifier)
+            .set(viewOf([], _now, fromCache: true));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text(_newUserTitle), findsOneWidget);
+        expect(find.byType(HomeSkeleton), findsNothing);
+        await tester.pump(const Duration(seconds: 4));
+      },
+    );
   });
 
   group('today', () {

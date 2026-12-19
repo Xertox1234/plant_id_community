@@ -111,6 +111,8 @@ class _Avatar extends StatelessWidget {
       button: true,
       label: 'Profile',
       excludeSemantics: true,
+      // excludeSemantics drops the InkResponse's own tap action.
+      onTap: () => context.go(AppRoutes.profile),
       child: InkResponse(
         key: HomeHeader.avatarKey,
         radius: 24,
