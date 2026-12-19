@@ -18,6 +18,10 @@ holds the same token. Once no supported build writes the column it can go.
 """
 
 import logging
+import uuid
+from datetime import datetime
+from datetime import timezone as dt_timezone
+from typing import Any, Iterable
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -36,6 +40,7 @@ def register_device(
     platform: str = "",
     *,
     legacy: bool = False,
+    local_care_claims: Iterable[dict[str, Any]] | None = None,
 ):
     """Register ``token`` as one of ``user``'s devices; returns the row.
 
@@ -60,6 +65,13 @@ def register_device(
     re-registration bumps) are evicted in the same transaction, never the
     device being registered (todo 650).
 
+    ``local_care_claims`` (each ``{"task_uuid", "scheduled_date"}``, a uuid
+    and an aware datetime) replaces the device's stored claims when given,
+    normalised (see ``normalise_care_claims``); an empty list clears them.
+    ``None`` (an older build that sends none) leaves an existing device's
+    claims alone and gives a new one none. The legacy mirror never passes
+    them.
+
     Raises ``IntegrityError`` only when it lost the race to concurrent
     registrations of the same token or installation every time; callers
     report it as a conflict the client can retry.
@@ -69,6 +81,9 @@ def register_device(
     from .models import PushDevice
 
     installation_id = installation_id or None
+    claims = (
+        None if local_care_claims is None else normalise_care_claims(local_care_claims)
+    )
     for attempt in range(_REGISTER_ATTEMPTS):
         try:
             with transaction.atomic():
@@ -104,6 +119,8 @@ def register_device(
                         defaults["platform"] = platform[:16]
                     if installation_id:
                         defaults["installation_id"] = installation_id
+                    if claims is not None:
+                        defaults["local_care_claims"] = claims
                 device, _created = PushDevice.objects.update_or_create(
                     token=token,
                     defaults=defaults,
@@ -111,6 +128,9 @@ def register_device(
                         "user": user,
                         "installation_id": installation_id,
                         "platform": platform[:16],
+                        "local_care_claims": (
+                            [] if legacy or claims is None else claims
+                        ),
                     },
                 )
                 _evict_oldest_devices(user, keep=device.pk)
@@ -123,6 +143,36 @@ def register_device(
                 user.pk,
             )
     raise AssertionError("unreachable")  # pragma: no cover
+
+
+def normalise_care_claims(claims: Iterable[dict[str, Any]]) -> list[dict[str, str]]:
+    """Claims as stored: the uuid as its canonical string, the date as a UTC
+    ISO string. Each claim's ``scheduled_date`` must be an aware datetime."""
+    return [
+        {
+            "task_uuid": str(uuid.UUID(str(claim["task_uuid"]))),
+            "scheduled_date": claim["scheduled_date"]
+            .astimezone(dt_timezone.utc)
+            .isoformat(),
+        }
+        for claim in claims
+    ]
+
+
+def _parse_claims(stored: Any) -> set[tuple[str, datetime]]:
+    """A device's stored claims as ``(task uuid, aware datetime)`` pairs.
+    Anything malformed is dropped: an unreadable claim covers nothing, so
+    the task is pushed."""
+    parsed: set[tuple[str, datetime]] = set()
+    for claim in stored if isinstance(stored, list) else ():
+        try:
+            when = datetime.fromisoformat(claim["scheduled_date"])
+            if when.tzinfo is None:
+                continue
+            parsed.add((str(uuid.UUID(str(claim["task_uuid"]))), when))
+        except (TypeError, KeyError, ValueError, AttributeError):
+            continue
+    return parsed
 
 
 def _evict_oldest_devices(user, *, keep: int) -> None:
@@ -242,6 +292,63 @@ def device_tokens_for_users(user_ids) -> dict[int, list[str]]:
             if token not in held:
                 held.append(token)
     return tokens
+
+
+def care_tokens_for_users(
+    user_ids, tasks_by_owner: dict[int, list[dict]]
+) -> dict[int, list[str]]:
+    """``device_tokens_for_users`` for the care sweep: without the devices
+    that hold a local reminder for every claimed task themselves.
+
+    A device is left out only when ``tasks_by_owner[user_id]`` is non-empty
+    and, for every task, its ``local_care_claims`` hold that task's uuid with
+    a ``scheduled_date`` equal (as an instant) to the task's current one. A
+    rescheduled task, a second pending task, a garden-bed plant's task or
+    any task the phone never saw has no matching claim, so the device gets
+    the push: a duplicate is acceptable, a missed reminder is not. Each task
+    dict needs ``uuid`` and ``scheduled_date``. The legacy
+    ``ForumProfile.fcm_token`` goes too when it equals a left-out device's
+    token. An owner left with no token is absent, as one with no device is;
+    their tasks are logged as covered locally. Forum pushes keep using
+    ``device_tokens_for_users``.
+    """
+    from .models import PushDevice
+
+    tokens = device_tokens_for_users(user_ids)
+    claims: dict[int, dict[str, set[tuple[str, datetime]]]] = {}
+    for user_id, token, stored in (
+        PushDevice.objects.filter(user_id__in=list(tokens))
+        .exclude(local_care_claims=[])
+        .values_list("user_id", "token", "local_care_claims")
+    ):
+        parsed = _parse_claims(stored)
+        if parsed:
+            claims.setdefault(user_id, {})[token] = parsed
+    result: dict[int, list[str]] = {}
+    covered_tasks = 0
+    for user_id, user_tokens in tokens.items():
+        tasks = tasks_by_owner.get(user_id) or []
+        wanted = {
+            (str(t["uuid"]), t["scheduled_date"].astimezone(dt_timezone.utc))
+            for t in tasks
+        }
+        covered = {
+            token
+            for token, held in claims.get(user_id, {}).items()
+            if wanted and wanted <= held
+        }
+        kept = [t for t in user_tokens if t not in covered]
+        if kept:
+            result[user_id] = kept
+        elif covered:
+            covered_tasks += len(tasks)
+    if covered_tasks:
+        logger.info(
+            "[CARE_PUSH] %s due task(s) not pushed: covered by a local reminder "
+            "on every device",
+            covered_tasks,
+        )
+    return result
 
 
 def is_registered(user_id: int, token: str) -> bool:

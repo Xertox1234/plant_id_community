@@ -6,6 +6,7 @@ Follows pattern from apps/forum/constants.py and apps/plant_identification/const
 All configuration values are defined here to avoid magic numbers.
 """
 
+from datetime import timedelta
 from typing import Final
 
 # =============================================================================
@@ -148,6 +149,10 @@ DEFAULT_WATERING_DAYS = 7
 # A second log of the same activity for the same plant this soon after the
 # first is a double tap: it returns the first log and completes nothing.
 MY_PLANTS_LOG_DEDUP_SECONDS = 60
+# An outbox log_care is dated at the phone's tap time (its client_ts), so a
+# watering queued offline still counts from when it happened. The time is
+# clamped to [now - this, now]: never in the future, never further back.
+MY_PLANTS_LOG_BACKDATE_MAX = timedelta(days=7)
 # Detail serializer: how many recent care logs, and how many health history
 # entries from each source (kept scans, hand-set health), are listed.
 MY_PLANTS_RECENT_CARE_LIMIT = 10
@@ -479,6 +484,12 @@ MIRROR_REBUILD_LOCK_KEY = "my_plants:mirror:lock:{user_id}"
 MIRROR_REBUILD_LOCK_SECONDS = 120
 MIRROR_REBUILD_LOCK_RETRY_SECONDS = 10
 MIRROR_REBUILD_LOCK_MAX_RETRIES = 15
+# Every mirror document carries ``applied_actions``: the ids of the user's
+# outbox actions applied in the last window, newest first, capped. The phone
+# drops an action's overlay once its id shows up there, whatever order the
+# mirror and the outbox deletion arrive in.
+MIRROR_APPLIED_ACTIONS_WINDOW = timedelta(minutes=10)
+MIRROR_APPLIED_ACTIONS_LIMIT = 50
 
 # My Plants action outbox pickup (slice 2): the phone writes queued actions to
 # users/{uid}/my_plants_actions/{action_id}; the flush endpoint and the beat

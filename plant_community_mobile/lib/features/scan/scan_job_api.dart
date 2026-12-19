@@ -99,6 +99,27 @@ class ScanJobResult {
   }
 }
 
+/// The My Plants plant a scan belongs to (the serializer's `plant`): set on
+/// a re-scan from its start, and on a first scan once it is kept.
+@immutable
+class ScanPlantRef {
+  const ScanPlantRef({required this.uuid, required this.isActive});
+
+  /// Null unless [json] is a map with a string `uuid`.
+  static ScanPlantRef? tryParse(Object? json) {
+    if (json is! Map || json['uuid'] is! String) return null;
+    return ScanPlantRef(
+      uuid: json['uuid'] as String,
+      isActive: json['is_active'] != false,
+    );
+  }
+
+  final String uuid;
+
+  /// False once the plant was removed from My Plants.
+  final bool isActive;
+}
+
 /// One background scan job, as the server reports it.
 class ScanJob {
   const ScanJob({
@@ -112,6 +133,7 @@ class ScanJob {
     required this.createdAt,
     this.decision = ScanDecision.kept,
     this.decideBy,
+    this.plant,
   });
 
   final String id;
@@ -133,6 +155,10 @@ class ScanJob {
 
   /// When an undecided scan expires; null once decided.
   final DateTime? decideBy;
+
+  /// The plant this scan belongs to; null for a first scan not yet kept.
+  /// An undecided scan with a plant is a re-scan of it.
+  final ScanPlantRef? plant;
 
   factory ScanJob.fromJson(Map<String, dynamic> json) {
     final result = json['result'];
@@ -161,6 +187,7 @@ class ScanJob {
       decideBy: json['decide_by'] is String
           ? DateTime.parse(json['decide_by'] as String)
           : null,
+      plant: ScanPlantRef.tryParse(json['plant']),
     );
   }
 }
@@ -263,10 +290,13 @@ class ScanJobApi {
 
   /// Uploads every shot under its role name and starts the job. Throws
   /// [ScanRefused] when the server declines; other failures stay
-  /// [ApiException]. [onProgress] reports the upload as 0..1.
+  /// [ApiException]. [plantUuid] links the scan to that My Plants plant (a
+  /// re-scan); `retry_of` does not carry the link, so a retry sends it again.
+  /// [onProgress] reports the upload as 0..1.
   Future<ScanJob> create(
     CaptureResult r, {
     String? retryOf,
+    String? plantUuid,
     void Function(double)? onProgress,
   }) async {
     final form = FormData();
@@ -279,6 +309,8 @@ class ScanJobApi {
         ),
       );
     if (retryOf != null) form.fields.add(MapEntry('retry_of', retryOf));
+    // A re-scan of a My Plants plant. A 404 means the plant is gone.
+    if (plantUuid != null) form.fields.add(MapEntry('plant', plantUuid));
     for (final e in r.shots.entries) {
       form.files.add(
         MapEntry(

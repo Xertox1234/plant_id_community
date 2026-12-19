@@ -188,6 +188,32 @@ void main() {
     expect(fields.containsKey('retry_of'), isFalse);
   });
 
+  test('create sends plant field', () async {
+    api.body = _jobJson(status: 'pending', chargedAs: '', result: null);
+    await client.create(
+      CaptureResult(
+        mode: ScanMode.diagnose,
+        shots: {CaptureRole.problem: shot('p')},
+      ),
+      plantUuid: 'plant-1',
+    );
+    final form = api.calls.single.data as FormData;
+    final fields = {for (final f in form.fields) f.key: f.value};
+    expect(fields['plant'], 'plant-1');
+  });
+
+  test('create without plant sends none', () async {
+    api.body = _jobJson(status: 'pending', chargedAs: '', result: null);
+    await client.create(
+      CaptureResult(
+        mode: ScanMode.diagnose,
+        shots: {CaptureRole.problem: shot('p')},
+      ),
+    );
+    final form = api.calls.single.data as FormData;
+    expect(form.fields.map((f) => f.key), isNot(contains('plant')));
+  });
+
   test('create sends retry_of when given', () async {
     api.body = _jobJson(status: 'pending', chargedAs: '', result: null);
     await client.create(

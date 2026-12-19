@@ -47,6 +47,7 @@ from apps.plant_identification.scan_models import ScanJob
 from apps.plant_identification.services.scan_keep import keep_scan
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from rest_framework import serializers
 
 from ..api.my_plants_serializers import (
@@ -60,6 +61,7 @@ from ..constants import (
     MY_PLANTS_ACTION_ID_MAX_LENGTH,
     MY_PLANTS_ACTION_REJECTED,
     MY_PLANTS_ACTION_TYPE_MAX_LENGTH,
+    MY_PLANTS_LOG_BACKDATE_MAX,
     MY_PLANTS_REASON_ERROR,
     MY_PLANTS_REASON_INVALID_PAYLOAD,
     MY_PLANTS_REASON_NOT_UNDECIDED,
@@ -164,7 +166,15 @@ def _already_removed(user: Any, plant_uuid: Any) -> bool:
     ).exists()
 
 
-def _run(user: Any, action_type: str, payload: Any) -> None:
+def _logged_at(client_ts: datetime) -> datetime:
+    """The action's tap time, clamped to ``[now - MY_PLANTS_LOG_BACKDATE_MAX,
+    now]``: a watering queued offline keeps its time, but a wrong phone clock
+    can neither date it in the future nor push it far back."""
+    now = timezone.now()
+    return min(max(client_ts, now - MY_PLANTS_LOG_BACKDATE_MAX), now)
+
+
+def _run(user: Any, action_type: str, payload: Any, client_ts: datetime) -> None:
     """Do the action's work, or raise ``_Rejected``."""
     data = _validated(action_type, payload)
     if action_type == "keep_scan":
@@ -181,7 +191,9 @@ def _run(user: Any, action_type: str, payload: Any) -> None:
         raise _Rejected(MY_PLANTS_REASON_PLANT_GONE)
     try:
         if action_type == "log_care":
-            service.log_care(plant, user, data["activity"])
+            service.log_care(
+                plant, user, data["activity"], logged_at=_logged_at(client_ts)
+            )
         elif action_type == "set_schedule":
             service.set_schedule(plant, **data)
         elif action_type == "set_health":
@@ -237,7 +249,7 @@ def apply_action(
             return stored
         try:
             with transaction.atomic():
-                _run(user, action_type, payload)
+                _run(user, action_type, payload, client_ts)
         except _Rejected as rejected:
             row.status = MY_PLANTS_ACTION_REJECTED
             row.reason = rejected.reason

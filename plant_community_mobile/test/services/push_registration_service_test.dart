@@ -19,6 +19,9 @@ const _register = {
   'token': 'device-token-1',
   'installation_id': 'install-1',
   'platform': 'ios',
+  // No `local_care_claims`: before the phone knows which reminders it holds
+  // (a process's first registration with nothing stored), the key is left
+  // out so the server keeps the claims it has (fix 2).
 };
 
 Map<String, Object?> _registration(String token) => {
@@ -379,6 +382,283 @@ void main() {
     });
   });
 
+  group('local_care_claims (My Plants slice 3)', () {
+    final a = LocalCareClaim(
+      taskUuid: '11111111-1111-4111-8111-111111111111',
+      scheduledDate: DateTime.utc(2027, 1, 15, 17),
+    );
+    final b = LocalCareClaim(
+      taskUuid: '22222222-2222-4222-8222-222222222222',
+      scheduledDate: DateTime.utc(2027, 1, 16, 17, 0, 0, 123, 456),
+    );
+    const aJson = {
+      'task_uuid': '11111111-1111-4111-8111-111111111111',
+      'scheduled_date': '2027-01-15T17:00:00.000Z',
+    };
+    const bJson = {
+      'task_uuid': '22222222-2222-4222-8222-222222222222',
+      'scheduled_date': '2027-01-16T17:00:00.123456Z',
+    };
+
+    test('registration sends the claims, dates as ISO UTC', () async {
+      fakeMessaging.token = 'device-token-1';
+      service.setLocalCareClaims([
+        LocalCareClaim(
+          taskUuid: a.taskUuid,
+          scheduledDate: a.scheduledDate.toLocal(),
+        ),
+      ]);
+
+      await service.syncAfterLogin();
+
+      expect(fakeApi.calls.single.data!['local_care_claims'], [aJson]);
+    });
+
+    testWidgets('claim changes within the window go out as one POST', (
+      tester,
+    ) async {
+      fakeMessaging.token = 'device-token-1';
+      await service.syncAfterLogin();
+      expect(fakeApi.calls, hasLength(1));
+
+      service.setLocalCareClaims([a]);
+      await tester.pump(const Duration(seconds: 10));
+      service.setLocalCareClaims([a, b]);
+      await tester.pump(const Duration(seconds: 30));
+      expect(fakeApi.calls, hasLength(1), reason: 'still coalescing');
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(fakeApi.calls, hasLength(2));
+      expect(fakeApi.calls.last.data, {
+        ..._register,
+        'local_care_claims': [aJson, bJson],
+      });
+      await tester.pump(const Duration(minutes: 5));
+      expect(fakeApi.calls, hasLength(2));
+    });
+
+    testWidgets('the same claim set sends nothing', (tester) async {
+      fakeMessaging.token = 'device-token-1';
+      service.setLocalCareClaims([a, b]);
+      await service.syncAfterLogin();
+      expect(fakeApi.calls, hasLength(1));
+
+      // Same set, another order.
+      service.setLocalCareClaims([b, a]);
+      // A change undone before the window closes.
+      service.setLocalCareClaims([a]);
+      service.setLocalCareClaims([a, b]);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump();
+
+      expect(fakeApi.calls, hasLength(1));
+    });
+
+    testWidgets('a claims-only update never shows the status as pending', (
+      tester,
+    ) async {
+      fakeMessaging.token = 'device-token-1';
+      await service.syncAfterLogin();
+      final seen = <PushRegistration>[];
+      void record() => seen.add(service.status.value.registration);
+      service.status.addListener(record);
+      addTearDown(() => service.status.removeListener(record));
+
+      service.setLocalCareClaims([a]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+
+      expect(fakeApi.calls, hasLength(2));
+      expect(seen, isNot(contains(PushRegistration.pending)));
+      expect(service.status.value.registration, PushRegistration.registered);
+    });
+
+    testWidgets('a 429 keeps the claims pending until the next change or '
+        'resume', (tester) async {
+      fakeMessaging.token = 'device-token-1';
+      await service.syncAfterLogin();
+
+      fakeApi.error = ApiException('slow down', statusCode: 429);
+      service.setLocalCareClaims([a]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+      expect(fakeApi.calls, hasLength(2));
+      // Not retried on its own, and the token is still registered.
+      await tester.pump(const Duration(minutes: 15));
+      expect(fakeApi.calls, hasLength(2));
+      expect(service.status.value.registration, PushRegistration.registered);
+
+      // The next change sends the whole current set.
+      fakeApi.error = null;
+      service.setLocalCareClaims([a, b]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+      expect(fakeApi.calls, hasLength(3));
+      expect(fakeApi.calls.last.data!['local_care_claims'], [aJson, bJson]);
+
+      // A resume sends a set the server still lacks.
+      fakeApi.error = ApiException('slow down', statusCode: 429);
+      service.setLocalCareClaims([b]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+      expect(fakeApi.calls, hasLength(4));
+      fakeApi.error = null;
+      await service.reconcile(force: true);
+      expect(fakeApi.calls, hasLength(5));
+      expect(fakeApi.calls.last.data!['local_care_claims'], [bJson]);
+    });
+
+    testWidgets('at most 64 claims are reported', (tester) async {
+      fakeMessaging.token = 'device-token-1';
+      service.setLocalCareClaims([
+        for (var i = 0; i < 70; i++)
+          LocalCareClaim(
+            taskUuid: a.taskUuid,
+            scheduledDate: a.scheduledDate.add(Duration(minutes: i)),
+          ),
+      ]);
+
+      await service.syncAfterLogin();
+
+      expect(
+        fakeApi.calls.single.data!['local_care_claims'] as List,
+        hasLength(PushRegistrationService.localCareClaimsMax),
+      );
+    });
+
+    test('signed out: a claims change sends nothing', () async {
+      service.setLocalCareClaims([a]);
+      await pumpEventQueue();
+      expect(fakeApi.calls, isEmpty);
+    });
+
+    test('a cold start sends the reminders the phone already holds', () async {
+      fakeMessaging.token = 'device-token-1';
+      service.setColdStartClaimsLoader(() async => [a]);
+
+      await service.syncAfterLogin();
+
+      expect(fakeApi.calls.single.data!['local_care_claims'], [aJson]);
+    });
+
+    test('a cold start with no stored reminders leaves the server\'s claims '
+        'alone', () async {
+      fakeMessaging.token = 'device-token-1';
+      service.setColdStartClaimsLoader(() async => null);
+
+      await service.syncAfterLogin();
+
+      expect(fakeApi.calls.single.data, _register);
+      expect(
+        fakeApi.calls.single.data!.containsKey('local_care_claims'),
+        isFalse,
+      );
+    });
+
+    test('unreadable stored reminders leave the key out too', () async {
+      fakeMessaging.token = 'device-token-1';
+      service.setColdStartClaimsLoader(() async => throw StateError('prefs'));
+
+      await service.syncAfterLogin();
+
+      expect(
+        fakeApi.calls.single.data!.containsKey('local_care_claims'),
+        isFalse,
+      );
+    });
+
+    test('reminders turned off: [] is sent, not left out', () async {
+      fakeMessaging.token = 'device-token-1';
+      service.setColdStartClaimsLoader(() async => [a]);
+      service.setLocalCareClaims(const []);
+
+      await service.syncAfterLogin();
+
+      expect(fakeApi.calls.single.data!['local_care_claims'], isEmpty);
+    });
+
+    test('signed out and back in: the first POST sends []', () async {
+      fakeMessaging.token = 'device-token-1';
+      service.setColdStartClaimsLoader(() async => [a]);
+      await service.syncAfterLogin();
+      service.detach();
+
+      await service.syncAfterLogin();
+
+      expect(fakeApi.calls, hasLength(2));
+      expect(fakeApi.calls.last.data!['local_care_claims'], isEmpty);
+    });
+
+    testWidgets('a report made while the first POST is in flight is sent '
+        'after it', (tester) async {
+      fakeMessaging.token = 'device-token-1';
+      fakeApi.gate = Completer<void>();
+      final first = service.syncAfterLogin();
+      await tester.pump();
+      expect(fakeApi.calls, hasLength(1));
+
+      service.setLocalCareClaims([a]);
+      fakeApi.gate!.complete();
+      fakeApi.gate = null;
+      await first;
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+
+      expect(fakeApi.calls, hasLength(2));
+      expect(fakeApi.calls.last.data!['local_care_claims'], [aJson]);
+    });
+
+    testWidgets('pending claims go out at once when the app goes to the '
+        'background, and once', (tester) async {
+      fakeMessaging.token = 'device-token-1';
+      await service.syncAfterLogin();
+      service.setLocalCareClaims([a]);
+
+      fakeApi.error = ApiException('slow down', statusCode: 429);
+      service.flushPendingClaims(); // hidden
+      await tester.pump();
+      expect(fakeApi.calls, hasLength(2));
+      expect(fakeApi.calls.last.data!['local_care_claims'], [aJson]);
+
+      service.flushPendingClaims(); // paused, right after
+      await tester.pump();
+      expect(fakeApi.calls, hasLength(2), reason: 'once');
+      // Still pending after the 429, as before: the next resume sends it.
+      fakeApi.error = null;
+      await service.reconcile(force: true);
+      expect(fakeApi.calls, hasLength(3));
+      await tester.pump(const Duration(minutes: 1));
+      expect(fakeApi.calls, hasLength(3));
+    });
+
+    testWidgets('nothing pending: going to the background sends nothing', (
+      tester,
+    ) async {
+      fakeMessaging.token = 'device-token-1';
+      service.setLocalCareClaims([a]);
+      await service.syncAfterLogin();
+
+      service.flushPendingClaims();
+      await tester.pump();
+
+      expect(fakeApi.calls, hasLength(1));
+    });
+
+    testWidgets('no request ever carries local_care_until', (tester) async {
+      fakeMessaging.token = 'device-token-1';
+      await service.syncAfterLogin();
+      service.setLocalCareClaims([a]);
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pump();
+
+      expect(fakeApi.calls, hasLength(2));
+      for (final call in fakeApi.calls) {
+        expect(call.data!.containsKey('local_care_until'), isFalse);
+      }
+    });
+  });
+
   group('registerToken', () {
     test('never throws on API failure', () async {
       fakeApi.error = ApiException('offline', statusCode: 503);
@@ -657,7 +937,12 @@ void main() {
 
       await service.syncAfterLogin();
       expect(fakeApi.calls, hasLength(2));
-      expect(fakeApi.calls.last.data, _register);
+      // The next account's claims start known empty: `[]`, never left out,
+      // so the token does not keep the last account's claims (fix 2).
+      expect(fakeApi.calls.last.data, {
+        ..._register,
+        'local_care_claims': <Object?>[],
+      });
     });
 
     test('an account switch registers the device for the new account and '

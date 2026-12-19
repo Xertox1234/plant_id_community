@@ -252,6 +252,11 @@ class PushDevice(models.Model):
         max_length=64, null=True, blank=True, unique=True
     )
     platform = models.CharField(max_length=16, blank=True, default="")
+    # The local care reminders this device holds (My Plants slice 3): a
+    # list of ``{"task_uuid": str, "scheduled_date": UTC ISO str}``, one per
+    # reminder. The care sweep skips the device for a task only when a claim
+    # matches its uuid and current ``scheduled_date`` exactly.
+    local_care_claims = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

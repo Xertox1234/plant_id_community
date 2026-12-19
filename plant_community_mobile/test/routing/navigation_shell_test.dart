@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
@@ -13,7 +14,7 @@ import 'package:plant_community_mobile/features/blog/screens/blog_post_screen.da
 import 'package:plant_community_mobile/features/blog/services/blog_api.dart';
 import 'package:plant_community_mobile/features/auth/register_screen.dart';
 import 'package:plant_community_mobile/features/scan/scan_screen.dart';
-import 'package:plant_community_mobile/features/collection/collection_screen.dart';
+import 'package:plant_community_mobile/features/my_plants/screens/my_plants_screen.dart';
 import 'package:plant_community_mobile/features/forum/forum_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
@@ -22,9 +23,16 @@ import 'package:plant_community_mobile/features/profile/profile_screen.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/services/user_profile_service.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:plant_community_mobile/features/garden/garden_screen.dart';
+import 'package:plant_community_mobile/features/garden/services/garden_api_service.dart';
+import 'package:plant_community_mobile/features/my_plants/screens/plant_screen.dart';
+import 'package:plant_community_mobile/services/firestore_service.dart';
 
 import '../features/blog/support/fake_blog_api.dart';
 import '../features/forum/support/forum_test_support.dart';
+import '../features/garden/support/garden_test_support.dart';
+import '../features/my_plants/support/my_plants_test_support.dart';
 
 /// Longer than the 300ms fade on `_buildPageWithTransition`. At the 100ms
 /// used elsewhere in test/routing the shell has not mounted yet and every
@@ -65,9 +73,11 @@ void main() {
   Future<GoRouterHarness> pumpShell(
     WidgetTester tester, {
     required bool loggedIn,
+    List<Override> extraOverrides = const [],
   }) async {
     final container = ProviderContainer(
       overrides: [
+        ...extraOverrides,
         authServiceProvider.overrideWith(
           () => FakeAuthService(loggedIn: loggedIn),
         ),
@@ -156,7 +166,7 @@ void main() {
 
       await tapTab(tester, LucideIcons.leaf);
       expect(h.path, AppRoutes.collection);
-      expect(find.byType(CollectionScreen), findsOneWidget);
+      expect(find.byType(MyPlantsScreen), findsOneWidget);
 
       await tapTab(tester, LucideIcons.messagesSquare);
       expect(h.path, AppRoutes.forum);
@@ -537,7 +547,6 @@ void main() {
       'the corner belongs to screens with their own action or a composer',
       () {
         for (final path in <String>[
-          AppRoutes.garden,
           '/forum/boards/general',
           '/forum/topics/42',
           '/forum/compose',
@@ -570,7 +579,7 @@ void main() {
     // sees NESTED locations: if `state.uri.path` were shell-scoped, the FAB
     // would stay up here and two FABs would share the corner.
     for (final width in <double>[320.0, 375.0]) {
-      for (final path in <String>['/forum/boards/general', AppRoutes.garden]) {
+      for (final path in <String>['/forum/boards/general']) {
         testWidgets('$path shows only its own FAB @${width.toInt()}pt', (
           tester,
         ) async {
@@ -600,15 +609,11 @@ void main() {
     // Screens reach these routes with `push`, not `go` (forum_screen.dart,
     // forum_topics_screen.dart), and a push leaves the router's `uri` on the
     // underlying location -- see [GoRouterHarness.path]. Drive it that way.
-    for (final path in <String>[
-      '/forum/boards/general',
-      '/forum/topics/1',
-      AppRoutes.garden,
-    ]) {
+    for (final path in <String>['/forum/boards/general', '/forum/topics/1']) {
       testWidgets('a PUSHED $path also hides the Identify FAB', (tester) async {
         final h = await pumpShell(tester, loggedIn: true);
-        // From Forum even for garden: signed in, Home fetches unfaked
-        // onboarding progress and leaves a timer pending.
+        // From Forum: signed in, Home fetches unfaked onboarding progress
+        // and leaves a timer pending.
         h.router.go(AppRoutes.forum);
         await settle(tester);
         expect(find.byKey(MainShell.identifyFabKey), findsOneWidget);
@@ -626,6 +631,90 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
       });
     }
+
+    // Garden's "Add plant" FAB needs the corner. It is not in the shell's
+    // list because it covers the shell; were it ever moved back into a
+    // branch, two FABs would share the corner and this fails.
+    testWidgets('a pushed /garden covers the shell and its Identify FAB', (
+      tester,
+    ) async {
+      final h = await pumpShell(
+        tester,
+        loggedIn: true,
+        extraOverrides: [gardenApiProvider.overrideWithValue(FakeGardenApi())],
+      );
+      h.router.go(AppRoutes.forum);
+      await settle(tester);
+      expect(find.byKey(MainShell.identifyFabKey), findsOneWidget);
+
+      unawaited(h.router.push(AppRoutes.garden));
+      await settle(tester);
+
+      expect(find.byType(GardenScreen), findsOneWidget);
+      expect(find.byKey(MainShell.identifyFabKey), findsNothing);
+      expect(find.byType(NavigationBar), findsNothing);
+
+      h.router.pop();
+      await settle(tester);
+      expect(find.byKey(MainShell.identifyFabKey), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    // /garden and /my-plants/:uuid are both on the root navigator: a push
+    // from the plant page must land ON TOP of it, and Back must return to
+    // the plant.
+    testWidgets('a plant\'s menu opens Garden above the plant page', (
+      tester,
+    ) async {
+      final firestore = FakeFirebaseFirestore();
+      await firestore
+          .collection('users')
+          .doc(uid)
+          .collection('my_plants')
+          .doc(monsteraId)
+          .set(mirrorDoc(photoUrl: null));
+      final h = await pumpShell(
+        tester,
+        loggedIn: true,
+        extraOverrides: [
+          currentUserIdProvider.overrideWithValue(uid),
+          firebaseFirestoreProvider.overrideWithValue(firestore),
+          gardenApiProvider.overrideWithValue(FakeGardenApi()),
+        ],
+      );
+      h.router.go(AppRoutes.forum);
+      await settle(tester);
+      unawaited(h.router.push(myPlantPath(monsteraId)));
+      await settle(tester);
+      expect(find.byType(PlantScreen), findsOneWidget);
+
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Other care tasks'));
+      await settle(tester);
+
+      final garden = find.byType(GardenScreen);
+      expect(garden, findsOneWidget);
+      expect(
+        tester.getRect(garden),
+        isNot(Rect.zero),
+        reason: 'Garden is built and laid out',
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GardenScreen),
+          matching: find.text('Other care tasks'),
+        ),
+        findsOneWidget,
+      );
+      // On top: the plant page below it is hidden from hit testing/painting.
+      expect(find.byType(PlantScreen), findsNothing);
+
+      h.router.pop();
+      await settle(tester);
+      expect(find.byType(PlantScreen), findsOneWidget);
+      expect(find.byType(GardenScreen), findsNothing);
+    });
 
     // The user-reported bug: the FAB hid the last row of every list. Scroll
     // each tab to its end and check no visible text is under the FAB.

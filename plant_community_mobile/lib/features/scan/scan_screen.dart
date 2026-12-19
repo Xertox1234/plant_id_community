@@ -13,6 +13,7 @@ import '../../core/routing/app_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../services/api_service.dart';
+import '../my_plants/data/my_plants_view.dart';
 import 'capture_session.dart';
 import 'capture_steps.dart';
 import 'frame_quality.dart';
@@ -45,7 +46,11 @@ class ScanScreen extends ConsumerStatefulWidget {
     super.key,
     this.onDone,
     this.initialMode = ScanMode.diagnose,
+    this.plantUuid,
   });
+
+  /// The My Plants plant being re-scanned; the new scan is linked to it.
+  final String? plantUuid;
 
   /// The mode the camera opens in. Diagnose is the default; the Home
   /// "Just identify a plant" link opens identify.
@@ -54,6 +59,10 @@ class ScanScreen extends ConsumerStatefulWidget {
   /// Receives the finished capture. Null submits it as a background job.
   final ValueChanged<CaptureResult>? onDone;
 
+  /// Shown when a re-scan's plant is no longer in My Plants (server 404).
+  static const plantGoneMessage = "This plant isn't in My Plants any more.";
+
+  static const rescanHeaderKey = Key('scan-rescan-header');
   static const shutterKey = Key('scan-shutter');
   static const skipKey = Key('scan-skip');
   static const doneKey = Key('scan-done');
@@ -324,7 +333,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     final hadCamera = _camera != null || _starting;
     _teardownCamera();
     try {
-      await ref.read(scanJobTrackerProvider.notifier).submit(result);
+      await ref
+          .read(scanJobTrackerProvider.notifier)
+          .submit(result, plantUuid: widget.plantUuid);
       if (!mounted) return;
       // The job runs on; the app-wide pill follows it from here.
       _leaving = true;
@@ -350,7 +361,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       if (!mounted) return;
       _submitFailed(
         hadCamera,
-        e is ApiException ? e.message : "Couldn't start the check. Try again.",
+        // The server answers 404 to a re-scan of a plant that is gone.
+        widget.plantUuid != null && e is ApiException && e.statusCode == 404
+            ? ScanScreen.plantGoneMessage
+            : e is ApiException
+            ? e.message
+            : "Couldn't start the check. Try again.",
       );
     }
   }
@@ -533,6 +549,37 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     );
   }
 
+  /// "Re-scanning {name}"; without a name when the plant is not in the view.
+  Widget _buildRescanHeader(String uuid) {
+    final cs = Theme.of(context).colorScheme;
+    final name = ref
+        .watch(myPlantsViewProvider.select((v) => v.plantById(uuid)))
+        ?.commonName
+        .trim();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        0,
+        AppSpacing.lg,
+        AppSpacing.xs,
+      ),
+      // Clamped like the title below, so 200 % text keeps the viewfinder.
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.5,
+        child: Text(
+          name == null || name.isEmpty
+              ? 'Re-scanning a plant'
+              : 'Re-scanning $name',
+          key: ScanScreen.rescanHeaderKey,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.body.copyWith(color: cs.onSurfaceVariant),
+        ),
+      ),
+    );
+  }
+
   Widget _buildGuide(CaptureSessionState session) {
     final cs = Theme.of(context).colorScheme;
     final role = session.currentRole;
@@ -548,6 +595,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     return Column(
       children: [
         _buildTopBar(showTorch: hasFlash, showGallery: true),
+        if (widget.plantUuid != null) _buildRescanHeader(widget.plantUuid!),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           child: Semantics(

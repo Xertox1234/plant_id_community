@@ -32,7 +32,10 @@ import '../../features/forum/screens/forum_new_group_screen.dart';
 import '../../features/forum/screens/forum_notifications_screen.dart';
 import '../../features/forum/screens/forum_search_screen.dart';
 import '../../features/forum/screens/forum_user_profile_screen.dart';
-import '../../features/collection/collection_screen.dart';
+import '../../features/my_plants/screens/care_list_screen.dart';
+import '../../features/my_plants/screens/my_plants_screen.dart';
+import '../../features/my_plants/widgets/card_morph_page.dart';
+import '../../features/my_plants/screens/plant_screen.dart';
 import '../../features/garden/garden_screen.dart';
 
 import '../../services/auth_service.dart';
@@ -94,8 +97,23 @@ abstract class AppRoutes {
   static const forumBookmarks = '/forum/bookmarks';
   // Auth-only: the caller's own forum photo library (todo 374).
   static const forumMyImages = '/forum/my-photos';
+
+  /// The My Plants tab.
   static const collection = '/collection';
+
+  /// Prefix of the My Plants pages pushed over the tabs.
+  static const myPlants = '/my-plants';
+
+  /// The Care list (Today / Upcoming / Done). Declared before [myPlant] so
+  /// `care` is never read as a plant uuid.
+  static const careList = '/my-plants/care';
+
+  /// One plant's expanded card; build paths with [myPlantPath].
+  static const myPlant = '/my-plants/:uuid';
 }
+
+/// The expanded card of plant [uuid].
+String myPlantPath(String uuid) => '${AppRoutes.myPlants}/$uuid';
 
 /// Router provider for the app
 @riverpod
@@ -114,7 +132,7 @@ GoRouter appRouter(Ref ref) {
   // NB: AppRoutes.profile is deliberately ABSENT. It is a shell branch root,
   // and redirecting out of a branch root desyncs StatefulShellRoute's branch
   // index. ProfileScreen gates itself and renders a sign-in CTA when signed
-  // out -- the same shape CollectionScreen already uses (todo 384).
+  // out -- the same shape MyPlantsScreen already uses (todo 384).
   const protectedRoutes = {
     AppRoutes.garden,
     AppRoutes.diagnose,
@@ -131,6 +149,7 @@ GoRouter appRouter(Ref ref) {
     AppRoutes.forumMessages,
     AppRoutes.forumGroups,
     AppRoutes.scanResult,
+    AppRoutes.myPlants,
   };
   // Auth routes that authenticated users should not see
   const authOnlyRoutes = {AppRoutes.login, AppRoutes.register};
@@ -184,8 +203,9 @@ GoRouter appRouter(Ref ref) {
           location: state.uri.path,
         ),
         branches: [
-          // 0 Home -- /care, /diagnose, /garden and /blog hang off the Home feature
-          // grid, so they keep the bar.
+          // 0 Home -- /care, /diagnose and /blog hang off the Home feature
+          // grid, so they keep the bar. /garden is on the root navigator
+          // (below), opened from a plant's menu, My Plants or a care push.
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -211,18 +231,6 @@ GoRouter appRouter(Ref ref) {
                 name: 'diagnose',
                 // The scan opens in diagnose mode; the old screen is gone.
                 redirect: (_, _) => '${AppRoutes.camera}?mode=diagnose',
-              ),
-              // Auth-only (protectedRoutes): the plants and tasks are the
-              // caller's own. Opened from the Home feature grid and from a
-              // tapped `care_task_due` push (todo 386).
-              GoRoute(
-                path: AppRoutes.garden,
-                name: 'garden',
-                pageBuilder: (context, state) => _buildPageWithTransition(
-                  context: context,
-                  state: state,
-                  child: const GardenScreen(),
-                ),
               ),
               GoRoute(
                 path: AppRoutes.blog,
@@ -261,7 +269,7 @@ GoRouter appRouter(Ref ref) {
                 pageBuilder: (context, state) => _buildPageWithTransition(
                   context: context,
                   state: state,
-                  child: const CollectionScreen(),
+                  child: const MyPlantsScreen(),
                 ),
               ),
             ],
@@ -456,10 +464,54 @@ GoRouter appRouter(Ref ref) {
           context: context,
           state: state,
           child: ScanScreen(
-            initialMode: state.uri.queryParameters['mode'] == 'identify'
+            // A re-scan (`plant=<uuid>`) is always a diagnosis.
+            initialMode:
+                state.uri.queryParameters['mode'] == 'identify' &&
+                    state.uri.queryParameters['plant'] == null
                 ? ScanMode.identify
                 : ScanMode.diagnose,
+            plantUuid: state.uri.queryParameters['plant'],
           ),
+        ),
+      ),
+      // My Plants' pages cover the tab bar, as in the mockups. `care` comes
+      // first so it is never matched as a plant uuid.
+      GoRoute(
+        path: AppRoutes.careList,
+        name: 'careList',
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => _buildPageWithTransition(
+          context: context,
+          state: state,
+          child: CareListScreen(initialTab: CareListScreen.tabOf(state.uri)),
+        ),
+      ),
+      // Auth-only (protectedRoutes): the plants and tasks are the
+      // caller's own. Reached from a plant's "···" menu ("Other care
+      // tasks"), the one place that adds plants by hand and adds,
+      // completes or skips tasks other than watering and feeding.
+      GoRoute(
+        path: AppRoutes.garden,
+        name: 'garden',
+        // On the root navigator, like /my-plants/:uuid it is pushed
+        // from: a push from there must land on top of the plant page
+        // and Back must return to it.
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => _buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const GardenScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.myPlant,
+        name: 'myPlant',
+        parentNavigatorKey: rootNavigatorKey,
+        // Morphs out of the tapped tile (its `extra`); fades otherwise.
+        pageBuilder: (context, state) => CardMorphPage.forRoute(
+          context,
+          state,
+          PlantScreen(uuid: state.pathParameters['uuid']!),
         ),
       ),
       // Top-level on the root navigator, like the camera: the result of a

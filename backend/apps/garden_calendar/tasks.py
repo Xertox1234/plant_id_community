@@ -141,6 +141,7 @@ def _claim_due_tasks(now: datetime) -> list[dict]:
                 "uuid",
                 "title",
                 "scheduled_date",
+                "task_type",
                 "plant_id",
                 "plant__common_name",
                 "plant__owner_id",
@@ -369,7 +370,7 @@ def _push_to_owners(
     no successful send yet: then every untried owner with a token moves to
     ``retry_later`` (todo 593 round 3). Either way the sweep logs one ERROR.
     """
-    from apps.core.push_devices import device_tokens_for_users
+    from apps.core.push_devices import care_tokens_for_users
     from django.contrib.auth import get_user_model
 
     User = get_user_model()
@@ -378,8 +379,11 @@ def _push_to_owners(
             pk__in=by_owner, care_reminder_notifications=True, is_active=True
         ).values_list("pk", flat=True)
     )
-    # Every device of each owner (todo 621), legacy token included.
-    tokens = device_tokens_for_users(opted_in)
+    # Every device of each owner (todo 621), legacy token included, except
+    # a phone that holds a local reminder for exactly these tasks (My Plants
+    # slice 3): an owner left with none is suppressed below, the claim
+    # standing, exactly as one with no device.
+    tokens = care_tokens_for_users(opted_in, by_owner)
 
     if outcomes is None:
         outcomes = {}
@@ -388,8 +392,8 @@ def _push_to_owners(
     for owner_id, tasks in by_owner.items():
         devices = tokens.get(owner_id)
         if not devices:
-            # Opted out, or no device registered: the claim stands, so the
-            # task is not re-examined every sweep.
+            # Opted out, no device, or only devices that remind locally: the
+            # claim stands, so the task is not re-examined every sweep.
             outcomes[owner_id] = Outcome.SUPPRESSED
             done.add(owner_id)
             continue
@@ -398,6 +402,9 @@ def _push_to_owners(
             "event": CARE_REMINDER_EVENT,
             "care_task_uuid": str(first["uuid"]),
             "plant_uuid": str(first["plant_id"]),
+            # The first task's type: the app opens My Plants only for
+            # watering and fertilizing (older builds ignore it).
+            "task_type": str(first["task_type"]),
             "count": str(len(tasks)),
         }
         content = _reminder_content(tasks)

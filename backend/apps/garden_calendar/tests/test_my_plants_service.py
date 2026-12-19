@@ -308,6 +308,30 @@ def test_log_watering_completes_task_and_writes_log(user):
     assert nxt.pk != first.pk and nxt.is_recurring
 
 
+def test_a_backdated_log_does_not_complete_a_task_created_after_it(user):
+    # A watering queued offline yesterday reaches the server after a
+    # schedule edit created today's task: that task is not the one it did.
+    plant = _plant(user)
+    task = _tasks(plant, "watering").get()
+    when = task.created_at - timedelta(hours=1)
+    log = log_care(plant, user, "watering", logged_at=when)
+    task.refresh_from_db()
+    assert task.completed is False
+    assert _tasks(plant, "watering").get().pk == task.pk
+    assert log.log_date == when
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 1
+
+
+def test_a_backdated_log_completes_a_task_that_existed_then(user):
+    plant = _plant(user)
+    task = _tasks(plant, "watering").get()
+    when = task.created_at + timedelta(minutes=5)
+    log_care(plant, user, "watering", logged_at=when)
+    task.refresh_from_db()
+    assert task.completed is True
+    assert task.completed_at == when
+
+
 def test_log_care_without_pending_task_only_logs(user):
     plant = _plant(user)
     log = log_care(plant, user, "fertilizing")
@@ -424,7 +448,8 @@ def test_log_care_sequential_double_tap_logs_once_and_keeps_the_cycle(user):
     watering = CareTask.objects.filter(plant=plant, task_type="watering")
     done = watering.get(completed=True)
     pending = _tasks(plant, "watering").get()
-    assert pending.scheduled_date == done.scheduled_date + timedelta(days=7)
+    # Counted from the watering itself, not the old due date.
+    assert pending.scheduled_date == done.completed_at + timedelta(days=7)
 
 
 def test_log_care_after_the_dedup_window_logs_again(user):
@@ -475,9 +500,9 @@ def test_log_care_when_done_elsewhere_lands_first_still_logs(user):
     old = _old_watering_log(plant, user)
     original = CareTask.mark_complete
 
-    def done_elsewhere_first(task, by):
+    def done_elsewhere_first(task, by, completed_at=None):
         original(CareTask.objects.get(pk=task.pk), by)
-        return original(task, by)
+        return original(task, by, completed_at=completed_at)
 
     with patch.object(
         CareTask, "mark_complete", autospec=True, side_effect=done_elsewhere_first
@@ -494,9 +519,9 @@ def test_log_care_when_the_task_is_deleted_meanwhile_still_logs(user):
     plant = _plant(user)
     original = CareTask.mark_complete
 
-    def deleted_first(task, by):
+    def deleted_first(task, by, completed_at=None):
         CareTask.objects.filter(pk=task.pk).delete()
-        return original(task, by)
+        return original(task, by, completed_at=completed_at)
 
     with patch.object(
         CareTask, "mark_complete", autospec=True, side_effect=deleted_first

@@ -205,6 +205,36 @@ final currentUserIdProvider = Provider<String?>(
   (ref) => ref.watch(authServiceProvider).firebaseUser?.uid,
 );
 
+/// Work that must finish while the user is still signed in, run by every
+/// sign-out path before the Firebase sign-out. A provider that depends on
+/// the signed-in user (the My Plants outbox) cannot be read from
+/// [AuthService] (Riverpod reports a circular dependency), so it registers
+/// here instead and removes itself when disposed.
+class PreSignOutHooks {
+  final Set<Future<void> Function()> _hooks = {};
+
+  void add(Future<void> Function() hook) => _hooks.add(hook);
+
+  void remove(Future<void> Function() hook) => _hooks.remove(hook);
+
+  /// Runs every hook in turn; one that throws does not stop the others.
+  Future<void> runAll() async {
+    for (final hook in List.of(_hooks)) {
+      try {
+        await hook();
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('[AUTH] Pre-sign-out hook failed: ${e.runtimeType}');
+        }
+      }
+    }
+  }
+}
+
+final preSignOutHooksProvider = Provider<PreSignOutHooks>(
+  (ref) => PreSignOutHooks(),
+);
+
 /// Authentication service that handles Firebase Auth + Django JWT
 ///
 /// This service manages the complete authentication flow:
@@ -1833,12 +1863,26 @@ class AuthService extends _$AuthService {
   /// cache in place. Never throws.
   Future<void> _flushPendingWrites() async {
     _offlineCacheSafeToClear = false;
+    // My Plants changes still in their undo window go into this user's
+    // write queue first, so the wait below covers them too.
+    await _runPreSignOutHooks();
     try {
       final flush = ref.read(firestorePendingWritesFlusherProvider);
       await flush().timeout(pendingWritesFlushTimeout);
       _offlineCacheSafeToClear = true;
     } catch (e) {
       if (kDebugMode) debugPrint('[AUTH] Pending writes not flushed: $e');
+    }
+  }
+
+  /// Runs [PreSignOutHooks] (the My Plants outbox writing actions still in
+  /// their undo window) while the Firestore write queue is still this
+  /// user's. Never throws.
+  Future<void> _runPreSignOutHooks() async {
+    try {
+      await ref.read(preSignOutHooksProvider).runAll();
+    } catch (e) {
+      if (kDebugMode) debugPrint('[AUTH] Pre-sign-out hook: ${e.runtimeType}');
     }
   }
 

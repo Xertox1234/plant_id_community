@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from .. import ratelimit as core_ratelimit
 from ..constants import (
     PUSH_DEVICE_INSTALLATION_ID_MAX_LENGTH,
+    PUSH_DEVICE_LOCAL_CARE_CLAIMS_MAX,
     PUSH_DEVICE_PLATFORMS,
     PUSH_DEVICE_RATE_LIMIT,
     PUSH_DEVICE_TOKEN_MAX_LENGTH,
@@ -28,6 +29,14 @@ from ..openapi import RATE_LIMITED
 from ..push_devices import register_device, unregister_device
 
 logger = logging.getLogger(__name__)
+
+
+class LocalCareClaimSerializer(serializers.Serializer):
+    """One local reminder the device holds: the task and the date it was
+    scheduled for."""
+
+    task_uuid = serializers.UUIDField()
+    scheduled_date = serializers.DateTimeField()
 
 
 class PushDeviceRegisterSerializer(serializers.Serializer):
@@ -39,6 +48,12 @@ class PushDeviceRegisterSerializer(serializers.Serializer):
     )
     platform = serializers.ChoiceField(
         choices=PUSH_DEVICE_PLATFORMS, required=False, allow_blank=True
+    )
+    # The local care reminders the device holds; the care sweep sends it no
+    # push for a task it claims at that task's current date. Omitted (an
+    # older build) keeps the stored list; an empty list clears it.
+    local_care_claims = LocalCareClaimSerializer(
+        many=True, required=False, max_length=PUSH_DEVICE_LOCAL_CARE_CLAIMS_MAX
     )
 
 
@@ -71,6 +86,12 @@ _REMOVED = inline_serializer(
                 "token": "example-fcm-token",
                 "installation_id": "00000000-0000-4000-8000-000000000000",
                 "platform": "ios",
+                "local_care_claims": [
+                    {
+                        "task_uuid": "00000000-0000-4000-8000-000000000001",
+                        "scheduled_date": "2027-01-15T17:00:00Z",
+                    }
+                ],
             },
             request_only=True,
         )
@@ -90,10 +111,12 @@ def register_push_device(request: Request) -> Response:
     """
     serializer = PushDeviceRegisterSerializer(data=request.data)
     if not serializer.is_valid():
-        return Response(
-            {"error": "A device token is required."},
-            status=status.HTTP_400_BAD_REQUEST,
+        error = (
+            "local_care_claims is malformed."
+            if set(serializer.errors) == {"local_care_claims"}
+            else "A device token is required."
         )
+        return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
     data = serializer.validated_data
     try:
         register_device(
@@ -101,6 +124,7 @@ def register_push_device(request: Request) -> Response:
             data["token"],
             installation_id=data.get("installation_id") or None,
             platform=data.get("platform") or "",
+            local_care_claims=data.get("local_care_claims"),
         )
     except IntegrityError:
         return Response(

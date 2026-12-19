@@ -1209,15 +1209,15 @@ class CareTask(models.Model):
         view builds its 400 from it.
         """
 
-    def mark_complete(self, user):
-        """Mark task as completed.
+    def mark_complete(self, user, completed_at=None):
+        """Mark task as completed, at ``completed_at`` (default now).
 
         Returns whether a next occurrence was scheduled (recurring tasks).
         Raises ``CareTask.AlreadyResolved`` if the task is no longer pending.
         """
         return self._resolve(
             completed=True,
-            completed_at=timezone.now(),
+            completed_at=completed_at or timezone.now(),
             completed_by=user,
         )
 
@@ -1286,22 +1286,27 @@ class CareTask(models.Model):
     def _create_next_occurrence(self):
         """Create the next recurring task instance; None once past the end date.
 
-        The next one is dated from the later of the due date and the
-        completion or skip (owner decision 2026-10-10, todo 457). Dating it
-        from the due date alone made a late completion or skip create a task
-        that was already overdue, past the reminder sweep's lookback, so it
-        never pushed.
+        A completion dates the next one from when the care was done, early
+        or late: watering two days early on a weekly schedule means the next
+        watering is due a week after it (owner decision 2026-12-19). A skip
+        is not care, so it dates the next one from the later of the due date
+        and the skip (owner decision 2026-10-10, todo 457): dating from the
+        due date alone made a late skip create a task that was already
+        overdue, past the reminder sweep's lookback, so it never pushed.
         """
         from datetime import timedelta
 
         interval = self.recurrence_interval_days
         if not interval:
             return None  # Not recurring (callers check this first)
-        base = max(
-            moment
-            for moment in (self.scheduled_date, self.completed_at, self.skipped_at)
-            if moment is not None
-        )
+        if self.completed_at is not None:
+            base = self.completed_at
+        else:
+            base = max(
+                moment
+                for moment in (self.scheduled_date, self.skipped_at)
+                if moment is not None
+            )
         next_date = base + timedelta(days=interval)
 
         # Check if we've reached end date

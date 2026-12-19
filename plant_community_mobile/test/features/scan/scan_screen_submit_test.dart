@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
+import 'package:plant_community_mobile/features/my_plants/models/my_plant.dart';
 import 'package:plant_community_mobile/features/scan/capture_steps.dart';
 import 'package:plant_community_mobile/features/scan/scan_camera.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
@@ -14,6 +16,7 @@ import 'package:plant_community_mobile/features/scan/scan_job_tracker.dart';
 import 'package:plant_community_mobile/features/scan/scan_screen.dart';
 import 'package:plant_community_mobile/features/scan/widgets/submit_overlay.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
+import 'package:plant_community_mobile/services/auth_service.dart';
 
 import 'fake_scan_camera.dart';
 import 'fake_scan_job_tracker.dart';
@@ -48,6 +51,8 @@ void main() {
     ScanTrackerState state = const ScanTrackerState(),
     ScanAllowance? allowance,
     ScanMode initialMode = ScanMode.diagnose,
+    String? plantUuid,
+    List<MyPlant> plants = const [],
   }) async {
     tracker = FakeScanJobTracker(state);
     // The camera is pushed over a page, so closing it has somewhere to go.
@@ -60,7 +65,8 @@ void main() {
           routes: [
             GoRoute(
               path: 'camera',
-              builder: (_, _) => ScanScreen(initialMode: initialMode),
+              builder: (_, _) =>
+                  ScanScreen(initialMode: initialMode, plantUuid: plantUuid),
             ),
           ],
         ),
@@ -77,6 +83,9 @@ void main() {
           scanCameraFactoryProvider.overrideWithValue(() => fake),
           scanJobTrackerProvider.overrideWith(() => tracker),
           scanAllowanceProvider.overrideWith((ref) async => allowance),
+          // Signed out: the My Plants view is empty, so no Firebase.
+          currentUserIdProvider.overrideWithValue(null),
+          myPlantsViewProvider.overrideWithValue(MyPlantsView(plants: plants)),
         ],
         child: MaterialApp.router(
           theme: AppTheme.build(Brightness.light, AppDensity.cozy),
@@ -207,6 +216,54 @@ void main() {
     tracker.submitGate!.complete();
     await tester.pumpAndSettle();
     expect(find.byType(ScanScreen), findsNothing);
+  });
+
+  testWidgets(
+    'a re-scan of a plant not in the view reads "a plant" and links',
+    (tester) async {
+      await pump(tester, plantUuid: 'plant-1');
+      expect(find.text('Re-scanning a plant'), findsOneWidget);
+      await shoot(tester);
+      await shoot(tester);
+      await tester.tap(find.byKey(ScanScreen.doneKey));
+      await tester.pumpAndSettle();
+      expect(tracker.plantUuids, ['plant-1']);
+    },
+  );
+
+  testWidgets('a re-scan header names the plant from the view', (tester) async {
+    await pump(
+      tester,
+      plantUuid: 'plant-1',
+      plants: [
+        MyPlant.fromMirror('plant-1', {'common_name': 'Fern'}),
+      ],
+    );
+    expect(find.text('Re-scanning Fern'), findsOneWidget);
+  });
+
+  testWidgets('a scan without a plant sends no plant and no header', (
+    tester,
+  ) async {
+    await pump(tester);
+    expect(find.byKey(ScanScreen.rescanHeaderKey), findsNothing);
+    await shoot(tester);
+    await shoot(tester);
+    await tester.tap(find.byKey(ScanScreen.doneKey));
+    await tester.pumpAndSettle();
+    expect(tracker.plantUuids, [null]);
+  });
+
+  testWidgets('404 on re-scan shows plant-gone copy', (tester) async {
+    await pump(tester, plantUuid: 'plant-1');
+    tracker.submitError = ApiException('Not found.', statusCode: 404);
+    await shootAndDone(tester);
+    await settle(tester);
+    expect(
+      find.text("This plant isn't in My Plants any more."),
+      findsOneWidget,
+    );
+    expect(find.byType(ScanScreen), findsOneWidget);
   });
 
   testWidgets('allowance exhausted shows the free copy and keeps the camera', (

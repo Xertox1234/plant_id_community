@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional
 
 from apps.core.firebase_config import get_firestore_client
 from apps.plant_identification.scan_models import ScanJob
@@ -20,8 +20,15 @@ from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
 
 from ..api.my_plants_serializers import MyPlantDetailSerializer
-from ..constants import MIRROR_BATCH_SIZE, MIRROR_COLLECTION, MIRROR_SCHEMA_VERSION
-from ..models import CareLog, CareTask, Plant
+from ..constants import (
+    MIRROR_APPLIED_ACTIONS_LIMIT,
+    MIRROR_APPLIED_ACTIONS_WINDOW,
+    MIRROR_BATCH_SIZE,
+    MIRROR_COLLECTION,
+    MIRROR_SCHEMA_VERSION,
+    MY_PLANTS_ACTION_APPLIED,
+)
+from ..models import CareLog, CareTask, MyPlantsAction, Plant
 from .my_plants import my_plants_queryset
 
 if TYPE_CHECKING:
@@ -34,17 +41,36 @@ class MirrorUnavailable(Exception):
     """Firestore is not configured or could not be reached."""
 
 
-def mirror_document(plant: Plant) -> Dict[str, Any]:
+def mirror_document(
+    plant: Plant, *, applied_actions: Optional[List[str]] = None
+) -> Dict[str, Any]:
     """The plant's mirror document: the detail data plus schema and time.
 
     Built with no request, so photo links are ``API_PUBLIC_URL`` + path. Only
     JSON-safe values (strings, numbers, bools, None, lists, dicts) are returned.
+    ``applied_actions`` (the user's recently applied outbox action ids, see
+    ``recent_applied_action_ids``) is written as given, or as an empty list.
     """
     data = MyPlantDetailSerializer(plant, context={"request": None}).data
     document: Dict[str, Any] = json.loads(json.dumps(data, cls=DjangoJSONEncoder))
     document["schema"] = MIRROR_SCHEMA_VERSION
     document["mirrored_at"] = timezone.now().isoformat()
+    document["applied_actions"] = list(applied_actions or [])
     return document
+
+
+def recent_applied_action_ids(user: "User") -> List[str]:
+    """Ids of the user's outbox actions applied in the last
+    ``MIRROR_APPLIED_ACTIONS_WINDOW``, newest first, at most
+    ``MIRROR_APPLIED_ACTIONS_LIMIT``. Rejected actions are never listed."""
+    since = timezone.now() - MIRROR_APPLIED_ACTIONS_WINDOW
+    return list(
+        MyPlantsAction.objects.filter(
+            user=user, status=MY_PLANTS_ACTION_APPLIED, applied_at__gte=since
+        )
+        .order_by("-applied_at", "-pk")
+        .values_list("action_id", flat=True)[:MIRROR_APPLIED_ACTIONS_LIMIT]
+    )
 
 
 def _mirror_queryset(user: "User") -> "QuerySet[Plant]":
@@ -146,11 +172,20 @@ def rebuild_user_mirror(user: "User") -> tuple[int, int]:
     # Listed BEFORE the plants are read: a document a concurrent change adds
     # after this listing is never in it, so it cannot be deleted as stale.
     existing = list(collection.list_documents())
+    # Read BEFORE the plants: an action listed here committed before the plant
+    # read, so every document that names it already shows its change. (Read
+    # after, an action applied in between would be named by a document that
+    # does not show it yet, and the phone would drop its overlay too early.)
+    applied = recent_applied_action_ids(user)
     plants: List[Plant] = list(_mirror_queryset(user))
     active_ids = {str(plant.uuid) for plant in plants}
 
     operations: List[Any] = [
-        ("set", collection.document(str(plant.uuid)), mirror_document(plant))
+        (
+            "set",
+            collection.document(str(plant.uuid)),
+            mirror_document(plant, applied_actions=applied),
+        )
         for plant in plants
     ]
     stale = [ref for ref in existing if ref.id not in active_ids]

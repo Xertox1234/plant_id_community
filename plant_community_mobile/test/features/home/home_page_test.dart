@@ -69,6 +69,7 @@ class _ScanServer extends ScanJobApi {
   Future<ScanJob> create(
     CaptureResult r, {
     String? retryOf,
+    String? plantUuid,
     void Function(double)? onProgress,
   }) async {
     remaining = 0;
@@ -349,5 +350,54 @@ void main() {
       ),
     );
     expect(careCard.onTap, isNotNull);
+  });
+
+  testWidgets('home care card opens care list', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final pushed = <String>[];
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const HomePage()),
+        GoRoute(
+          path: '/my-plants/care',
+          builder: (_, state) {
+            pushed.add(state.uri.toString());
+            return const Scaffold(body: Text('care list'));
+          },
+        ),
+        GoRoute(
+          path: '/garden',
+          builder: (_, state) {
+            pushed.add(state.uri.toString());
+            return const Scaffold(body: Text('garden'));
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [scanAllowanceProvider.overrideWith((ref) async => null)],
+        child: MaterialApp.router(
+          theme: AppTheme.build(Brightness.light, AppDensity.cozy),
+          routerConfig: router,
+        ),
+      ),
+    );
+
+    expect(find.text('Care Schedule', skipOffstage: false), findsNothing);
+    final title = find.text('Care today', skipOffstage: false);
+    expect(title, findsOneWidget);
+    await tester.ensureVisible(title);
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel(RegExp('^Care today')),
+      findsWidgets,
+      reason: 'the card keeps its semantics label',
+    );
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(pushed, ['/my-plants/care']);
+    semantics.dispose();
   });
 }

@@ -12,8 +12,6 @@ import '../../core/routing/error_screen.dart';
 import '../../core/theme/green_thumb_extension.dart';
 import '../../models/plant.dart';
 import '../../services/api_service.dart';
-import '../../services/auth_service.dart';
-import '../../services/firestore_service.dart';
 import '../../shared/widgets/clay_button.dart';
 import '../profile/forum_notification_settings_card.dart' show apiErrorMessage;
 import '../results/results_screen.dart';
@@ -74,8 +72,8 @@ Widget _fullResult(
 /// push land here).
 ///
 /// An undecided scan shows the [ShortScanCard]; View opens the full result
-/// at `/scans/<id>/full`, the one place it can be added to My Collection. A
-/// kept scan shows the full result marked "In My Collection". Once the job
+/// at `/scans/<id>/full`, the one place it can be added to My Plants. A
+/// kept scan shows the full result marked "In My Plants". Once the job
 /// has loaded with a result it tells the tracker ([ScanJobTracker.viewed]),
 /// which takes down the "ready" pill.
 class ScanResultScreen extends ConsumerWidget {
@@ -151,6 +149,15 @@ void _closeResult(BuildContext context) {
   } else {
     router.go(AppRoutes.home);
   }
+}
+
+/// After Keep or Dismiss on a re-scan: the plant it belongs to, with the My
+/// Plants tab left under it so Back returns there. `go` to the tab, then
+/// `push` the plant, with no morph origin (the card has no tile to fly from).
+/// A plant removed from My Plants has no card: stay on the tab.
+void _openPlant(GoRouter router, ScanPlantRef plant) {
+  router.go(AppRoutes.collection);
+  if (plant.isActive) unawaited(router.push<void>(myPlantPath(plant.uuid)));
 }
 
 class _NoResult extends StatelessWidget {
@@ -231,14 +238,21 @@ class _ShortCardPage extends ConsumerWidget {
       return;
     }
     clearTrackedScanPill(container, job.id);
-    if (context.mounted) _closeResult(context);
+    if (!context.mounted) return;
+    final plant = job.plant;
+    final router = GoRouter.maybeOf(context);
+    if (plant != null && router != null) {
+      _openPlant(router, plant);
+    } else {
+      _closeResult(context);
+    }
   }
 }
 
 const _dismissFailed = "Couldn't dismiss the scan. Try again.";
 
-/// `/scans/<id>/full`: the whole result, with Add to My Collection and
-/// Dismiss while the scan is undecided, or "In My Collection" once kept.
+/// `/scans/<id>/full`: the whole result, with Add to My Plants and
+/// Dismiss while the scan is undecided, or "In My Plants" once kept.
 class ScanFullResultScreen extends ConsumerWidget {
   const ScanFullResultScreen({super.key, required this.jobId});
 
@@ -272,14 +286,12 @@ class ScanFullResultScreen extends ConsumerWidget {
   }
 }
 
-/// Under a full result: Add to My Collection and Dismiss for an undecided
-/// scan, "In My Collection" for a kept one, and Add alone for a kept scan
-/// missing from the user's plants.
+/// Under a full result: Add to My Plants and Dismiss for an undecided
+/// scan, "In My Plants" for a kept one.
 ///
 /// While Add runs both buttons are off and Add shows progress; the app bar's
-/// back still works (the Firestore write can stay pending offline after the
-/// server has kept the scan). A failure shows a SnackBar and turns them back
-/// on.
+/// back still works. Offline, Add queues the keep and shows it kept. A
+/// failure shows a SnackBar and turns them back on.
 class ScanDecisionBar extends ConsumerStatefulWidget {
   const ScanDecisionBar({super.key, required this.job});
 
@@ -312,14 +324,20 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       container.invalidate(scanJobProvider(widget.job.id));
       if (!mounted) return;
       unawaited(HapticFeedback.lightImpact());
+      // A re-scan belongs to a plant: show it there, not a "kept" bar.
+      final plant = widget.job.plant;
+      final router = GoRouter.maybeOf(context);
+      if (plant != null && router != null) {
+        _openPlant(router, plant);
+        return;
+      }
       setState(() => _kept = true);
     } catch (e) {
       debugPrint('[SCAN_JOB] Keep failed: ${e.runtimeType}');
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
-            apiErrorMessage(e) ??
-                "Couldn't add it to My Collection. Try again.",
+            apiErrorMessage(e) ?? "Couldn't add it to My Plants. Try again.",
           ),
         ),
       );
@@ -345,6 +363,11 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       return;
     }
     clearTrackedScanPill(container, widget.job.id);
+    final plant = widget.job.plant;
+    if (plant != null && router != null) {
+      _openPlant(router, plant);
+      return;
+    }
     // A tab root: `go`, never `push` (docs/rules/flutter.md).
     router?.go(AppRoutes.collection);
   }
@@ -352,23 +375,14 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
   /// Whether a scan the server has kept is also a saved plant. Only a
   /// collection that has loaded and lacks it says no, so Add never flashes
   /// while the plants stream loads or after it fails.
-  bool _inCollection() {
-    final uid = ref.watch(currentUserIdProvider);
-    if (uid == null) return true;
-    final plants = ref.watch(plantsStreamProvider(uid)).value?.plants;
-    return plants == null || plants.any((p) => p.id == widget.job.id);
-  }
-
   @override
   Widget build(BuildContext context) {
     final ext = context.canopy;
     final theme = Theme.of(context);
     final serverKept = widget.job.decision == ScanDecision.kept;
-    // Kept on the server but missing from Firestore (the write never
-    // landed): offer Add again. Keep is a no-op on the server for a kept
-    // scan, then writes the same plant doc.
-    final readd = serverKept && !_kept && !_inCollection();
-    if (!readd && (_kept || serverKept)) {
+    // The server's decision is the whole truth: a kept scan is in My
+    // Plants (the mirror shows it), so there is nothing to add again.
+    if (_kept || serverKept) {
       return Semantics(
         container: true,
         child: ConstrainedBox(
@@ -381,7 +395,7 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
               const SizedBox(width: AppSpacing.sm),
               Flexible(
                 child: Text(
-                  'In My Collection',
+                  'In My Plants',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -393,7 +407,7 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       );
     }
     final idle = _busy == _Busy.none;
-    // Stacked full-width: "Add to My Collection" must not ellipsise at a
+    // Stacked full-width: "Add to My Plants" must not ellipsise at a
     // large text scale on a narrow phone.
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -403,26 +417,24 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
           constraints: const BoxConstraints(minHeight: 48),
           child: ClayButton(
             key: ScanDecisionBar.addKey,
-            label: 'Add to My Collection',
+            label: 'Add to My Plants',
             fullWidth: true,
             loading: _busy == _Busy.adding,
             onPressed: idle ? _add : null,
           ),
         ),
-        if (!readd) ...[
-          const SizedBox(height: AppSpacing.sm),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: ClayButton(
-              key: ScanDecisionBar.dismissKey,
-              label: 'Dismiss',
-              fullWidth: true,
-              variant: ClayButtonVariant.outline,
-              loading: _busy == _Busy.dismissing,
-              onPressed: idle ? _dismiss : null,
-            ),
+        const SizedBox(height: AppSpacing.sm),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: ClayButton(
+            key: ScanDecisionBar.dismissKey,
+            label: 'Dismiss',
+            fullWidth: true,
+            variant: ClayButtonVariant.outline,
+            loading: _busy == _Busy.dismissing,
+            onPressed: idle ? _dismiss : null,
           ),
-        ],
+        ),
       ],
     );
   }

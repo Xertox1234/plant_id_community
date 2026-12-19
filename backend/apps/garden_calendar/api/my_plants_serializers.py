@@ -44,6 +44,8 @@ class HealthSerializer(serializers.Serializer):
 
 
 class NextTaskSerializer(serializers.Serializer):
+    # The CareTask's uuid: the phone claims its local reminder by it.
+    uuid = serializers.UUIDField()
     task_type = serializers.CharField()
     scheduled_date = serializers.DateTimeField()
 
@@ -93,6 +95,9 @@ class HealthHistorySerializer(serializers.Serializer):
         "or the hand edit's time",
     )
     status = serializers.CharField()
+    label = serializers.CharField(
+        help_text="The status in words, as the plant's own health label"
+    )
     summary = serializers.CharField(allow_blank=True)
     source = serializers.ChoiceField(choices=["scan", "manual"])
 
@@ -224,7 +229,11 @@ class MyPlantCardSerializer(serializers.ModelSerializer):
         for task in getattr(plant, "mp_tasks", ()):
             seen.setdefault(
                 task.task_type,
-                {"task_type": task.task_type, "scheduled_date": task.scheduled_date},
+                {
+                    "uuid": task.uuid,
+                    "task_type": task.task_type,
+                    "scheduled_date": task.scheduled_date,
+                },
             )
         return NextTaskSerializer(list(seen.values()), many=True).data
 
@@ -365,6 +374,7 @@ class MyPlantDetailSerializer(MyPlantCardSerializer):
                     "scan_uuid": job.uuid,
                     "finished_at": health_at,
                     "status": status,
+                    "label": HEALTH_LABELS_MY_PLANTS.get(status, status),
                     "summary": summary,
                     "source": "scan",
                 }
@@ -381,11 +391,13 @@ class MyPlantDetailSerializer(MyPlantCardSerializer):
                 plant=plant, activity_type="observation", notes__startswith="health:"
             ).order_by("-log_date")[:MY_PLANTS_HEALTH_HISTORY_LIMIT]
         for log in manual:
+            hand_status = log.plant_health_after or log.notes[len("health:") :]
             entries.append(
                 {
                     "scan_uuid": None,
                     "finished_at": log.log_date,
-                    "status": log.plant_health_after or log.notes[len("health:") :],
+                    "status": hand_status,
+                    "label": HEALTH_LABELS_MY_PLANTS.get(hand_status, hand_status),
                     "summary": "",
                     "source": "manual",
                 }

@@ -150,6 +150,9 @@ PUSH_DEVICE_MAX_PER_ACCOUNT = 10
 PUSH_DEVICE_TOKEN_MAX_LENGTH = 255
 PUSH_DEVICE_INSTALLATION_ID_MAX_LENGTH = 64
 PUSH_DEVICE_PLATFORMS = ("ios", "android")
+# Local care reminders one device may claim per registration (My Plants
+# slice 3). The phone schedules at most 48, plus any that fired today.
+PUSH_DEVICE_LOCAL_CARE_CLAIMS_MAX = 64
 
 # The Firebase Admin SDK's HTTP timeout, in seconds (todo 727, owner decision
 # 2026-11-22). The SDK's own default is 120 s, longer than a task's soft time

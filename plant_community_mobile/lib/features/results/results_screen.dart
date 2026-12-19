@@ -43,7 +43,7 @@ class ResultsScreen extends StatelessWidget {
   });
 
   /// Pinned under the scroll body, inside the bottom safe area: a scan's
-  /// Add to My Collection / Dismiss controls. Null shows nothing.
+  /// Add to My Plants / Dismiss controls. Null shows nothing.
   final Widget? decisionBar;
 
   /// Offered on a degraded result as "Try again": re-runs the check, which
