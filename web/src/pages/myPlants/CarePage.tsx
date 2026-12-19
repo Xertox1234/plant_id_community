@@ -258,6 +258,12 @@ export default function CarePage() {
   const { log } = useLogCare();
   const sessionLogs = useSessionLogs();
   const now = useLocalDay();
+  // A new local day changes what is due: fetch the list again (not on mount,
+  // where the list hook already loads).
+  const firstDayRef = useRef(now);
+  useEffect(() => {
+    if (now !== firstDayRef.current) void reload();
+  }, [now, reload]);
   const [tab, setTab] = useState<TabKey>('today');
   const [retrying, setRetrying] = useState(false);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
@@ -301,9 +307,13 @@ export default function CarePage() {
         name: t.plant_name,
         taskType: t.task_type,
         meta: `${taskTypeLabel(t.task_type)} · ${dueLabel(t.scheduled_date, now)}`,
-        late: bucket(t.scheduled_date, now) === 'late',
+        bucket: bucket(t.scheduled_date, now),
         date: t.scheduled_date,
       }))
+      // Local days decide: a task the server counts as due but that falls on
+      // the viewer's tomorrow belongs under Upcoming, not here.
+      .filter((r) => r.bucket === 'late' || r.bucket === 'today')
+      .map(({ bucket: b, ...r }) => ({ ...r, late: b === 'late' }))
       .sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
     return { late: rows.filter((r) => r.late), today: rows.filter((r) => !r.late) };
   }, [list, logged, leaving, now]);

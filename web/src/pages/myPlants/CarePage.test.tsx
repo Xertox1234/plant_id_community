@@ -163,11 +163,70 @@ describe('CarePage', () => {
     const today = await screen.findByRole('tabpanel', { name: 'Today · 1' });
     expect(within(today).getByText('Water · Today')).toBeInTheDocument();
 
+    expect(svc.list).toHaveBeenCalledTimes(1);
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(within(today).getByRole('list', { name: 'Late' })).toBeInTheDocument();
     expect(within(today).getByText('Water · was due yesterday')).toBeInTheDocument();
+    // A new day: what is due has changed, so the list is fetched again.
+    await waitFor(() => expect(svc.list).toHaveBeenCalledTimes(2));
+  });
+
+  it('splits Today from Upcoming at local midnight', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 11, 20, 22, 0));
+    const lateTonight = new Date(2026, 11, 20, 23, 30).toISOString();
+    const pastMidnight = new Date(2026, 11, 21, 0, 30).toISOString();
+    svc.list.mockResolvedValue({
+      // A UTC-day server could list both; Care goes by the viewer's local day.
+      due_today: [due('t-1', LILY, lateTonight), due('t-2', MONSTERA, pastMidnight)],
+      done_recent: [],
+      results: [
+        card('p-2', 'Peace lily', {
+          next_tasks: [{ uuid: 't-1', task_type: 'watering', scheduled_date: lateTonight }],
+        }),
+        card('p-1', 'Monstera', {
+          next_tasks: [{ uuid: 't-2', task_type: 'watering', scheduled_date: pastMidnight }],
+        }),
+      ],
+    });
+    renderPage();
+
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 1' });
+    const due0 = within(today).getByRole('list', { name: 'Today' });
+    expect(within(due0).getByText('Peace lily')).toBeInTheDocument();
+    expect(within(today).queryByText('Monstera')).toBeNull();
+
+    const upcoming = await openTab('Upcoming');
+    const week = within(upcoming).getByRole('list', { name: 'This week' });
+    expect(within(week).getByText('Monstera')).toBeInTheDocument();
+    expect(within(week).getByText(`Water · ${shortDate(pastMidnight)}`)).toBeInTheDocument();
+    expect(within(upcoming).queryByText('Peace lily')).toBeNull();
+  });
+
+  it('a double click on a check box logs once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    svc.list.mockResolvedValue({
+      due_today: [due('t-1', LILY, inDays(0))],
+      done_recent: [],
+      results: [LILY],
+    });
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 1' });
+    const box = within(today).getByRole('checkbox', { name: 'Water Peace lily' });
+
+    fireEvent.click(box);
+    expect(box).toBeDisabled();
+    expect(box).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(box);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(svc.log).toHaveBeenCalledTimes(1);
+    expect(svc.log).toHaveBeenCalledWith('p-2', 'watering');
   });
 
   it('checking a row logs it, and it shows under Done', async () => {
