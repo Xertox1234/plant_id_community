@@ -216,3 +216,19 @@ double contrast(Color a, Color b) {
   final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
   return (hi + 0.05) / (lo + 0.05);
 }
+
+ScanAllowance allowanceOf({
+  bool isPremium = false,
+  int remaining = 1,
+  int premiumLimit = 3,
+}) => ScanAllowance(
+  isPremium: isPremium,
+  diagnoseRemaining: remaining,
+  diagnoseLimit: isPremium ? premiumLimit : 1,
+  identifyRemaining: 5,
+  identifyLimit: 5,
+  resetsAt: DateTime.utc(2026, 11, 3),
+  plantIdAvailable: true,
+  slowAfterSeconds: 45,
+  premiumDiagnoseLimit: premiumLimit,
+);
