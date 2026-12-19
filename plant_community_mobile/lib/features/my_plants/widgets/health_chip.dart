@@ -29,6 +29,9 @@ class HealthChip extends StatelessWidget {
   final MyPlantHealth health;
   final VoidCallback onTap;
 
+  /// The chip's full tap target, at least 44 pt tall.
+  static const tapTargetKey = ValueKey('health-chip-target');
+
   /// "· scan Dec 3", "· set by you", or null for the default health.
   static String? sourceOf(MyPlantHealth h) {
     if (h.source == 'manual') return '· set by you';
@@ -55,58 +58,66 @@ class HealthChip extends StatelessWidget {
       ].join(', '),
       onTap: onTap,
       excludeSemantics: true,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Center(
-          widthFactor: 1,
-          child: Material(
-            color: color.withValues(alpha: 0.14),
-            shape: RoundedRectangleBorder(
-              borderRadius: radius,
-              side: BorderSide(color: color.withValues(alpha: 0.30)),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              splashColor: color.withValues(alpha: 0.12),
-              highlightColor: color.withValues(alpha: 0.10),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(_iconOf(health.status), size: 14, color: color),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text.rich(
-                        TextSpan(
-                          text: label,
-                          children: [
-                            if (source != null)
-                              TextSpan(
-                                text: ' ',
-                                children: [
-                                  TextSpan(
-                                    text: source,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w500,
-                                      color: color.withValues(alpha: 0.8),
+      // The chip is drawn about 34 pt tall, as in the mockup; the detector
+      // makes the whole 44 pt row around it a target too (the ripple stays
+      // on the chip, whose own InkWell wins a tap inside it).
+      child: GestureDetector(
+        key: tapTargetKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Center(
+            widthFactor: 1,
+            child: Material(
+              color: color.withValues(alpha: 0.14),
+              shape: RoundedRectangleBorder(
+                borderRadius: radius,
+                side: BorderSide(color: color.withValues(alpha: 0.30)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                splashColor: color.withValues(alpha: 0.12),
+                highlightColor: color.withValues(alpha: 0.10),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(_iconOf(health.status), size: 14, color: color),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text.rich(
+                          TextSpan(
+                            text: label,
+                            children: [
+                              if (source != null)
+                                TextSpan(
+                                  text: ' ',
+                                  children: [
+                                    TextSpan(
+                                      text: source,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w500,
+                                        color: color.withValues(alpha: 0.8),
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                          ],
-                        ),
-                        style: AppTypography.body.copyWith(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: color,
+                                  ],
+                                ),
+                            ],
+                          ),
+                          style: AppTypography.body.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: color,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(LucideIcons.chevronDown, size: 14, color: color),
-                  ],
+                      const SizedBox(width: 4),
+                      Icon(LucideIcons.chevronDown, size: 14, color: color),
+                    ],
+                  ),
                 ),
               ),
             ),

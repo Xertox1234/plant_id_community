@@ -1,14 +1,18 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
 import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
 import 'package:plant_community_mobile/features/my_plants/screens/my_plants_screen.dart';
 import 'package:plant_community_mobile/features/my_plants/screens/plant_screen.dart';
+import 'package:plant_community_mobile/features/my_plants/widgets/health_chip.dart';
+import 'package:plant_community_mobile/features/my_plants/widgets/health_history_strip.dart';
 import 'package:plant_community_mobile/features/my_plants/widgets/health_sheet.dart';
 import 'package:plant_community_mobile/features/my_plants/widgets/interval_stepper.dart';
 import 'package:plant_community_mobile/features/scan/scan_decisions.dart';
@@ -99,6 +103,17 @@ class _Api extends FlushApi {
   }
 }
 
+/// A private-photo store where every photo fails to load (a 404).
+class _FailingCache extends FakePhotoCache {
+  @override
+  Stream<FileResponse> getFileStream(
+    String url, {
+    String? key,
+    Map<String, String>? headers,
+    bool withProgress = false,
+  }) => Stream.error(HttpExceptionWithStatus(404, 'not found'));
+}
+
 class _Rig {
   _Rig(this.tester);
 
@@ -116,9 +131,10 @@ class _Rig {
     Size size = const Size(375, 6000),
     double textScale = 1,
     List<String> stored = const [],
+    FakePhotoCache? photoCache,
   }) async {
     SharedPreferences.setMockInitialValues({});
-    cache = FakePhotoCache(stored: List.of(stored));
+    cache = photoCache ?? FakePhotoCache(stored: List.of(stored));
     for (final p in plants) {
       await firestore
           .collection('users')
@@ -475,12 +491,18 @@ void main() {
   testWidgets('remove confirms, sends remove, pops', (tester) async {
     String key(String id, String role) =>
         'user-1|http://test/api/v1/plant-identification/scans/$id/photos/$role/';
+    // The hero is an older kept scan's photo, in neither list.
+    const heroScan = '4e5f6a7b-8c9d-4e0f-8a1b-2c3d4e5f6a7b';
+    final doc = _monstera()
+      ..['photo_url'] =
+          'http://test/api/v1/plant-identification/scans/$heroScan/photos/leaf/';
     final rig = _Rig(tester);
     await rig.pump(
-      plants: [_monstera()],
+      plants: [doc],
       stored: [
         key(_scanA, 'whole'),
         key(_rescan, 'leaf'),
+        key(heroScan, 'leaf'),
         key('ffffffff-ffff-4fff-8fff-ffffffffffff', 'whole'),
       ],
     );
@@ -509,14 +531,18 @@ void main() {
 
     expect(find.text('tab page'), findsOneWidget);
     expect(find.byType(PlantScreen), findsNothing);
-    final doc = (await rig.actionDocs()).single;
-    expect(doc['type'], 'remove');
-    expect(doc['payload'], {'plant': monsteraId});
+    final action = (await rig.actionDocs()).single;
+    expect(action['type'], 'remove');
+    expect(action['payload'], {'plant': monsteraId});
     // Every photo of the plant's scans on disk, and those shown this
     // session; never another scan's.
     expect(
       rig.cache.removed,
-      containsAll([key(_scanA, 'whole'), key(_rescan, 'leaf')]),
+      containsAll([
+        key(_scanA, 'whole'),
+        key(_rescan, 'leaf'),
+        key(heroScan, 'leaf'),
+      ]),
     );
     expect(rig.cache.removed.where((k) => k.contains('ffffffff')), isEmpty);
   });
@@ -608,6 +634,91 @@ void main() {
     expect(rig.container.read(myPlantsPendingProvider).rejections, isEmpty);
   });
 
+  testWidgets('tap targets are at least 44 pt, and the chip margin taps too', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(plants: [_monstera()]);
+
+    for (final f in [
+      find.byKey(HealthChip.tapTargetKey),
+      find.byTooltip('Back'),
+      find.byTooltip('More'),
+      _plus('water'),
+      _minus('water'),
+      _plus('fertilize'),
+    ]) {
+      final size = tester.getSize(f);
+      expect(size.height, greaterThanOrEqualTo(44), reason: '$f');
+      expect(size.width, greaterThanOrEqualTo(44), reason: '$f');
+    }
+    // Just above the drawn chip, inside its 44 pt row.
+    final target = tester.getRect(find.byKey(HealthChip.tapTargetKey));
+    await tester.tapAt(target.topLeft + const Offset(6, 2));
+    await tester.pumpAndSettle();
+    expect(find.byType(HealthSheet), findsOneWidget);
+  });
+
+  testWidgets('a scan photo falls back through the cover roles to an icon', (
+    tester,
+  ) async {
+    // Earlier tests left these URLs loading forever in the image cache.
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    final rig = _Rig(tester);
+    await rig.pump(
+      plants: [_monstera(pendingRescans: const [])],
+      photoCache: _FailingCache(),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    final urls = [
+      for (final w in tester.widgetList<ApiImage>(find.byType(ApiImage))) w.url,
+    ];
+    String url(String role) =>
+        'http://test/api/v1/plant-identification/scans/$_scanA/photos/$role/';
+    expect(urls, [url('whole'), url('leaf'), url('problem'), url('flower')]);
+    expect(
+      find.descendant(
+        of: find.byType(ScanCoverPhoto),
+        matching: find.byIcon(LucideIcons.scanLine),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the Reminders switch sends set_schedule at once', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(plants: [_monstera()]);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    await settle(tester);
+    final doc = (await rig.actionDocs()).single;
+    expect(doc['type'], 'set_schedule');
+    expect(doc['payload'], {'plant': monsteraId, 'reminders_enabled': false});
+  });
+
+  testWidgets('a stepper change is sent when the app goes to the background', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(plants: [_monstera()]);
+
+    await tester.tap(_plus('water'));
+    await tester.pump(const Duration(milliseconds: 100));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await settle(tester);
+    final doc = (await rig.actionDocs()).single;
+    expect(doc['payload'], {'plant': monsteraId, 'watering_days': 8});
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('text scale 2.0 no overflow', (tester) async {
     final rig = _Rig(tester);
     final doc = _monstera();
@@ -616,5 +727,21 @@ void main() {
     await rig.pump(plants: [doc], size: const Size(375, 9000), textScale: 2);
     expect(tester.takeException(), isNull);
     expect(find.text('Remove plant'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('health-chip')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'health sheet');
+    Navigator.of(tester.element(find.byType(HealthSheet))).pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('about-notes')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'notes sheet');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Remove plant'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'remove dialog');
   });
 }

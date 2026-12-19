@@ -133,15 +133,18 @@ class _TextEditSheetState extends State<TextEditSheet> {
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            // Side by side, or stacked when large text leaves no room.
+            OverflowBar(
+              alignment: MainAxisAlignment.end,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: AppSpacing.sm,
+              overflowSpacing: AppSpacing.xs,
               children: [
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(),
                   style: TextButton.styleFrom(minimumSize: const Size(64, 44)),
                   child: const Text('Cancel'),
                 ),
-                const SizedBox(width: AppSpacing.sm),
                 FilledButton(
                   onPressed: error == null ? _save : null,
                   style: FilledButton.styleFrom(

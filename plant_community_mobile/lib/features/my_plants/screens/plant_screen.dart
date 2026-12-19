@@ -12,6 +12,7 @@ import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
 import '../../../shared/widgets/api_image.dart';
+import '../../scan/scan_job_api.dart';
 import '../data/my_plants_outbox.dart';
 import '../data/my_plants_view.dart';
 import '../data/pending_actions.dart';
@@ -51,6 +52,7 @@ class PlantScreen extends ConsumerStatefulWidget {
 class _PlantScreenState extends ConsumerState<PlantScreen>
     with RejectionSnackBars {
   late final MyPlantsOutbox _outbox;
+  late final AppLifecycleListener _lifecycle;
 
   /// The last plant shown, so the page keeps it while it leaves after
   /// Remove (the overlay drops the plant at once).
@@ -74,11 +76,25 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
     // Read now: `ref` is unusable in dispose, where a pending stepper change
     // is still sent.
     _outbox = ref.read(myPlantsOutboxProvider);
+    // A stepper change still in its debounce is sent at the first sign of
+    // leaving: iOS may suspend the app before the timer fires.
+    _lifecycle = AppLifecycleListener(
+      onInactive: _flushSchedule,
+      onHide: _flushSchedule,
+    );
     listenForRejections();
+  }
+
+  void _flushSchedule() {
+    if (!(_debounce?.isActive ?? false)) return;
+    _debounce!.cancel();
+    _sendSchedule();
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     if (_debounce?.isActive ?? false) {
       _debounce!.cancel();
       // After the frame's tree work: providers can't change during dispose.
@@ -208,9 +224,12 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
     _debounce?.cancel();
     _waterDraft = null;
     _feedDraft = null;
+    // The history holds at most 50 entries, and the hero can be an older
+    // kept scan's photo: take that scan from the photo URL too.
     final scans = {
       for (final h in plant.healthHistory) ?h.scanUuid,
       for (final r in plant.pendingRescans) r.scanUuid,
+      ?ScanJobApi.jobIdFromPhotoUrl(plant.photoUrl),
     };
     final cache = ref.read(privatePhotoCacheProvider);
     setState(() => _removing = true);
