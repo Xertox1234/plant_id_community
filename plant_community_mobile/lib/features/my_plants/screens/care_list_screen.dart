@@ -421,6 +421,54 @@ class _Segments extends StatelessWidget {
     final raised = Theme.of(context).brightness == Brightness.dark
         ? Color.alphaBlend(cs.onSurface.withValues(alpha: 0.14), ext.surface3)
         : ext.surface2;
+    return LayoutBuilder(
+      builder: (context, constraints) => _track(
+        context,
+        raised: raised,
+        reduce: reduce,
+        fit: _fitOf(context, constraints.maxWidth),
+      ),
+    );
+  }
+
+  static const _fontSize = 13.5;
+  static const _segmentPadX = 6.0;
+
+  static TextStyle get _labelStyle => AppTypography.body.copyWith(
+    fontSize: _fontSize,
+    fontWeight: FontWeight.w600,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
+  /// One shrink factor for every label, so the tabs read as one size: the
+  /// widest label at this text size, fitted to one segment. Shrinking each
+  /// label on its own left "Done" huge beside a small "Upcoming".
+  double _fitOf(BuildContext context, double width) {
+    // Track padding 3 and border 1 each side, then each segment's padding.
+    final segment = (width - 8) / labels.length - 2 * _segmentPadX;
+    var widest = 0.0;
+    for (final label in labels) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: _labelStyle),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    if (widest <= segment || widest == 0) return 1;
+    return segment / widest;
+  }
+
+  Widget _track(
+    BuildContext context, {
+    required Color raised,
+    required bool reduce,
+    required double fit,
+  }) {
+    final ext = context.canopy;
+    final cs = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -451,7 +499,9 @@ class _Segments extends StatelessWidget {
                           : const Duration(milliseconds: 160),
                       curve: Curves.easeOutCubic,
                       constraints: const BoxConstraints(minHeight: 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _segmentPadX,
+                      ),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: i == selected
@@ -460,16 +510,15 @@ class _Segments extends StatelessWidget {
                         borderRadius: BorderRadius.circular(AppSpacing.rTileSm),
                         boxShadow: i == selected ? ext.shadow1 : const [],
                       ),
+                      // FittedBox stays as a guard against rounding.
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
                           labels[i],
                           maxLines: 1,
-                          style: AppTypography.body.copyWith(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
+                          style: _labelStyle.copyWith(
+                            fontSize: _fontSize * fit,
                             color: i == selected ? cs.onSurface : ext.ink3,
-                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),

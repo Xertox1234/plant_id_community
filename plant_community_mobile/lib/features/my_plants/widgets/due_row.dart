@@ -285,6 +285,12 @@ class _CareListRow extends StatelessWidget {
     final radius = BorderRadius.circular(AppSpacing.rMd);
     final onDone = row.onDone;
     final lineColor = late ? ext.berry : ext.ink3;
+    final scaler = MediaQuery.textScalerOf(context);
+    final lineStyle = AppTypography.meta.copyWith(
+      fontSize: 12.5,
+      color: lineColor,
+      fontWeight: late ? FontWeight.w500 : null,
+    );
 
     final open = Semantics(
       button: row.onOpen != null,
@@ -323,14 +329,25 @@ class _CareListRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 3),
+                    // The icon grows with the text and is centred on the
+                    // first line, so a wrapped line keeps it beside its
+                    // start instead of floating low and small.
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          row._watering
-                              ? LucideIcons.droplet
-                              : LucideIcons.sprout,
-                          size: 14,
-                          color: lineColor,
+                        SizedBox(
+                          height:
+                              scaler.scale(lineStyle.fontSize!) *
+                              lineStyle.height!,
+                          child: Center(
+                            child: Icon(
+                              row._watering
+                                  ? LucideIcons.droplet
+                                  : LucideIcons.sprout,
+                              size: scaler.scale(14),
+                              color: lineColor,
+                            ),
+                          ),
                         ),
                         const SizedBox(width: 5),
                         Flexible(
@@ -338,11 +355,7 @@ class _CareListRow extends StatelessWidget {
                             line,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTypography.meta.copyWith(
-                              fontSize: 12.5,
-                              color: lineColor,
-                              fontWeight: late ? FontWeight.w500 : null,
-                            ),
+                            style: lineStyle,
                           ),
                         ),
                       ],

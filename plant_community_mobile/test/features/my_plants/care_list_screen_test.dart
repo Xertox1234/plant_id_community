@@ -397,6 +397,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('at the largest text the three tab labels share one size', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(
+      plants: _plants(),
+      size: const Size(375, 812),
+      textScale: 3.1,
+    );
+    expect(tester.takeException(), isNull);
+    double heightOf(String tab) => tester
+        .getRect(
+          find.descendant(
+            of: find.byKey(CareListScreen.tabKey(tab)),
+            matching: find.byType(Text),
+          ),
+        )
+        .height;
+    final today = heightOf('today');
+    expect(heightOf('upcoming'), moreOrLessEquals(today, epsilon: 0.5));
+    expect(heightOf('done'), moreOrLessEquals(today, epsilon: 0.5));
+  });
+
   testWidgets('the day buckets are rebuilt when the app resumes', (
     tester,
   ) async {
