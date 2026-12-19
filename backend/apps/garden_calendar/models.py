@@ -1293,6 +1293,11 @@ class CareTask(models.Model):
         and the skip (owner decision 2026-10-10, todo 457): dating from the
         due date alone made a late skip create a task that was already
         overdue, past the reminder sweep's lookback, so it never pushed.
+
+        Either way the next one is never dated before now, as
+        ``my_plants._set_interval`` does: a watering logged offline a week
+        ago on a 3-day schedule is due now, not four days ago, past the
+        reminder sweep's lookback (PR #1508 review).
         """
         from datetime import timedelta
 
@@ -1307,7 +1312,7 @@ class CareTask(models.Model):
                 for moment in (self.scheduled_date, self.skipped_at)
                 if moment is not None
             )
-        next_date = base + timedelta(days=interval)
+        next_date = max(base + timedelta(days=interval), timezone.now())
 
         # Check if we've reached end date
         if self.recurrence_end_date and next_date.date() > self.recurrence_end_date:

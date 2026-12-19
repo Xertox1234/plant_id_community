@@ -153,6 +153,12 @@ MY_PLANTS_LOG_DEDUP_SECONDS = 60
 # watering queued offline still counts from when it happened. The time is
 # clamped to [now - this, now]: never in the future, never further back.
 MY_PLANTS_LOG_BACKDATE_MAX = timedelta(days=7)
+# A log's tap time is the phone's clock, which can run a little slow. A
+# pending task created up to this long after the tap still counts as the one
+# that care was for (keep a scan, tap Watered seconds later on a phone a
+# minute or two slow). Keep it small: an older tap inside it completes a
+# newer task.
+MY_PLANTS_LOG_CLOCK_SLACK = timedelta(minutes=5)
 # Detail serializer: how many recent care logs, and how many health history
 # entries from each source (kept scans, hand-set health), are listed.
 MY_PLANTS_RECENT_CARE_LIMIT = 10
