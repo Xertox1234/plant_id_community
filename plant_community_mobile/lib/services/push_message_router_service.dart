@@ -144,9 +144,14 @@ class PushMessageRouterService {
     // `topic_id`, so it must be recognised before the forum parse below
     // discards it as unroutable.
     if (message.data['event'] == careTaskDueEvent) {
+      // One push covers every task of the sweep (`count`, a string in FCM
+      // data): several open the care list, one its plant.
+      final count = int.tryParse('${message.data['count'] ?? ''}') ?? 1;
       unawaited(
         _routeCareReminder(
-          careRouteForPlant(message.data['plant_uuid']),
+          count > 1
+              ? '${AppRoutes.myPlants}/care'
+              : careRouteForPlant(message.data['plant_uuid']),
           isColdStart: isColdStart,
         ),
       );

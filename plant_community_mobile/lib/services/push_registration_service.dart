@@ -298,6 +298,7 @@ class PushRegistrationService {
     final done = Completer<void>();
     _inFlight = done.future;
     _setStatus(registration: PushRegistration.pending);
+    var succeeded = false;
     try {
       final (viaLegacy, sentLocalReminders) = await _register(token);
       if (epoch != _epoch) {
@@ -310,6 +311,7 @@ class PushRegistrationService {
       _syncedViaLegacy = viaLegacy;
       _retryAttempt = 0;
       _retryTimer?.cancel();
+      succeeded = true;
       _setStatus(registration: PushRegistration.registered);
       if (kDebugMode) {
         debugPrint('[PUSH] FCM token registered (${token.length} chars)');
@@ -327,7 +329,10 @@ class PushRegistrationService {
       if (identical(_inFlight, done.future)) _inFlight = null;
     }
     // The flag changed while that request was in flight: send it again.
-    if (epoch == _epoch &&
+    // Only after a success: a failed request leaves it to [_scheduleRetry]
+    // or the next resume, never an immediate loop (a 429 is never retried).
+    if (succeeded &&
+        epoch == _epoch &&
         _lastSyncedToken == token &&
         _lastSyncedLocalReminders != _localRemindersNow) {
       await registerToken(token);

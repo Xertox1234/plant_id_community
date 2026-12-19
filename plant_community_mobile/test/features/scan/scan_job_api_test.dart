@@ -227,6 +227,13 @@ void main() {
     expect(ScanJob.fromJson(json).plantUuid, _jobId);
   });
 
+  test('fromJson reads the plant object the server sends (PR review #2)', () {
+    // ScanJobSerializer.get_plant: {"uuid": ..., "is_active": ...} or null.
+    final json = _jobJson()..['plant'] = {'uuid': _jobId, 'is_active': true};
+    expect(ScanJob.fromJson(json).plantUuid, _jobId);
+    expect(ScanJob.fromJson(_jobJson()..['plant'] = null).plantUuid, isNull);
+  });
+
   test('fromJson maps decision and decide_by', () {
     final job = ScanJob.fromJson(_jobJson());
     expect(job.decision, ScanDecision.undecided);

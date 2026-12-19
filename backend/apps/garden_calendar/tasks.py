@@ -144,6 +144,7 @@ def _claim_due_tasks(now: datetime) -> list[dict]:
                 "plant_id",
                 "plant__common_name",
                 "plant__owner_id",
+                "updated_at",
             )[:CARE_REMINDER_BATCH_SIZE]
         )
         if claimed:
@@ -379,10 +380,19 @@ def _push_to_owners(
         ).values_list("pk", flat=True)
     )
     # Every device of each owner (todo 621), legacy token included, except
-    # phones that remind locally (My Plants slice 3): an owner with only such
-    # devices is suppressed below and the claim stands, so the task is not
-    # re-examined every sweep.
-    tokens = device_tokens_for_users(opted_in, skip_local_care=True)
+    # phones that remind locally (My Plants slice 3) and have registered
+    # since the owner's tasks last changed: such a phone schedules only what
+    # it saw, so a task changed after that (on the web, say) still pushes to
+    # it (PR #1509 review). An owner with only skipped devices is suppressed
+    # below and the claim stands, so the task is not re-examined every sweep.
+    tokens = device_tokens_for_users(
+        opted_in,
+        skip_local_care=True,
+        care_changed_at={
+            owner_id: max(t["updated_at"] for t in tasks)
+            for owner_id, tasks in by_owner.items()
+        },
+    )
 
     if outcomes is None:
         outcomes = {}

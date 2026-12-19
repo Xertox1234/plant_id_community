@@ -736,6 +736,26 @@ void main() {
       expect(fakeApi.calls, hasLength(2));
     });
 
+    for (final failure in <Exception>[
+      ApiException('rate limited', statusCode: 429),
+      ApiException('bad request', statusCode: 400),
+      Exception('offline'),
+    ]) {
+      test('a failed flag-change registration ($failure) makes exactly one '
+          'request, no back-to-back loop (PR review #1)', () async {
+        fakeMessaging.token = 'device-token-1';
+        await flagged.syncAfterLogin();
+        expect(fakeApi.calls, hasLength(1));
+
+        fakeApi.error = failure;
+        flag.value = true;
+        await pumpEventQueue();
+
+        expect(fakeApi.calls, hasLength(2));
+        expect(fakeApi.calls.last.data!['local_care_reminders'], true);
+      });
+    }
+
     test(
       'a resume inside the throttle still re-reads the permission',
       () async {

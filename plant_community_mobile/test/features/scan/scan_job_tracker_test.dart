@@ -26,6 +26,7 @@ ScanJob _job(
   String id = _jobId,
   ScanMode mode = ScanMode.diagnose,
   bool withResult = true,
+  String? plantUuid,
 }) => ScanJob(
   id: id,
   mode: mode,
@@ -43,6 +44,7 @@ ScanJob _job(
   photos: const {},
   coverPhoto: 'https://api.test/scans/$id/photos/whole/',
   createdAt: DateTime.utc(2026, 11, 2, 9, 30),
+  plantUuid: plantUuid,
 );
 
 ScanAllowance _allowance({
@@ -348,6 +350,55 @@ void main() {
     await h.tracker.retry();
 
     expect(h.api.plantUuids, ['plant-1', 'plant-1']);
+    h.container.dispose();
+  });
+
+  testWidgets('a refused submit from another plant does not move the plant '
+      'a retry of the earlier capture sends (PR review #2)', (tester) async {
+    final h = _Harness();
+    await h.tracker.restored;
+    h.api.gets.add(_job(ScanJobStatus.failed));
+    await h.tracker.submit(_capture, plantUuid: 'plant-A');
+    await h.tick(tester);
+    expect(h.state.phase, TrackerPhase.failed);
+
+    // A scan from plant Y is refused by the allowance pre-check: the failed
+    // scan of plant A (and its capture) stays the one Try again re-sends.
+    h.api.allowanceValue = _allowance(diagnoseRemaining: 0);
+    await expectLater(
+      h.tracker.submit(_capture, plantUuid: 'plant-Y'),
+      throwsA(isA<ScanRefused>()),
+    );
+    expect(h.state.phase, TrackerPhase.failed);
+
+    h.api.allowanceValue = _allowance();
+    h.api.createJob = _job(ScanJobStatus.pending, id: _otherJobId);
+    h.api.gets
+      ..clear()
+      ..add(_job(ScanJobStatus.processing, id: _otherJobId));
+    await h.tracker.retry();
+
+    expect(h.api.plantUuids, ['plant-A', 'plant-A']);
+    h.container.dispose();
+  });
+
+  testWidgets('a retry sends the plant the retried job names', (tester) async {
+    final h = _Harness();
+    await h.tracker.restored;
+    h.api.gets.add(_job(ScanJobStatus.degraded, plantUuid: 'plant-A'));
+    await h.tracker.submit(_capture, plantUuid: 'plant-A');
+    await h.tick(tester);
+    expect(h.state.phase, TrackerPhase.ready);
+    expect(h.state.job?.plantUuid, 'plant-A');
+
+    h.api.createJob = _job(ScanJobStatus.pending, id: _otherJobId);
+    h.api.gets
+      ..clear()
+      ..add(_job(ScanJobStatus.processing, id: _otherJobId));
+    await h.tracker.retry();
+
+    expect(h.api.plantUuids.last, 'plant-A');
+    expect(h.api.retryOfs.last, _jobId);
     h.container.dispose();
   });
 

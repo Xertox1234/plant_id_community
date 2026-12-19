@@ -139,6 +139,14 @@ class ScanJob {
   /// that plant); null for a new-plant scan.
   final String? plantUuid;
 
+  /// The server sends `plant` as `{"uuid": ..., "is_active": ...}` or null
+  /// (`ScanJobSerializer.get_plant`); a bare uuid string is read too.
+  static String? _plantUuid(Object? plant) => switch (plant) {
+    {'uuid': final String uuid} => uuid,
+    final String uuid => uuid,
+    _ => null,
+  };
+
   factory ScanJob.fromJson(Map<String, dynamic> json) {
     final result = json['result'];
     final photos = json['photos'];
@@ -166,7 +174,7 @@ class ScanJob {
       decideBy: json['decide_by'] is String
           ? DateTime.parse(json['decide_by'] as String)
           : null,
-      plantUuid: json['plant'] is String ? json['plant'] as String : null,
+      plantUuid: _plantUuid(json['plant']),
     );
   }
 }

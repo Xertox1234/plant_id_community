@@ -18,6 +18,8 @@ holds the same token. Once no supported build writes the column it can go.
 """
 
 import logging
+from collections.abc import Mapping
+from datetime import datetime
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -210,7 +212,10 @@ def forget_device_token(user_id: int, token: str) -> int:
 
 
 def device_tokens_for_users(
-    user_ids, *, skip_local_care: bool = False
+    user_ids,
+    *,
+    skip_local_care: bool = False,
+    care_changed_at: Mapping[int, datetime] | None = None,
 ) -> dict[int, list[str]]:
     """Each account's device tokens, ``{user_id: [token, ...]}``.
 
@@ -229,6 +234,12 @@ def device_tokens_for_users(
     that phone schedules its own care notifications. The flagged devices
     still count toward the cap window, so skipping never promotes a stale
     row into it.
+
+    ``care_changed_at`` (``{user_id: newest CareTask.updated_at}`` of the
+    tasks being pushed) narrows that skip: a flagged device last registered
+    (``PushDevice.updated_at``) before its account's tasks last changed has
+    not scheduled the change, so it is kept. An account absent from the map
+    skips its flagged devices as before.
     """
     from wagtail_forum.models import ForumProfile
 
@@ -247,15 +258,17 @@ def device_tokens_for_users(
         tokens.setdefault(user_id, []).append(token)
     newest: dict[int, list[str]] = {}
     local: set[str] = set()
-    for user_id, token, is_local in (
+    changed_at = care_changed_at or {}
+    for user_id, token, is_local, synced_at in (
         PushDevice.objects.filter(user_id__in=user_ids)
         .order_by("-updated_at", "-pk")
-        .values_list("user_id", "token", "local_care_reminders")
+        .values_list("user_id", "token", "local_care_reminders", "updated_at")
     ):
         kept = newest.setdefault(user_id, [])
         if len(kept) < PUSH_DEVICE_MAX_PER_ACCOUNT:
             kept.append(token)
-        if is_local:
+        changed = changed_at.get(user_id)
+        if is_local and (changed is None or changed <= synced_at):
             local.add(token)
     if skip_local_care:
         for user_id in list(tokens):

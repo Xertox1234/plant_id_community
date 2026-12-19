@@ -280,12 +280,13 @@ class CareReminderSweepTest(TestCase):
         from apps.core.push_devices import register_device
 
         bob = User.objects.create_user(username="bob", email="b@x.com")
+        bob_task = _task(_plant(bob), due=self.now - timedelta(minutes=5))
+        alice_task = _task(self.plant, due=self.now - timedelta(minutes=5))
+        # Registered after the tasks last changed: the phone has them.
         register_device(
             self.alice, "alice-device", "install-a", local_care_reminders=True
         )
         register_device(bob, "bob-phone", "install-b")
-        bob_task = _task(_plant(bob), due=self.now - timedelta(minutes=5))
-        alice_task = _task(self.plant, due=self.now - timedelta(minutes=5))
 
         fcm = self._run()
 
@@ -294,6 +295,43 @@ class CareReminderSweepTest(TestCase):
         bob_task.refresh_from_db()
         self.assertTrue(alice_task.notification_sent)
         self.assertTrue(bob_task.notification_sent)
+
+    def _flagged_alice_with_task(self, *, task_changed_after_sync: bool):
+        from apps.core.models import PushDevice
+        from apps.core.push_devices import register_device
+
+        task = _task(self.plant, due=self.now - timedelta(minutes=5))
+        register_device(
+            self.alice, "alice-device", "install-a", local_care_reminders=True
+        )
+        synced = timezone.now() - timedelta(hours=1)
+        PushDevice.objects.filter(token="alice-device").update(updated_at=synced)
+        changed = synced + (
+            timedelta(minutes=10) if task_changed_after_sync else -timedelta(minutes=10)
+        )
+        CareTask.objects.filter(pk=task.pk).update(updated_at=changed)
+        return task
+
+    def test_care_push_reaches_local_care_device_for_a_task_changed_since(self):
+        """PR #1509 review #3: the phone schedules only what it saw when it
+        last synced; a task changed after that (on the web, say) still
+        pushes to it."""
+        task = self._flagged_alice_with_task(task_changed_after_sync=True)
+
+        fcm = self._run()
+
+        self.assertEqual(self._sent_tokens(fcm), ["alice-device"])
+        task.refresh_from_db()
+        self.assertTrue(task.notification_sent)
+
+    def test_care_push_skips_local_care_device_for_a_task_unchanged_since(self):
+        task = self._flagged_alice_with_task(task_changed_after_sync=False)
+
+        fcm = self._run()
+
+        fcm.send.assert_not_called()
+        task.refresh_from_db()
+        self.assertTrue(task.notification_sent)
 
     def test_care_push_data_has_plant_uuid(self):
         _task(self.plant, due=self.now - timedelta(minutes=5))

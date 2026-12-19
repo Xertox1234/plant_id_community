@@ -331,6 +331,51 @@ void main() {
     expect(scheduler.enabled, isFalse);
   });
 
+  group('iOS pending-notification cap (PR review #4)', () {
+    String uuid(int i) =>
+        '00000000-0000-4000-8000-${i.toString().padLeft(12, '0')}';
+    List<MyPlant> plants(int count) => [
+      for (var i = 0; i < count; i++)
+        _plant(
+          uuid(i),
+          'Plant $i',
+          tasks: [
+            NextTask(type: CareType.watering, due: _at(2026, 12, 21, 15)),
+          ],
+        ),
+    ];
+
+    test('at the cap: every reminder scheduled, local reminders on', () async {
+      await scheduler.sync(plants(careReminderPendingCap));
+
+      expect(notifications.scheduled, hasLength(careReminderPendingCap));
+      expect(scheduler.enabled, isTrue);
+    });
+
+    test('over the cap: none scheduled, local reminders reported off so the '
+        'server keeps pushing', () async {
+      await scheduler.sync(plants(2));
+      expect(notifications.scheduled, hasLength(2));
+
+      await scheduler.sync(plants(careReminderPendingCap + 1));
+
+      expect(notifications.scheduled, isEmpty);
+      expect(scheduler.enabled, isFalse);
+
+      // A permission refresh does not flip it back while still over.
+      status.value = const PushStatus(permission: PushPermission.denied);
+      status.value = const PushStatus(permission: PushPermission.granted);
+      await scheduler.idle;
+      expect(scheduler.enabled, isFalse);
+      expect(notifications.scheduled, isEmpty);
+
+      // Back under the cap: on again, scheduled.
+      await scheduler.sync(plants(3));
+      expect(scheduler.enabled, isTrue);
+      expect(notifications.scheduled, hasLength(3));
+    });
+  });
+
   test('ids are stable, distinct per type and 31-bit', () {
     final water = careReminderId(_fern, CareType.watering);
     final feed = careReminderId(_fern, CareType.fertilizing);

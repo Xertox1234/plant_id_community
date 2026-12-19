@@ -13,6 +13,14 @@ import '../models/my_plant.dart';
 const String careReminderRoutePrefix = '/my-plants/';
 const String _myPlantsRoute = '/my-plants';
 
+/// The most care reminders this scheduler keeps pending. iOS keeps only the
+/// 64 soonest pending local notifications of an app and drops the rest
+/// without telling it; 60 leaves headroom for the app's other notifications.
+/// Over it, the scheduler schedules none and reports local reminders off,
+/// so the server's care push keeps reaching this phone instead (PR #1509
+/// review).
+const int careReminderPendingCap = 60;
+
 /// The local notification plugin, behind the few calls the scheduler makes,
 /// so it can be tested with a fake ([PluginCareNotifications] is the real
 /// one).
@@ -142,6 +150,9 @@ class CareReminderScheduler {
 
   bool _ready = false;
   bool _disposed = false;
+
+  /// The last sync wanted more than [careReminderPendingCap] reminders.
+  bool _overCap = false;
   List<MyPlant>? _lastPlants;
   Timer? _debounce;
   Future<void> _queue = Future.value();
@@ -213,12 +224,15 @@ class CareReminderScheduler {
     }
   }
 
+  /// The plugin is ready and notification permission is granted.
+  bool get _permitted =>
+      _ready && _pushStatus.value.permission == PushPermission.granted;
+
   /// Returns whether [enabled] changed.
   bool _recompute() {
     // Unknown is not "denied": keep the last value rather than flip it.
     if (_pushStatus.value.permission == PushPermission.unknown) return false;
-    final next =
-        _ready && _pushStatus.value.permission == PushPermission.granted;
+    final next = _permitted && !_overCap;
     if (next == _enabledFlag.value) return false;
     _enabledFlag.value = next;
     return true;
@@ -243,7 +257,9 @@ class CareReminderScheduler {
 
     final wanted = <int, _Reminder>{};
     final keep = <int>{};
-    if (enabled && plants.isNotEmpty) {
+    // [_permitted], not [enabled]: a sync over the cap turns [enabled] off,
+    // and the next one must still count to turn it back on.
+    if (_permitted && plants.isNotEmpty) {
       final loc = _location();
       final now = tz.TZDateTime.from(_clock(), loc);
       final today = DateTime.utc(now.year, now.month, now.day);
@@ -283,6 +299,15 @@ class CareReminderScheduler {
         }
       }
     }
+
+    // Over the iOS cap some would be dropped silently while the server
+    // skips this phone: schedule none and report local reminders off.
+    _overCap = wanted.length + keep.length > careReminderPendingCap;
+    if (_overCap) {
+      wanted.clear();
+      keep.clear();
+    }
+    _recompute();
 
     for (final id in owned) {
       if (wanted.containsKey(id) || keep.contains(id)) continue;

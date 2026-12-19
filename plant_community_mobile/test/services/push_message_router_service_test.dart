@@ -77,7 +77,7 @@ const _careReminderPayload = RemoteMessage(
     'event': 'care_task_due',
     'care_task_uuid': '6f1c2d3e-0000-4000-8000-000000000001',
     'plant_uuid': '6f1c2d3e-0000-4000-8000-000000000002',
-    'count': '2',
+    'count': '1',
   },
 );
 
@@ -488,6 +488,25 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(router.state.matchedLocation, plantRoute);
       expect(find.byType(PlantScreen), findsOneWidget);
+      await _drainSplashTimer(tester);
+    });
+
+    testWidgets('a care push for several tasks opens the care list, not '
+        'only the first plant (PR review #5)', (tester) async {
+      final (_, router) = await start(tester, _careContainer());
+      final service = _TestablePushMessageRouterService(
+        () => router,
+        _FakeMessaging(),
+      );
+      addTearDown(service.detach);
+
+      FirebaseMessagingPlatform.onMessageOpenedApp.add(
+        RemoteMessage(data: {..._careReminderPayload.data, 'count': '3'}),
+      );
+      await settle(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(router.state.matchedLocation, '${AppRoutes.myPlants}/care');
       await _drainSplashTimer(tester);
     });
 

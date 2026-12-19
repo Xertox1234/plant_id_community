@@ -84,7 +84,9 @@ class ScanJobTracker extends _$ScanJobTracker {
   /// The tracked job, mirrored in storage under [scanJobPendingIdKey].
   String? _pendingId;
 
-  /// The plant the last submitted capture re-scans, for [retry].
+  /// The plant [ScanTrackerState.lastCapture] re-scans, for [retry]. Set
+  /// only together with `lastCapture`, after the allowance pre-check, so a
+  /// refused submit from another plant cannot move it.
   String? _lastPlantUuid;
   int _gen = 0;
   Timer? _timer;
@@ -177,7 +179,6 @@ class ScanJobTracker extends _$ScanJobTracker {
     String? retryOf,
     String? plantUuid,
   ) async {
-    _lastPlantUuid = plantUuid;
     // The pre-check runs before anything changes, so a refusal leaves the
     // current job untouched. A cancel, dismiss or user
     // change during it bumps [_gen] or changes the user: then nothing starts.
@@ -208,6 +209,7 @@ class ScanJobTracker extends _$ScanJobTracker {
     _ownerUid = uid;
     _slowAfterSeconds = allowance?.slowAfterSeconds ?? defaultSlowAfterSeconds;
 
+    _lastPlantUuid = plantUuid;
     state = ScanTrackerState(phase: TrackerPhase.uploading, lastCapture: r);
     ScanJob job;
     try {
@@ -336,7 +338,10 @@ class ScanJobTracker extends _$ScanJobTracker {
     // A degraded job's card is replaced by the new scan; a failed job left
     // nothing to replace.
     final retryOf = state.phase == TrackerPhase.ready ? state.job?.id : null;
-    await submit(capture, retryOf: retryOf, plantUuid: _lastPlantUuid);
+    // The retried job names its plant; the capture's own record covers a
+    // job the server answered before it named one.
+    final plantUuid = state.job?.plantUuid ?? _lastPlantUuid;
+    await submit(capture, retryOf: retryOf, plantUuid: plantUuid);
     // The old card leaves My Plants once the new job exists.
     if (retryOf != null && ref.mounted) ref.invalidate(undecidedScansProvider);
   }
