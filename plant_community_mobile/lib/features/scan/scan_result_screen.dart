@@ -151,6 +151,14 @@ void _closeResult(BuildContext context) {
   }
 }
 
+/// After Keep or Dismiss on a re-scan: the plant it belongs to, with the My
+/// Plants tab left under it so Back returns there. `go` to the tab, then
+/// `push` the plant, with no morph origin (the card has no tile to fly from).
+void _openPlant(GoRouter router, String plantUuid) {
+  router.go(AppRoutes.collection);
+  unawaited(router.push<void>(myPlantPath(plantUuid)));
+}
+
 class _NoResult extends StatelessWidget {
   const _NoResult({this.title = "We couldn't check your plant"});
 
@@ -229,7 +237,14 @@ class _ShortCardPage extends ConsumerWidget {
       return;
     }
     clearTrackedScanPill(container, job.id);
-    if (context.mounted) _closeResult(context);
+    if (!context.mounted) return;
+    final plantUuid = job.plant?.uuid;
+    final router = GoRouter.maybeOf(context);
+    if (plantUuid != null && router != null) {
+      _openPlant(router, plantUuid);
+    } else {
+      _closeResult(context);
+    }
   }
 }
 
@@ -308,6 +323,13 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       container.invalidate(scanJobProvider(widget.job.id));
       if (!mounted) return;
       unawaited(HapticFeedback.lightImpact());
+      // A re-scan belongs to a plant: show it there, not a "kept" bar.
+      final plantUuid = widget.job.plant?.uuid;
+      final router = GoRouter.maybeOf(context);
+      if (plantUuid != null && router != null) {
+        _openPlant(router, plantUuid);
+        return;
+      }
       setState(() => _kept = true);
     } catch (e) {
       debugPrint('[SCAN_JOB] Keep failed: ${e.runtimeType}');
@@ -340,6 +362,11 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       return;
     }
     clearTrackedScanPill(container, widget.job.id);
+    final plantUuid = widget.job.plant?.uuid;
+    if (plantUuid != null && router != null) {
+      _openPlant(router, plantUuid);
+      return;
+    }
     // A tab root: `go`, never `push` (docs/rules/flutter.md).
     router?.go(AppRoutes.collection);
   }

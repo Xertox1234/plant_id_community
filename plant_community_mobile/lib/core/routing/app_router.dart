@@ -475,9 +475,13 @@ GoRouter appRouter(Ref ref) {
           context: context,
           state: state,
           child: ScanScreen(
-            initialMode: state.uri.queryParameters['mode'] == 'identify'
+            // A re-scan (`plant=<uuid>`) is always a diagnosis.
+            initialMode:
+                state.uri.queryParameters['mode'] == 'identify' &&
+                    state.uri.queryParameters['plant'] == null
                 ? ScanMode.identify
                 : ScanMode.diagnose,
+            plantUuid: state.uri.queryParameters['plant'],
           ),
         ),
       ),

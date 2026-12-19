@@ -149,20 +149,30 @@ class ScanJobTracker extends _$ScanJobTracker {
   ///
   /// [retryOf] is the id of the degraded job this scan replaces, so the
   /// server refunds its identify charge and drops its card.
-  Future<void> submit(CaptureResult r, {String? retryOf}) async {
+  ///
+  /// [plantUuid] makes this a re-scan of that My Plants plant.
+  Future<void> submit(
+    CaptureResult r, {
+    String? retryOf,
+    String? plantUuid,
+  }) async {
     await restored;
     if (_submitting || _isActive(state.phase)) {
       throw ScanAlreadyRunning();
     }
     _submitting = true;
     try {
-      await _submit(r, retryOf);
+      await _submit(r, retryOf, plantUuid);
     } finally {
       _submitting = false;
     }
   }
 
-  Future<void> _submit(CaptureResult r, String? retryOf) async {
+  Future<void> _submit(
+    CaptureResult r,
+    String? retryOf,
+    String? plantUuid,
+  ) async {
     // The pre-check runs before anything changes, so a refusal leaves the
     // current job untouched. A cancel, dismiss or user
     // change during it bumps [_gen] or changes the user: then nothing starts.
@@ -199,6 +209,7 @@ class ScanJobTracker extends _$ScanJobTracker {
       job = await _api.create(
         r,
         retryOf: retryOf,
+        plantUuid: plantUuid,
         onProgress: (p) {
           if (_current(gen) && state.phase == TrackerPhase.uploading) {
             state = ScanTrackerState(
@@ -320,7 +331,8 @@ class ScanJobTracker extends _$ScanJobTracker {
     // A degraded job's card is replaced by the new scan; a failed job left
     // nothing to replace.
     final retryOf = state.phase == TrackerPhase.ready ? state.job?.id : null;
-    await submit(capture, retryOf: retryOf);
+    // The server does not copy the plant link through `retry_of`.
+    await submit(capture, retryOf: retryOf, plantUuid: state.job?.plant?.uuid);
     // The old card leaves My Plants once the new job exists.
     if (retryOf != null && ref.mounted) ref.invalidate(undecidedScansProvider);
   }

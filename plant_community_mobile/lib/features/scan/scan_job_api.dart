@@ -290,10 +290,13 @@ class ScanJobApi {
 
   /// Uploads every shot under its role name and starts the job. Throws
   /// [ScanRefused] when the server declines; other failures stay
-  /// [ApiException]. [onProgress] reports the upload as 0..1.
+  /// [ApiException]. [plantUuid] links the scan to that My Plants plant (a
+  /// re-scan); `retry_of` does not carry the link, so a retry sends it again.
+  /// [onProgress] reports the upload as 0..1.
   Future<ScanJob> create(
     CaptureResult r, {
     String? retryOf,
+    String? plantUuid,
     void Function(double)? onProgress,
   }) async {
     final form = FormData();
@@ -306,6 +309,8 @@ class ScanJobApi {
         ),
       );
     if (retryOf != null) form.fields.add(MapEntry('retry_of', retryOf));
+    // A re-scan of a My Plants plant. A 404 means the plant is gone.
+    if (plantUuid != null) form.fields.add(MapEntry('plant', plantUuid));
     for (final e in r.shots.entries) {
       form.files.add(
         MapEntry(

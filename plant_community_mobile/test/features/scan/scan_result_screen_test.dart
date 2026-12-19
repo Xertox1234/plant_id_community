@@ -104,6 +104,7 @@ ScanJob _job(
   ScanJobResult? result,
   ScanDecision decision = ScanDecision.kept,
   DateTime? decideBy,
+  String? plantUuid,
 }) => ScanJob(
   id: 'job-9',
   mode: ScanMode.diagnose,
@@ -115,11 +116,15 @@ ScanJob _job(
   createdAt: DateTime.utc(2026, 11, 2, 9, 30),
   decision: decision,
   decideBy: decideBy,
+  plant: plantUuid == null
+      ? null
+      : ScanPlantRef(uuid: plantUuid, isActive: true),
 );
 
 /// An undecided job with most of a day left to decide.
-ScanJob _undecided(ScanJobStatus status) => _job(
+ScanJob _undecided(ScanJobStatus status, {String? plantUuid}) => _job(
   status,
+  plantUuid: plantUuid,
   result: _result,
   decision: ScanDecision.undecided,
   decideBy: DateTime.now().add(const Duration(hours: 18, minutes: 30)),
@@ -180,6 +185,10 @@ Future<GoRouter> _pumpPushed(
       GoRoute(
         path: '/collection',
         builder: (_, _) => const Text('my-plants-page'),
+      ),
+      GoRoute(
+        path: '/my-plants/:uuid',
+        builder: (_, s) => Text('plant-page-${s.pathParameters['uuid']}'),
       ),
       GoRoute(
         path: '/scans/:id',
@@ -425,6 +434,36 @@ void main() {
       expect(find.text('In My Plants'), findsOneWidget);
       expect(find.text('Add to My Plants'), findsNothing);
       expect(find.byKey(ScanDecisionBar.dismissKey), findsNothing);
+    });
+
+    testWidgets('keep on a re-scan returns to the plant', (tester) async {
+      final router = await _pumpPushed(
+        tester,
+        _undecided(ScanJobStatus.done, plantUuid: 'plant-1'),
+        tracker: const ScanTrackerState(),
+      );
+      await tester.tap(find.text('View'));
+      await _settle(tester);
+      await tester.tap(find.text('Add to My Plants'));
+      await _settle(tester);
+      expect(_decisionCalls, ['keep:job-9']);
+      expect(find.text('plant-page-plant-1'), findsOneWidget);
+      // The tab stays under the plant, so Back returns to My Plants.
+      router.pop();
+      await _settle(tester);
+      expect(find.text('my-plants-page'), findsOneWidget);
+    });
+
+    testWidgets('dismiss on a re-scan returns to the plant', (tester) async {
+      await _pumpPushed(
+        tester,
+        _undecided(ScanJobStatus.done, plantUuid: 'plant-1'),
+        tracker: const ScanTrackerState(),
+      );
+      await tester.tap(find.byKey(ShortScanCard.dismissKey));
+      await _settle(tester);
+      expect(_decisionCalls, ['dismiss:job-9']);
+      expect(find.text('plant-page-plant-1'), findsOneWidget);
     });
 
     testWidgets('a failed Add shows the error and offers Add again', (
