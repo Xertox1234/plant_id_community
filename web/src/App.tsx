@@ -24,7 +24,7 @@ const UserProfilePage = lazy(() => import('./pages/forum/UserProfilePage'));
 const MessagesPage = lazy(() => import('./pages/forum/MessagesPage'));
 const ConversationPage = lazy(() => import('./pages/forum/ConversationPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
-const MyPlantsPage = lazy(() => import('./pages/MyPlantsPage'));
+const MyPlantsPage = lazy(() => import('./pages/myPlants/MyPlantsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const DiseaseDiagnosePage = lazy(() => import('./pages/diagnosis/DiseaseDiagnosePage'));
 const GoogleCallbackPage = lazy(() => import('./pages/auth/GoogleCallbackPage'));

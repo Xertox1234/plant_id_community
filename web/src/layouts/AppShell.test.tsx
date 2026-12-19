@@ -81,6 +81,15 @@ describe('AppShell', () => {
     expect(screen.getByText('page body')).toBeInTheDocument();
     expect(document.getElementById('main-content')).not.toBeNull();
   });
+  it('nav says My Plants', () => {
+    renderShell();
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(within(nav).getByRole('link', { name: 'My Plants' })).toHaveAttribute(
+      'href',
+      '/my-plants'
+    );
+    expect(within(nav).queryByText('My garden')).toBeNull();
+  });
   it('shows Sign up and Log in when logged out', () => {
     renderShell();
     expect(screen.getByRole('link', { name: 'Sign up' })).toBeInTheDocument();

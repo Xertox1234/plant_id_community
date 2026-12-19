@@ -121,3 +121,8 @@ export interface PendingScan {
   cover_photo: string | null;
   plant: { uuid: string; is_active: boolean } | null;
 }
+
+/** What the My Plants page hands its nested plant route through `<Outlet context>`. */
+export interface MyPlantsOutletContext {
+  reloadList: () => Promise<void>;
+}

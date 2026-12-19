@@ -139,6 +139,15 @@ describe('myPlantsService', () => {
     await expect(myPlantsService.undecidedScans()).rejects.not.toBeInstanceOf(MyPlantGone);
   });
 
+  it('a 404 on the list is a write error, not MyPlantGone (the grid must show an error)', async () => {
+    adapter.mockImplementation(async (config) => {
+      throw httpError(config, 404, { message: 'Not found.' });
+    });
+    const err = await myPlantsService.list().catch((e) => e);
+    expect(err).not.toBeInstanceOf(MyPlantGone);
+    expect(err).toBeInstanceOf(MyPlantsWriteError);
+  });
+
   it('a 429 on setSchedule is a rate_limited write error with its message', async () => {
     adapter.mockImplementation(async (config) => {
       throw httpError(config, 429, {});

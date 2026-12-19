@@ -70,7 +70,8 @@ export const myPlantsService = {
   list(): Promise<MyPlantList> {
     // Per call, not at module load: the offset changes with DST and travel.
     const utc_offset_minutes = -new Date().getTimezoneOffset();
-    return call(apiClient.get<MyPlantList>(PLANTS, { params: { utc_offset_minutes } }));
+    // Not plant-scoped: a 404 here is a failed load, not a removed plant.
+    return call(apiClient.get<MyPlantList>(PLANTS, { params: { utc_offset_minutes } }), false);
   },
 
   get(uuid: string): Promise<MyPlantDetail> {
