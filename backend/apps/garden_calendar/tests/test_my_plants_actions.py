@@ -458,9 +458,11 @@ def _pending_watering(plant):
 def test_log_care_action_logs_at_client_ts_and_schedules_from_it(user):
     plant = _plant(user)
     due = _pending_watering(plant)
-    # Late: due a day ago, watered (offline) 3 hours ago, applied now.
+    # Late: due a day ago, watered (offline) 3 hours ago, applied now. The
+    # task existed before the tap (log_care never completes a later one).
     CareTask.objects.filter(pk=due.pk).update(
-        scheduled_date=timezone.now() - timedelta(days=1)
+        scheduled_date=timezone.now() - timedelta(days=1),
+        created_at=timezone.now() - timedelta(days=8),
     )
     tapped = timezone.now() - timedelta(hours=3)
     assert _water_at(user, plant, "t-1", tapped).status == "applied"
