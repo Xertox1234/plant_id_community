@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
@@ -22,9 +23,16 @@ import 'package:plant_community_mobile/features/profile/profile_screen.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/services/user_profile_service.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:plant_community_mobile/features/garden/garden_screen.dart';
+import 'package:plant_community_mobile/features/garden/services/garden_api_service.dart';
+import 'package:plant_community_mobile/features/my_plants/screens/plant_screen.dart';
+import 'package:plant_community_mobile/services/firestore_service.dart';
 
 import '../features/blog/support/fake_blog_api.dart';
 import '../features/forum/support/forum_test_support.dart';
+import '../features/garden/support/garden_test_support.dart';
+import '../features/my_plants/support/my_plants_test_support.dart';
 
 /// Longer than the 300ms fade on `_buildPageWithTransition`. At the 100ms
 /// used elsewhere in test/routing the shell has not mounted yet and every
@@ -65,9 +73,11 @@ void main() {
   Future<GoRouterHarness> pumpShell(
     WidgetTester tester, {
     required bool loggedIn,
+    List<Override> extraOverrides = const [],
   }) async {
     final container = ProviderContainer(
       overrides: [
+        ...extraOverrides,
         authServiceProvider.overrideWith(
           () => FakeAuthService(loggedIn: loggedIn),
         ),
@@ -626,6 +636,62 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
       });
     }
+
+    // /garden sits in the Home shell branch while /my-plants/:uuid is on the
+    // root navigator: a push from the plant page must land ON TOP of it, and
+    // Back must return to the plant.
+    testWidgets('a plant\'s menu opens Garden above the plant page', (
+      tester,
+    ) async {
+      final firestore = FakeFirebaseFirestore();
+      await firestore
+          .collection('users')
+          .doc(uid)
+          .collection('my_plants')
+          .doc(monsteraId)
+          .set(mirrorDoc(photoUrl: null));
+      final h = await pumpShell(
+        tester,
+        loggedIn: true,
+        extraOverrides: [
+          currentUserIdProvider.overrideWithValue(uid),
+          firebaseFirestoreProvider.overrideWithValue(firestore),
+          gardenApiProvider.overrideWithValue(FakeGardenApi()),
+        ],
+      );
+      h.router.go(AppRoutes.forum);
+      await settle(tester);
+      unawaited(h.router.push(myPlantPath(monsteraId)));
+      await settle(tester);
+      expect(find.byType(PlantScreen), findsOneWidget);
+
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Other care tasks'));
+      await settle(tester);
+
+      final garden = find.byType(GardenScreen);
+      expect(garden, findsOneWidget);
+      expect(
+        tester.getRect(garden),
+        isNot(Rect.zero),
+        reason: 'Garden is built and laid out',
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GardenScreen),
+          matching: find.text('Other care tasks'),
+        ),
+        findsOneWidget,
+      );
+      // On top: the plant page below it is hidden from hit testing/painting.
+      expect(find.byType(PlantScreen), findsNothing);
+
+      h.router.pop();
+      await settle(tester);
+      expect(find.byType(PlantScreen), findsOneWidget);
+      expect(find.byType(GardenScreen), findsNothing);
+    });
 
     // The user-reported bug: the FAB hid the last row of every list. Scroll
     // each tab to its end and check no visible text is under the FAB.

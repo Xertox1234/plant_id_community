@@ -28,7 +28,7 @@ class GardenScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final garden = ref.watch(gardenProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Care Schedule'), centerTitle: true),
+      appBar: AppBar(title: const Text('Other care tasks'), centerTitle: true),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _addPlant(context, ref),
         icon: const Icon(LucideIcons.plus, size: 15),

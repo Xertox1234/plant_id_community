@@ -231,18 +231,6 @@ GoRouter appRouter(Ref ref) {
                 // The scan opens in diagnose mode; the old screen is gone.
                 redirect: (_, _) => '${AppRoutes.camera}?mode=diagnose',
               ),
-              // Auth-only (protectedRoutes): the plants and tasks are the
-              // caller's own. Opened from the Home feature grid and from a
-              // tapped `care_task_due` push (todo 386).
-              GoRoute(
-                path: AppRoutes.garden,
-                name: 'garden',
-                pageBuilder: (context, state) => _buildPageWithTransition(
-                  context: context,
-                  state: state,
-                  child: const GardenScreen(),
-                ),
-              ),
               GoRoute(
                 path: AppRoutes.blog,
                 name: 'blog',
@@ -495,6 +483,23 @@ GoRouter appRouter(Ref ref) {
           context: context,
           state: state,
           child: CareListScreen(initialTab: CareListScreen.tabOf(state.uri)),
+        ),
+      ),
+      // Auth-only (protectedRoutes): the plants and tasks are the
+      // caller's own. Reached from a plant's "···" menu ("Other care
+      // tasks"), the one place that adds plants by hand and adds,
+      // completes or skips tasks other than watering and feeding.
+      GoRoute(
+        path: AppRoutes.garden,
+        name: 'garden',
+        // On the root navigator, like /my-plants/:uuid it is pushed
+        // from: a push from there must land on top of the plant page
+        // and Back must return to it.
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => _buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const GardenScreen(),
         ),
       ),
       GoRoute(
