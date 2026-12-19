@@ -532,10 +532,11 @@ final careReminderSyncProvider = Provider<void>((ref) {
     if (!started) {
       started = true;
       lastUid = uid;
-      if (uid == null) {
-        unawaited(cancelLeftovers());
-      } else if (!ref.read(localCareRemindersOnProvider)) {
-        unawaited(cancelLeftovers(signedInToo: true));
+      // Android also when the account restores while this runs: a cold
+      // start usually sees no account first.
+      final localOn = ref.read(localCareRemindersOnProvider);
+      if (uid == null || !localOn) {
+        unawaited(cancelLeftovers(signedInToo: !localOn));
       }
       return;
     }
