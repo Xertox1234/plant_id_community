@@ -8,7 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart'
-    show AppDensity;
+    show AppDensity, CanopyThemeAccess;
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart'
     show SeenRejectionsStore;
 import 'package:plant_community_mobile/features/my_plants/models/my_plant.dart';
@@ -192,6 +192,7 @@ Future<_Rig> _pump(
   bool reduceMotion = false,
   Brightness brightness = Brightness.light,
   Size size = const Size(375, 812),
+  String? uid = _uid,
 }) async {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
@@ -228,7 +229,7 @@ Future<_Rig> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        currentUserIdProvider.overrideWithValue(_uid),
+        currentUserIdProvider.overrideWithValue(uid),
         firebaseFirestoreProvider.overrideWithValue(db),
         apiServiceProvider.overrideWithValue(_FakeApi()),
         myPlantsClockProvider.overrideWithValue(() => _now),
@@ -532,6 +533,48 @@ void main() {
     await _settle(tester);
     expect(rig.location, AppRoutes.myPlants);
   });
+
+  testWidgets('signed out: the sign-in prompt, never "removed"', (
+    tester,
+  ) async {
+    // An old care push or a leftover reminder tapped after sign-out.
+    await _pump(tester, uid: null);
+
+    expect(find.text('Sign in to see your plants'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('This plant was removed'), findsNothing);
+  });
+
+  testWidgets('the health chip is a 44 pt target', (tester) async {
+    await _pump(tester);
+    final chip = tester.getSize(find.byKey(PlantScreen.healthChipKey));
+    expect(chip.width, greaterThanOrEqualTo(44));
+    expect(chip.height, greaterThanOrEqualTo(44));
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('shadows come from the theme tokens (${brightness.name})', (
+      tester,
+    ) async {
+      await _pump(tester, brightness: brightness);
+      final ext = tester.element(find.byType(PlantScreen)).canopy;
+      final tokens = {...ext.shadow1, ...ext.shadow2, ...ext.shadow3};
+      final used = [
+        for (final box in tester.widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(PlantScreen),
+            matching: find.byType(DecoratedBox),
+          ),
+        ))
+          if (box.decoration case BoxDecoration(:final boxShadow?))
+            ...boxShadow,
+      ];
+      expect(used, isNotEmpty);
+      for (final s in used) {
+        expect(tokens, contains(s), reason: '$s is not a theme shadow');
+      }
+    });
+  }
 
   testWidgets('a value that is not a uuid goes back to the list', (
     tester,

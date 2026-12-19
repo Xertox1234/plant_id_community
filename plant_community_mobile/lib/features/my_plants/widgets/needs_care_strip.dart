@@ -152,7 +152,9 @@ class _DueRow extends StatelessWidget {
     final plant = item.plant;
     final late = item.lateDays > 0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(9, 9, 10, 9),
+      // 7 + the Watered button's 44 pt hit area + 7: the card keeps its
+      // height around the 40 pt thumbnail.
+      padding: const EdgeInsets.fromLTRB(9, 7, 10, 7),
       decoration: ext.cardDecoration(
         radius: AppSpacing.rMd,
         borderColor: ext.line,
@@ -296,29 +298,45 @@ class _WateredButtonState extends ConsumerState<_WateredButton> {
       button: true,
       enabled: !done,
       child: GestureDetector(
+        key: ValueKey('watered-${widget.item.plant.uuid}'),
+        behavior: HitTestBehavior.opaque,
         onTapDown: done ? null : (_) => setState(() => _pressed = true),
         onTapCancel: () => setState(() => _pressed = false),
         onTapUp: (_) => setState(() => _pressed = false),
         onTap: done ? null : _water,
-        child: AnimatedScale(
-          scale: _pressed && !reduce ? 0.96 : 1,
-          duration: const Duration(milliseconds: 100),
-          curve: Curves.easeOut,
-          child: AnimatedOpacity(
-            opacity: _pressed ? 0.75 : 1,
-            duration: const Duration(milliseconds: 100),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              constraints: const BoxConstraints(minHeight: 34, minWidth: 44),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: done ? cs.primary : ext.surface2,
-                borderRadius: radius,
-                border: Border.all(color: done ? cs.primary : ext.line2),
-              ),
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 150),
-                child: label,
+        // A 44 pt hit area around the 34 pt button.
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: AnimatedScale(
+              scale: _pressed && !reduce ? 0.96 : 1,
+              duration: const Duration(milliseconds: 100),
+              curve: Curves.easeOut,
+              child: AnimatedOpacity(
+                opacity: _pressed ? 0.75 : 1,
+                duration: const Duration(milliseconds: 100),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  constraints: const BoxConstraints(
+                    minHeight: 34,
+                    minWidth: 44,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: done ? cs.primary : ext.surface2,
+                    borderRadius: radius,
+                    border: Border.all(color: done ? cs.primary : ext.line2),
+                  ),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 150),
+                    child: label,
+                  ),
+                ),
               ),
             ),
           ),

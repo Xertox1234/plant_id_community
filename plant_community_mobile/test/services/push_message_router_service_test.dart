@@ -597,10 +597,8 @@ void main() {
       await _drainSplashTimer(tester);
     });
 
-    testWidgets('a warm tap while signed out opens the plant route without a '
-        'login detour: My Plants gates itself, the router does not', (
-      tester,
-    ) async {
+    testWidgets('a warm tap while signed out opens the plant route, no login '
+        'detour, and the page shows the sign-in prompt', (tester) async {
       final (_, router) = await start(
         tester,
         _careContainer(auth: const AuthState()),
@@ -617,6 +615,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(router.state.matchedLocation, plantRoute);
       expect(find.byType(LoginScreen), findsNothing);
+      expect(find.text('Sign in to see your plants'), findsOneWidget);
+      expect(find.text('This plant was removed'), findsNothing);
       await _drainSplashTimer(tester);
     });
 

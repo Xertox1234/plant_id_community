@@ -155,22 +155,7 @@ class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen> {
     return Scaffold(
       body: SafeArea(
         child: uid == null || uid.isEmpty
-            ? _WithTitle(
-                ext: ext,
-                child: _Message(
-                  icon: LucideIcons.user,
-                  title: 'Sign in to see your plants',
-                  body:
-                      'Your plants sync across devices and stay available '
-                      'offline once you sign in.',
-                  ext: ext,
-                  action: ClayButton(
-                    label: 'Sign in',
-                    icon: LucideIcons.logIn,
-                    onPressed: () => context.push(AppRoutes.login),
-                  ),
-                ),
-              )
+            ? _WithTitle(ext: ext, child: const MyPlantsSignInPrompt())
             : switch (ref.watch(myPlantsProvider)) {
                 AsyncValue(:final value?) => _body(context, ext, value),
                 // firestore.rules refuse a sign-in whose email is not
@@ -732,6 +717,29 @@ class _EmptyMark extends StatelessWidget {
 /// A message with no list under it: a mark, a heading, one or two lines,
 /// and an optional action. It sits a little above centre, where the eye
 /// lands, rather than in the exact middle of a tall screen.
+/// The signed-out state of every My Plants page (the list, a plant, Care):
+/// a plant page or the Care list reached from an old care push or a
+/// leftover reminder after sign-out says this, never "removed" or "nothing
+/// due". The pages gate themselves; the router does not redirect them.
+class MyPlantsSignInPrompt extends StatelessWidget {
+  const MyPlantsSignInPrompt({super.key});
+
+  @override
+  Widget build(BuildContext context) => _Message(
+    icon: LucideIcons.user,
+    title: 'Sign in to see your plants',
+    body:
+        'Your plants sync across devices and stay available '
+        'offline once you sign in.',
+    ext: context.canopy,
+    action: ClayButton(
+      label: 'Sign in',
+      icon: LucideIcons.logIn,
+      onPressed: () => context.push(AppRoutes.login),
+    ),
+  );
+}
+
 class _Message extends StatelessWidget {
   const _Message({
     required this.icon,

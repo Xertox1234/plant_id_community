@@ -350,6 +350,14 @@ void main() {
       expect(routes, ['/my-plants/$_fern']);
     });
 
+    test('an upper-case uuid payload opens the lower-cased plant', () async {
+      final routes = <String>[];
+      await CareReminderTaps(
+        go: routes.add,
+      ).handle('/my-plants/${_fern.toUpperCase()}');
+      expect(routes, ['/my-plants/$_fern']);
+    });
+
     test('a foreign or malformed payload opens the list', () async {
       final routes = <String>[];
       final taps = CareReminderTaps(go: routes.add);

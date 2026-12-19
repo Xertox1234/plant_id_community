@@ -119,15 +119,16 @@ final myPlantsProvider = Provider<AsyncValue<MyPlantsView>>((ref) {
   final held = ref.watch(heldActionsProvider);
   final mirror = ref.watch(myPlantsMirrorProvider);
   final actions = ref.watch(myPlantsActionsProvider);
+  // Reloading = the stream was rebuilt (an account switch): its value is the
+  // last account's. A snapshot of the same stream never reloads.
+  if (mirror.isLoading) return const AsyncLoading();
   final m = mirror.value;
   if (m == null) {
-    return mirror.hasError
-        ? AsyncError(mirror.error!, mirror.stackTrace ?? StackTrace.empty)
-        : const AsyncLoading();
+    return AsyncError(mirror.error!, mirror.stackTrace ?? StackTrace.empty);
   }
-  // Wait for the outbox too, so a pending change never flickers in after
-  // the mirror. An unreadable outbox shows the bare mirror.
-  if (!actions.hasValue && !actions.hasError) return const AsyncLoading();
+  // Wait for the outbox too (same reload rule), so a pending change never
+  // flickers in after the mirror. An unreadable outbox shows the bare mirror.
+  if (actions.isLoading) return const AsyncLoading();
   final list = actions.value?.actions ?? const <ActionDoc>[];
   return AsyncData((
     // Applied-but-not-yet-mirrored first: they were made before the rest.

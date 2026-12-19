@@ -178,6 +178,58 @@ void main() {
     expect(fern.recentCare.map((e) => e.uuid), ['log1']);
   });
 
+  test('an account switch shows loading, never the last account\'s plants, '
+      'and an ordinary update never shows loading', () async {
+    final db = FakeFirebaseFirestore();
+    final users = db.collection('users');
+    await users.doc('u1').collection('my_plants').doc('p1').set({
+      'common_name': 'Fern',
+      'added_at': '2026-01-01T00:00:00Z',
+    });
+    await users.doc('u2').collection('my_plants').doc('p2').set({
+      'common_name': 'Ivy',
+      'added_at': '2026-01-01T00:00:00Z',
+    });
+    final c = ProviderContainer(
+      overrides: [
+        firebaseFirestoreProvider.overrideWithValue(db),
+        currentUserIdProvider.overrideWith((ref) => ref.watch(_uidProvider)),
+        apiServiceProvider.overrideWithValue(_FakeApi()),
+      ],
+    );
+    addTearDown(c.dispose);
+    final seen = <AsyncValue<MyPlantsView>>[];
+    c.listen(
+      myPlantsProvider,
+      (_, next) => seen.add(next),
+      fireImmediately: true,
+    );
+    await pumpEventQueue();
+    expect(c.read(myPlantsProvider).requireValue.$1.single.uuid, 'p1');
+
+    seen.clear();
+    c.read(_uidProvider.notifier).set('u2');
+    expect(c.read(myPlantsProvider).value, isNull);
+    await pumpEventQueue();
+    expect(c.read(myPlantsProvider).requireValue.$1.single.uuid, 'p2');
+    for (final v in seen) {
+      expect(
+        v.value?.$1.map((p) => p.uuid) ?? const <String>[],
+        isNot(contains('p1')),
+      );
+    }
+
+    seen.clear();
+    await users.doc('u2').collection('my_plants').doc('p3').set({
+      'common_name': 'Pothos',
+      'added_at': '2026-02-01T00:00:00Z',
+    });
+    await pumpEventQueue();
+    expect(seen, isNotEmpty);
+    expect(seen.where((v) => v.isLoading), isEmpty);
+    expect(c.read(myPlantsProvider).requireValue.$1, hasLength(2));
+  });
+
   test('signed out: empty and nothing pending', () async {
     final c = container(FakeFirebaseFirestore(), null, _FakeApi());
     c.listen(myPlantsProvider, (_, _) {});
@@ -277,6 +329,15 @@ void main() {
     c.dispose();
   });
 }
+
+class _Uid extends Notifier<String?> {
+  @override
+  String? build() => 'u1';
+
+  void set(String? uid) => state = uid;
+}
+
+final _uidProvider = NotifierProvider<_Uid, String?>(_Uid.new);
 
 class _MemoryStore implements SeenRejectionsStore {
   List<String> ids = [];

@@ -13,8 +13,10 @@ import '../../core/routing/app_router.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/green_thumb_extension.dart';
 import '../../shared/widgets/api_image.dart';
+import '../../services/auth_service.dart';
 import '../scan/scan_decisions.dart';
 import 'models/my_plant.dart';
+import 'my_plants_screen.dart' show MyPlantsSignInPrompt;
 import 'providers.dart';
 import 'widgets/health_chip_picker.dart';
 import 'widgets/health_history_strip.dart';
@@ -329,6 +331,10 @@ class _PlantScreenState extends ConsumerState<PlantScreen> {
   @override
   Widget build(BuildContext context) {
     _outbox = ref.watch(myPlantsOutboxProvider);
+    final uid = ref.watch(currentUserIdProvider);
+    if (uid == null || uid.isEmpty) {
+      return const Scaffold(body: SafeArea(child: MyPlantsSignInPrompt()));
+    }
     final view = ref.watch(myPlantsProvider);
     final live = ref.watch(myPlantProvider(widget.uuid));
     if (live != null && !_leaving) _last = live;
@@ -402,13 +408,7 @@ class _PlantScreenState extends ConsumerState<PlantScreen> {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(_photoRadius),
-                boxShadow: [
-                  BoxShadow(
-                    color: _shadow(context),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+                boxShadow: ext.shadow1,
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(_photoRadius),
@@ -871,13 +871,7 @@ class _TopBar extends StatelessWidget {
     final round = BoxDecoration(
       shape: BoxShape.circle,
       color: ext.surface2.withValues(alpha: 0.9),
-      boxShadow: [
-        BoxShadow(
-          color: _shadow(context),
-          blurRadius: 8,
-          offset: const Offset(0, 2),
-        ),
-      ],
+      boxShadow: ext.shadow1,
     );
     return SafeArea(
       bottom: false,
@@ -947,12 +941,6 @@ class _TopBar extends StatelessWidget {
     );
   }
 }
-
-/// The soft card shadow, a touch stronger in the dark.
-Color _shadow(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? Colors.black.withValues(alpha: 0.35)
-    : const Color(0xFF0B2B26).withValues(alpha: 0.08);
 
 /// "This plant was removed": a plant no longer (or not yet) in the mirror.
 class _RemovedState extends StatelessWidget {

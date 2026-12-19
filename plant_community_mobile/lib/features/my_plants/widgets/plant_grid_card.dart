@@ -390,12 +390,22 @@ class _AddPhotoHint extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     button: true,
     child: GestureDetector(
+      key: ValueKey('add-photo-$uuid'),
       behavior: HitTestBehavior.opaque,
       onTap: () => GoRouter.maybeOf(context)?.push(cameraRescanPath(uuid)),
-      // A 44 pt target around the small pill.
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: const _PhotoPill(icon: LucideIcons.camera, text: 'Add photo'),
+      // A 44 pt target around the small pill; the pill keeps its place at
+      // the bottom-right corner.
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        child: const Align(
+          alignment: Alignment.bottomRight,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Padding(
+            padding: EdgeInsets.all(6),
+            child: _PhotoPill(icon: LucideIcons.camera, text: 'Add photo'),
+          ),
+        ),
       ),
     ),
   );

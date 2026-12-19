@@ -144,6 +144,7 @@ Future<_Rig> _pump(
   double textScale = 1,
   Brightness brightness = Brightness.light,
   Future<void> Function(FakeFirebaseFirestore db)? seed,
+  String? uid = _uid,
 }) async {
   tester.view.physicalSize = const Size(375, 812) * 3;
   tester.view.devicePixelRatio = 3;
@@ -182,7 +183,7 @@ Future<_Rig> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        currentUserIdProvider.overrideWithValue(_uid),
+        currentUserIdProvider.overrideWithValue(uid),
         firebaseFirestoreProvider.overrideWithValue(db),
         apiServiceProvider.overrideWithValue(_FakeApi()),
         myPlantsClockProvider.overrideWithValue(() => _now),
@@ -383,6 +384,16 @@ void main() {
 
     expect(find.text('Nothing needs care today.'), findsOneWidget);
     expect(find.text('Today · 0'), findsOneWidget);
+  });
+
+  testWidgets('signed out: the sign-in prompt, never "nothing due"', (
+    tester,
+  ) async {
+    await _pump(tester, uid: null);
+
+    expect(find.text('Sign in to see your plants'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Nothing needs care today.'), findsNothing);
   });
 
   for (final dark in [false, true]) {

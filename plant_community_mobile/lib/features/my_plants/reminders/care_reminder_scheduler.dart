@@ -185,8 +185,10 @@ class CareReminderScheduler {
   }
 
   /// Brings the scheduled notifications in line with [plants]. Runs one at a
-  /// time; never throws.
+  /// time; never throws. Drops a pending [schedule]: its plants are older.
   Future<void> sync(List<MyPlant> plants) {
+    _debounce?.cancel();
+    _debounce = null;
     _lastPlants = plants;
     return _queue = _queue.then((_) async {
       if (_disposed || !_ready) return;
@@ -366,13 +368,10 @@ final RegExp _uuidPattern = RegExp(
 
 /// The route a care reminder's payload opens: its plant when the payload
 /// is `/my-plants/<uuid>`, otherwise the My Plants list.
-String careReminderRoute(String? payload) {
-  if (payload != null && payload.startsWith(careReminderRoutePrefix)) {
-    final uuid = payload.substring(careReminderRoutePrefix.length);
-    if (_uuidPattern.hasMatch(uuid)) return payload;
-  }
-  return _myPlantsRoute;
-}
+String careReminderRoute(String? payload) =>
+    payload != null && payload.startsWith(careReminderRoutePrefix)
+    ? careRouteForPlant(payload.substring(careReminderRoutePrefix.length))
+    : _myPlantsRoute;
 
 /// The route a care reminder opens for [plantUuid]: `/my-plants/<uuid>` when
 /// it is a well-formed UUID (lower-cased), otherwise the My Plants list. The

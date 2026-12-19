@@ -285,6 +285,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   });
 
+  testWidgets('Watered and Add photo are 44 pt targets', (tester) async {
+    await _pumpScreen(tester, size: const Size(375, 2000));
+
+    for (final key in [
+      const ValueKey('watered-$_lily'),
+      const ValueKey('add-photo-$_lily'),
+    ]) {
+      final box = tester.getSize(find.byKey(key));
+      expect(box.width, greaterThanOrEqualTo(44), reason: '$key');
+      expect(box.height, greaterThanOrEqualTo(44), reason: '$key');
+    }
+  });
+
   testWidgets('search_filters_by_scientific_name', (tester) async {
     await _pumpScreen(tester);
 

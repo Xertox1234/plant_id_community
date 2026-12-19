@@ -101,7 +101,8 @@ final careReminderLogProvider = Provider<CareReminderLog>(
 /// the mirror for the app's whole life, not only while My Plants is open.
 ///
 /// - Signed out: My Plants is never read (it reaches Firestore). A sign-out
-///   (an account, then none) cancels every reminder this phone scheduled.
+///   (an account, then none) cancels every reminder this phone scheduled,
+///   at once, dropping a still-debounced schedule.
 ///   The signed-out state at launch, before the session is restored, does
 ///   nothing, so it cannot cancel a reminder the restore would keep.
 /// - Signed in: every [AsyncData] of [myPlantsProvider] is scheduled,
@@ -136,7 +137,9 @@ final careReminderSchedulerProvider = Provider<CareReminderScheduler>((ref) {
     plants?.close();
     plants = null;
     if (uid == null) {
-      if (previous != null) scheduler.schedule(const []);
+      // At once, not debounced: a reminder must not fire for an account
+      // that just left this phone. sync drops a pending schedule too.
+      if (previous != null) unawaited(scheduler.sync(const []));
       return;
     }
     plants = ref.listen<AsyncValue<MyPlantsView>>(myPlantsProvider, (_, next) {

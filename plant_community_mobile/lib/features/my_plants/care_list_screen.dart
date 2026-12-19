@@ -11,8 +11,10 @@ import '../../core/constants/app_spacing.dart';
 import '../../core/routing/app_router.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/green_thumb_extension.dart';
+import '../../services/auth_service.dart';
 import '../../shared/widgets/api_image.dart';
 import 'models/my_plant.dart';
+import 'my_plants_screen.dart' show MyPlantsSignInPrompt;
 import 'providers.dart';
 import 'widgets/plant_grid_card.dart';
 
@@ -58,14 +60,12 @@ class _Hold {
     required this.key,
     required this.plant,
     required this.type,
-    required this.at,
     required this.timer,
   });
 
   final String key;
   final MyPlant plant;
   final CareType type;
-  final DateTime at;
   Timer timer;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? bar;
 }
@@ -139,7 +139,6 @@ class _CareListScreenState extends ConsumerState<CareListScreen> {
       key: key,
       plant: item.plant,
       type: item.task.type,
-      at: ref.read(myPlantsClockProvider)(),
       timer: Timer(careUndoWindow, () => _commit(key)),
     );
     setState(() => _holds[key] = hold);
@@ -202,6 +201,10 @@ class _CareListScreenState extends ConsumerState<CareListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final uid = ref.watch(currentUserIdProvider);
+    if (uid == null || uid.isEmpty) {
+      return const Scaffold(body: SafeArea(child: MyPlantsSignInPrompt()));
+    }
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
     final view = ref.watch(myPlantsProvider);
