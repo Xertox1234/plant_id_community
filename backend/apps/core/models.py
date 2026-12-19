@@ -252,6 +252,9 @@ class PushDevice(models.Model):
         max_length=64, null=True, blank=True, unique=True
     )
     platform = models.CharField(max_length=16, blank=True, default="")
+    # The phone schedules its own care notifications, so the server care push
+    # skips this device (My Plants slice 3).
+    local_care_reminders = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

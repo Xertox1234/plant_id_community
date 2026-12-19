@@ -227,6 +227,61 @@ class PushDeviceApiTest(TestCase):
         self.bob = User.objects.create_user(username="bob", email="b@x.com")
         self.client = APIClient()
 
+    def test_register_sets_local_care_flag(self):
+        self.client.force_authenticate(self.alice)
+
+        response = self.client.post(
+            REGISTER,
+            {"token": "fake-token-1", "local_care_reminders": True},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(
+            PushDevice.objects.get(token="fake-token-1").local_care_reminders
+        )
+
+    def test_register_without_flag_keeps_value(self):
+        self.client.force_authenticate(self.alice)
+        self.client.post(
+            REGISTER,
+            {"token": "fake-token-1", "local_care_reminders": True},
+            format="json",
+        )
+
+        response = self.client.post(REGISTER, {"token": "fake-token-1"}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(
+            PushDevice.objects.get(token="fake-token-1").local_care_reminders
+        )
+        # An explicit false turns it back off.
+        self.client.post(
+            REGISTER,
+            {"token": "fake-token-1", "local_care_reminders": False},
+            format="json",
+        )
+        self.assertFalse(
+            PushDevice.objects.get(token="fake-token-1").local_care_reminders
+        )
+
+    def test_skip_local_care_excludes_flagged_device_and_its_legacy_copy(self):
+        register_device(
+            self.alice, "flagged-token", "install-1", local_care_reminders=True
+        )
+        register_device(self.alice, "plain-token", "install-2")
+        _set_legacy(self.alice, "flagged-token")
+        register_device(self.bob, "bob-flagged", "install-3", local_care_reminders=True)
+
+        everything = device_tokens_for_users([self.alice.pk, self.bob.pk])
+        skipped = device_tokens_for_users(
+            [self.alice.pk, self.bob.pk], skip_local_care=True
+        )
+
+        self.assertIn("flagged-token", everything[self.alice.pk])
+        self.assertEqual(skipped[self.alice.pk], ["plain-token"])
+        self.assertNotIn(self.bob.pk, skipped)
+
     def test_registration_needs_a_signed_in_user(self):
         response = self.client.post(REGISTER, {"token": "fake-token"}, format="json")
 

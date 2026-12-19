@@ -40,6 +40,13 @@ class PushDeviceRegisterSerializer(serializers.Serializer):
     platform = serializers.ChoiceField(
         choices=PUSH_DEVICE_PLATFORMS, required=False, allow_blank=True
     )
+    local_care_reminders = serializers.BooleanField(
+        required=False,
+        help_text=(
+            "True when this phone schedules its own care notifications, so the "
+            "server skips it for care pushes. Omitted: the stored value is kept."
+        ),
+    )
 
 
 class PushDeviceUnregisterSerializer(serializers.Serializer):
@@ -101,6 +108,7 @@ def register_push_device(request: Request) -> Response:
             data["token"],
             installation_id=data.get("installation_id") or None,
             platform=data.get("platform") or "",
+            local_care_reminders=data.get("local_care_reminders"),
         )
     except IntegrityError:
         return Response(

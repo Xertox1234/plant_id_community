@@ -276,6 +276,33 @@ class CareReminderSweepTest(TestCase):
         task.refresh_from_db()
         self.assertTrue(task.notification_sent)
 
+    def test_care_push_skips_local_care_device_but_marks_sent(self):
+        from apps.core.push_devices import register_device
+
+        bob = User.objects.create_user(username="bob", email="b@x.com")
+        register_device(
+            self.alice, "alice-device", "install-a", local_care_reminders=True
+        )
+        register_device(bob, "bob-phone", "install-b")
+        bob_task = _task(_plant(bob), due=self.now - timedelta(minutes=5))
+        alice_task = _task(self.plant, due=self.now - timedelta(minutes=5))
+
+        fcm = self._run()
+
+        self.assertEqual(self._sent_tokens(fcm), ["bob-phone"])
+        alice_task.refresh_from_db()
+        bob_task.refresh_from_db()
+        self.assertTrue(alice_task.notification_sent)
+        self.assertTrue(bob_task.notification_sent)
+
+    def test_care_push_data_has_plant_uuid(self):
+        _task(self.plant, due=self.now - timedelta(minutes=5))
+
+        fcm = self._run()
+
+        data = fcm.Message.call_args.kwargs["data"]
+        self.assertEqual(data["plant_uuid"], str(self.plant.uuid))
+
     def test_a_plant_with_reminders_off_is_not_notified(self):
         """My Plants: the sweep honours Plant.reminders_enabled."""
         bob = User.objects.create_user(username="bob", email="b@x.com")

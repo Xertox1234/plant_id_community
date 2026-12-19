@@ -36,6 +36,7 @@ def register_device(
     platform: str = "",
     *,
     legacy: bool = False,
+    local_care_reminders: bool | None = None,
 ):
     """Register ``token`` as one of ``user``'s devices; returns the row.
 
@@ -59,6 +60,11 @@ def register_device(
     it, the least recently registered (``updated_at``, which every
     re-registration bumps) are evicted in the same transaction, never the
     device being registered (todo 650).
+
+    ``local_care_reminders`` records that the phone schedules its own care
+    notifications, so the server care push skips this device. ``None`` (a
+    request that does not send it, or the legacy mirror) leaves the stored
+    value unchanged; a new row starts ``False``.
 
     Raises ``IntegrityError`` only when it lost the race to concurrent
     registrations of the same token or installation every time; callers
@@ -104,6 +110,8 @@ def register_device(
                         defaults["platform"] = platform[:16]
                     if installation_id:
                         defaults["installation_id"] = installation_id
+                    if local_care_reminders is not None:
+                        defaults["local_care_reminders"] = local_care_reminders
                 device, _created = PushDevice.objects.update_or_create(
                     token=token,
                     defaults=defaults,
@@ -111,6 +119,8 @@ def register_device(
                         "user": user,
                         "installation_id": installation_id,
                         "platform": platform[:16],
+                        "local_care_reminders": bool(local_care_reminders)
+                        and not legacy,
                     },
                 )
                 _evict_oldest_devices(user, keep=device.pk)
@@ -199,7 +209,9 @@ def forget_device_token(user_id: int, token: str) -> int:
     return total
 
 
-def device_tokens_for_users(user_ids) -> dict[int, list[str]]:
+def device_tokens_for_users(
+    user_ids, *, skip_local_care: bool = False
+) -> dict[int, list[str]]:
     """Each account's device tokens, ``{user_id: [token, ...]}``.
 
     The union of ``PushDevice`` and the legacy column (see the module
@@ -211,6 +223,12 @@ def device_tokens_for_users(user_ids) -> dict[int, list[str]]:
     devices per account, so rows from before the cap (todo 650), kept until
     that account next registers, never stretch a send loop. The legacy
     column adds at most one more token, so the bound is the cap plus one.
+
+    ``skip_local_care=True`` (the care sweep) leaves out every device flagged
+    ``local_care_reminders``, the same token in the legacy column included:
+    that phone schedules its own care notifications. The flagged devices
+    still count toward the cap window, so skipping never promotes a stale
+    row into it.
     """
     from wagtail_forum.models import ForumProfile
 
@@ -228,20 +246,28 @@ def device_tokens_for_users(user_ids) -> dict[int, list[str]]:
     ):
         tokens.setdefault(user_id, []).append(token)
     newest: dict[int, list[str]] = {}
-    for user_id, token in (
+    local: set[str] = set()
+    for user_id, token, is_local in (
         PushDevice.objects.filter(user_id__in=user_ids)
         .order_by("-updated_at", "-pk")
-        .values_list("user_id", "token")
+        .values_list("user_id", "token", "local_care_reminders")
     ):
         kept = newest.setdefault(user_id, [])
         if len(kept) < PUSH_DEVICE_MAX_PER_ACCOUNT:
             kept.append(token)
+        if is_local:
+            local.add(token)
+    if skip_local_care:
+        for user_id in list(tokens):
+            tokens[user_id] = [t for t in tokens[user_id] if t not in local]
+        for user_id in newest:
+            newest[user_id] = [t for t in newest[user_id] if t not in local]
     for user_id, kept in newest.items():
         held = tokens.setdefault(user_id, [])
         for token in reversed(kept):
             if token not in held:
                 held.append(token)
-    return tokens
+    return {user_id: held for user_id, held in tokens.items() if held}
 
 
 def is_registered(user_id: int, token: str) -> bool:

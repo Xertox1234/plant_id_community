@@ -378,8 +378,11 @@ def _push_to_owners(
             pk__in=by_owner, care_reminder_notifications=True, is_active=True
         ).values_list("pk", flat=True)
     )
-    # Every device of each owner (todo 621), legacy token included.
-    tokens = device_tokens_for_users(opted_in)
+    # Every device of each owner (todo 621), legacy token included, except
+    # phones that remind locally (My Plants slice 3): an owner with only such
+    # devices is suppressed below and the claim stands, so the task is not
+    # re-examined every sweep.
+    tokens = device_tokens_for_users(opted_in, skip_local_care=True)
 
     if outcomes is None:
         outcomes = {}
