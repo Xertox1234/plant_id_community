@@ -383,9 +383,14 @@ def _push_to_owners(
     # phones that remind locally (My Plants slice 3) and have registered
     # since the owner's tasks last changed. The phone re-registers (same
     # token and flag) after each reminder resync that changed its schedule,
-    # coalesced to one per 5 minutes, so PushDevice.updated_at is when it
-    # last scheduled: a task changed after that (on the web, say) still
-    # pushes to it, one it has scheduled does not (PR #1509 review). An
+    # coalesced to one per 5 minutes, so PushDevice.updated_at is roughly
+    # when it last scheduled: a task changed after that (on the web, say)
+    # still pushes to it, one it has scheduled does not (PR #1509 review).
+    # Approximate both ways: updated_at is when the registration landed, not
+    # when the phone read the plant data, so a registration sent just after
+    # a web edit but before its mirror update arrives can skip a task the
+    # phone has not scheduled yet; and a task changed before the 5-minute
+    # coalesced resync lands can arrive twice. An
     # owner with only skipped devices is suppressed below and the claim
     # stands, so the task is not re-examined every sweep.
     tokens = device_tokens_for_users(

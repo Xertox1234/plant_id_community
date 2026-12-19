@@ -838,6 +838,33 @@ void main() {
         await flagged.reconcile(force: true);
         expect(fakeApi.calls, hasLength(3), reason: 'owed only once');
       });
+
+      testWidgets('a failed resync starts the cooldown too: later schedule '
+          'changes wait it out', (tester) async {
+        fakeMessaging.token = 'device-token-1';
+        await flagged.syncAfterLogin();
+        await advance(tester, cooldown);
+
+        fakeApi.error = ApiException('rate limited', statusCode: 429);
+        flagged.careRemindersResynced();
+        await tester.pump();
+        expect(fakeApi.calls, hasLength(2));
+
+        for (var i = 0; i < 4; i++) {
+          flagged.careRemindersResynced();
+          await tester.pump();
+        }
+        expect(
+          fakeApi.calls,
+          hasLength(2),
+          reason: 'no request at once into the rate limit',
+        );
+
+        fakeApi.error = null;
+        await advance(tester, cooldown);
+        await tester.pump();
+        expect(fakeApi.calls, hasLength(3), reason: 'one coalesced resend');
+      });
     });
 
     test(

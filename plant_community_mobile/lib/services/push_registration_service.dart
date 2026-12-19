@@ -217,11 +217,24 @@ class PushRegistrationService {
   /// [careResyncCooldown] after it.
   DateTime? _lastRegisteredAt;
 
+  /// When the last forced (resync) registration was sent, success or not:
+  /// a failed resync (a 429, say) starts the cooldown too, so later schedule
+  /// changes do not each send at once into the rate limit.
+  DateTime? _lastResyncAttemptAt;
+
+  /// The later of the last success and the last resync attempt.
+  DateTime? get _cooldownFrom {
+    final a = _lastRegisteredAt, b = _lastResyncAttemptAt;
+    if (a == null) return b;
+    if (b == null) return a;
+    return a.isAfter(b) ? a : b;
+  }
+
   /// The owed resync's send, waiting out the cooldown.
   Timer? _resyncTimer;
 
   bool get _inResyncCooldown {
-    final last = _lastRegisteredAt;
+    final last = _cooldownFrom;
     return last != null && _clock().difference(last) < careResyncCooldown;
   }
 
@@ -330,6 +343,7 @@ class PushRegistrationService {
       // after registration.
       return;
     }
+    if (force) _lastResyncAttemptAt = _clock();
     final epoch = _epoch;
     final resyncsAsked = _resyncsAsked;
     final done = Completer<void>();
@@ -427,7 +441,7 @@ class PushRegistrationService {
   /// Sends the owed resync once the cooldown is over (at once if it is).
   void _scheduleResync(int epoch) {
     if (_resyncTimer != null) return; // already waiting: coalesced
-    final last = _lastRegisteredAt;
+    final last = _cooldownFrom;
     final wait = last == null
         ? Duration.zero
         : careResyncCooldown - _clock().difference(last);
@@ -661,6 +675,7 @@ class PushRegistrationService {
     _resyncTimer = null;
     _resyncsCovered = _resyncsAsked;
     _lastRegisteredAt = null;
+    _lastResyncAttemptAt = null;
     _lastReconcile = null;
     _lastSyncedToken = null;
     _lastSyncedLocalReminders = null;
