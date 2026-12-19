@@ -27,7 +27,7 @@ export default function PlantCard({ plant, open }: PlantCardProps) {
       className="canopy-card block h-full rounded-md shadow-1 hover:border-line-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary active:opacity-80 motion-safe:transition-[translate,border-color,opacity] motion-safe:duration-150 motion-safe:hover:-translate-y-0.5"
     >
       <div
-        className="aspect-[4/3] overflow-hidden"
+        className="plant-photo-vt aspect-[4/3] overflow-hidden"
         style={vtName ? { viewTransitionName: vtName } : undefined}
         data-vt-name={vtName}
       >

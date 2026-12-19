@@ -19,7 +19,9 @@
   font-weight: 200 800;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
   font-family: 'Atkinson Hyperlegible Next';
@@ -27,7 +29,10 @@
   font-weight: 200 800;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
 }
 @font-face {
   font-family: 'Atkinson Hyperlegible Mono';
@@ -35,7 +40,9 @@
   font-weight: 400;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
   font-family: 'Atkinson Hyperlegible Mono';
@@ -43,7 +50,10 @@
   font-weight: 400;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
 }
 
 /* ───────── Canopy raw ramp (spec §3.1) ───────── */
@@ -556,6 +566,56 @@
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
+  }
+}
+
+/* My Plants card → panel. Only the photo travels (its class rides on the card's
+   and the panel's photo box; the uuid name cannot be selected here). The panel
+   and its dim fade as one static-named group; its name and health come with it,
+   the rest (.plant-panel-rest) follows 80 ms behind. Nothing overshoots. */
+.plant-photo-vt {
+  view-transition-class: plant-photo;
+}
+.plant-panel-vt {
+  view-transition-name: plant-panel;
+  view-transition-class: plant-panel;
+}
+@keyframes plant-vt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes plant-vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(*.plant-photo) {
+    animation-duration: 0.28s;
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  ::view-transition-group(*.plant-panel),
+  ::view-transition-old(*.plant-panel),
+  ::view-transition-new(*.plant-panel) {
+    animation-duration: 0.18s;
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  .plant-panel-rest {
+    animation: plant-vt-fade-in 0.2s cubic-bezier(0.2, 0, 0, 1) 0.08s both;
+  }
+}
+/* Reduced motion: a 150 ms opacity fade, no travel. A class argument outranks
+   the `*` of the block above, so these win over its `animation: none`; the
+   photo's group keeps no animation and its two snapshots crossfade in place. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*.plant-photo),
+  ::view-transition-old(*.plant-panel) {
+    animation: plant-vt-fade-out 0.15s linear both !important;
+  }
+  ::view-transition-new(*.plant-photo),
+  ::view-transition-new(*.plant-panel) {
+    animation: plant-vt-fade-in 0.15s linear both !important;
   }
 }
 

@@ -125,4 +125,6 @@ export interface PendingScan {
 /** What the My Plants page hands its nested plant route through `<Outlet context>`. */
 export interface MyPlantsOutletContext {
   reloadList: () => Promise<void>;
+  /** The list's cards: the panel shows its plant from these before the detail loads. */
+  plants: MyPlantCard[];
 }

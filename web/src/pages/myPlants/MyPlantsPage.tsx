@@ -99,9 +99,12 @@ export default function MyPlantsPage() {
     setRetrying(false);
   };
 
-  const outletContext = useMemo<MyPlantsOutletContext>(() => ({ reloadList: reload }), [reload]);
+  const plants = useMemo(() => data?.results ?? [], [data]);
+  const outletContext = useMemo<MyPlantsOutletContext>(
+    () => ({ reloadList: reload, plants }),
+    [reload, plants]
+  );
 
-  const plants = data?.results ?? [];
   const shown = plants.filter((p) => matches(p, query));
   const failed = error !== null && data === null;
 

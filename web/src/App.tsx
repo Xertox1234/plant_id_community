@@ -25,6 +25,8 @@ const MessagesPage = lazy(() => import('./pages/forum/MessagesPage'));
 const ConversationPage = lazy(() => import('./pages/forum/ConversationPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const MyPlantsPage = lazy(() => import('./pages/myPlants/MyPlantsPage'));
+const PlantPanel = lazy(() => import('./pages/myPlants/PlantPanel'));
+const CarePage = lazy(() => import('./pages/myPlants/CarePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const DiseaseDiagnosePage = lazy(() => import('./pages/diagnosis/DiseaseDiagnosePage'));
 const GoogleCallbackPage = lazy(() => import('./pages/auth/GoogleCallbackPage'));
@@ -122,7 +124,13 @@ function App() {
             <Route path="/messages/group/:id" element={<ConversationPage />} />
             <Route path="/messages/:username" element={<ConversationPage />} />
             <Route path="/diagnose" element={<DiseaseDiagnosePage />} />
-            <Route path="/my-plants" element={<MyPlantsPage />} />
+            {/* The open plant is a child route, so the grid stays mounted under its
+                panel. /my-plants/care is a sibling: a static segment outranks
+                :plantUuid, so it never opens as a plant called "care". */}
+            <Route path="/my-plants" element={<MyPlantsPage />}>
+              <Route path=":plantUuid" element={<PlantPanel />} />
+            </Route>
+            <Route path="/my-plants/care" element={<CarePage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
