@@ -154,8 +154,8 @@ class PushMessageRouterService {
     }
 
     // A care reminder carries `care_task_uuid`/`plant_uuid`/`task_type`/
-    // `my_plants`/`count` and no `topic_id`, so it must be recognised before the forum parse below
-    // discards it as unroutable.
+    // `my_plants`/`count` and no `topic_id`, so it must be recognised
+    // before the forum parse below discards it as unroutable.
     if (message.data['event'] == careTaskDueEvent) {
       unawaited(
         _routeCareReminder(

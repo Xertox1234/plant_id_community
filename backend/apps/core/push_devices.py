@@ -295,9 +295,7 @@ def device_tokens_for_users(user_ids) -> dict[int, list[str]]:
 
 
 def care_tokens_for_users(
-    user_ids,
-    tasks_by_owner: dict[int, list[dict]],
-    covered_owners: set[int] | None = None,
+    user_ids, tasks_by_owner: dict[int, list[dict]]
 ) -> dict[int, list[str]]:
     """``device_tokens_for_users`` for the care sweep: without the devices
     that hold a local reminder for every claimed task themselves.
@@ -311,9 +309,8 @@ def care_tokens_for_users(
     dict needs ``uuid`` and ``scheduled_date``. The legacy
     ``ForumProfile.fcm_token`` goes too when it equals a left-out device's
     token. An owner left with no token is absent, as one with no device is;
-    their tasks are logged as covered locally, and added to
-    ``covered_owners`` when given, so the sweep can tell them from an owner
-    with no device. Forum pushes keep using ``device_tokens_for_users``.
+    their tasks are logged as covered locally. Forum pushes keep using
+    ``device_tokens_for_users``.
     """
     from .models import PushDevice
 
@@ -345,8 +342,6 @@ def care_tokens_for_users(
             result[user_id] = kept
         elif covered:
             covered_tasks += len(tasks)
-            if covered_owners is not None:
-                covered_owners.add(user_id)
     if covered_tasks:
         logger.info(
             "[CARE_PUSH] %s due task(s) not pushed: covered by a local reminder "

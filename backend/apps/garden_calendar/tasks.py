@@ -32,7 +32,6 @@ from google.api_core.exceptions import GoogleAPIError
 from google.auth.exceptions import GoogleAuthError
 
 from .constants import (
-    CARE_LOCAL_REMINDER_GRACE,
     CARE_REMINDER_BATCH_SIZE,
     CARE_REMINDER_BODY_MAX_TASKS,
     CARE_REMINDER_COLLAPSE_KEY,
@@ -375,8 +374,6 @@ def _push_to_owners(
     from apps.core.push_devices import care_tokens_for_users
     from django.contrib.auth import get_user_model
 
-    from .models import CareTask
-
     User = get_user_model()
     opted_in = set(
         User.objects.filter(
@@ -385,19 +382,9 @@ def _push_to_owners(
     )
     # Every device of each owner (todo 621), legacy token included, except
     # a phone that holds a local reminder for exactly these tasks (My Plants
-    # slice 3), and only while every one of them is inside
-    # CARE_LOCAL_REMINDER_GRACE: once one is past it the owner's tasks are
-    # passed as none, so no device counts as covered and all get the push.
-    # An owner left with no device because of the claims is suppressed and
-    # un-claimed below, to be looked at again next sweep.
-    now = timezone.now()
-    in_grace = {
-        owner_id: tasks
-        for owner_id, tasks in by_owner.items()
-        if all(now < t["scheduled_date"] + CARE_LOCAL_REMINDER_GRACE for t in tasks)
-    }
-    covered_owners: set[int] = set()
-    tokens = care_tokens_for_users(opted_in, in_grace, covered_owners)
+    # slice 3): an owner left with none is suppressed below, the claim
+    # standing, exactly as one with no device.
+    tokens = care_tokens_for_users(opted_in, by_owner)
 
     if outcomes is None:
         outcomes = {}
@@ -406,17 +393,12 @@ def _push_to_owners(
     for owner_id, tasks in by_owner.items():
         devices = tokens.get(owner_id)
         if not devices:
+            # Opted out, no device, or only devices that remind locally: the
+            # claim stands, so the task is not re-examined every sweep.
+            # Open hypothesis (PR #1508 review): a phone whose local alarm
+            # was cleared (Android force-stop, deep sleep) gets neither.
             outcomes[owner_id] = Outcome.SUPPRESSED
             done.add(owner_id)
-            if owner_id in covered_owners:
-                # Only devices that remind locally, inside the grace: un-claim
-                # so a later sweep looks again, and pushes once the grace is
-                # over if the task is still pending.
-                CareTask.objects.filter(uuid__in=[t["uuid"] for t in tasks]).update(
-                    notification_sent=False
-                )
-            # Otherwise opted out or no device: the claim stands, so the
-            # task is not re-examined every sweep.
             continue
         first = tasks[0]
         # The care push's data keys (FCM data values are strings); the app
@@ -528,19 +510,17 @@ def _push_to_owners(
                 # at most this many owners' reminders per sweep, named in the
                 # ERROR.
                 done.add(owner_id)
-                # An untried owner covered locally is released too: a claim
-                # that stood would never push after the grace.
                 pending = [
                     t
                     for o, ts in by_owner.items()
-                    if o not in done and (o in tokens or o in covered_owners)
+                    if o not in done and o in tokens
                     for t in ts
                 ]
                 retry_later.extend(pending)
                 # A tokenless untried owner's claim stands, as it would have:
                 # suppressed, like one the loop reached (todo 623 review).
                 for o in by_owner:
-                    if o not in done and o not in tokens and o not in covered_owners:
+                    if o not in done and o not in tokens:
                         outcomes[o] = Outcome.SUPPRESSED
                 done.update(by_owner)
                 logger.error(

@@ -7,11 +7,6 @@ narrows ``device_tokens_for_users`` for the care sweep only: a device is
 left out only when its claims match every task of the push exactly. Anything
 else (a reschedule, a second pending task, a garden-bed plant, a task the
 phone never saw) is pushed. Forum pushes keep every device.
-
-A claim holds the push back only until ``CARE_LOCAL_REMINDER_GRACE`` after
-the task's ``scheduled_date``: the phone's alarm may never have fired (a
-force-stopped app, a deep-sleeping phone). Until then the sweep un-claims the
-task so it looks again; after it, a task still pending is pushed once.
 """
 
 import uuid
@@ -30,11 +25,6 @@ from django.test import TestCase
 from django.utils import timezone
 from wagtail_forum.models import ForumProfile
 
-from ..constants import (
-    CARE_LOCAL_REMINDER_GRACE,
-    CARE_REMINDER_LOOKBACK_HOURS,
-    CARE_REMINDER_SWEEP_INTERVAL_MINUTES,
-)
 from ..models import CareTask, GardenBed, Plant
 from ..tasks import _push_to_owners, send_due_care_task_reminders
 
@@ -174,13 +164,13 @@ class CareSweepLocalDeviceTest(TestCase):
         self.now = timezone.now()
         register_device(self.alice, "local-phone", "install-phone", "ios")
 
-    def _task(self, task_type="watering", plant=None, ago=timedelta(minutes=5)):
+    def _task(self, task_type="watering", plant=None):
         return CareTask.objects.create(
             plant=plant or self.plant,
             created_by=self.alice,
             task_type=task_type,
             title="Water the Monstera",
-            scheduled_date=self.now - ago,
+            scheduled_date=self.now - timedelta(minutes=5),
         )
 
     def _claim_on_phone(self, *tasks):
@@ -203,45 +193,18 @@ class CareSweepLocalDeviceTest(TestCase):
     def _sent_to(self, fcm):
         return [c.kwargs["token"] for c in fcm.Message.call_args_list]
 
-    def test_sweep_holds_a_claimed_task_and_looks_again(self):
-        # Inside the grace the phone's own alarm is trusted: no push, and
-        # the task is un-claimed so a later sweep re-examines it.
+    def test_sweep_skips_a_claimed_task_without_retry(self):
         task = self._task()
         self._claim_on_phone(task)
 
         with patch("apps.garden_calendar.tasks.send_fcm_message") as send:
-            self._run()
-            self._run()
+            fcm = self._run()
+            self._run()  # a second sweep must not find it again
 
         send.assert_not_called()
-        task.refresh_from_db()
-        self.assertFalse(task.notification_sent)
-
-    def test_sweep_pushes_a_claimed_task_still_pending_after_the_grace(self):
-        # The phone said it would remind, but the task is still pending well
-        # after its time: its alarm may never have fired. Push once.
-        task = self._task(ago=CARE_LOCAL_REMINDER_GRACE + timedelta(minutes=1))
-        self._claim_on_phone(task)
-
-        fcm = self._run()
-        again = self._run()
-
-        self.assertEqual(self._sent_to(fcm), ["local-phone"])
-        self.assertEqual(self._sent_to(again), [])
+        fcm.send.assert_not_called()
         task.refresh_from_db()
         self.assertTrue(task.notification_sent)
-
-    def test_the_grace_outlasts_the_alarm_and_ends_inside_the_lookback(self):
-        # The phone's alarm is 9:00 local on the due date (careReminderHour
-        # in care_reminder_scheduler.dart): up to 9 h after scheduled_date,
-        # 10 h across a DST change. The grace must outlast that, and end at
-        # least two sweeps before the lookback drops the task.
-        self.assertGreater(CARE_LOCAL_REMINDER_GRACE, timedelta(hours=10))
-        self.assertLessEqual(
-            CARE_LOCAL_REMINDER_GRACE
-            + 2 * timedelta(minutes=CARE_REMINDER_SWEEP_INTERVAL_MINUTES),
-            timedelta(hours=CARE_REMINDER_LOOKBACK_HOURS),
-        )
 
     def test_sweep_pushes_a_task_rescheduled_after_the_claim(self):
         task = self._task()
