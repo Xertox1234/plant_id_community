@@ -165,6 +165,24 @@ class CareReminderScheduler {
     await _prefs.remove(_legacyIdsKey);
   });
 
+  /// The claims of the reminders an earlier run recorded in [prefs], by the
+  /// rule of [claims] as of [now]: those still to fire, and those that fired
+  /// today. Null when none are recorded (a cold start then leaves the
+  /// server's claims as they are).
+  static List<LocalCareClaim>? storedClaimsIn(
+    SharedPreferences prefs,
+    DateTime now,
+  ) {
+    final raw = prefs.getStringList(careReminderRecordsKey);
+    if (raw == null || raw.isEmpty) return null;
+    return List.unmodifiable([
+      for (final r in raw.map(_Reminder.decode).nonNulls)
+        if (r.at.isAfter(now) || _sameLocalDay(r.at, now))
+          if (r.taskUuid case final uuid?)
+            LocalCareClaim(taskUuid: uuid, scheduledDate: r.due),
+    ]);
+  }
+
   /// Whether a previous sync left reminders recorded in [prefs].
   static bool hasRecordsIn(SharedPreferences prefs) =>
       (prefs.getStringList(careReminderRecordsKey) ?? const []).isNotEmpty ||
@@ -440,6 +458,18 @@ final careReminderSyncProvider = Provider<void>((ref) {
 
   void report(List<LocalCareClaim> claims) =>
       ref.read(pushRegistrationServiceProvider).setLocalCareClaims(claims);
+
+  // A cold start's first registration carries the reminders an earlier run
+  // left, not an empty list that would wipe the server's claims before the
+  // first sync reports.
+  ref
+      .read(pushRegistrationServiceProvider)
+      .setColdStartClaimsLoader(
+        () async => CareReminderScheduler.storedClaimsIn(
+          await ref.read(myPlantsPrefsProvider),
+          ref.read(myPlantsClockProvider)(),
+        ),
+      );
 
   Future<void> run(Future<void> Function(CareReminderScheduler s) body) async {
     CareReminderScheduler? s;

@@ -218,13 +218,27 @@ class PushRegistrationService {
   int _retryAttempt = 0;
   DateTime? _lastReconcile;
 
-  /// The local care reminders this phone holds (My Plants slice 3); every
-  /// registration sends them as `local_care_claims`, an empty list
-  /// included, so a token that moved accounts never keeps old claims.
-  List<LocalCareClaim> _localCareClaims = const [];
+  /// The local care reminders this phone holds (My Plants slice 3), sent as
+  /// `local_care_claims`. Null until known: a process's first registration
+  /// seeds them from the stored reminders ([setColdStartClaimsLoader]), and
+  /// while still unknown leaves the key out, so the server keeps the claims
+  /// it has instead of losing them to an empty list on every cold start.
+  /// Known empty (`[]`, sent as such) once signed out ([detach]), so a token
+  /// that moves accounts never keeps old claims.
+  List<LocalCareClaim>? _localCareClaims;
 
-  /// The claims of the last registration the server accepted.
-  Set<LocalCareClaim> _sentClaims = const {};
+  /// The claims of the last registration the server accepted; null when it
+  /// carried none (the server's own list, unknown here).
+  Set<LocalCareClaim>? _sentClaims;
+
+  /// Reads the claims of the reminders stored by an earlier run; null when
+  /// there are none. Tried once, before the first registration.
+  Future<List<LocalCareClaim>?> Function()? _coldStartClaims;
+  bool _coldStartTried = false;
+
+  /// Whether the pending claims were already sent on the way to the
+  /// background ([flushPendingClaims]); reset on resume.
+  bool _flushedForBackground = false;
 
   /// Pending send of changed claims ([claimsCoalesceWindow]).
   Timer? _claimsTimer;
@@ -353,6 +367,9 @@ class PushRegistrationService {
       if (kDebugMode) {
         debugPrint('[PUSH] FCM token registered (${token.length} chars)');
       }
+      // Claims reported while this request was in flight (the first one
+      // after a cold start, typically) are not in it.
+      _armClaimsTimer();
     } catch (e) {
       if (kDebugMode) {
         debugPrint('[PUSH] FCM token registration failed: $e');
@@ -376,8 +393,9 @@ class PushRegistrationService {
 
   /// One registration request: whether it had to use the legacy field, and
   /// the claims it sent.
-  Future<(bool, Set<LocalCareClaim>)> _register(String token) async {
+  Future<(bool, Set<LocalCareClaim>?)> _register(String token) async {
     final installationId = await _installationId();
+    await _seedColdStartClaims();
     final claims = _localCareClaims;
     try {
       await _apiService.post(
@@ -386,15 +404,41 @@ class PushRegistrationService {
           'token': token,
           'installation_id': ?installationId,
           if (_platform.isNotEmpty) 'platform': _platform,
-          'local_care_claims': [for (final c in claims) c.toJson()],
+          if (claims != null)
+            'local_care_claims': [for (final c in claims) c.toJson()],
         },
       );
-      return (false, claims.toSet());
+      return (false, claims?.toSet());
     } on ApiException catch (e) {
       if (e.statusCode != 404) rethrow;
       // A backend from before todo 621 (deploy skew).
       await _apiService.patch(legacyProfilePath, data: {'fcm_token': token});
-      return (true, claims.toSet());
+      return (true, claims?.toSet());
+    }
+  }
+
+  /// Sets where a cold start reads the reminders an earlier run left
+  /// (`careReminderSyncProvider` installs the scheduler's stored records).
+  void setColdStartClaimsLoader(
+    Future<List<LocalCareClaim>?> Function() load,
+  ) => _coldStartClaims = load;
+
+  /// Once per process, while the claims are still unknown: take them from
+  /// the stored reminders. None stored, or unreadable: they stay unknown.
+  Future<void> _seedColdStartClaims() async {
+    final load = _coldStartClaims;
+    if (_localCareClaims != null || _coldStartTried || load == null) return;
+    _coldStartTried = true;
+    try {
+      final stored = await load();
+      // A report that arrived meanwhile is newer.
+      if (stored != null && _localCareClaims == null) {
+        _localCareClaims = List.unmodifiable(stored.take(localCareClaimsMax));
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[PUSH] Stored reminders unreadable: ${e.runtimeType}');
+      }
     }
   }
 
@@ -405,6 +449,12 @@ class PushRegistrationService {
   /// Never throws.
   void setLocalCareClaims(List<LocalCareClaim> claims) {
     _localCareClaims = List.unmodifiable(claims.take(localCareClaimsMax));
+    _armClaimsTimer();
+  }
+
+  /// Starts the [claimsCoalesceWindow] wait when the claims differ from what
+  /// the server last accepted (none pending: cancels it).
+  void _armClaimsTimer() {
     if (!_claimsStale) {
       _claimsTimer?.cancel();
       _claimsTimer = null;
@@ -430,10 +480,29 @@ class PushRegistrationService {
     await _registerToken(token, force: true);
   }
 
-  /// Whether the claims differ from what the server last accepted. A
-  /// legacy registration has no such field.
-  bool get _claimsStale =>
-      !_syncedViaLegacy && !setEquals(_localCareClaims.toSet(), _sentClaims);
+  /// The app is going to the background (hidden or paused): pending claims
+  /// are sent now rather than after [claimsCoalesceWindow], since the app
+  /// may not run again before the reminders' time. Once until the next
+  /// resume; a 429 or failure leaves them pending, as the timer would.
+  void flushPendingClaims() {
+    final token = _lastSyncedToken;
+    if (_flushedForBackground || !_active || token == null || !_claimsStale) {
+      return;
+    }
+    _flushedForBackground = true;
+    _claimsTimer?.cancel();
+    _claimsTimer = null;
+    unawaited(_resendClaims(_epoch, token));
+  }
+
+  /// Whether the claims differ from what the server last accepted. Never
+  /// while they are unknown; a legacy registration has no such field.
+  bool get _claimsStale {
+    final claims = _localCareClaims;
+    if (_syncedViaLegacy || claims == null) return false;
+    final sent = _sentClaims;
+    return sent == null || !setEquals(claims.toSet(), sent);
+  }
 
   /// A network error, a 5xx or a lost race (409) may pass on retry. A 400
   /// will not, and a 429 must not be retried (docs/rules/flutter.md): both
@@ -473,6 +542,9 @@ class PushRegistrationService {
   /// unless [force] (the settings tile's retry). Never asks for permission
   /// and never throws. Starts a fresh round of bounded retries.
   Future<void> reconcile({bool force = false}) async {
+    // Back in the foreground: the next trip to the background may send
+    // pending claims again.
+    _flushedForBackground = false;
     if (!_active) return;
     final now = DateTime.now();
     final last = _lastReconcile;
@@ -625,8 +697,11 @@ class PushRegistrationService {
     _lastReconcile = null;
     _lastSyncedToken = null;
     _syncedViaLegacy = false;
+    // Signed out: the next account on this phone starts with none, sent as
+    // `[]` (never left out, which would keep this account's on the token).
     _localCareClaims = const [];
-    _sentClaims = const {};
+    _sentClaims = null;
+    _flushedForBackground = false;
     _setStatus(registration: PushRegistration.signedOut);
   }
 
@@ -721,6 +796,10 @@ final pushRegistrationServiceProvider = Provider<PushRegistrationService>((
   try {
     lifecycle = AppLifecycleListener(
       onResume: () => unawaited(service.reconcile()),
+      // Leaving: changed claims go out now (fix 2); a second event finds
+      // them sent.
+      onHide: service.flushPendingClaims,
+      onPause: service.flushPendingClaims,
     );
   } catch (_) {
     // No widgets binding (a plain unit test): nothing to reconcile on.

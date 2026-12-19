@@ -225,6 +225,32 @@ void main() {
     expect(next.claims, isEmpty);
   });
 
+  test('stored claims follow the same rule as a sync (cold start)', () async {
+    expect(CareReminderScheduler.storedClaimsIn(prefs, _now), isNull);
+
+    final today = DateTime(2026, 12, 19, 17);
+    final later = DateTime(2026, 12, 21, 17);
+    await scheduler.sync([
+      _plant(_monstera, 'Monstera', water: today),
+      _plant(_pothos, 'Pothos', water: later),
+    ], _now);
+    final synced = scheduler.claims;
+    expect(synced, hasLength(2));
+
+    // The process restarts at 10:00: the 9:00 reminder fired today and
+    // still counts, the one for the 21st is still to come.
+    final at10 = DateTime(2026, 12, 19, 10);
+    expect(
+      CareReminderScheduler.storedClaimsIn(prefs, at10)!.toSet(),
+      synced.toSet(),
+    );
+    // The next day the fired one no longer counts.
+    expect(
+      CareReminderScheduler.storedClaimsIn(prefs, DateTime(2026, 12, 20, 10)),
+      [_claim(_pothos, 'watering', later)],
+    );
+  });
+
   test(
     'a task first seen after its 9:00 is neither scheduled nor claimed',
     () async {
@@ -451,6 +477,13 @@ class _Registration extends PushRegistrationService {
 
   @override
   void setLocalCareClaims(List<LocalCareClaim> claims) => reports.add(claims);
+
+  Future<List<LocalCareClaim>?> Function()? loader;
+
+  @override
+  void setColdStartClaimsLoader(
+    Future<List<LocalCareClaim>?> Function() load,
+  ) => loader = load;
 }
 
 /// Lets the sync's fake-zone microtasks and real prefs futures settle.
@@ -621,6 +654,32 @@ void _providerTests() {
     expect(notifier.cancelled, isEmpty);
     expect(notifier.asks, 0);
   });
+  testWidgets('the sync gives push registration the stored claims for a '
+      'cold start', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await tester.runAsync(SharedPreferences.getInstance);
+    final notifier = _FakeNotifier();
+    final water = DateTime(2026, 12, 21, 17);
+    await tester.runAsync(
+      () => CareReminderScheduler(
+        notifier,
+        prefs!,
+      ).sync([_plant(_monstera, 'Monstera', water: water)], _now),
+    );
+
+    final registration = _Registration();
+    final container = containerFor(notifier, registration);
+    addTearDown(container.dispose);
+    container.read(_session.notifier).set('user-1', const MyPlantsView());
+    container.listen(careReminderSyncProvider, (_, _) {});
+
+    final loader = registration.loader;
+    expect(loader, isNotNull);
+    final claims = await tester.runAsync(loader!);
+    expect(claims, [_claim(_monstera, 'watering', water)]);
+    await _drain(tester);
+  });
+
   group('boundedCareReminderInit', () {
     test('passes the launch payload through', () async {
       expect(await boundedCareReminderInit(() async => 'care'), 'care');
