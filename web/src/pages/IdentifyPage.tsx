@@ -4,6 +4,7 @@ import { Sparkles, Users } from 'lucide-react';
 import FileUpload from '../components/PlantIdentification/FileUpload';
 import IdentificationResults from '../components/PlantIdentification/IdentificationResults';
 import { plantIdService } from '../services/plantIdService';
+import { myPlantsService } from '../services/myPlantsService';
 import { uploadPostImage } from '../services/forumService';
 import { useAuth } from '../contexts/AuthContext';
 import { getPlantKey } from '../utils/plantUtils';
@@ -36,7 +37,7 @@ export default function IdentifyPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null); // Separate error state for save operations
-  const [savedPlants, setSavedPlants] = useState(new Map<string, boolean>()); // Track which plants have been saved
+  const [savedPlants, setSavedPlants] = useState(new Map<string, string>()); // plant key → My Plants uuid, for the ones added
   const [savingPlant, setSavingPlant] = useState<string | null>(null); // Track which plant is currently being saved
   // "Ask the community" handoff (audit M6) — uploading the photo is a network
   // round-trip, so it gets its own pending + error state.
@@ -135,7 +136,7 @@ export default function IdentifyPage() {
   };
 
   const handleSavePlant = async (suggestion: PlantSuggestion) => {
-    // Check authentication first
+    // Signed out, the button is a sign-in link; this guards a stray call.
     if (!isAuthenticated) {
       navigate('/login', { state: { from: '/identify' } });
       return;
@@ -151,22 +152,13 @@ export default function IdentifyPage() {
     setSaveError(null);
 
     try {
-      // Use the plantIdService to save to collection
-      await plantIdService.saveToCollection({
-        plant_name: suggestion.plant_name,
-        // `PlantSuggestion.probability` is required (todo 316) — no
-        // fallback needed; see plantUtils.getPlantKey for the same change.
-        confidence: suggestion.probability,
-        common_names: suggestion.common_names,
-        description: suggestion.description,
-        watering: suggestion.watering,
-        propagation_methods: suggestion.propagation_methods,
-        care_instructions: suggestion.care_instructions,
-        source: suggestion.source,
+      const plant = await myPlantsService.create({
+        common_name: suggestion.common_names?.[0] ?? suggestion.plant_name,
+        scientific_name: suggestion.plant_name,
       });
 
-      // Mark as saved (Map.set returns a new Map)
-      setSavedPlants((prev) => new Map(prev).set(plantKey, true));
+      // Map.set returns a new Map
+      setSavedPlants((prev) => new Map(prev).set(plantKey, plant.uuid));
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save plant to collection');
     } finally {
@@ -249,6 +241,7 @@ export default function IdentifyPage() {
               onSavePlant={handleSavePlant}
               savedPlants={savedPlants}
               savingPlant={savingPlant}
+              signedIn={isAuthenticated}
             />
 
             {results && (

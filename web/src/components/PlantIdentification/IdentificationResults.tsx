@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Loader2, Check } from 'lucide-react';
 import Card from '../ui/Card';
 import { getPlantKey } from '../../utils/plantUtils';
@@ -8,8 +9,11 @@ interface IdentificationResultsProps {
   loading: boolean;
   error: string | null;
   onSavePlant?: (plant: PlantSuggestion) => void;
-  savedPlants?: Map<string, boolean>;
+  /** Plant key → uuid of the My Plants entry it was added as. */
+  savedPlants?: Map<string, string>;
   savingPlant?: string | null;
+  /** Defaults to true; signed out, the action becomes a sign-in link. */
+  signedIn?: boolean;
 }
 
 interface ConfidencePillProps {
@@ -36,6 +40,7 @@ export default function IdentificationResults({
   onSavePlant,
   savedPlants,
   savingPlant,
+  signedIn = true,
 }: IdentificationResultsProps) {
   if (loading) {
     return (
@@ -107,34 +112,49 @@ export default function IdentificationResults({
               {onSavePlant &&
                 (() => {
                   const plantKey = getPlantKey(suggestion);
-                  const isSaved = savedPlants?.has(plantKey);
+                  const savedUuid = savedPlants?.get(plantKey);
                   const isSaving = savingPlant === plantKey;
+                  const linkClass =
+                    'mt-4 w-full px-4 py-2 rounded-md font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 flex items-center justify-center gap-2';
+
+                  if (savedUuid) {
+                    return (
+                      <Link
+                        to={`/my-plants/${savedUuid}`}
+                        className={`${linkClass} bg-surface-3 text-ink hover:bg-surface-3/80 focus:ring-primary`}
+                      >
+                        <Check className="w-4 h-4" aria-hidden="true" />
+                        Added · Open
+                      </Link>
+                    );
+                  }
+
+                  if (!signedIn) {
+                    return (
+                      <Link
+                        to="/login"
+                        state={{ from: '/identify' }}
+                        className={`${linkClass} bg-clay text-on-clay hover:bg-clay/90 focus:ring-primary`}
+                      >
+                        Sign in to add to My Plants
+                      </Link>
+                    );
+                  }
 
                   return (
                     <button
                       onClick={() => onSavePlant(suggestion)}
-                      disabled={isSaved || isSaving}
+                      disabled={isSaving}
                       aria-busy={isSaving}
-                      aria-label={
-                        isSaved
-                          ? `${suggestion.plant_name} saved to collection`
-                          : `Save ${suggestion.plant_name} to collection`
-                      }
-                      className={`mt-4 w-full px-4 py-2 rounded-md font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 flex items-center justify-center gap-2 ${
-                        isSaved
-                          ? 'bg-surface-3 text-ink-2 cursor-not-allowed'
-                          : isSaving
-                            ? 'bg-clay/80 text-on-clay cursor-wait'
-                            : 'bg-clay text-on-clay hover:bg-clay/90 focus:ring-primary'
+                      aria-label={`Add to My Plants: ${suggestion.plant_name}`}
+                      className={`${linkClass} ${
+                        isSaving
+                          ? 'bg-clay/80 text-on-clay cursor-wait'
+                          : 'bg-clay text-on-clay hover:bg-clay/90 focus:ring-primary'
                       }`}
                     >
                       {isSaving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-                      {isSaved && <Check className="w-4 h-4" aria-hidden="true" />}
-                      {isSaved
-                        ? 'Saved to Collection'
-                        : isSaving
-                          ? 'Saving...'
-                          : 'Save to My Collection'}
+                      {isSaving ? 'Adding...' : 'Add to My Plants'}
                     </button>
                   );
                 })()}

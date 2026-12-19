@@ -46,7 +46,6 @@ def health_check(request):
             "endpoints": {
                 "plant_identification": [
                     "/api/v1/plant-identification/identify/",
-                    "/api/v1/plant-identification/plants/",
                 ],
                 "disease_diagnosis": [
                     "/api/v1/plant-identification/disease-requests/",
@@ -88,12 +87,11 @@ def service_status(request):
 
 
 # Create router for ViewSets. Only the routes a client calls are registered
-# (todo 405 slice 2): web My Plants (plants list/create) and the /diagnose
+# (todo 405 slice 2): the /diagnose
 # flow (disease-requests create + results). The species, results, care,
 # disease-result, disease-database, saved-*, treatment and search routes had
 # no caller, and several proxied Trefle to anonymous users with no limit.
 router = DefaultRouter()
-router.register(r"plants", views.UserPlantViewSet, basename="plants")
 router.register(
     r"disease-requests", views.PlantDiseaseRequestViewSet, basename="disease-requests"
 )

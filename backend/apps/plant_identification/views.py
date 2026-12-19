@@ -1,8 +1,9 @@
 """
 Django REST API views for plant identification.
 
-Only the routes a client calls remain (todo 405 slice 2): the user's saved
-plants (web My Plants) and disease-diagnosis requests (web /diagnose).
+Only the routes a client calls remain (todo 405 slice 2): disease-diagnosis
+requests (web /diagnose). The saved-plants route is gone (My Plants slice 4):
+My Plants lives in ``apps.garden_calendar``.
 Identification itself is ``api/simple_views.identify_plant``.
 """
 
@@ -32,77 +33,16 @@ except ImportError:
 import logging
 
 from . import constants
-from .models import PlantDiseaseRequest, UserPlant
+from .models import PlantDiseaseRequest
 from .serializers import (
     PlantDiseaseRequestCreateSerializer,
     PlantDiseaseRequestSerializer,
     PlantDiseaseRequestWithResultsSerializer,
     PlantDiseaseResultSerializer,
-    UserPlantSerializer,
 )
 from .services.disease_diagnosis_service import PlantDiseaseService
 
 logger = logging.getLogger(__name__)
-
-
-_USER_PLANT_EXAMPLE = OpenApiExample(
-    "Add a plant",
-    value={
-        "nickname": "Fern by the window",
-        "species": 1,
-        "collection": 1,
-        "acquisition_date": "2026-01-15",
-        "location_in_home": "Bathroom shelf",
-        "notes": "Likes the humidity.",
-        "is_alive": True,
-        "is_public": False,
-    },
-    request_only=True,
-)
-
-
-@extend_schema_view(
-    create=extend_schema(examples=[_USER_PLANT_EXAMPLE]),
-    update=extend_schema(examples=[_USER_PLANT_EXAMPLE]),
-    partial_update=extend_schema(
-        examples=[
-            OpenApiExample(
-                "Update notes",
-                value={"notes": "Repotted in spring."},
-                request_only=True,
-            )
-        ]
-    ),
-)
-class UserPlantViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for user's plant collection.
-    """
-
-    serializer_class = UserPlantSerializer
-    permission_classes = [permissions.IsAuthenticated]
-
-    def get_queryset(self):
-        if getattr(self, "swagger_fake_view", False):
-            # Schema generation runs with an AnonymousUser, which the user
-            # filter below cannot take.
-            return UserPlant.objects.none()
-        # select_related: the serializer reads user (StringRelatedField),
-        # species (nested), collection.name, and
-        # from_identification_request.request_id on every row
-        queryset = UserPlant.objects.filter(user=self.request.user).select_related(
-            "user", "species", "collection", "from_identification_request"
-        )
-
-        # Filter by collection
-        collection_id = self.request.query_params.get("collection")
-        if collection_id:
-            queryset = queryset.filter(collection_id=collection_id)
-
-        return queryset.order_by("-created_at")
-
-    def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
 
 
 # =============================================================================

@@ -71,7 +71,7 @@ describe('IdentificationResults', () => {
     expect(screen.getByText('60%').closest('span')).toHaveTextContent('60% match');
   });
 
-  it('shows the save-to-collection action per suggestion when onSavePlant is provided', () => {
+  it('shows the add-to-My-Plants action per suggestion when onSavePlant is provided', () => {
     render(
       <IdentificationResults
         results={RESULTS}
@@ -82,7 +82,7 @@ describe('IdentificationResults', () => {
         savingPlant={null}
       />
     );
-    expect(screen.getAllByRole('button', { name: /save .* to collection/i })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /add to my plants/i })).toHaveLength(2);
   });
 
   it('renders without crashing for a probability-only suggestion — the real API shape (todo 313)', () => {
@@ -116,7 +116,7 @@ describe('IdentificationResults', () => {
       )
     ).not.toThrow();
     expect(
-      screen.getByRole('button', { name: /save monstera deliciosa to collection/i })
+      screen.getByRole('button', { name: /add to my plants: monstera deliciosa/i })
     ).toBeInTheDocument();
   });
 

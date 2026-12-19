@@ -55,13 +55,7 @@ export type {
 } from './blog';
 
 // Plant Identification types
-export type {
-  PlantIdentificationResult,
-  PlantSuggestion,
-  Collection,
-  UserPlant,
-  SavePlantInput,
-} from './plantId';
+export type { PlantIdentificationResult, PlantSuggestion } from './plantId';
 
 // Diagnosis types
 export type {
