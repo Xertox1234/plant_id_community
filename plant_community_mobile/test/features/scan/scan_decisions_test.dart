@@ -7,10 +7,8 @@ import 'package:plant_community_mobile/features/my_plants/providers.dart';
 import 'package:plant_community_mobile/features/scan/capture_steps.dart';
 import 'package:plant_community_mobile/features/scan/scan_decisions.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
-import 'package:plant_community_mobile/models/plant.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
-import 'package:plant_community_mobile/services/firestore_service.dart';
 import 'package:plant_community_mobile/shared/widgets/api_image.dart';
 
 import '../../support/private_photo_cache.dart';
@@ -57,21 +55,8 @@ class _FakeApi extends ScanJobApi {
   }
 
   @override
-  Future<ScanJob> keep(String id) async {
-    calls.add('api.keep:$id');
-    if (error != null) throw error!;
-    return _job();
-  }
-
-  @override
   Future<void> dismiss(String id) async {
     calls.add('api.dismiss:$id');
-    if (error != null) throw error!;
-  }
-
-  @override
-  Future<void> remove(String id) async {
-    calls.add('api.remove:$id');
     if (error != null) throw error!;
   }
 
@@ -81,26 +66,6 @@ class _FakeApi extends ScanJobApi {
     return const [];
   }
 }
-
-class _FakeStore extends FirestoreService {
-  _FakeStore(this.calls);
-  final List<String> calls;
-
-  @override
-  Future<void> deletePlant(String userId, String plantId) async {
-    calls.add('fs.delete:$userId:$plantId');
-  }
-}
-
-Plant _plant({String id = 'p1', String? imageUrl}) => Plant(
-  id: id,
-  name: 'Monstera',
-  scientificName: 'Monstera deliciosa',
-  description: '',
-  care: const [],
-  imageUrl: imageUrl,
-  timestamp: DateTime.utc(2026, 11, 2),
-);
 
 class _OutboxApi extends ApiService {
   _OutboxApi() : super(baseUrl: 'https://api.test/api/v1');
@@ -164,15 +129,6 @@ class _Rig {
         .get();
     return [for (final d in snap.docs) d.data()];
   }
-
-  Future<bool> wroteIdentifiedPlants() async {
-    final snap = await db
-        .collection('users')
-        .doc(_uid)
-        .collection('identified_plants')
-        .get();
-    return snap.docs.isNotEmpty;
-  }
 }
 
 MyPlant _myPlant({
@@ -214,6 +170,18 @@ Future<void> _expectRefusedRefreshes(
   expect(rig.api.getCalls, 2, reason: 'the job reloads');
 }
 
+final _pendingKeeps = NotifierProvider<_PendingKeeps, Set<String>>(
+  () => _PendingKeeps(const {}),
+);
+
+class _PendingKeeps extends Notifier<Set<String>> {
+  _PendingKeeps(this._initial);
+  final Set<String> _initial;
+  @override
+  Set<String> build() => _initial;
+  void set(Set<String> next) => state = next;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -225,7 +193,7 @@ void main() {
     expect(await container.read(undecidedScansProvider.future), isEmpty);
   });
 
-  test('keep_writes_keep_scan_action_not_identified_plants', () async {
+  test('keep_writes_keep_scan_action', () async {
     final rig = _Rig();
     addTearDown(rig.container.dispose);
     await rig.decisions.keep(_job());
@@ -233,8 +201,36 @@ void main() {
     expect(actions, hasLength(1));
     expect(actions.single['type'], 'keep_scan');
     expect(actions.single['payload'], {'scan': _jobId});
-    expect(await rig.wroteIdentifiedPlants(), isFalse);
     expect(rig.calls, isEmpty, reason: 'no per-scan keep API call any more');
+  });
+
+  test('the undecided list reloads once a queued keep stops pending', () async {
+    final pending = <String>{'s1'};
+    final container = ProviderContainer(
+      overrides: [
+        currentUserIdProvider.overrideWith((ref) => _uid),
+        scanJobApiProvider.overrideWithValue(_FakeApi([])),
+        pendingKeptScansProvider.overrideWith(
+          (ref) => ref.watch(_pendingKeeps),
+        ),
+        _pendingKeeps.overrideWith(() => _PendingKeeps(pending)),
+      ],
+    );
+    addTearDown(container.dispose);
+    final api = container.read(scanJobApiProvider) as _FakeApi;
+    container.listen(undecidedScansProvider, (_, _) {});
+    await container.read(undecidedScansProvider.future);
+    expect(api.undecidedCalls, 1);
+
+    // A new keep queued: no reload needed.
+    container.read(_pendingKeeps.notifier).set({'s1', 's2'});
+    await container.read(undecidedScansProvider.future);
+    expect(api.undecidedCalls, 1);
+
+    // The server applied s1's keep: reload so the card goes.
+    container.read(_pendingKeeps.notifier).set({'s2'});
+    await container.read(undecidedScansProvider.future);
+    expect(api.undecidedCalls, 2);
   });
 
   test('keep invalidates the undecided list', () async {
@@ -314,56 +310,6 @@ void main() {
     final rig = _Rig(uid: null);
     addTearDown(rig.container.dispose);
     await expectLater(rig.decisions.removePlant(_myPlant()), throwsStateError);
-  });
-
-  final scanUrl =
-      'https://api.test/api/v1/plant-identification/scans/$_jobId/photos/whole/';
-
-  test(
-    'removeLegacyPlant on a scan plant calls api remove then deletePlant',
-    () async {
-      final rig = _Rig();
-      addTearDown(rig.container.dispose);
-      final store = _FakeStore(rig.calls);
-      final c = ProviderContainer(
-        overrides: [
-          scanJobApiProvider.overrideWithValue(rig.api),
-          currentUserIdProvider.overrideWith((ref) => _uid),
-          firestoreServiceProvider.overrideWith(() => store),
-          privatePhotoCacheManagerProvider.overrideWithValue(rig.photos),
-        ],
-      );
-      addTearDown(c.dispose);
-      await c
-          .read(scanDecisionsProvider)
-          // ignore: deprecated_member_use_from_same_package
-          .removeLegacyPlant(_plant(imageUrl: scanUrl));
-      expect(rig.calls, ['api.remove:$_jobId', 'fs.delete:$_uid:p1']);
-      expect(rig.photos.removed, hasLength(2));
-    },
-  );
-
-  test('removeLegacyPlant on a legacy plant calls only deletePlant', () async {
-    final rig = _Rig();
-    addTearDown(rig.container.dispose);
-    final store = _FakeStore(rig.calls);
-    final c = ProviderContainer(
-      overrides: [
-        scanJobApiProvider.overrideWithValue(rig.api),
-        currentUserIdProvider.overrideWith((ref) => _uid),
-        firestoreServiceProvider.overrideWith(() => store),
-        privatePhotoCacheManagerProvider.overrideWithValue(rig.photos),
-      ],
-    );
-    addTearDown(c.dispose);
-    await c
-        .read(scanDecisionsProvider)
-        // ignore: deprecated_member_use_from_same_package
-        .removeLegacyPlant(
-          _plant(imageUrl: 'https://firebasestorage.googleapis.com/x.jpg'),
-        );
-    expect(rig.calls, ['fs.delete:$_uid:p1']);
-    expect(rig.photos.removed, isEmpty);
   });
 
   test('dismiss refused with 409 refreshes the list and the job', () async {

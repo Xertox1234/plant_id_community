@@ -151,25 +151,33 @@ class DueItem {
   final int lateDays;
 }
 
-/// Tasks whose due date falls on [now]'s local day or earlier, most late
-/// first. Tasks awaiting the server (just logged) are left out.
-List<DueItem> dueCareFor(List<MyPlant> plants, DateTime now) {
-  int localDay(DateTime t) {
-    final l = t.toLocal();
-    // Counted in UTC so a DST change never shortens a day.
-    return DateTime.utc(l.year, l.month, l.day).millisecondsSinceEpoch ~/
-        Duration.millisecondsPerDay;
-  }
+int _localDay(DateTime t) {
+  final l = t.toLocal();
+  // Counted in UTC so a DST change never shortens a day.
+  return DateTime.utc(l.year, l.month, l.day).millisecondsSinceEpoch ~/
+      Duration.millisecondsPerDay;
+}
 
-  final today = localDay(now);
+/// Whole local days from [now]'s day to [due]'s: 0 = today, negative = late.
+int dayOffset(DateTime due, DateTime now) => _localDay(due) - _localDay(now);
+
+/// Tasks whose due date falls on [now]'s local day or earlier, most late
+/// first. Tasks awaiting the server (just logged) are left out unless
+/// [includeAwaiting].
+List<DueItem> dueCareFor(
+  List<MyPlant> plants,
+  DateTime now, {
+  bool includeAwaiting = false,
+}) {
   final items = <DueItem>[
     for (final plant in plants)
       for (final task in plant.nextTasks)
-        if (!task.awaitingServer && localDay(task.due) <= today)
+        if ((includeAwaiting || !task.awaitingServer) &&
+            dayOffset(task.due, now) <= 0)
           DueItem(
             plant: plant,
             task: task,
-            lateDays: today - localDay(task.due),
+            lateDays: -dayOffset(task.due, now),
           ),
   ];
   // List.sort is not stable; fall back to the plants' own order.

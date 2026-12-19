@@ -17,7 +17,6 @@ import 'package:plant_community_mobile/features/forum/screens/forum_unlock_scree
 import 'package:plant_community_mobile/features/forum/screens/forum_user_profile_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
-import 'package:plant_community_mobile/features/garden/services/garden_api_service.dart';
 import 'package:plant_community_mobile/features/profile/edit_profile_screen.dart';
 import 'package:plant_community_mobile/features/scan/scan_camera.dart';
 import 'package:plant_community_mobile/features/scan/scan_screen.dart';
@@ -28,7 +27,6 @@ import 'package:plant_community_mobile/shared/widgets/canopy_surfaces.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../features/forum/support/forum_test_support.dart';
-import '../features/garden/support/garden_test_support.dart';
 import '../features/scan/fake_scan_camera.dart';
 
 // TODO: Add Firebase mocking to enable widget tests
@@ -1439,9 +1437,10 @@ void main() {
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
-            // /garden was a placeholder; it is the real care schedule now
-            // (todo 386) and fetches on mount, so fake its API.
-            gardenApiProvider.overrideWithValue(FakeGardenApi()),
+            // /profile/edit loads the caller's profile on mount: fake it.
+            userProfileServiceProvider.overrideWith(
+              () => FakeUserProfileService(username: 'tester'),
+            ),
           ],
         );
         addTearDown(container.dispose);
@@ -1455,16 +1454,15 @@ void main() {
           ),
         );
 
-        // Navigate to a protected route. Use /garden (its API is faked
-        // above) rather than /profile — ProfileScreen performs network I/O
-        // on mount, which a pure routing test should not exercise.
-        router.go(AppRoutes.garden);
+        // Navigate to a protected route. Use /profile/edit (its profile
+        // fetch is faked above).
+        router.go(AppRoutes.editProfile);
         await tester.pump(const Duration(milliseconds: 100));
 
         // The auth guard should allow an authenticated user through.
         expect(
           router.routerDelegate.currentConfiguration.uri.path,
-          equals(AppRoutes.garden),
+          equals(AppRoutes.editProfile),
         );
 
         // Drain the SplashScreen's pending timer (initial route) so it does

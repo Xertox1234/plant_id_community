@@ -327,15 +327,8 @@ class ScanJobApi {
   Future<ScanJob> cancel(String id) async =>
       ScanJob.fromJson(_object(await _api.post('$_base$id/cancel/')));
 
-  Future<ScanJob> keep(String id) async =>
-      ScanJob.fromJson(_object(await _api.post('$_base$id/keep/')));
-
   Future<void> dismiss(String id) async {
     await _api.post('$_base$id/dismiss/');
-  }
-
-  Future<void> remove(String id) async {
-    await _api.post('$_base$id/remove/');
   }
 
   /// Finished scans still waiting for keep or dismiss.
@@ -349,19 +342,6 @@ class ScanJobApi {
       throw ApiException('The server sent an unexpected response.');
     }
     return [for (final j in data) ScanJob.fromJson(j as Map<String, dynamic>)];
-  }
-
-  static final _photoUrlId = RegExp(
-    r'/scans/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/photos/',
-  );
-
-  /// The job uuid in one of our photo URLs, or null for anything else (a
-  /// Firebase Storage URL, null, empty).
-  static String? jobIdFromPhotoUrl(String? url) {
-    if (url == null || url.isEmpty) return null;
-    final path = Uri.tryParse(url)?.path;
-    if (path == null) return null;
-    return _photoUrlId.firstMatch(path)?.group(1);
   }
 
   /// URL of one stored photo. It needs the bearer token to load.

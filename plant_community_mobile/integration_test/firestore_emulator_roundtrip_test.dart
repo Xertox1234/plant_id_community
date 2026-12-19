@@ -4,15 +4,18 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:plant_community_mobile/models/plant.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_repository.dart';
+import 'package:plant_community_mobile/features/my_plants/models/my_plant.dart';
+import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/firestore_service.dart';
 
 /// Emulator-backed offline→online round-trip for the Firestore sync layer.
 ///
-/// The fake-based suite (`test/integration/offline_sync_test.dart`) verifies the
-/// UI contract — a saved plant is continuously readable from the local store —
-/// but `FakeFirebaseFirestore` has no network, so it cannot exercise the literal
-/// SDK write-queue flush across a reconnect. This test closes that gap against a
+/// The fake-based suites (`test/features/my_plants/`) verify the UI contract
+/// — a queued My Plants change is laid over the list at once — but
+/// `FakeFirebaseFirestore` has no network, so they cannot exercise the literal
+/// SDK write-queue flush of an outbox doc across a reconnect. This test closes that gap against a
 /// real `FirebaseFirestore` pointed at the Firebase emulator suite.
 ///
 /// ## How it is gated
@@ -80,25 +83,13 @@ void main() {
         final cred = await FirebaseAuth.instance.signInAnonymously();
         final uid = cred.user!.uid;
 
-        // firestoreServiceProvider is autoDispose (@riverpod): obtained via a
-        // bare read with no active listener, it is disposed across the test's
-        // async gaps (disableNetwork/enableNetwork), after which ref.read()
-        // inside the service throws UnmountedRefException. A no-op listener
-        // keeps it mounted for the whole test.
-        //
-        // The listen also mounts the provider — running FirestoreService.build()
-        // (which assigns `settings = Settings(persistenceEnabled: true)`, no
-        // host) — BEFORE useFirestoreEmulator below. Connecting the emulator
-        // first would let build() clobber the emulator host and send traffic to
-        // prod.
+        // Reading firebaseFirestoreProvider applies the app's persistence
+        // `settings` (no host). It must run BEFORE useFirestoreEmulator:
+        // settings applied after it would clobber the emulator host and send
+        // traffic to prod.
         final container = ProviderContainer();
         addTearDown(container.dispose);
-        final keepAlive = container.listen(
-          firestoreServiceProvider.notifier,
-          (_, _) {},
-        );
-        addTearDown(keepAlive.close);
-        final firestore = keepAlive.read();
+        final db = container.read(firebaseFirestoreProvider);
 
         FirebaseFirestore.instance.useFirestoreEmulator(fsHost, fsPort);
 
@@ -106,69 +97,48 @@ void main() {
           await FirebaseAuth.instance.signOut();
         });
 
-        final plant = Plant(
-          id: 'roundtrip-1',
-          name: 'Monstera Deliciosa',
-          scientificName: 'Monstera deliciosa',
-          description: 'Swiss Cheese Plant',
-          care: const ['Water weekly', 'Bright indirect light'],
-          imageUrl: 'https://example.com/monstera.jpg',
-          timestamp: DateTime.parse('2026-01-01T00:00:00Z'),
+        // The phone's only write path: one My Plants outbox doc. The flush
+        // API is unreachable here and its failure is swallowed by design.
+        final outbox = MyPlantsOutbox(
+          db: db,
+          api: ApiService(baseUrl: 'http://127.0.0.1:1/api/v1'),
+          uid: uid,
         );
+        final repo = MyPlantsRepository(db);
+        const plant = '0b6f2a3e-1c4d-4e5f-8a9b-0c1d2e3f4a51';
 
         // --- Offline: queue a write, assert it is locally readable + pending ---
         await FirebaseFirestore.instance.disableNetwork();
+        await outbox.logCare(plant, CareType.watering);
 
-        // Do NOT await: while offline the write commits to the local cache
-        // immediately, but its Future resolves only on server ack (after
-        // reconnect). Awaiting here would deadlock the test.
-        final pendingWrite = firestore.savePlant(uid, plant);
-
-        final cached = await firestore
-            .getPlantsStream(uid)
-            .firstWhere((s) => s.plants.any((p) => p.id == plant.id))
+        bool isOurs(ActionDoc a) =>
+            a.type == 'log_care' && a.payload['plant'] == plant;
+        final cached = await repo
+            .watchActionsSnapshot(uid)
+            .firstWhere((s) => s.actions.any(isOurs))
             .timeout(stepTimeout);
+        final queued = cached.actions.firstWhere(isOurs);
         expect(
-          cached.hasPendingWrites,
+          queued.pendingWrite,
           isTrue,
           reason: 'offline write should be pending server acknowledgement',
         );
         expect(
-          cached.isFromCache,
+          cached.fromCache,
           isTrue,
           reason: 'reads while offline come from the local cache',
         );
 
         // --- Online: reconnect; the queued write flushes to the server ---
         await FirebaseFirestore.instance.enableNetwork();
-        await pendingWrite.timeout(stepTimeout);
-
-        // Observe the SDK clear the pending-write flag — the local signal that the
-        // server acknowledged the queued write (AC: "wait for hasPendingWrites to
-        // become false"). NOTE: a stream emission is NOT itself proof of server
-        // persistence — Firestore can serve this from cache with the flag already
-        // cleared, and won't reliably push a from-server snapshot for an
-        // already-synced query — so the authoritative proof is the Source.server
-        // read below.
-        final synced = await firestore
-            .getPlantsStream(uid)
-            .firstWhere(
-              (s) =>
-                  s.plants.any((p) => p.id == plant.id) && !s.hasPendingWrites,
-            )
-            .timeout(stepTimeout);
-        expect(
-          synced.hasPendingWrites,
-          isFalse,
-          reason: 'the SDK should clear pending writes after the server ack',
-        );
+        await db.waitForPendingWrites().timeout(stepTimeout);
 
         // --- Independent server read proves the doc reached the emulator ---
         final serverDoc = await FirebaseFirestore.instance
             .collection('users')
             .doc(uid)
-            .collection('identified_plants')
-            .doc(plant.id)
+            .collection('my_plants_actions')
+            .doc(queued.id)
             .get(const GetOptions(source: Source.server))
             .timeout(stepTimeout);
         expect(
@@ -181,9 +151,11 @@ void main() {
           isFalse,
           reason: 'a Source.server read must not be served from cache',
         );
-        // Every field must round-trip, not just one — guards against a
-        // Plant.toJson serialization regression silently dropping fields.
-        expect(serverDoc.data(), plant.toJson());
+        expect(serverDoc.data()?['type'], 'log_care');
+        expect(serverDoc.data()?['payload'], {
+          'plant': plant,
+          'activity': 'watering',
+        });
       },
       // Emulator gate: skipped unless --dart-define=FIRESTORE_EMULATOR_HOST is
       // supplied (see the file header for the full run command). Keeps plain

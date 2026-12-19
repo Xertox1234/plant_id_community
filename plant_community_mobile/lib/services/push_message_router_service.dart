@@ -237,22 +237,11 @@ class PushMessageRouterService {
     // applies, and the garden is not built until someone signs in; the
     // focus is cleared on any account change (gardenFocusProvider).
     onCareFocus?.call(focus);
-    final router = routerAccessor();
-    if (isColdStart) {
-      router.go(AppRoutes.home);
-    } else if (_showsGarden(router)) {
-      // Already open: pushing again would stack a second GardenScreen
-      // (todo 570 #6). The focus above reaches the open one.
-      return;
-    }
-    router.push(AppRoutes.garden);
-  }
-
-  /// Whether the top-most route is the garden.
-  static bool _showsGarden(GoRouter router) {
-    final current = router.routerDelegate.currentConfiguration;
-    return current.isNotEmpty &&
-        router.state.matchedLocation == AppRoutes.garden;
+    // Until slice 3 Task 9 opens the plant the reminder names, a care tap
+    // opens the My Plants tab. A tab root is `go`, never `push`: `/garden`
+    // now redirects there, and pushing it stacked a second list on a
+    // repeat tap. `go` also replaces the splash on a cold start.
+    routerAccessor().go(AppRoutes.myPlants);
   }
 
   /// Stops listening. Called on provider disposal — this service is scoped

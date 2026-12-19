@@ -3437,7 +3437,7 @@ class _FakeSettings implements NotificationSettings {
 /// cache. Like the SDK, `clearPersistence` refuses a started instance.
 class _CachingFirestore extends Fake implements FirebaseFirestore {
   final List<String> calls = [];
-  final Set<String> cachedDocs = {'users/ada/identified_plants/p1'};
+  final Set<String> cachedDocs = {'users/ada/my_plants/p1'};
   bool _terminated = false;
 
   /// The harness's event log, so a test can place the flush against

@@ -13,7 +13,7 @@ import 'package:plant_community_mobile/features/blog/screens/blog_post_screen.da
 import 'package:plant_community_mobile/features/blog/services/blog_api.dart';
 import 'package:plant_community_mobile/features/auth/register_screen.dart';
 import 'package:plant_community_mobile/features/scan/scan_screen.dart';
-import 'package:plant_community_mobile/features/collection/collection_screen.dart';
+import 'package:plant_community_mobile/features/my_plants/my_plants_screen.dart';
 import 'package:plant_community_mobile/features/forum/forum_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
@@ -155,8 +155,8 @@ void main() {
       expect(find.byType(HomePage), findsOneWidget);
 
       await tapTab(tester, LucideIcons.leaf);
-      expect(h.path, AppRoutes.collection);
-      expect(find.byType(CollectionScreen), findsOneWidget);
+      expect(h.path, AppRoutes.myPlants);
+      expect(find.byType(MyPlantsScreen), findsOneWidget);
 
       await tapTab(tester, LucideIcons.messagesSquare);
       expect(h.path, AppRoutes.forum);
@@ -178,7 +178,7 @@ void main() {
       final h = await pumpShell(tester, loggedIn: true);
 
       await tapTab(tester, LucideIcons.leaf);
-      expect(h.path, AppRoutes.collection);
+      expect(h.path, AppRoutes.myPlants);
 
       await tapTab(tester, LucideIcons.messagesSquare);
       expect(h.path, AppRoutes.forum);
@@ -189,6 +189,20 @@ void main() {
 
       await tester.pump(const Duration(seconds: 4));
     });
+  });
+
+  group('old My Plants paths', () {
+    for (final old in <String>[AppRoutes.collection, AppRoutes.garden]) {
+      testWidgets('$old redirects to ${AppRoutes.myPlants}', (tester) async {
+        final h = await pumpShell(tester, loggedIn: false);
+        h.router.go(old);
+        await settle(tester);
+
+        expect(h.path, AppRoutes.myPlants);
+        expect(find.byType(MyPlantsScreen), findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
+      });
+    }
   });
 
   group('the Identify centre action', () {
@@ -549,7 +563,7 @@ void main() {
         }
         for (final path in <String>[
           AppRoutes.home,
-          AppRoutes.collection,
+          AppRoutes.myPlants,
           AppRoutes.forum,
           AppRoutes.profile,
           AppRoutes.care,
@@ -570,7 +584,7 @@ void main() {
     // sees NESTED locations: if `state.uri.path` were shell-scoped, the FAB
     // would stay up here and two FABs would share the corner.
     for (final width in <double>[320.0, 375.0]) {
-      for (final path in <String>['/forum/boards/general', AppRoutes.garden]) {
+      for (final path in <String>['/forum/boards/general']) {
         testWidgets('$path shows only its own FAB @${width.toInt()}pt', (
           tester,
         ) async {
@@ -600,11 +614,7 @@ void main() {
     // Screens reach these routes with `push`, not `go` (forum_screen.dart,
     // forum_topics_screen.dart), and a push leaves the router's `uri` on the
     // underlying location -- see [GoRouterHarness.path]. Drive it that way.
-    for (final path in <String>[
-      '/forum/boards/general',
-      '/forum/topics/1',
-      AppRoutes.garden,
-    ]) {
+    for (final path in <String>['/forum/boards/general', '/forum/topics/1']) {
       testWidgets('a PUSHED $path also hides the Identify FAB', (tester) async {
         final h = await pumpShell(tester, loggedIn: true);
         // From Forum even for garden: signed in, Home fetches unfaked
@@ -667,7 +677,7 @@ void main() {
             // viewport and clips every list in a dead band above the bar.
             // The list must reach the bar and scroll beneath the FAB.
             // Signed out, My Plants is a sign-in prompt with no scroll view.
-            if (d.route != AppRoutes.collection) {
+            if (d.route != AppRoutes.myPlants) {
               expect(
                 lowestViewport,
                 moreOrLessEquals(barTop, epsilon: 1),

@@ -179,19 +179,18 @@ class HomePage extends StatelessWidget {
         description:
             'Build your personal plant library and track identification history',
         type: FeatureType.collection,
-        route: AppRoutes.collection,
+        route: AppRoutes.myPlants,
         isTab: true,
       ),
-      // The care schedule (todo 386). Signed out, the router sends the tap
-      // to sign-in.
+      // Care now lives in My Plants (slice 3): the tab root, so `go`.
       _FeatureData(
         icon: LucideIcons.calendarCheck,
         title: 'Care Schedule',
         description:
             'Add your plants, schedule watering and feeding, and get reminded',
         type: FeatureType.garden,
-        route: AppRoutes.garden,
-        isTab: false,
+        route: AppRoutes.myPlants,
+        isTab: true,
       ),
       // The blog's documented entry point: it nests under the Home tab
       // rather than taking a fifth tab (todo 385).

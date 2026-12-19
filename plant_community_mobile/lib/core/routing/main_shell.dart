@@ -117,7 +117,7 @@ class MainShell extends StatelessWidget {
       label: 'Home',
     ),
     ShellDestination(
-      route: AppRoutes.collection,
+      route: AppRoutes.myPlants,
       icon: LucideIcons.leaf,
       label: 'My Plants',
     ),

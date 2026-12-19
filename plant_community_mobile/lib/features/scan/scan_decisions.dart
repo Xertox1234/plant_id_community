@@ -1,10 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/plant.dart';
 import '../../services/api_service.dart';
 import '../../services/auth_service.dart';
-import '../../services/firestore_service.dart';
 import '../../shared/widgets/api_image.dart';
 import '../my_plants/models/my_plant.dart';
 import '../my_plants/providers.dart';
@@ -19,11 +17,18 @@ final scanJobProvider = FutureProvider.autoDispose.family<ScanJob, String>(
 );
 
 /// Finished scans the user has not kept or dismissed yet (My Plants shows
-/// them as cards). Empty while signed out.
+/// them as cards). Empty while signed out. Fetched again when a keep queued
+/// on this phone stops being pending (the server has applied or refused
+/// it), so a kept scan does not linger as undecided.
 final undecidedScansProvider = FutureProvider.autoDispose<List<ScanJob>>((
   ref,
 ) async {
   if (ref.watch(currentUserIdProvider) == null) return const [];
+  ref.listen<Set<String>>(pendingKeptScansProvider, (previous, next) {
+    if (previous != null && previous.any((id) => !next.contains(id))) {
+      ref.invalidateSelf();
+    }
+  });
   return ref.watch(scanJobApiProvider).undecided();
 });
 
@@ -97,29 +102,6 @@ class ScanDecisions {
     for (final id in scans) {
       await _evictPhotos(id);
     }
-  }
-
-  /// Removes a plant of the legacy `identified_plants` collection, which the
-  /// old collection screen still lists. A scan plant (its image is one of our
-  /// scan photo URLs) is removed on the server first; a legacy plant only
-  /// loses its doc.
-  @Deprecated('Removed with collection_screen in Task 5')
-  Future<void> removeLegacyPlant(Plant plant) async {
-    final uid = _ref.read(currentUserIdProvider);
-    if (uid == null) throw StateError('Sign in to keep or remove a scan.');
-    final jobId = ScanJobApi.jobIdFromPhotoUrl(plant.imageUrl);
-    if (jobId != null) {
-      try {
-        await _ref.read(scanJobApiProvider).remove(jobId);
-      } on ApiException catch (e) {
-        // 404: the server already forgot it; finish the local delete.
-        if (e.statusCode != 404) rethrow;
-      }
-    }
-    await _ref
-        .read(firestoreServiceProvider.notifier)
-        .deletePlant(uid, plant.id);
-    if (jobId != null) await _evictPhotos(jobId);
   }
 }
 

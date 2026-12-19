@@ -181,10 +181,6 @@ Future<GoRouter> _pumpPushed(
       GoRoute(path: '/', builder: (_, _) => const Text('home-page')),
       GoRoute(path: '/home', builder: (_, _) => const Text('home-root')),
       GoRoute(
-        path: '/collection',
-        builder: (_, _) => const Text('my-plants-page'),
-      ),
-      GoRoute(
         path: '/my-plants',
         builder: (_, _) => const Text('my-plants-list'),
         routes: [
@@ -441,16 +437,32 @@ void main() {
     });
 
     testWidgets('Add on a re-scan goes to that plant', (tester) async {
+      const plant = '7d0c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b';
       await _pumpPushed(
         tester,
-        _undecided(ScanJobStatus.done, plantUuid: 'plant-7'),
+        _undecided(ScanJobStatus.done, plantUuid: plant),
         tracker: const ScanTrackerState(),
       );
       await tester.tap(find.text('View'));
       await _settle(tester);
       await tester.tap(find.text('Add to My Collection'));
       await _settle(tester);
-      expect(find.text('my-plant-plant-7'), findsOneWidget);
+      expect(find.text('my-plant-$plant'), findsOneWidget);
+    });
+
+    testWidgets('Add with a plant id that is not a UUID goes to the list', (
+      tester,
+    ) async {
+      await _pumpPushed(
+        tester,
+        _undecided(ScanJobStatus.done, plantUuid: '../settings'),
+        tracker: const ScanTrackerState(),
+      );
+      await tester.tap(find.text('View'));
+      await _settle(tester);
+      await tester.tap(find.text('Add to My Collection'));
+      await _settle(tester);
+      expect(find.text('my-plants-list'), findsOneWidget);
     });
 
     testWidgets('a failed Add shows the error and offers Add again', (
@@ -495,7 +507,7 @@ void main() {
       await tester.tap(find.byKey(ScanDecisionBar.dismissKey));
       await _settle(tester);
       expect(_decisionCalls, ['dismiss:job-9']);
-      expect(find.text('my-plants-page'), findsOneWidget);
+      expect(find.text('my-plants-list'), findsOneWidget);
     });
 
     testWidgets('a failed Dismiss stays on the card', (tester) async {
@@ -595,7 +607,7 @@ void main() {
       await tester.tap(find.byKey(ScanDecisionBar.dismissKey));
       await _settle(tester);
       expect(_tracker.calls, contains('dismiss'));
-      expect(find.text('my-plants-page'), findsOneWidget);
+      expect(find.text('my-plants-list'), findsOneWidget);
     });
 
     testWidgets('dismissing leaves the pill of another job alone', (

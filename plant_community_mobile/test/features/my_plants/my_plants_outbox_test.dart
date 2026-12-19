@@ -48,14 +48,6 @@ class _FakeApi extends ApiService {
   }
 }
 
-class _MemoryStore implements SeenRejectionsStore {
-  List<String> ids = [];
-  @override
-  Future<List<String>> load() async => List.of(ids);
-  @override
-  Future<void> save(List<String> ids) async => this.ids = List.of(ids);
-}
-
 ActionDoc _rejected(String id, String reason) => ActionDoc(
   id: id,
   type: 'remove',
@@ -149,39 +141,31 @@ void main() {
   });
 
   group('rejections', () {
-    test('rejection_shown_once_across_restarts', () async {
-      final store = _MemoryStore();
-      final doc = _rejected('a1', 'plant_gone');
-
-      final first = await RejectionNotices(store)
-          .watch(
-            Stream.fromIterable([
-              [doc],
-              [doc],
-            ]),
-          )
-          .toList();
-      // A restart: a new notifier on the same stored ids.
-      final second = await RejectionNotices(
-        store,
-      ).watch(Stream.value([doc])).toList();
-
-      expect(first.map((n) => n.actionId), ['a1']);
-      expect(first.single.type, 'remove');
-      expect(first.single.reason, 'plant_gone');
-      expect(second, isEmpty);
+    test('unseenRejections lists rejected docs not seen yet', () {
+      final applied = ActionDoc(
+        id: 'ok',
+        type: 'remove',
+        payload: const {'plant': 'p1'},
+        status: 'applied',
+        pendingWrite: false,
+      );
+      final notices = unseenRejections(
+        [_rejected('a1', 'plant_gone'), applied, _rejected('a2', 'error')],
+        {'a2'},
+      );
+      expect(notices.map((n) => n.actionId), ['a1']);
+      expect(notices.single.type, 'remove');
+      expect(notices.single.reason, 'plant_gone');
     });
 
-    test('keeps only the last 200 seen ids', () async {
-      final store = _MemoryStore()
-        ..ids = [for (var i = 0; i < 200; i++) 'old$i'];
-      final notices = await RejectionNotices(
-        store,
-      ).watch(Stream.value([_rejected('new', 'x')])).toList();
-      expect(notices, hasLength(1));
-      expect(store.ids, hasLength(200));
-      expect(store.ids.last, 'new');
-      expect(store.ids.first, 'old1');
+    test('withSeenRejection keeps only the last 200 seen ids', () {
+      final ids = withSeenRejection([
+        for (var i = 0; i < 200; i++) 'old$i',
+      ], 'new');
+      expect(ids, hasLength(200));
+      expect(ids.last, 'new');
+      expect(ids.first, 'old1');
+      expect(withSeenRejection(ids, 'new'), same(ids), reason: 'once');
     });
 
     test('copy for each reason', () {

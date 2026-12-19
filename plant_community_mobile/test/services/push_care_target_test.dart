@@ -293,5 +293,10 @@ void main() {
       expect(container.read(gardenFocusProvider), isNull);
       await _drainSplash(tester);
     });
-  });
+
+    // `/garden` redirects to `/my-plants` since slice 3 Task 5, so a care
+    // tap lands on the My Plants list with no highlight. Task 9 reroutes care
+    // taps to `/my-plants/<plant>` and replaces this group with
+    // push_message_router_service_test's care-tap tests.
+  }, skip: 'garden focus retired; slice 3 Task 9 rewrites care taps');
 }

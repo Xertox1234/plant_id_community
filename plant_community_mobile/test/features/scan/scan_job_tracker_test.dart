@@ -12,7 +12,6 @@ import 'package:plant_community_mobile/features/scan/scan_decisions.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_tracker.dart';
 import 'package:plant_community_mobile/features/scan/shot_files.dart';
-import 'package:plant_community_mobile/models/plant.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/services/firestore_service.dart';
@@ -136,24 +135,6 @@ class _FakeScanJobApi extends ScanJobApi {
   }
 }
 
-/// The real Firestore write path over a fake, plus a call count: a doc count
-/// can't tell one write from two to the same id.
-class _CountingFirestoreService extends FirestoreService {
-  final saved = <Plant>[];
-
-  /// When set, a save waits on it: an offline Firestore `set` can take long.
-  Completer<void>? gate;
-  Object? error;
-
-  @override
-  Future<void> savePlant(String userId, Plant plant) async {
-    saved.add(plant);
-    await gate?.future;
-    if (error != null) throw error!;
-    await super.savePlant(userId, plant);
-  }
-}
-
 /// The signed-in user, switchable mid-test.
 class _Uid extends Notifier<String?> {
   _Uid(this._initial);
@@ -177,7 +158,6 @@ class _Harness {
         scanTrackerClockProvider.overrideWithValue(() => now),
         currentUserIdProvider.overrideWith((ref) => ref.watch(uidProvider)),
         firebaseFirestoreProvider.overrideWithValue(firestore),
-        firestoreServiceProvider.overrideWith(() => store),
         shotFileDeleterProvider.overrideWithValue(deleted.addAll),
       ],
     );
@@ -187,7 +167,6 @@ class _Harness {
   late final NotifierProvider<_Uid, String?> uidProvider;
   final api = _FakeScanJobApi();
   final firestore = FakeFirebaseFirestore();
-  final store = _CountingFirestoreService();
 
   /// Shot files the tracker deleted (L9).
   final deleted = <String>[];
@@ -208,15 +187,6 @@ class _Harness {
   }
 
   int get getCount => api.calls.where((c) => c.startsWith('get:')).length;
-
-  Future<int> collectionDocs([String uid = _uid]) async =>
-      (await firestore
-              .collection('users')
-              .doc(uid)
-              .collection('identified_plants')
-              .get())
-          .docs
-          .length;
 
   /// Advances fake time by one poll interval and drains the work it starts.
   Future<void> tick(WidgetTester tester) async {
@@ -271,7 +241,6 @@ void main() {
 
       await h.tick(tester); // processing
       expect(h.state.phase, TrackerPhase.waiting);
-      expect(h.store.saved, isEmpty);
 
       await h.tick(tester); // done
       expect(h.state.phase, TrackerPhase.ready);
@@ -280,8 +249,6 @@ void main() {
       // Later ticks find no timer.
       await h.tick(tester);
       await h.tick(tester);
-      expect(h.store.saved, isEmpty);
-      expect(await h.collectionDocs(), 0);
       expect(await h.storedId(), isNull);
       expect(h.api.calls.where((c) => c == 'get:$_jobId'), hasLength(2));
       h.container.dispose();
@@ -350,7 +317,6 @@ void main() {
     expect(h.state.phase, TrackerPhase.failed);
     expect(h.state.lastCapture, same(_capture));
     expect(await h.storedId(), isNull);
-    expect(h.store.saved, isEmpty);
 
     h.api.createJob = _job(ScanJobStatus.pending, id: _otherJobId);
     h.api.gets
@@ -412,8 +378,6 @@ void main() {
     await h.tick(tester);
 
     expect(h.state.phase, TrackerPhase.ready);
-    expect(h.store.saved, isEmpty);
-    expect(await h.collectionDocs(), 0);
     h.container.dispose();
   });
 
@@ -435,8 +399,6 @@ void main() {
       // A push for the same job landing afterwards must not poll again.
       await h.tracker.onPush(_jobId);
       await h.tick(tester);
-      expect(h.store.saved, isEmpty);
-      expect(await h.collectionDocs(), 0);
       expect(await h.storedId(), isNull);
       h.container.dispose();
     },
@@ -478,7 +440,6 @@ void main() {
 
     await h.tick(tester);
     expect(h.state.phase, TrackerPhase.ready);
-    expect(h.store.saved, isEmpty);
     expect(h.api.calls.where((c) => c == 'get:$_otherJobId'), hasLength(2));
     h.container.dispose();
   });
@@ -529,15 +490,12 @@ void main() {
 
     expect(h.api.calls, isEmpty);
     expect(h.state.phase, TrackerPhase.idle);
-    expect(h.store.saved, isEmpty);
     expect(await h.storedId(), _jobId);
 
     h.signIn(_uid);
     await h.tracker.restored;
     await tester.pump();
     expect(h.state.phase, TrackerPhase.ready);
-    expect(h.store.saved, isEmpty);
-    expect(await h.collectionDocs(), 0);
     expect(await h.storedId(), isNull);
     h.container.dispose();
   });
@@ -602,8 +560,6 @@ void main() {
     h.api.getGate!.complete();
     await tester.pump();
     await tester.pump();
-    expect(h.store.saved, isEmpty);
-    expect(await h.collectionDocs('user-2'), 0);
 
     // Once the listener runs, nothing of user-1's job is left.
     h.container.read(currentUserIdProvider);
@@ -611,7 +567,6 @@ void main() {
     expect(h.state.phase, TrackerPhase.idle);
     expect(h.state.job, isNull);
     await h.tick(tester);
-    expect(h.store.saved, isEmpty);
     h.container.dispose();
   });
 
@@ -626,7 +581,6 @@ void main() {
 
       expect(h.api.calls, ['get:$_jobId']);
       expect(h.state.phase, TrackerPhase.idle);
-      expect(h.store.saved, isEmpty);
       expect(await h.storedId(), isNull);
       await h.tick(tester);
       expect(h.getCount, 1);
@@ -681,7 +635,6 @@ void main() {
     await h.tracker.restored;
     await tester.pump();
     expect(h.state.phase, TrackerPhase.ready);
-    expect(h.store.saved, isEmpty);
     h.container.dispose();
   });
 
@@ -700,7 +653,6 @@ void main() {
     h.api.allowanceValue = _allowance(diagnoseRemaining: 0);
     await expectLater(h.tracker.submit(_capture), throwsA(isA<ScanRefused>()));
     expect(h.state.phase, TrackerPhase.ready);
-    expect(h.store.saved, isEmpty);
     h.container.dispose();
   });
 
@@ -761,7 +713,6 @@ void main() {
     await h.tracker.restored;
     await tester.pump();
     expect(h.state.phase, TrackerPhase.ready);
-    expect(h.store.saved, isEmpty);
     h.container.dispose();
   });
 
@@ -892,8 +843,6 @@ void main() {
       expect(h.state.phase, TrackerPhase.idle);
       await h.tick(tester);
       await h.tracker.onPush(_jobId);
-      expect(h.store.saved, isEmpty);
-      expect(await h.collectionDocs(), 0);
       expect(await h.storedId(), isNull);
       h.container.dispose();
     });
@@ -914,13 +863,10 @@ void main() {
       await tester.pump();
 
       expect(h.state.phase, TrackerPhase.idle);
-      expect(h.store.saved, isEmpty);
       // Neither a late poll nor the push itself writes.
       await h.tick(tester);
       await h.tracker.onPush(_jobId);
       await h.tick(tester);
-      expect(h.store.saved, isEmpty);
-      expect(await h.collectionDocs(), 0);
       expect(await h.storedId(), isNull);
       h.container.dispose();
     });
@@ -938,7 +884,6 @@ void main() {
 
       expect(h.getCount, gets);
       expect(h.state.phase, TrackerPhase.idle);
-      expect(h.store.saved, isEmpty);
       h.container.dispose();
     });
 
@@ -953,7 +898,6 @@ void main() {
       await tester.pump();
 
       expect(h.state.phase, TrackerPhase.idle);
-      expect(h.store.saved, isEmpty);
       expect(await h.storedId(), isNull);
       h.container.dispose();
     });
@@ -1004,7 +948,6 @@ void main() {
       await tester.pump();
       expect(h.state.phase, TrackerPhase.ready);
       expect(h.state.lastCapture, same(_capture));
-      expect(h.store.saved, isEmpty);
 
       h.api.createJob = _job(ScanJobStatus.pending, id: _otherJobId);
       h.api.gets
@@ -1015,7 +958,6 @@ void main() {
       expect(h.api.calls.where((c) => c == 'create'), hasLength(2));
       expect(h.state.phase, TrackerPhase.waiting);
       expect(h.state.job?.id, _otherJobId);
-      expect(h.store.saved, isEmpty);
       h.container.dispose();
     });
 

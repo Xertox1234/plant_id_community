@@ -32,8 +32,7 @@ import '../../features/forum/screens/forum_new_group_screen.dart';
 import '../../features/forum/screens/forum_notifications_screen.dart';
 import '../../features/forum/screens/forum_search_screen.dart';
 import '../../features/forum/screens/forum_user_profile_screen.dart';
-import '../../features/collection/collection_screen.dart';
-import '../../features/garden/garden_screen.dart';
+import '../../features/my_plants/my_plants_screen.dart';
 
 import '../../services/auth_service.dart';
 import 'error_screen.dart';
@@ -82,8 +81,7 @@ abstract class AppRoutes {
   // Auth-only: edits the caller's own bio and avatar (todo 455). Top-level,
   // outside the shell, so it is NOT a branch root and the redirect is safe.
   static const editProfile = '/profile/edit';
-  // The care schedule (todo 386): nested under the Home tab, opened from its
-  // feature grid and from a tapped care-reminder push. Auth-only.
+  // The old care schedule (todo 386); redirects to [myPlants] now.
   static const garden = '/garden';
   // Phase 2 feature routes
   static const care = '/care';
@@ -110,6 +108,7 @@ abstract class AppRoutes {
   static const forumBookmarks = '/forum/bookmarks';
   // Auth-only: the caller's own forum photo library (todo 374).
   static const forumMyImages = '/forum/my-photos';
+  // The old name of the My Plants tab; redirects to [myPlants].
   static const collection = '/collection';
 }
 
@@ -130,9 +129,8 @@ GoRouter appRouter(Ref ref) {
   // NB: AppRoutes.profile is deliberately ABSENT. It is a shell branch root,
   // and redirecting out of a branch root desyncs StatefulShellRoute's branch
   // index. ProfileScreen gates itself and renders a sign-in CTA when signed
-  // out -- the same shape CollectionScreen already uses (todo 384).
+  // out -- the same shape MyPlantsScreen already uses (todo 384).
   const protectedRoutes = {
-    AppRoutes.garden,
     AppRoutes.diagnose,
     AppRoutes.camera,
     AppRoutes.forumNotifications,
@@ -200,7 +198,7 @@ GoRouter appRouter(Ref ref) {
           location: state.uri.path,
         ),
         branches: [
-          // 0 Home -- /care, /diagnose, /garden and /blog hang off the Home feature
+          // 0 Home -- /care, /diagnose and /blog hang off the Home feature
           // grid, so they keep the bar.
           StatefulShellBranch(
             routes: [
@@ -228,17 +226,12 @@ GoRouter appRouter(Ref ref) {
                 // The scan opens in diagnose mode; the old screen is gone.
                 redirect: (_, _) => '${AppRoutes.camera}?mode=diagnose',
               ),
-              // Auth-only (protectedRoutes): the plants and tasks are the
-              // caller's own. Opened from the Home feature grid and from a
-              // tapped `care_task_due` push (todo 386).
+              // The old care schedule: care lives in My Plants now. A
+              // bookmark or an old push lands on the list.
               GoRoute(
                 path: AppRoutes.garden,
                 name: 'garden',
-                pageBuilder: (context, state) => _buildPageWithTransition(
-                  context: context,
-                  state: state,
-                  child: const GardenScreen(),
-                ),
+                redirect: (_, _) => AppRoutes.myPlants,
               ),
               GoRoute(
                 path: AppRoutes.blog,
@@ -272,13 +265,19 @@ GoRouter appRouter(Ref ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: AppRoutes.collection,
-                name: 'collection',
+                path: AppRoutes.myPlants,
+                name: 'myPlants',
                 pageBuilder: (context, state) => _buildPageWithTransition(
                   context: context,
                   state: state,
-                  child: const CollectionScreen(),
+                  child: const MyPlantsScreen(),
                 ),
+              ),
+              // The tab's old path, kept for links and bookmarks.
+              GoRoute(
+                path: AppRoutes.collection,
+                name: 'collection',
+                redirect: (_, _) => AppRoutes.myPlants,
               ),
             ],
           ),

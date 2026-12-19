@@ -146,7 +146,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
 
   /// Signs out (JWT and Firebase session) through the
   /// notifier held since the tap, clears the on-device Firestore offline cache (the deleted
-  /// account's `users/<uid>/identified_plants`), and forgets the account
+  /// account's `users/<uid>/my_plants` mirror and outbox), and forgets the account
   /// profile, as the Profile logout does. Never throws, and needs no `ref`:
   /// it runs even after this screen is gone. A failed sign-out or cache
   /// clear is not shown: the deletion is already scheduled and the account

@@ -274,8 +274,8 @@ class ScanFullResultScreen extends ConsumerWidget {
 /// scan, "In My Collection" for a kept one. Add queues a keep in the My
 /// Plants outbox and goes to the plant (or the list).
 ///
-/// While Add runs both buttons are off and Add shows progress. A failure shows a SnackBar and turns them back
-/// on.
+/// While Add runs both buttons are off and Add shows progress. A failure
+/// shows a SnackBar and turns them back on.
 class ScanDecisionBar extends ConsumerStatefulWidget {
   const ScanDecisionBar({super.key, required this.job});
 
@@ -311,8 +311,8 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       unawaited(HapticFeedback.lightImpact());
       setState(() => _kept = true);
       // A tab root: `go`, never `push`. The re-scanned plant's page when the
-      // job names one, else the list.
-      final plant = widget.job.plantUuid;
+      // job names one (only a UUID goes into the path), else the list.
+      final plant = cameraPlantParam(widget.job.plantUuid);
       router?.go(
         plant == null ? AppRoutes.myPlants : '${AppRoutes.myPlants}/$plant',
       );
@@ -349,7 +349,7 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
     }
     clearTrackedScanPill(container, widget.job.id);
     // A tab root: `go`, never `push` (docs/rules/flutter.md).
-    router?.go(AppRoutes.collection);
+    router?.go(AppRoutes.myPlants);
   }
 
   @override
@@ -398,20 +398,18 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
             onPressed: idle ? _add : null,
           ),
         ),
-        ...[
-          const SizedBox(height: AppSpacing.sm),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: ClayButton(
-              key: ScanDecisionBar.dismissKey,
-              label: 'Dismiss',
-              fullWidth: true,
-              variant: ClayButtonVariant.outline,
-              loading: _busy == _Busy.dismissing,
-              onPressed: idle ? _dismiss : null,
-            ),
+        const SizedBox(height: AppSpacing.sm),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: ClayButton(
+            key: ScanDecisionBar.dismissKey,
+            label: 'Dismiss',
+            fullWidth: true,
+            variant: ClayButtonVariant.outline,
+            loading: _busy == _Busy.dismissing,
+            onPressed: idle ? _dismiss : null,
           ),
-        ],
+        ),
       ],
     );
   }

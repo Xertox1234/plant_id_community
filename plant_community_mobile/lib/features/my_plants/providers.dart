@@ -12,7 +12,7 @@ import 'data/pending_overlay.dart';
 import 'models/my_plant.dart';
 
 export 'data/my_plants_outbox.dart' show MyPlantsOutbox, RejectionNotice;
-export 'data/pending_overlay.dart' show DueItem, pendingKeptScans;
+export 'data/pending_overlay.dart' show DueItem, dayOffset, pendingKeptScans;
 
 /// The overlaid plants, whether the mirror came from the cache only, and
 /// whether any action is still waiting for the server.
@@ -142,10 +142,39 @@ final myPlantProvider = Provider.family<MyPlant?, String>((ref, uuid) {
   return plants.where((p) => p.uuid == uuid).firstOrNull;
 });
 
+/// The device clock's "now", re-read at the next local midnight and on every
+/// app resume, so a due list never says "Today" for yesterday.
+final myPlantsTodayProvider = Provider<DateTime>((ref) {
+  final now = ref.watch(myPlantsClockProvider)();
+  final midnight = DateTime(now.year, now.month, now.day + 1);
+  final timer = Timer(
+    midnight.difference(now) + const Duration(seconds: 1),
+    ref.invalidateSelf,
+  );
+  final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(() {
+    timer.cancel();
+    lifecycle.dispose();
+  });
+  return now;
+});
+
 /// Care due today or earlier on the overlaid plants, most late first.
 final dueCareProvider = Provider<List<DueItem>>((ref) {
   final plants = ref.watch(myPlantsProvider).value?.$1 ?? const <MyPlant>[];
-  return dueCareFor(plants, DateTime.now());
+  return dueCareFor(plants, ref.watch(myPlantsTodayProvider));
+});
+
+/// [dueCareProvider] plus the tasks just logged on this phone and not yet
+/// confirmed ([NextTask.awaitingServer]), so the list's "Needs care today"
+/// can show them as done instead of dropping them at the tap.
+final needsCareTodayProvider = Provider<List<DueItem>>((ref) {
+  final plants = ref.watch(myPlantsProvider).value?.$1 ?? const <MyPlant>[];
+  return dueCareFor(
+    plants,
+    ref.watch(myPlantsTodayProvider),
+    includeAwaiting: true,
+  );
 });
 
 /// Scans kept on this phone that the server has not applied yet.
@@ -161,12 +190,35 @@ final seenRejectionsStoreProvider = Provider<SeenRejectionsStore>(
   (ref) => const SecureSeenRejectionsStore(),
 );
 
-/// Each rejected action once, ever (across restarts). The list screen
-/// `ref.listen`s this and shows [RejectionNotice.message] in a SnackBar.
-final rejectionNoticesProvider = StreamProvider<RejectionNotice>((ref) {
-  final uid = ref.watch(currentUserIdProvider);
-  if (uid == null) return const Stream.empty();
-  return RejectionNotices(
-    ref.watch(seenRejectionsStoreProvider),
-  ).watch(ref.watch(myPlantsRepositoryProvider).watchActions(uid));
+/// The rejected action ids already shown, oldest first (persisted).
+class SeenRejectionsNotifier extends AsyncNotifier<List<String>> {
+  @override
+  Future<List<String>> build() => ref.watch(seenRejectionsStoreProvider).load();
+
+  /// Marks [actionId] shown, for good. Call it when its SnackBar is shown.
+  Future<void> ack(String actionId) async {
+    final current = state.value ?? await future;
+    final next = withSeenRejection(current, actionId);
+    if (identical(next, current)) return;
+    state = AsyncData(next);
+    await ref.read(seenRejectionsStoreProvider).save(next);
+  }
+}
+
+final seenRejectionsProvider =
+    AsyncNotifierProvider<SeenRejectionsNotifier, List<String>>(
+      SeenRejectionsNotifier.new,
+    );
+
+/// Rejected actions not shown yet, oldest first. A notice stays here until
+/// [SeenRejectionsNotifier.ack] (the list screen acks each as it shows its
+/// SnackBar), so one that arrives while no screen is open is shown later,
+/// never lost; the server keeps a rejected doc for 7 days.
+final rejectionNoticesProvider = Provider<List<RejectionNotice>>((ref) {
+  if (ref.watch(currentUserIdProvider) == null) return const [];
+  final seen = ref.watch(seenRejectionsProvider).value;
+  if (seen == null) return const [];
+  final actions = ref.watch(myPlantsActionsProvider).value?.actions;
+  if (actions == null) return const [];
+  return unseenRejections(actions, seen.toSet());
 });

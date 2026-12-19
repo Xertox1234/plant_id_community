@@ -3,6 +3,9 @@ import 'package:dio/dio.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart'
+    show SeenRejectionsStore;
+import 'package:plant_community_mobile/features/my_plants/models/my_plant.dart';
 import 'package:plant_community_mobile/features/my_plants/providers.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
@@ -184,4 +187,101 @@ void main() {
     expect(view.hasPending, isFalse);
     expect(c.read(dueCareProvider), isEmpty);
   });
+
+  group('rejections', () {
+    Future<void> seedRejected(FakeFirebaseFirestore db) => db
+        .collection('users')
+        .doc('u1')
+        .collection('my_plants_actions')
+        .doc('r1')
+        .set({
+          'type': 'remove',
+          'payload': {'plant': 'p9'},
+          'client_ts': Timestamp.fromDate(DateTime.utc(2026, 12, 18)),
+          'status': 'rejected',
+          'reason': 'plant_gone',
+        });
+
+    ProviderContainer withStore(FakeFirebaseFirestore db, _MemoryStore store) {
+      final c = ProviderContainer(
+        overrides: [
+          firebaseFirestoreProvider.overrideWithValue(db),
+          currentUserIdProvider.overrideWithValue('u1'),
+          apiServiceProvider.overrideWithValue(_FakeApi()),
+          seenRejectionsStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(rejectionNoticesProvider, (_, _) {});
+      return c;
+    }
+
+    test('rejection_shown_once_across_restarts', () async {
+      final db = FakeFirebaseFirestore();
+      await seedRejected(db);
+      final store = _MemoryStore();
+
+      // Arrives while nothing shows it: not marked seen.
+      final first = withStore(db, store);
+      await pumpEventQueue();
+      expect(first.read(rejectionNoticesProvider).map((n) => n.actionId), [
+        'r1',
+      ]);
+      expect(store.ids, isEmpty);
+
+      // A restart: still waiting, never lost.
+      final second = withStore(db, store);
+      await pumpEventQueue();
+      final notice = second.read(rejectionNoticesProvider).single;
+      expect(notice.reason, 'plant_gone');
+
+      // Shown and acked: gone, and gone after the next restart too.
+      await second.read(seenRejectionsProvider.notifier).ack(notice.actionId);
+      await pumpEventQueue();
+      expect(second.read(rejectionNoticesProvider), isEmpty);
+      expect(store.ids, ['r1']);
+
+      final third = withStore(db, store);
+      await pumpEventQueue();
+      expect(third.read(rejectionNoticesProvider), isEmpty);
+    });
+  });
+
+  testWidgets('the due list moves on at local midnight', (tester) async {
+    var now = DateTime(2026, 12, 18, 23, 59);
+    final tomorrow = DateTime(2026, 12, 19, 9).toUtc();
+    final plant = MyPlant.fromMirror({
+      'uuid': 'p1',
+      'common_name': 'Fern',
+      'next_tasks': [
+        {'task_type': 'watering', 'scheduled_date': tomorrow.toIso8601String()},
+      ],
+    });
+    final c = ProviderContainer(
+      overrides: [
+        myPlantsClockProvider.overrideWithValue(() => now),
+        myPlantsProvider.overrideWithValue(
+          AsyncData(([plant], fromCache: false, hasPending: false)),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    c.listen(dueCareProvider, (_, _) {});
+    expect(c.read(dueCareProvider), isEmpty);
+
+    now = DateTime(2026, 12, 19, 0, 1);
+    await tester.pump(const Duration(minutes: 2));
+
+    expect(c.read(dueCareProvider).single.plant.uuid, 'p1');
+    // Cancels the next-midnight timer before the binding checks timers.
+    c.dispose();
+  });
+}
+
+class _MemoryStore implements SeenRejectionsStore {
+  List<String> ids = [];
+  @override
+  Future<List<String>> load() async => List.of(ids);
+  @override
+  Future<void> save(List<String> ids) async => this.ids = List.of(ids);
 }

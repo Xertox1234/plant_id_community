@@ -251,20 +251,11 @@ void main() {
     );
   });
 
-  test('keep, dismiss, remove and undecided hit the right endpoints', () async {
-    api.body = _jobJson(decision: 'kept', decideBy: null);
-    final kept = await client.keep(_jobId);
-    expect(kept.decision, ScanDecision.kept);
-    expect(api.calls.last.method, 'POST');
-    expect(api.calls.last.path, '/plant-identification/scans/$_jobId/keep/');
-
+  test('dismiss and undecided hit the right endpoints', () async {
     api.body = null;
     await client.dismiss(_jobId);
     expect(api.calls.last.method, 'POST');
     expect(api.calls.last.path, '/plant-identification/scans/$_jobId/dismiss/');
-    await client.remove(_jobId);
-    expect(api.calls.last.method, 'POST');
-    expect(api.calls.last.path, '/plant-identification/scans/$_jobId/remove/');
 
     api.body = [_jobJson(), _jobJson(decision: 'undecided')];
     final list = await client.undecided();
@@ -273,23 +264,6 @@ void main() {
     expect(api.calls.last.query, {'decision': 'undecided'});
     expect(list, hasLength(2));
     expect(list.first.decision, ScanDecision.undecided);
-  });
-
-  test('jobIdFromPhotoUrl reads the uuid or returns null', () {
-    expect(
-      ScanJobApi.jobIdFromPhotoUrl(
-        'https://api.test/api/v1/plant-identification/scans/$_jobId/photos/whole/',
-      ),
-      _jobId,
-    );
-    expect(
-      ScanJobApi.jobIdFromPhotoUrl(
-        'https://firebasestorage.googleapis.com/v0/b/x/o/scans%2Fa.jpg?alt=media',
-      ),
-      isNull,
-    );
-    expect(ScanJobApi.jobIdFromPhotoUrl(null), isNull);
-    expect(ScanJobApi.jobIdFromPhotoUrl(''), isNull);
   });
 
   test('fromJson parses a degraded job with diagnosis unavailable', () {

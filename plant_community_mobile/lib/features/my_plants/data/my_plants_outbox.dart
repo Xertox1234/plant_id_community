@@ -179,37 +179,26 @@ class SecureSeenRejectionsStore implements SeenRejectionsStore {
   }
 }
 
-/// Turns the outbox stream into one [RejectionNotice] per rejected action,
-/// ever: seen ids persist in [SeenRejectionsStore] (the last [keep]).
-class RejectionNotices {
-  RejectionNotices(this._store);
+/// How many seen rejection ids are kept (the newest).
+const seenRejectionsKeep = 200;
 
-  static const keep = 200;
+/// The rejected actions in [actions] not yet in [seen], in outbox order:
+/// each waits here until a screen has shown it and acked it.
+List<RejectionNotice> unseenRejections(
+  List<ActionDoc> actions,
+  Set<String> seen,
+) => [
+  for (final a in actions)
+    if (a.status == 'rejected' && !seen.contains(a.id))
+      RejectionNotice(actionId: a.id, type: a.type, reason: a.reason ?? ''),
+];
 
-  final SeenRejectionsStore _store;
-
-  Stream<RejectionNotice> watch(Stream<List<ActionDoc>> actions) async* {
-    final stored = await _store.load();
-    final seen = stored.toSet();
-    await for (final list in actions) {
-      final fresh = [
-        for (final a in list)
-          if (a.status == 'rejected' && !seen.contains(a.id)) a,
-      ];
-      if (fresh.isEmpty) continue;
-      for (final a in fresh) {
-        seen.add(a.id);
-        stored.add(a.id);
-      }
-      if (stored.length > keep) stored.removeRange(0, stored.length - keep);
-      await _store.save(List.of(stored));
-      for (final a in fresh) {
-        yield RejectionNotice(
-          actionId: a.id,
-          type: a.type,
-          reason: a.reason ?? '',
-        );
-      }
-    }
-  }
+/// [stored] with [id] appended (once), trimmed to the newest
+/// [seenRejectionsKeep].
+List<String> withSeenRejection(List<String> stored, String id) {
+  if (stored.contains(id)) return stored;
+  final next = [...stored, id];
+  return next.length > seenRejectionsKeep
+      ? next.sublist(next.length - seenRejectionsKeep)
+      : next;
 }
