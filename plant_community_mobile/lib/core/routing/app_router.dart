@@ -32,6 +32,7 @@ import '../../features/forum/screens/forum_new_group_screen.dart';
 import '../../features/forum/screens/forum_notifications_screen.dart';
 import '../../features/forum/screens/forum_search_screen.dart';
 import '../../features/forum/screens/forum_user_profile_screen.dart';
+import '../../features/my_plants/care_list_screen.dart';
 import '../../features/my_plants/my_plants_screen.dart';
 import '../../features/my_plants/plant_screen.dart';
 
@@ -273,9 +274,22 @@ GoRouter appRouter(Ref ref) {
                   child: const MyPlantsScreen(),
                 ),
                 routes: [
-                  // Task 7's `care` (the care list) goes HERE, before
-                  // `:uuid`; `:uuid` sends anything that is not a UUID back
-                  // to the list, so it never shadows a sibling.
+                  // `care` stays BEFORE `:uuid`; `:uuid` sends anything that
+                  // is not a UUID back to the list, so a sibling declared
+                  // after it would never be reached.
+                  GoRoute(
+                    path: 'care',
+                    name: 'myPlantsCare',
+                    pageBuilder: (context, state) => _buildPageWithTransition(
+                      context: context,
+                      state: state,
+                      child: CareListScreen(
+                        initialTab: careTabFromParam(
+                          state.uri.queryParameters['tab'],
+                        ),
+                      ),
+                    ),
+                  ),
                   GoRoute(
                     path: ':uuid',
                     name: 'myPlant',
