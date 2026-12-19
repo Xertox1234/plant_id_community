@@ -144,7 +144,7 @@ void main() {
     expect(h.refreshes, ['topic_created']);
   });
 
-  test('a care reminder shows its banner and refreshes the garden', () async {
+  test('a care reminder shows its banner', () async {
     await h.send(
       const RemoteMessage(
         messageId: 'm-5',

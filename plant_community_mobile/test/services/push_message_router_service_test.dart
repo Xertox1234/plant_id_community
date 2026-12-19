@@ -14,14 +14,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:plant_community_mobile/services/firestore_service.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/features/auth/login_screen.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_thread_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
-import 'package:plant_community_mobile/features/garden/garden_screen.dart';
 import 'package:plant_community_mobile/features/garden/services/garden_api_service.dart';
 import 'package:plant_community_mobile/features/home/home_page.dart';
+import 'package:plant_community_mobile/features/my_plants/screens/care_list_screen.dart';
+import 'package:plant_community_mobile/features/my_plants/screens/plant_screen.dart';
 import 'package:plant_community_mobile/features/onboarding/onboarding_checklist_service.dart';
 import 'package:plant_community_mobile/features/scan/capture_steps.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
@@ -67,16 +72,73 @@ Future<void> _drainSplashTimer(WidgetTester tester) async {
   }
 }
 
+const _plantUuid = '6f1c2d3e-0000-4000-8000-000000000002';
+
 /// The care-reminder shape from `garden_calendar.tasks` (todo 410): no
 /// `topic_id`, so the forum parse alone would drop it.
-const _careReminderPayload = RemoteMessage(
-  data: {
-    'event': 'care_task_due',
-    'care_task_uuid': '6f1c2d3e-0000-4000-8000-000000000001',
-    'plant_uuid': '6f1c2d3e-0000-4000-8000-000000000002',
-    'count': '2',
-  },
-);
+RemoteMessage _carePush({String count = '2', String plant = _plantUuid}) =>
+    RemoteMessage(
+      data: {
+        'event': 'care_task_due',
+        'care_task_uuid': '6f1c2d3e-0000-4000-8000-000000000001',
+        'plant_uuid': plant,
+        'count': count,
+      },
+    );
+
+/// What the My Plants pages read: an empty mirror for a signed-in uid.
+List<Override> _myPlantsOverrides() {
+  SharedPreferences.setMockInitialValues({});
+  return [
+    currentUserIdProvider.overrideWithValue('user-1'),
+    firebaseFirestoreProvider.overrideWithValue(FakeFirebaseFirestore()),
+  ];
+}
+
+Future<GoRouter> _pumpRouter(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
+  final router = container.read(appRouterProvider);
+  container.listen(appRouterProvider, (_, _) {});
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
+  await tester.pump();
+  return router;
+}
+
+/// The app router with a care-tap router service over it.
+Future<(GoRouter, PushMessageRouterService)> _startCare(
+  WidgetTester tester, {
+  AuthState auth = const AuthState(jwtToken: 'jwt'),
+  RemoteMessage? initial,
+  Stream<String?>? localTaps,
+  String? localLaunchPayload,
+}) async {
+  final container = _careContainer(auth: auth, extra: _myPlantsOverrides());
+  addTearDown(container.dispose);
+  final router = await _pumpRouter(tester, container);
+  final service = _TestablePushMessageRouterService(
+    () => router,
+    _FakeMessaging(initialMessage: initial),
+    localTaps: localTaps,
+    localLaunchPayload: localLaunchPayload,
+  );
+  addTearDown(service.detach);
+  return (router, service);
+}
+
+Future<void> _settleTap(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
+/// The top-most page's location (a pushed page included).
+String _path(GoRouter router) => router.state.matchedLocation;
 
 /// Signed in (the garden is a protected route) with a faked garden API.
 ProviderContainer _careContainer({
@@ -429,225 +491,160 @@ void main() {
     });
   });
 
-  group('care_task_due pushes (todo 386)', () {
-    testWidgets('a warm-resume tap opens the garden', (tester) async {
-      final container = _careContainer();
-      addTearDown(container.dispose);
-      final router = container.read(appRouterProvider);
-      container.listen(appRouterProvider, (_, _) {});
+  group('care_task_due pushes (My Plants slice 3)', () {
+    testWidgets('care push with one plant opens the plant', (tester) async {
+      final (router, _) = await _startCare(tester);
 
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(routerConfig: router),
-        ),
+      FirebaseMessagingPlatform.onMessageOpenedApp.add(_carePush(count: '1'));
+      await _settleTap(tester);
+
+      expect(_path(router), myPlantPath(_plantUuid));
+      expect(find.byType(PlantScreen), findsOneWidget);
+      await _drainSplashTimer(tester);
+    });
+
+    testWidgets('care push with count 2 opens the care list', (tester) async {
+      final (router, _) = await _startCare(tester);
+
+      FirebaseMessagingPlatform.onMessageOpenedApp.add(_carePush());
+      await _settleTap(tester);
+
+      expect(_path(router), AppRoutes.careList);
+      expect(find.byType(CareListScreen), findsOneWidget);
+      await _drainSplashTimer(tester);
+    });
+
+    testWidgets('a care push without a well-formed plant opens the care '
+        'list', (tester) async {
+      final (router, _) = await _startCare(tester);
+
+      FirebaseMessagingPlatform.onMessageOpenedApp.add(
+        _carePush(count: '1', plant: 'not-a-uuid/../x'),
       );
-      await tester.pump();
+      await _settleTap(tester);
 
-      final service = _TestablePushMessageRouterService(
-        () => router,
-        _FakeMessaging(),
-      );
-      addTearDown(service.detach);
-
-      FirebaseMessagingPlatform.onMessageOpenedApp.add(_careReminderPayload);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-
-      expect(find.byType(GardenScreen), findsOneWidget);
-
+      expect(_path(router), AppRoutes.careList);
       await _drainSplashTimer(tester);
     });
 
     testWidgets(
-      'a cold-start tap opens the garden and survives the splash redirect',
+      'a cold-start care tap opens the plant and survives the splash redirect',
       (tester) async {
-        final container = _careContainer();
-        addTearDown(container.dispose);
-        final router = container.read(appRouterProvider);
-        container.listen(appRouterProvider, (_, _) {});
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp.router(routerConfig: router),
-          ),
+        final (router, _) = await _startCare(
+          tester,
+          initial: _carePush(count: '1'),
         );
-        await tester.pump();
 
-        final service = _TestablePushMessageRouterService(
-          () => router,
-          _FakeMessaging(initialMessage: _careReminderPayload),
-        );
-        addTearDown(service.detach);
+        await _settleTap(tester);
+        expect(_path(router), myPlantPath(_plantUuid));
 
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byType(GardenScreen), findsOneWidget);
-
-        // Past splash's own ~1.8 s go(home): the garden must still be up.
+        // Past splash's own ~1.8 s go(home): the plant must still be up.
         await _drainSplashTimer(tester);
-        expect(find.byType(GardenScreen), findsOneWidget);
+        expect(_path(router), myPlantPath(_plantUuid));
       },
     );
 
     testWidgets(
-      'a cold-start tap waits for the launch session restore, then opens '
-      'the garden instead of bouncing to login',
+      'a cold-start care tap waits for the launch session restore instead '
+      'of bouncing to login',
       (tester) async {
-        final container = _restoringCareContainer();
+        final container = _restoringCareContainer(extra: _myPlantsOverrides());
         addTearDown(container.dispose);
-        final router = container.read(appRouterProvider);
-        container.listen(appRouterProvider, (_, _) {});
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp.router(routerConfig: router),
-          ),
-        );
-        await tester.pump();
+        final router = await _pumpRouter(tester, container);
 
         final service = _TestablePushMessageRouterService(
           () => router,
-          _FakeMessaging(initialMessage: _careReminderPayload),
+          _FakeMessaging(initialMessage: _carePush(count: '1')),
           awaitAuthRestore: container.read(authRestoreWaiterProvider),
         );
         addTearDown(service.detach);
 
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+        await _settleTap(tester);
         // Restore still in flight: nothing pushed yet, so no login detour.
         expect(find.byType(LoginScreen), findsNothing);
-        expect(find.byType(GardenScreen), findsNothing);
+        expect(_path(router), isNot(myPlantPath(_plantUuid)));
 
-        // The launch JWT exchange lands after splash's own go(home).
         await _drainSplashTimer(tester);
         (container.read(authServiceProvider.notifier) as _RestoringAuthService)
             .finishRestore();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+        await _settleTap(tester);
 
-        expect(find.byType(GardenScreen), findsOneWidget);
+        expect(_path(router), myPlantPath(_plantUuid));
         expect(find.byType(LoginScreen), findsNothing);
       },
     );
 
-    testWidgets(
-      'a warm-resume tap while the garden is open does not stack a second '
-      'one (todo 570 #6)',
-      (tester) async {
-        final container = _careContainer();
-        addTearDown(container.dispose);
-        final router = container.read(appRouterProvider);
-        container.listen(appRouterProvider, (_, _) {});
+    testWidgets('a care tap while the plant is open does not stack a second '
+        'copy', (tester) async {
+      final (router, _) = await _startCare(tester);
 
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp.router(routerConfig: router),
-          ),
-        );
-        await tester.pump();
+      FirebaseMessagingPlatform.onMessageOpenedApp.add(_carePush(count: '1'));
+      await _settleTap(tester);
+      final depth = router.routerDelegate.currentConfiguration.matches.length;
 
-        final service = _TestablePushMessageRouterService(
-          () => router,
-          _FakeMessaging(),
-        );
-        addTearDown(service.detach);
+      FirebaseMessagingPlatform.onMessageOpenedApp.add(_carePush(count: '1'));
+      await _settleTap(tester);
 
-        FirebaseMessagingPlatform.onMessageOpenedApp.add(_careReminderPayload);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byType(GardenScreen), findsOneWidget);
+      expect(_path(router), myPlantPath(_plantUuid));
+      expect(router.routerDelegate.currentConfiguration.matches.length, depth);
+      await _drainSplashTimer(tester);
+    });
 
-        FirebaseMessagingPlatform.onMessageOpenedApp.add(_careReminderPayload);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+    testWidgets('a care tap while signed out lands on login', (tester) async {
+      await _startCare(tester, auth: const AuthState());
 
-        expect(find.byType(GardenScreen, skipOffstage: false), findsOneWidget);
+      FirebaseMessagingPlatform.onMessageOpenedApp.add(_carePush(count: '1'));
+      await _settleTap(tester);
 
-        await _drainSplashTimer(tester);
-      },
-    );
+      expect(find.byType(LoginScreen), findsOneWidget);
+      await _drainSplashTimer(tester);
+    });
 
-    testWidgets(
-      'a warm-resume tap while signed out lands on login, not the garden '
-      '(todo 570 #3)',
-      (tester) async {
-        final container = _careContainer(auth: const AuthState());
-        addTearDown(container.dispose);
-        final router = container.read(appRouterProvider);
-        container.listen(appRouterProvider, (_, _) {});
+    testWidgets('local tap opens the plant', (tester) async {
+      final taps = StreamController<String?>.broadcast();
+      addTearDown(taps.close);
+      final (router, _) = await _startCare(tester, localTaps: taps.stream);
 
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp.router(routerConfig: router),
-          ),
-        );
-        await tester.pump();
+      taps.add('my-plants/$_plantUuid');
+      await _settleTap(tester);
 
-        final service = _TestablePushMessageRouterService(
-          () => router,
-          _FakeMessaging(),
-        );
-        addTearDown(service.detach);
+      expect(_path(router), myPlantPath(_plantUuid));
+      expect(find.byType(PlantScreen), findsOneWidget);
+      await _drainSplashTimer(tester);
+    });
 
-        FirebaseMessagingPlatform.onMessageOpenedApp.add(_careReminderPayload);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+    testWidgets('a local tap that launched the app opens the plant past the '
+        'splash redirect', (tester) async {
+      final (router, _) = await _startCare(
+        tester,
+        localLaunchPayload: 'my-plants/$_plantUuid',
+      );
 
-        expect(find.byType(LoginScreen), findsOneWidget);
-        expect(find.byType(GardenScreen, skipOffstage: false), findsNothing);
+      await _settleTap(tester);
+      await _drainSplashTimer(tester);
 
-        await _drainSplashTimer(tester);
-      },
-    );
+      expect(_path(router), myPlantPath(_plantUuid));
+    });
 
-    testWidgets(
-      'a cold-start tap whose garden fetch fails shows the garden error '
-      'with Retry (todo 570 #3)',
-      (tester) async {
-        final garden = FakeGardenApi()
-          ..failWith = ApiException('down', statusCode: 503);
-        final container = _careContainer(garden: garden);
-        addTearDown(container.dispose);
-        final router = container.read(appRouterProvider);
-        container.listen(appRouterProvider, (_, _) {});
+    testWidgets('a malformed local payload goes nowhere', (tester) async {
+      final taps = StreamController<String?>.broadcast();
+      addTearDown(taps.close);
+      final (router, _) = await _startCare(tester, localTaps: taps.stream);
 
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp.router(routerConfig: router),
-          ),
-        );
-        await tester.pump();
+      for (final payload in [
+        null,
+        '',
+        'my-plants/not-a-uuid',
+        'forum/$_plantUuid',
+        'my-plants/$_plantUuid/../x',
+      ]) {
+        taps.add(payload);
+        await _settleTap(tester);
+      }
 
-        final service = _TestablePushMessageRouterService(
-          () => router,
-          _FakeMessaging(initialMessage: _careReminderPayload),
-        );
-        addTearDown(service.detach);
-
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        // A 503 retries with backoff before the error shows; past splash.
-        await _drainSplashTimer(tester);
-        for (var i = 0; i < 20; i++) {
-          await tester.pump(const Duration(seconds: 3));
-        }
-
-        expect(find.byType(GardenScreen), findsOneWidget);
-        expect(find.text('Could not load your garden.'), findsOneWidget);
-
-        garden.failWith = null;
-        await tester.tap(find.text('Retry'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.text('No plants yet.'), findsOneWidget);
-      },
-    );
+      expect(_path(router), isNot(startsWith(AppRoutes.myPlants)));
+      await _drainSplashTimer(tester);
+    });
 
     test('waitForAuthRestore returns at once when there is nothing to '
         'restore, and gives up after its timeout', () async {
@@ -998,6 +995,8 @@ class _TestablePushMessageRouterService extends PushMessageRouterService {
     super.routerAccessor,
     this._messaging, {
     super.awaitAuthRestore,
+    super.localTaps,
+    super.localLaunchPayload,
   });
 
   final FirebaseMessaging _messaging;

@@ -12,6 +12,7 @@ import 'features/auth/consent_sheet.dart';
 import 'features/auth/password_reset_link.dart';
 import 'features/scan/widgets/scan_job_pill.dart';
 import 'features/forum/services/forum_link_launcher.dart';
+import 'features/my_plants/reminders/care_reminder_scheduler.dart';
 import 'services/auth_service.dart';
 import 'services/push_foreground_presenter.dart';
 import 'services/push_message_router_service.dart';
@@ -32,7 +33,17 @@ void main() async {
     return;
   }
 
-  runApp(const ProviderScope(child: MyApp()));
+  // Local care reminders; the tap that launched the app goes to the router.
+  final launchPayload = await initCareReminderNotifications();
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        localNotificationLaunchPayloadProvider.overrideWithValue(launchPayload),
+      ],
+      child: const MyApp(),
+    ),
+  );
 }
 
 class ConfigurationErrorApp extends StatelessWidget {
@@ -84,6 +95,8 @@ class MyApp extends ConsumerWidget {
     ref.watch(pushMessageRouterServiceProvider);
     // Foreground pushes: in-app banner + data refresh (todo 621).
     ref.watch(pushForegroundPresenterProvider);
+    // Local care reminders follow My Plants (My Plants slice 3).
+    ref.watch(careReminderSyncProvider);
     ref.listen<AuthState>(authServiceProvider, (previous, next) {
       // The exchange's 428: this new account needs the sign-up consent.
       // Opened over whatever screen is up; showConsentSheet ignores a second

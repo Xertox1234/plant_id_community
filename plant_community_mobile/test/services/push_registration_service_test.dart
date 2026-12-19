@@ -19,6 +19,8 @@ const _register = {
   'token': 'device-token-1',
   'installation_id': 'install-1',
   'platform': 'ios',
+  // Always sent, null without a local reminder horizon (My Plants slice 3).
+  'local_care_until': null,
 };
 
 Map<String, Object?> _registration(String token) => {
@@ -379,6 +381,85 @@ void main() {
     });
   });
 
+  group('local_care_until (My Plants slice 3)', () {
+    final horizon = DateTime.utc(2027, 1, 15, 9);
+
+    test('registration sends the local reminder horizon as ISO UTC', () async {
+      fakeMessaging.token = 'device-token-1';
+      service.setLocalCareHorizon(horizon.toLocal());
+
+      await service.syncAfterLogin();
+
+      expect(
+        fakeApi.calls.single.data!['local_care_until'],
+        '2027-01-15T09:00:00.000Z',
+      );
+    });
+
+    test('re-registers when the horizon moves by more than a day or becomes '
+        'null', () async {
+      fakeMessaging.token = 'device-token-1';
+      await service.syncAfterLogin();
+      expect(fakeApi.calls, hasLength(1));
+
+      // null -> a horizon: the server must learn it.
+      service.setLocalCareHorizon(horizon);
+      await pumpEventQueue();
+      expect(fakeApi.calls, hasLength(2));
+      expect(fakeApi.calls.last.data, {
+        ..._register,
+        'local_care_until': '2027-01-15T09:00:00.000Z',
+      });
+
+      // Under a day: not worth a request.
+      service.setLocalCareHorizon(horizon.add(const Duration(hours: 20)));
+      await pumpEventQueue();
+      expect(fakeApi.calls, hasLength(2));
+
+      // Over a day from what the server holds.
+      service.setLocalCareHorizon(horizon.add(const Duration(days: 2)));
+      await pumpEventQueue();
+      expect(fakeApi.calls, hasLength(3));
+
+      service.setLocalCareHorizon(null);
+      await pumpEventQueue();
+      expect(fakeApi.calls, hasLength(4));
+      expect(fakeApi.calls.last.data!['local_care_until'], isNull);
+
+      service.setLocalCareHorizon(null);
+      await pumpEventQueue();
+      expect(fakeApi.calls, hasLength(4));
+      expect(service.status.value.registration, PushRegistration.registered);
+    });
+
+    test('a horizon that failed to reach the server is sent on the next '
+        'reconcile', () async {
+      fakeMessaging.token = 'device-token-1';
+      await service.syncAfterLogin();
+
+      fakeApi.error = ApiException('offline', statusCode: 503);
+      service.setLocalCareHorizon(horizon);
+      await pumpEventQueue();
+      expect(fakeApi.calls, hasLength(2));
+      // The token itself is still registered.
+      expect(service.status.value.registration, PushRegistration.registered);
+
+      fakeApi.error = null;
+      await service.reconcile(force: true);
+      expect(fakeApi.calls, hasLength(3));
+      expect(
+        fakeApi.calls.last.data!['local_care_until'],
+        '2027-01-15T09:00:00.000Z',
+      );
+    });
+
+    test('signed out: a horizon change sends nothing', () async {
+      service.setLocalCareHorizon(horizon);
+      await pumpEventQueue();
+      expect(fakeApi.calls, isEmpty);
+    });
+  });
+
   group('registerToken', () {
     test('never throws on API failure', () async {
       fakeApi.error = ApiException('offline', statusCode: 503);
@@ -438,6 +519,7 @@ void main() {
         expect(fakeApi.calls.single.data, {
           'token': 'device-token-1',
           'platform': 'ios',
+          'local_care_until': null,
         });
       },
     );

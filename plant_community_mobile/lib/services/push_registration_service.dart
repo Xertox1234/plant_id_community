@@ -180,6 +180,14 @@ class PushRegistrationService {
   int _retryAttempt = 0;
   DateTime? _lastReconcile;
 
+  /// How far ahead this phone schedules its own care reminders (My Plants
+  /// slice 3); every registration sends it as `local_care_until`, null
+  /// included, so a token that moved accounts never keeps an old value.
+  DateTime? _localCareUntil;
+
+  /// The `local_care_until` of the last registration the server accepted.
+  DateTime? _sentLocalCareUntil;
+
   /// Last token successfully registered this session. Exposed so the
   /// on-device E2E can poll for registration completion instead of
   /// blind-waiting.
@@ -255,6 +263,8 @@ class PushRegistrationService {
     }
     if (token != _lastSyncedToken) {
       await registerToken(token);
+    } else if (_horizonStale) {
+      await _registerToken(token, force: true);
     } else {
       _setStatus(registration: PushRegistration.registered);
       if (kDebugMode) {
@@ -267,8 +277,12 @@ class PushRegistrationService {
   /// are logged (redacted), [status] says so, and a bounded retry is
   /// scheduled; the sync marker stays unset, so the next login, rotation or
   /// resume retries too.
-  Future<void> registerToken(String token) async {
-    if (token == _lastSyncedToken) {
+  Future<void> registerToken(String token) => _registerToken(token);
+
+  /// [registerToken]; [force] re-sends an already registered token, to
+  /// update its `local_care_until`.
+  Future<void> _registerToken(String token, {bool force = false}) async {
+    if (!force && token == _lastSyncedToken) {
       // FCM emits an onTokenRefresh for the token's FIRST generation too —
       // observed live in the on-device E2E as a duplicate request right
       // after registration.
@@ -279,7 +293,7 @@ class PushRegistrationService {
     _inFlight = done.future;
     _setStatus(registration: PushRegistration.pending);
     try {
-      final viaLegacy = await _register(token);
+      final (viaLegacy, sentUntil) = await _register(token);
       if (epoch != _epoch) {
         // Signed out while the request was in flight — the marker must not
         // resurrect for the next account on this device.
@@ -287,6 +301,7 @@ class PushRegistrationService {
       }
       _lastSyncedToken = token;
       _syncedViaLegacy = viaLegacy;
+      _sentLocalCareUntil = sentUntil;
       _retryAttempt = 0;
       _retryTimer?.cancel();
       _setStatus(registration: PushRegistration.registered);
@@ -298,7 +313,12 @@ class PushRegistrationService {
         debugPrint('[PUSH] FCM token registration failed: $e');
       }
       if (epoch == _epoch && _active) {
-        _setStatus(registration: PushRegistration.failed);
+        // Only the horizon failed to update: the token is still registered.
+        _setStatus(
+          registration: token == _lastSyncedToken
+              ? PushRegistration.registered
+              : PushRegistration.failed,
+        );
         if (_isRetryable(e)) _scheduleRetry(epoch);
       }
     } finally {
@@ -307,9 +327,11 @@ class PushRegistrationService {
     }
   }
 
-  /// One registration request; true when it had to use the legacy field.
-  Future<bool> _register(String token) async {
+  /// One registration request: whether it had to use the legacy field, and
+  /// the `local_care_until` it sent.
+  Future<(bool, DateTime?)> _register(String token) async {
     final installationId = await _installationId();
+    final until = _localCareUntil;
     try {
       await _apiService.post(
         devicesPath,
@@ -317,15 +339,46 @@ class PushRegistrationService {
           'token': token,
           'installation_id': ?installationId,
           if (_platform.isNotEmpty) 'platform': _platform,
+          'local_care_until': until?.toUtc().toIso8601String(),
         },
       );
-      return false;
+      return (false, until);
     } on ApiException catch (e) {
       if (e.statusCode != 404) rethrow;
       // A backend from before todo 621 (deploy skew).
       await _apiService.patch(legacyProfilePath, data: {'fcm_token': token});
-      return true;
+      return (true, until);
     }
+  }
+
+  /// Sets how far ahead this phone reminds about care itself. Re-registers
+  /// when it differs from what the server holds by more than a day, or
+  /// when one side is null and the other not; otherwise the next
+  /// registration carries it. Never throws.
+  void setLocalCareHorizon(DateTime? until) {
+    _localCareUntil = until;
+    final token = _lastSyncedToken;
+    if (!_active || token == null || !_horizonStale) return;
+    unawaited(_resendHorizon(_epoch, token));
+  }
+
+  Future<void> _resendHorizon(int epoch, String token) async {
+    // After any registration in flight, which may already carry it.
+    final pending = _inFlight;
+    if (pending != null) await pending;
+    if (epoch != _epoch || token != _lastSyncedToken || !_horizonStale) {
+      return;
+    }
+    await _registerToken(token, force: true);
+  }
+
+  /// Whether the server's `local_care_until` is out of date: a legacy
+  /// registration has no such field.
+  bool get _horizonStale {
+    if (_syncedViaLegacy) return false;
+    final sent = _sentLocalCareUntil, now = _localCareUntil;
+    if (sent == null || now == null) return sent != now;
+    return sent.difference(now).abs() > localCareHorizonTolerance;
   }
 
   /// A network error, a 5xx or a lost race (409) may pass on retry. A 400
@@ -516,6 +569,8 @@ class PushRegistrationService {
     _lastReconcile = null;
     _lastSyncedToken = null;
     _syncedViaLegacy = false;
+    _localCareUntil = null;
+    _sentLocalCareUntil = null;
     _setStatus(registration: PushRegistration.signedOut);
   }
 
@@ -529,6 +584,9 @@ class PushRegistrationService {
     );
   }
 }
+
+/// A reminder horizon that moved less than this is not worth a request.
+const Duration localCareHorizonTolerance = Duration(days: 1);
 
 /// Where the installation id lives (todo 650 #7). Under a new key: the one
 /// before it was stored with the default iOS accessibility (WhenUnlocked),
