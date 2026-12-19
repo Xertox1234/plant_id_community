@@ -280,6 +280,31 @@ export default function CarePage() {
     };
   }, []);
 
+  // Undo after a row has left: the toast's Undo had nowhere to send focus back
+  // (the check box it came from is gone), so put it on the row's new check box.
+  useEffect(() => {
+    let frame = 0;
+    const unsubscribe = careLogQueue.subscribe((event) => {
+      if (event.type !== 'undone') return;
+      const key = keyOf(event.plantUuid, event.activity);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body && active.isConnected) return;
+        // Only on Today: a check box in a hidden panel cannot take focus.
+        if (todayPanelRef.current?.hidden) return;
+        const box = todayPanelRef.current?.querySelector<HTMLElement>(
+          `[data-care-row="${key}"] [role="checkbox"]`
+        );
+        (box ?? todayPanelRef.current)?.focus({ preventScroll: true });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      unsubscribe();
+    };
+  }, []);
+
   const list: MyPlantList | null = data;
   const plants = useMemo(() => list?.results ?? [], [list]);
   const photoOf = useMemo(() => {

@@ -229,6 +229,27 @@ describe('CarePage', () => {
     expect(svc.log).toHaveBeenCalledWith('p-2', 'watering');
   });
 
+  it('Undo after the row has left puts focus on its check box again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    svc.list.mockResolvedValue({
+      due_today: [due('t-1', LILY, inDays(0)), due('t-2', MONSTERA, inDays(0), 'fertilizing')],
+      done_recent: [],
+      results: [MONSTERA, LILY],
+    });
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 2' });
+    const box = within(today).getByRole('checkbox', { name: 'Fertilize Monstera' });
+    box.focus();
+    fireEvent.click(box);
+    await waitFor(() => expect(within(today).queryByText('Monstera')).toBeNull());
+    expect(box.isConnected).toBe(false);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'Fertilize Monstera' })).toHaveFocus()
+    );
+  });
+
   it('checking a row logs it, and it shows under Done', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     svc.list.mockResolvedValue({
