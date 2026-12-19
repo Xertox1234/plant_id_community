@@ -649,6 +649,25 @@
   }
 }
 
+/* Care page: a ticked row leaves Today sliding 24 px toward the Done tab (to
+   its right) while it fades, no overshoot. Reduced motion: the fade alone. */
+@keyframes care-row-out {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .care-row-out {
+    animation: care-row-out 0.2s cubic-bezier(0.3, 0, 0.8, 0.15) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .care-row-out {
+    animation: plant-vt-fade-out 0.15s linear both;
+  }
+}
+
 .forum-editor-toolbar {
   scrollbar-color: var(--gt-line-2) transparent;
   scrollbar-width: thin;

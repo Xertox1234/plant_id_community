@@ -1,0 +1,305 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import CarePage from './CarePage';
+import { resetCareLogQueueForTests } from '../../services/careLogQueue';
+import type { DoneRecent, DueTodayTask, MyPlantCard, MyPlantList } from '../../types/myPlants';
+
+const svc = vi.hoisted(() => ({
+  list: vi.fn(),
+  log: vi.fn(),
+  logOnUnload: vi.fn(),
+}));
+
+// Keep the real error classes: the list hook branches on `instanceof`.
+vi.mock('../../services/myPlantsService', async () => {
+  const actual = await vi.importActual<typeof import('../../services/myPlantsService')>(
+    '../../services/myPlantsService'
+  );
+  return { ...actual, myPlantsService: svc };
+});
+
+/** Noon, `n` local days from today. */
+const inDays = (n: number, hour = 12) => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, hour).toISOString();
+};
+
+/** The page's own short date ("Sun, Dec 21"), computed the same way. */
+const shortDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+const card = (uuid: string, name: string, over: Partial<MyPlantCard> = {}): MyPlantCard => ({
+  uuid,
+  common_name: name,
+  scientific_name: `${name} sp.`,
+  photo_url: null,
+  health: { status: 'healthy', label: 'Healthy', source: 'default', summary: '', updated_at: null },
+  next_tasks: [],
+  added_at: '2026-12-01T10:00:00Z',
+  ...over,
+});
+
+const due = (task: string, plant: MyPlantCard, when: string, type = 'watering'): DueTodayTask => ({
+  task_uuid: task,
+  plant_uuid: plant.uuid,
+  plant_name: plant.common_name,
+  task_type: type,
+  scheduled_date: when,
+});
+
+const done = (log: string, plant: MyPlantCard, when: string, type = 'watering'): DoneRecent => ({
+  log_uuid: log,
+  plant_uuid: plant.uuid,
+  plant_name: plant.common_name,
+  activity_type: type,
+  log_date: when,
+});
+
+const MONSTERA = card('p-1', 'Monstera', { photo_url: 'https://img.test/monstera.webp' });
+const LILY = card('p-2', 'Peace lily');
+const SNAKE = card('p-3', 'Snake plant');
+
+function Where() {
+  const { pathname } = useLocation();
+  return <span data-testid="where">{pathname}</span>;
+}
+
+const renderPage = () =>
+  render(
+    <MemoryRouter initialEntries={['/my-plants/care']}>
+      <Routes>
+        <Route path="/my-plants/care" element={<CarePage />} />
+        <Route path="/my-plants/:plantUuid" element={<p>panel</p>} />
+      </Routes>
+      <Where />
+    </MemoryRouter>
+  );
+
+async function openTab(name: RegExp | string) {
+  const tab = await screen.findByRole('tab', { name });
+  fireEvent.click(tab);
+  return screen.getByRole('tabpanel', { name: tab.textContent ?? '' });
+}
+
+beforeEach(() => {
+  resetCareLogQueueForTests();
+  svc.list.mockReset();
+  svc.log.mockReset().mockResolvedValue({ log_uuid: 'l-new', next_scheduled_date: null });
+  svc.logOnUnload.mockReset();
+});
+
+afterEach(() => {
+  resetCareLogQueueForTests();
+  vi.useRealTimers();
+});
+
+describe('CarePage', () => {
+  it('buckets by local day', async () => {
+    const list: MyPlantList = {
+      due_today: [
+        due('t-1', LILY, inDays(-1)),
+        due('t-2', MONSTERA, inDays(0)),
+        due('t-3', SNAKE, inDays(0), 'repotting'),
+      ],
+      done_recent: [],
+      results: [
+        card('p-1', 'Monstera', {
+          photo_url: MONSTERA.photo_url,
+          next_tasks: [
+            { uuid: 'n-1', task_type: 'watering', scheduled_date: inDays(7) },
+            { uuid: 'n-2', task_type: 'fertilizing', scheduled_date: inDays(8) },
+          ],
+        }),
+        card('p-2', 'Peace lily', {
+          next_tasks: [
+            { uuid: 'n-3', task_type: 'watering', scheduled_date: inDays(14) },
+            { uuid: 'n-4', task_type: 'watering', scheduled_date: inDays(15) },
+          ],
+        }),
+        SNAKE,
+      ],
+    };
+    svc.list.mockResolvedValue(list);
+    renderPage();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Care' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /My Plants/ })).toHaveAttribute('href', '/my-plants');
+
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 3' });
+    const late = within(today).getByRole('list', { name: 'Late' });
+    expect(within(late).getByText('Peace lily')).toBeInTheDocument();
+    expect(within(late).getByText('Water · was due yesterday')).toBeInTheDocument();
+    expect(within(late).getByRole('checkbox', { name: 'Water Peace lily' })).toBeInTheDocument();
+
+    const due0 = within(today).getByRole('list', { name: 'Today' });
+    expect(within(due0).getByText('Water · Today')).toBeInTheDocument();
+    expect(within(due0).getByText('Repot · Today')).toBeInTheDocument();
+    // Only watering and feeding are logged here: the repot row has no check box.
+    expect(within(due0).getAllByRole('checkbox')).toHaveLength(1);
+    // The thumbnail comes from the plant's card.
+    expect(due0.querySelector('img')).toHaveAttribute('src', 'https://img.test/monstera.webp');
+
+    const upcoming = await openTab('Upcoming');
+    const week = within(upcoming).getByRole('list', { name: 'This week' });
+    expect(within(week).getByText(`Water · ${shortDate(inDays(7))}`)).toBeInTheDocument();
+    const later = within(upcoming).getByRole('list', { name: 'Later' });
+    expect(within(later).getByText(`Fertilize · ${shortDate(inDays(8))}`)).toBeInTheDocument();
+    expect(within(later).getByText(`Water · ${shortDate(inDays(14))}`)).toBeInTheDocument();
+    // Beyond two weeks is not shown.
+    expect(within(upcoming).queryByText(`Water · ${shortDate(inDays(15))}`)).toBeNull();
+  });
+
+  it('day buckets move when the date changes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 11, 20, 23, 59, 30));
+    svc.list.mockResolvedValue({
+      due_today: [due('t-1', LILY, new Date(2026, 11, 20, 9).toISOString())],
+      done_recent: [],
+      results: [LILY],
+    });
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 1' });
+    expect(within(today).getByText('Water · Today')).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(within(today).getByRole('list', { name: 'Late' })).toBeInTheDocument();
+    expect(within(today).getByText('Water · was due yesterday')).toBeInTheDocument();
+  });
+
+  it('checking a row logs it, and it shows under Done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    svc.list.mockResolvedValue({
+      due_today: [due('t-1', LILY, inDays(0)), due('t-2', MONSTERA, inDays(0), 'fertilizing')],
+      done_recent: [],
+      results: [MONSTERA, LILY],
+    });
+    svc.log.mockResolvedValue({ log_uuid: 'l-9', next_scheduled_date: null });
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 2' });
+
+    fireEvent.click(within(today).getByRole('checkbox', { name: 'Fertilize Monstera' }));
+    // The toast is mounted on this page, with Undo.
+    expect(await screen.findByText('Fed Monstera')).toBeInTheDocument();
+    await waitFor(() => expect(within(today).queryByText('Monstera')).toBeNull());
+    expect(screen.getByRole('tab', { name: 'Today · 1' })).toBeInTheDocument();
+
+    let doneTab = await openTab('Done');
+    expect(within(doneTab).getByText('Monstera')).toBeInTheDocument();
+    expect(within(doneTab).getByText('Fed · Today')).toBeInTheDocument();
+
+    // Undo while held: it leaves Done and is due again.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(doneTab).queryByText('Monstera')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Today · 2' })).toBeInTheDocument();
+    expect(svc.log).not.toHaveBeenCalled();
+
+    // Log the lily for real: the server's copy of the same log shows once.
+    const todayAgain = await openTab(/Today/);
+    fireEvent.click(within(todayAgain).getByRole('checkbox', { name: 'Water Peace lily' }));
+    svc.list.mockResolvedValue({
+      due_today: [due('t-2', MONSTERA, inDays(0), 'fertilizing')],
+      done_recent: [done('l-9', LILY, new Date().toISOString())],
+      results: [MONSTERA, LILY],
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(svc.log).toHaveBeenCalledWith('p-2', 'watering');
+    await waitFor(() => expect(svc.list).toHaveBeenCalledTimes(2));
+
+    doneTab = await openTab('Done');
+    await waitFor(() => expect(within(doneTab).getAllByText('Peace lily')).toHaveLength(1));
+    expect(within(doneTab).getByText('Watered · Today')).toBeInTheDocument();
+  });
+
+  it('Done lists done_recent newest first', async () => {
+    svc.list.mockResolvedValue({
+      due_today: [],
+      done_recent: [
+        done('l-1', LILY, inDays(-3)),
+        done('l-2', MONSTERA, inDays(0), 'fertilizing'),
+        done('l-3', SNAKE, inDays(-1)),
+      ],
+      results: [MONSTERA, LILY, SNAKE],
+    });
+    renderPage();
+    const doneTab = await openTab('Done');
+    const items = within(doneTab).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual([
+      expect.stringContaining('Monstera'),
+      expect.stringContaining('Snake plant'),
+      expect.stringContaining('Peace lily'),
+    ]);
+    expect(within(items[0]).getByText('Fed · Today')).toBeInTheDocument();
+    expect(within(items[1]).getByText('Watered · Yesterday')).toBeInTheDocument();
+    expect(within(items[2]).getByText(`Watered · ${shortDate(inDays(-3))}`)).toBeInTheDocument();
+  });
+
+  it('shows all three empty states', async () => {
+    svc.list.mockResolvedValue({ due_today: [], done_recent: [], results: [MONSTERA] });
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 0' });
+    expect(within(today).getByText('Nothing due today')).toBeInTheDocument();
+    expect(within(today).getByText('What comes next is under Upcoming.')).toBeInTheDocument();
+
+    const upcoming = await openTab('Upcoming');
+    expect(within(upcoming).getByText('Nothing due in the next two weeks')).toBeInTheDocument();
+
+    const doneTab = await openTab('Done');
+    expect(within(doneTab).getByText('Nothing logged this week')).toBeInTheDocument();
+    expect(
+      within(doneTab).getByText('Tick a plant under Today and it shows here.')
+    ).toBeInTheDocument();
+  });
+
+  it('tabs move with arrow keys', async () => {
+    svc.list.mockResolvedValue({ due_today: [], done_recent: [], results: [] });
+    renderPage();
+    const user = userEvent;
+    const todayTab = await screen.findByRole('tab', { name: 'Today · 0' });
+    const upcomingTab = screen.getByRole('tab', { name: 'Upcoming' });
+    const doneTab = screen.getByRole('tab', { name: 'Done' });
+    expect(screen.getByRole('tablist', { name: 'Care' })).toBeInTheDocument();
+    expect(todayTab).toHaveAttribute('aria-selected', 'true');
+    expect(todayTab).toHaveAttribute('tabindex', '0');
+    expect(upcomingTab).toHaveAttribute('tabindex', '-1');
+
+    todayTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(upcomingTab).toHaveFocus();
+    expect(upcomingTab).toHaveAttribute('aria-selected', 'true');
+    expect(upcomingTab).toHaveAttribute('tabindex', '0');
+    expect(todayTab).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('tabpanel', { name: 'Upcoming' })).toBeInTheDocument();
+
+    await user.keyboard('{ArrowRight}');
+    expect(doneTab).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(todayTab).toHaveFocus();
+    await user.keyboard('{ArrowLeft}');
+    expect(doneTab).toHaveFocus();
+    await user.keyboard('{Home}');
+    expect(todayTab).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(doneTab).toHaveFocus();
+    expect(doneTab).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('row opens the plant panel', async () => {
+    svc.list.mockResolvedValue({
+      due_today: [due('t-1', MONSTERA, inDays(0))],
+      done_recent: [],
+      results: [MONSTERA],
+    });
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 1' });
+    const link = within(today).getByRole('link', { name: /Monstera/ });
+    expect(link).toHaveAttribute('href', '/my-plants/p-1');
+    await userEvent.click(link);
+    expect(screen.getByTestId('where')).toHaveTextContent('/my-plants/p-1');
+  });
+});
