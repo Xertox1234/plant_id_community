@@ -211,8 +211,10 @@ def test_detail_history_merges_scan_and_manual_and_lists_rescans(client, user):
     history = response.data["health_history"]
     assert [h["source"] for h in history] == ["manual", "scan"]
     assert history[0]["status"] == "struggling"
+    assert history[0]["label"] == "Struggling"
     assert history[1]["scan_uuid"] == str(scan.uuid)
     assert history[1]["status"] == "fair"
+    assert history[1]["label"] == "Needs attention"
     assert history[1]["summary"] == "Root rot"
     assert [r["scan_uuid"] for r in response.data["pending_rescans"]] == [
         str(pending.uuid)
