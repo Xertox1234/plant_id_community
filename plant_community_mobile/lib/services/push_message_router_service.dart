@@ -290,10 +290,17 @@ const String careTaskDueEvent = 'care_task_due';
 /// backend scans app); its data also carries `job_id` and `status`.
 const String scanJobFinishedEvent = 'scan_job_finished';
 
-/// Where a care-reminder push opens: the Care list when it covers several
-/// tasks or names no well-formed plant, otherwise that plant's page. The
-/// uuid is only a hint: the page says so when the plant is not the user's.
+/// Where a care-reminder push opens: the Garden when its (first) task is
+/// not a watering or fertilizing one, which My Plants does not show; else
+/// the Care list when it covers several tasks or names no well-formed plant,
+/// otherwise that plant's page. A push without `task_type` (a server from
+/// before it was sent) skips the Garden check. The uuid is only a hint: the
+/// page says so when the plant is not the user's.
 String careTargetOf(Map<String, dynamic> data) {
+  final type = data['task_type'];
+  if (type is String && type.isNotEmpty && !_myPlantsTaskTypes.contains(type)) {
+    return AppRoutes.garden;
+  }
   final count = int.tryParse('${data['count'] ?? ''}');
   final raw = data['plant_uuid'];
   if ((count == null || count <= 1) &&
@@ -303,6 +310,9 @@ String careTargetOf(Map<String, dynamic> data) {
   }
   return AppRoutes.careList;
 }
+
+/// The task types My Plants shows and reminds about.
+const Set<String> _myPlantsTaskTypes = {'watering', 'fertilizing'};
 
 final RegExp _uuidPattern = RegExp(
   r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',

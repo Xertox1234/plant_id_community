@@ -352,6 +352,24 @@ class PluginLocalNotifier implements LocalNotifier {
 final StreamController<String?> _localTaps =
     StreamController<String?>.broadcast();
 
+/// How long `main()` waits for [initCareReminderNotifications].
+const careReminderInitTimeout = Duration(seconds: 3);
+
+/// Runs [init] (in the app, [initCareReminderNotifications]) for at most
+/// [timeout]. A plugin that hangs or throws must not hold the app on its
+/// splash: the app then starts without the launch tap's payload.
+Future<String?> boundedCareReminderInit(
+  Future<String?> Function() init, {
+  Duration timeout = careReminderInitTimeout,
+}) async {
+  try {
+    return await init().timeout(timeout);
+  } catch (e) {
+    if (kDebugMode) debugPrint('[REMINDERS] Init failed: ${e.runtimeType}');
+    return null;
+  }
+}
+
 /// Sets up the time zones and the plugin, without asking for permission.
 /// Returns the payload of the notification that launched the app, if one
 /// did. Never throws: reminders are not worth a failed launch.

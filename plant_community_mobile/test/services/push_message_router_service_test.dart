@@ -76,15 +76,19 @@ const _plantUuid = '6f1c2d3e-0000-4000-8000-000000000002';
 
 /// The care-reminder shape from `garden_calendar.tasks` (todo 410): no
 /// `topic_id`, so the forum parse alone would drop it.
-RemoteMessage _carePush({String count = '2', String plant = _plantUuid}) =>
-    RemoteMessage(
-      data: {
-        'event': 'care_task_due',
-        'care_task_uuid': '6f1c2d3e-0000-4000-8000-000000000001',
-        'plant_uuid': plant,
-        'count': count,
-      },
-    );
+RemoteMessage _carePush({
+  String count = '2',
+  String plant = _plantUuid,
+  String? taskType,
+}) => RemoteMessage(
+  data: {
+    'event': 'care_task_due',
+    'care_task_uuid': '6f1c2d3e-0000-4000-8000-000000000001',
+    'plant_uuid': plant,
+    'count': count,
+    'task_type': ?taskType,
+  },
+);
 
 /// What the My Plants pages read: an empty mirror for a signed-in uid.
 List<Override> _myPlantsOverrides() {
@@ -243,6 +247,33 @@ class _DoneScanApi extends ScanJobApi {
 }
 
 void main() {
+  group('careTargetOf task_type', () {
+    Map<String, dynamic> push(String count, [String? type]) => {
+      'event': 'care_task_due',
+      'plant_uuid': _plantUuid,
+      'count': count,
+      'task_type': ?type,
+    };
+
+    test('a watering or fertilizing push opens My Plants', () {
+      expect(careTargetOf(push('1', 'watering')), myPlantPath(_plantUuid));
+      expect(careTargetOf(push('1', 'fertilizing')), myPlantPath(_plantUuid));
+      expect(careTargetOf(push('3', 'watering')), AppRoutes.careList);
+    });
+
+    test('another task type opens the Garden', () {
+      expect(careTargetOf(push('1', 'pruning')), AppRoutes.garden);
+      // Several tasks: only the first one's type is sent.
+      expect(careTargetOf(push('2', 'harvesting')), AppRoutes.garden);
+    });
+
+    test('a push without task_type (an older server) routes as before', () {
+      expect(careTargetOf(push('1')), myPlantPath(_plantUuid));
+      expect(careTargetOf(push('2')), AppRoutes.careList);
+      expect(careTargetOf(push('1', '')), myPlantPath(_plantUuid));
+    });
+  });
+
   group('scan_job_finished pushes (Scan 2.0 C5)', () {
     final scanApi = scanJobApiProvider.overrideWithValue(_ScanApi());
     // Home sits under the result; keep its allowance line off the network.
@@ -511,6 +542,18 @@ void main() {
 
       expect(_path(router), AppRoutes.careList);
       expect(find.byType(CareListScreen), findsOneWidget);
+      await _drainSplashTimer(tester);
+    });
+
+    testWidgets('a pruning care push opens the Garden', (tester) async {
+      final (router, _) = await _startCare(tester);
+
+      FirebaseMessagingPlatform.onMessageOpenedApp.add(
+        _carePush(count: '1', taskType: 'pruning'),
+      );
+      await _settleTap(tester);
+
+      expect(_path(router), AppRoutes.garden);
       await _drainSplashTimer(tester);
     });
 

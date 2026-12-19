@@ -547,7 +547,6 @@ void main() {
       'the corner belongs to screens with their own action or a composer',
       () {
         for (final path in <String>[
-          AppRoutes.garden,
           '/forum/boards/general',
           '/forum/topics/42',
           '/forum/compose',
@@ -580,7 +579,7 @@ void main() {
     // sees NESTED locations: if `state.uri.path` were shell-scoped, the FAB
     // would stay up here and two FABs would share the corner.
     for (final width in <double>[320.0, 375.0]) {
-      for (final path in <String>['/forum/boards/general', AppRoutes.garden]) {
+      for (final path in <String>['/forum/boards/general']) {
         testWidgets('$path shows only its own FAB @${width.toInt()}pt', (
           tester,
         ) async {
@@ -610,15 +609,11 @@ void main() {
     // Screens reach these routes with `push`, not `go` (forum_screen.dart,
     // forum_topics_screen.dart), and a push leaves the router's `uri` on the
     // underlying location -- see [GoRouterHarness.path]. Drive it that way.
-    for (final path in <String>[
-      '/forum/boards/general',
-      '/forum/topics/1',
-      AppRoutes.garden,
-    ]) {
+    for (final path in <String>['/forum/boards/general', '/forum/topics/1']) {
       testWidgets('a PUSHED $path also hides the Identify FAB', (tester) async {
         final h = await pumpShell(tester, loggedIn: true);
-        // From Forum even for garden: signed in, Home fetches unfaked
-        // onboarding progress and leaves a timer pending.
+        // From Forum: signed in, Home fetches unfaked onboarding progress
+        // and leaves a timer pending.
         h.router.go(AppRoutes.forum);
         await settle(tester);
         expect(find.byKey(MainShell.identifyFabKey), findsOneWidget);
@@ -637,9 +632,37 @@ void main() {
       });
     }
 
-    // /garden sits in the Home shell branch while /my-plants/:uuid is on the
-    // root navigator: a push from the plant page must land ON TOP of it, and
-    // Back must return to the plant.
+    // Garden's "Add plant" FAB needs the corner. It is not in the shell's
+    // list because it covers the shell; were it ever moved back into a
+    // branch, two FABs would share the corner and this fails.
+    testWidgets('a pushed /garden covers the shell and its Identify FAB', (
+      tester,
+    ) async {
+      final h = await pumpShell(
+        tester,
+        loggedIn: true,
+        extraOverrides: [gardenApiProvider.overrideWithValue(FakeGardenApi())],
+      );
+      h.router.go(AppRoutes.forum);
+      await settle(tester);
+      expect(find.byKey(MainShell.identifyFabKey), findsOneWidget);
+
+      unawaited(h.router.push(AppRoutes.garden));
+      await settle(tester);
+
+      expect(find.byType(GardenScreen), findsOneWidget);
+      expect(find.byKey(MainShell.identifyFabKey), findsNothing);
+      expect(find.byType(NavigationBar), findsNothing);
+
+      h.router.pop();
+      await settle(tester);
+      expect(find.byKey(MainShell.identifyFabKey), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    // /garden and /my-plants/:uuid are both on the root navigator: a push
+    // from the plant page must land ON TOP of it, and Back must return to
+    // the plant.
     testWidgets('a plant\'s menu opens Garden above the plant page', (
       tester,
     ) async {

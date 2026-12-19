@@ -34,7 +34,11 @@ void main() async {
   }
 
   // Local care reminders; the tap that launched the app goes to the router.
-  final launchPayload = await initCareReminderNotifications();
+  // Bounded: a plugin that hangs or throws must not hold the app on the
+  // splash; the app then starts without the launch tap.
+  final launchPayload = await boundedCareReminderInit(
+    initCareReminderNotifications,
+  );
 
   runApp(
     ProviderScope(

@@ -203,8 +203,9 @@ GoRouter appRouter(Ref ref) {
           location: state.uri.path,
         ),
         branches: [
-          // 0 Home -- /care, /diagnose, /garden and /blog hang off the Home feature
-          // grid, so they keep the bar.
+          // 0 Home -- /care, /diagnose and /blog hang off the Home feature
+          // grid, so they keep the bar. /garden is on the root navigator
+          // (below), opened from a plant's menu, My Plants or a care push.
           StatefulShellBranch(
             routes: [
               GoRoute(

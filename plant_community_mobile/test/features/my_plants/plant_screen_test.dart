@@ -2,12 +2,14 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
 import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
 import 'package:plant_community_mobile/features/my_plants/screens/my_plants_screen.dart';
 import 'package:plant_community_mobile/features/my_plants/screens/plant_screen.dart';
@@ -135,6 +137,8 @@ class _Rig {
     double textScale = 1,
     List<String> stored = const [],
     FakePhotoCache? photoCache,
+    List<Override> overrides = const [],
+    bool settlePage = true,
   }) async {
     SharedPreferences.setMockInitialValues({});
     cache = photoCache ?? FakePhotoCache(stored: List.of(stored));
@@ -186,6 +190,7 @@ class _Rig {
           myPlantsClockProvider.overrideWithValue(() => _morning),
           privatePhotoCacheManagerProvider.overrideWithValue(cache),
           undecidedScansProvider.overrideWith((ref) async => const []),
+          ...overrides,
         ],
         child: MaterialApp.router(
           theme: AppTheme.build(Brightness.light, AppDensity.cozy),
@@ -201,6 +206,12 @@ class _Rig {
     );
     await settle(tester);
     router.push(myPlantPath(uuid));
+    if (!settlePage) {
+      // A spinner never settles: pump past the route transition instead.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      return;
+    }
     await tester.pumpAndSettle();
     await settle(tester);
   }
@@ -575,6 +586,38 @@ void main() {
     await tester.tap(find.text('Other care tasks'));
     await tester.pumpAndSettle();
     expect(find.text('garden page'), findsOneWidget);
+  });
+
+  testWidgets('a plant missing from a cache-only snapshot keeps loading', (
+    tester,
+  ) async {
+    // Offline after a fresh install, or the cache predates the plant: only
+    // the server can say it is gone.
+    final rig = _Rig(tester);
+    await rig.pump(
+      overrides: [
+        myPlantsViewProvider.overrideWithValue(
+          const MyPlantsView(loaded: true, isFromCache: true),
+        ),
+      ],
+      settlePage: false,
+    );
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text("This plant isn't in My Plants any more"), findsNothing);
+  });
+
+  testWidgets('a plant missing from a server snapshot is not found', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(
+      overrides: [
+        myPlantsViewProvider.overrideWithValue(
+          const MyPlantsView(loaded: true),
+        ),
+      ],
+    );
+    expect(find.text("This plant isn't in My Plants any more"), findsOneWidget);
   });
 
   testWidgets('unknown uuid shows the not-found state', (tester) async {

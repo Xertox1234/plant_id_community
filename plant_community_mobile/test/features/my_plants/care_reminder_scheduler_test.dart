@@ -2,6 +2,8 @@
 // on the phone, and the claims it reports to the server. Dates are built
 // with local `DateTime(...)` constructors so "9:00 local" holds in any zone.
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
@@ -618,5 +620,31 @@ void _providerTests() {
 
     expect(notifier.cancelled, isEmpty);
     expect(notifier.asks, 0);
+  });
+  group('boundedCareReminderInit', () {
+    test('passes the launch payload through', () async {
+      expect(await boundedCareReminderInit(() async => 'care'), 'care');
+    });
+
+    test('a plugin that throws starts the app without a payload', () async {
+      expect(
+        await boundedCareReminderInit(() async => throw StateError('x')),
+        isNull,
+      );
+    });
+
+    test('a plugin that hangs gives up after the bound', () async {
+      final watch = Stopwatch()..start();
+      final result = await boundedCareReminderInit(
+        () => Completer<String?>().future,
+        timeout: const Duration(milliseconds: 50),
+      );
+      expect(result, isNull);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+    });
+
+    test('the app waits at most three seconds', () {
+      expect(careReminderInitTimeout, const Duration(seconds: 3));
+    });
   });
 }

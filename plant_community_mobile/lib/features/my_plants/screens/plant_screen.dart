@@ -292,7 +292,10 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
     final Widget body;
     if (plant != null) {
       body = _content(context, plant);
-    } else if (!view.loaded) {
+    } else if (!view.loaded || view.isFromCache) {
+      // Missing from a cache-only snapshot (offline, a fresh install, a
+      // cache from before the plant) is not proof it is gone: wait for the
+      // server, which may never answer offline.
       body = view.error != null
           ? _NotHere(
               title: "Couldn't load this plant",

@@ -70,7 +70,7 @@ class ScanTrackerState {
 }
 
 /// The one background scan job of this device: uploads it, polls it every
-/// [scanJobPollInterval]. It never writes a finished scan to My Collection:
+/// [scanJobPollInterval]. It never writes a finished scan to My Plants:
 /// the user keeps it explicitly (the server's keep/dismiss decision).
 ///
 /// Every async continuation checks [_gen]: [submit], [cancel], [dismiss] and

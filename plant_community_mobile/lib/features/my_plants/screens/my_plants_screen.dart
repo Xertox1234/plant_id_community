@@ -894,10 +894,28 @@ class _EmptyState extends StatelessWidget {
     title: 'No plants yet',
     body:
         'Take a photo of a plant to learn its name.\nThe ones you keep live here.',
-    action: ClayButton(
-      label: 'Identify a plant',
-      icon: LucideIcons.camera,
-      onPressed: () => context.push(AppRoutes.camera),
+    action: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClayButton(
+          label: 'Identify a plant',
+          icon: LucideIcons.camera,
+          onPressed: () => context.push(AppRoutes.camera),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        // The Garden (garden beds, other task types, adding a plant by
+        // hand) has no other way in while My Plants is empty.
+        TextButton(
+          onPressed: () => context.push(AppRoutes.garden),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(44, 44),
+            textStyle: AppTypography.bodySm.copyWith(
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          child: const Text('Other care tasks'),
+        ),
+      ],
     ),
   );
 }

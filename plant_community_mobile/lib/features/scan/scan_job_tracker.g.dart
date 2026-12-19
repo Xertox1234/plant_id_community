@@ -9,7 +9,7 @@ part of 'scan_job_tracker.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 /// The one background scan job of this device: uploads it, polls it every
-/// [scanJobPollInterval]. It never writes a finished scan to My Collection:
+/// [scanJobPollInterval]. It never writes a finished scan to My Plants:
 /// the user keeps it explicitly (the server's keep/dismiss decision).
 ///
 /// Every async continuation checks [_gen]: [submit], [cancel], [dismiss] and
@@ -23,7 +23,7 @@ part of 'scan_job_tracker.dart';
 final scanJobTrackerProvider = ScanJobTrackerProvider._();
 
 /// The one background scan job of this device: uploads it, polls it every
-/// [scanJobPollInterval]. It never writes a finished scan to My Collection:
+/// [scanJobPollInterval]. It never writes a finished scan to My Plants:
 /// the user keeps it explicitly (the server's keep/dismiss decision).
 ///
 /// Every async continuation checks [_gen]: [submit], [cancel], [dismiss] and
@@ -35,7 +35,7 @@ final scanJobTrackerProvider = ScanJobTrackerProvider._();
 final class ScanJobTrackerProvider
     extends $NotifierProvider<ScanJobTracker, ScanTrackerState> {
   /// The one background scan job of this device: uploads it, polls it every
-  /// [scanJobPollInterval]. It never writes a finished scan to My Collection:
+  /// [scanJobPollInterval]. It never writes a finished scan to My Plants:
   /// the user keeps it explicitly (the server's keep/dismiss decision).
   ///
   /// Every async continuation checks [_gen]: [submit], [cancel], [dismiss] and
@@ -74,7 +74,7 @@ final class ScanJobTrackerProvider
 String _$scanJobTrackerHash() => r'24229549c243dec862a2cf4819c2bb126887984a';
 
 /// The one background scan job of this device: uploads it, polls it every
-/// [scanJobPollInterval]. It never writes a finished scan to My Collection:
+/// [scanJobPollInterval]. It never writes a finished scan to My Plants:
 /// the user keeps it explicitly (the server's keep/dismiss decision).
 ///
 /// Every async continuation checks [_gen]: [submit], [cancel], [dismiss] and

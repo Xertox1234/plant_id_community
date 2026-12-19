@@ -169,6 +169,10 @@ class _Rig {
           path: AppRoutes.login,
           builder: (_, _) => const Text('login page'),
         ),
+        GoRoute(
+          path: AppRoutes.garden,
+          builder: (_, _) => const Text('garden page'),
+        ),
       ],
     );
     addTearDown(router.dispose);
@@ -241,6 +245,22 @@ void main() {
     await tester.tap(find.text('Scan a new plant'));
     await tester.pumpAndSettle();
     expect(find.text('camera page'), findsOneWidget);
+  });
+
+  testWidgets('with no plants, "Other care tasks" still reaches the Garden', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump();
+    expect(find.text('No plants yet'), findsOneWidget);
+
+    final entry = find.widgetWithText(TextButton, 'Other care tasks');
+    expect(entry, findsOneWidget);
+    expect(tester.getSize(entry).height, greaterThanOrEqualTo(44));
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+
+    expect(find.text('garden page'), findsOneWidget);
   });
 
   testWidgets('tapping a tile opens /my-plants/<uuid>', (tester) async {
