@@ -11,6 +11,7 @@ from apps.users.constants import (
 )
 from apps.users.deletion import email_hash, erase_firebase_data
 from apps.users.models import DeletedAccount
+from celery.exceptions import SoftTimeLimitExceeded
 from django.core.cache import cache
 from firebase_admin import auth
 
@@ -211,3 +212,21 @@ def test_erase_without_user_id_takes_no_lock(record, calls):
         erase_firebase_data(record)
     fake_cache.add.assert_not_called()
     calls.client.recursive_delete.assert_called_once()
+
+
+def test_erase_goes_ahead_when_the_cache_fails(record_with_user_id, calls):
+    with patch("apps.users.deletion.cache") as fake_cache:
+        fake_cache.add.side_effect = ConnectionError("redis down")
+        erase_firebase_data(record_with_user_id)
+    calls.client.recursive_delete.assert_called_once()
+    fake_cache.delete.assert_not_called()
+
+
+def test_erase_lock_wait_does_not_swallow_the_soft_time_limit(
+    record_with_user_id, calls
+):
+    with patch("apps.users.deletion.cache") as fake_cache:
+        fake_cache.add.side_effect = SoftTimeLimitExceeded()
+        with pytest.raises(SoftTimeLimitExceeded):
+            erase_firebase_data(record_with_user_id)
+    calls.client.recursive_delete.assert_not_called()

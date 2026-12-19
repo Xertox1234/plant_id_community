@@ -435,6 +435,19 @@ def test_task_waits_when_another_rebuild_holds_the_lock(user):
     assert cache.get(lock_key) == 1
 
 
+def test_lock_wait_carries_the_firestore_retry_count_over(user):
+    cache.add(MIRROR_REBUILD_LOCK_KEY.format(user_id=user.id), 1, 60)
+    rebuild_my_plants_mirror.push_request(retries=2)
+    try:
+        with patch("apps.garden_calendar.tasks.rebuild_user_mirror"), patch(
+            APPLY
+        ) as apply_async:
+            rebuild_my_plants_mirror.run(user.id)
+    finally:
+        rebuild_my_plants_mirror.pop_request()
+    assert apply_async.call_args.kwargs["retries"] == 2
+
+
 def test_task_stops_waiting_after_the_lock_wait_cap(user):
     lock_key = MIRROR_REBUILD_LOCK_KEY.format(user_id=user.id)
     cache.add(lock_key, 1, MIRROR_REBUILD_LOCK_SECONDS)

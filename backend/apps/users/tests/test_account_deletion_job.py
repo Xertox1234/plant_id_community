@@ -322,3 +322,27 @@ def test_a_broker_failure_at_commit_does_not_fail_the_request(
     assert record.status == DELETED_ACCOUNT_STATUS_PENDING
     user.refresh_from_db()
     assert user.is_active is False
+
+
+def test_full_job_erases_firestore_under_the_mirror_rebuild_lock(
+    user, calls, django_capture_on_commit_callbacks
+):
+    """The record keeps ``user_id`` through the django step (which deletes the
+    row), so the Firestore step can take the user's mirror rebuild lock."""
+    from apps.garden_calendar.constants import MIRROR_REBUILD_LOCK_KEY
+    from django.core.cache import cache
+
+    lock_key = MIRROR_REBUILD_LOCK_KEY.format(user_id=user.pk)
+    cache.delete(lock_key)
+    held = []
+    calls.client.recursive_delete.side_effect = lambda ref: held.append(
+        cache.get(lock_key)
+    )
+    record = _pending_record(user, django_capture_on_commit_callbacks)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        tasks.delete_account_task(record.pk)
+
+    assert not User.objects.filter(pk=user.pk).exists()
+    assert held and held[0] is not None
+    assert cache.get(lock_key) is None

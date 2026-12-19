@@ -23,6 +23,7 @@ from apps.garden_calendar.constants import (
 from auditlog import get_logentry_model
 from auditlog.context import disable_auditlog
 from auditlog.registry import auditlog
+from celery.exceptions import SoftTimeLimitExceeded
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
@@ -468,6 +469,8 @@ def _take_mirror_lock(lock_key: str, record: DeletedAccount) -> bool:
         try:
             if cache.add(lock_key, "erase", MIRROR_REBUILD_LOCK_SECONDS):
                 return True
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as exc:
             logger.warning(
                 "[ACCOUNT DELETE] account %s: mirror lock unavailable (%s); "
