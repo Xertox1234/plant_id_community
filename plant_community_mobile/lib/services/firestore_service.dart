@@ -82,11 +82,7 @@ final firestorePendingWritesFlusherProvider = Provider<Future<void> Function()>(
 /// await firestoreService.savePlant('userId', plant);
 ///
 /// // Stream plants (works offline with cached data)
-/// ref.watch(plantsStreamProvider('userId')).when(
-///   data: (plants) => PlantsList(plants: plants),
-///   loading: () => LoadingIndicator(),
-///   error: (error, stack) => ErrorWidget(error),
-/// );
+/// firestoreService.getPlantsStream('userId').listen(...);
 /// ```
 @riverpod
 class FirestoreService extends _$FirestoreService {
@@ -186,15 +182,12 @@ class FirestoreService extends _$FirestoreService {
   /// Ordered by timestamp (most recent first).
   ///
   /// ⚠️ **IMPORTANT - StreamSubscription Cleanup**:
-  /// When calling this method directly (not via `plantsStreamProvider`),
-  /// you MUST cancel the StreamSubscription to prevent memory leaks:
+  /// You MUST cancel the StreamSubscription to prevent memory leaks:
   /// ```dart
   /// final subscription = firestoreService.getPlantsStream(userId).listen(...);
   /// // Later, when done:
   /// subscription.cancel();
   /// ```
-  /// Prefer using `plantsStreamProvider` which handles cleanup automatically.
-  ///
   /// ⚠️ **IMPORTANT - Firestore Index Required**:
   /// This query requires a Firestore composite index on the
   /// `identified_plants` collection with field `timestamp` (descending).
@@ -257,44 +250,6 @@ class FirestoreService extends _$FirestoreService {
     // deliberately NOT swallowed here — they propagate to the StreamProvider's
     // AsyncError so the collection screen can show its error state. Per-document
     // parse failures are handled above (skipped), not surfaced as errors.
-  }
-
-  /// Delete plant from Firestore
-  ///
-  /// Deletion will sync when online
-  ///
-  /// Throws [FirestoreException] if deletion fails or userId is invalid
-  Future<void> deletePlant(String userId, String plantId) async {
-    _validateUserId(userId);
-
-    try {
-      if (kDebugMode) {
-        debugPrint('[FIRESTORE] Deleting plant $plantId for user $userId');
-      }
-
-      await _firestore
-          .collection('users')
-          .doc(userId)
-          .collection('identified_plants')
-          .doc(plantId)
-          .delete();
-
-      if (kDebugMode) {
-        debugPrint('[FIRESTORE] Plant deleted successfully');
-      }
-    } on FirebaseException catch (e) {
-      if (kDebugMode) {
-        debugPrint('[FIRESTORE ERROR] Failed to delete plant: ${e.message}');
-      }
-      throw FirestoreException(
-        'Failed to delete plant: ${e.message ?? e.code}',
-      );
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[FIRESTORE ERROR] Unexpected error: $e');
-      }
-      throw FirestoreException('Failed to delete plant: $e');
-    }
   }
 
   /// Get single plant by ID
@@ -391,15 +346,6 @@ class FirestoreService extends _$FirestoreService {
       throw FirestoreException('Failed to clear plants: $e');
     }
   }
-}
-
-/// Provider for plants stream by user ID
-///
-/// This provider automatically handles offline/online transitions
-@riverpod
-Stream<PlantsSnapshot> plantsStream(Ref ref, String userId) {
-  final firestoreService = ref.watch(firestoreServiceProvider.notifier);
-  return firestoreService.getPlantsStream(userId);
 }
 
 /// A single emission from [FirestoreService.getPlantsStream]: the parsed plant

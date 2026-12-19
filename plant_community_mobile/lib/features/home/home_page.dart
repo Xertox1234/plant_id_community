@@ -25,7 +25,7 @@ import 'package:plant_community_mobile/core/routing/main_shell.dart';
 /// - Hero section with logo and title
 /// - Diagnosis-first hero: "Check a sick plant" plus a "Just identify a
 ///   plant" link
-/// - Feature cards (Care, Community, Collection, Care Schedule, Plant Journal)
+/// - Feature cards (Care, Community, Collection, Care today, Plant Journal)
 /// - Get Started CTA button
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
@@ -182,15 +182,14 @@ class HomePage extends StatelessWidget {
         route: AppRoutes.collection,
         isTab: true,
       ),
-      // The care schedule (todo 386). Signed out, the router sends the tap
-      // to sign-in.
+      // What is due across My Plants (todo 386). Signed out, the router
+      // sends the tap to sign-in.
       _FeatureData(
         icon: LucideIcons.calendarCheck,
-        title: 'Care Schedule',
-        description:
-            'Add your plants, schedule watering and feeding, and get reminded',
+        title: 'Care today',
+        description: 'See which plants need water or food, and log it',
         type: FeatureType.garden,
-        route: AppRoutes.garden,
+        route: AppRoutes.careList,
         isTab: false,
       ),
       // The blog's documented entry point: it nests under the Home tab

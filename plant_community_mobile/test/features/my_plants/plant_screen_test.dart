@@ -167,6 +167,10 @@ class _Rig {
           builder: (_, s) => Text('camera page ${s.uri.query}'),
         ),
         GoRoute(
+          path: AppRoutes.garden,
+          builder: (_, _) => const Text('garden page'),
+        ),
+        GoRoute(
           path: '/scans/:id/full',
           builder: (_, s) => Text('full result ${s.pathParameters['id']}'),
         ),
@@ -559,6 +563,18 @@ void main() {
     await tester.tap(find.text('Remove plant').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('photos and scans'), findsOneWidget);
+  });
+
+  testWidgets('plant menu opens other care tasks', (tester) async {
+    final rig = _Rig(tester);
+    await rig.pump(plants: [_monstera()]);
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Other care tasks'), findsWidgets);
+    await tester.tap(find.text('Other care tasks'));
+    await tester.pumpAndSettle();
+    expect(find.text('garden page'), findsOneWidget);
   });
 
   testWidgets('unknown uuid shows the not-found state', (tester) async {

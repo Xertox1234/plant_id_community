@@ -30,7 +30,7 @@ class MirrorSnapshot {
 @riverpod
 Stream<MirrorSnapshot> myPlantsMirror(Ref ref, String uid) {
   // Reading the service applies the offline persistence settings before the
-  // first query, as plantsStreamProvider does.
+  // first query.
   ref.watch(firestoreServiceProvider);
   final firestore = ref.watch(firebaseFirestoreProvider);
   return firestore

@@ -327,6 +327,7 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
                   onRemove: plant == null || _removing
                       ? null
                       : () => _remove(plant),
+                  onOtherTasks: () => context.push(AppRoutes.garden),
                 ),
               ),
             ),
@@ -580,12 +581,21 @@ String _nameOf(MyPlant plant) {
 
 // ------------------------------------------------------------------ parts
 
-/// Back and "···" (which holds Remove plant), over the page.
+/// Back and "···" (which holds Other care tasks and Remove plant), over the
+/// page.
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.onBack, required this.onRemove});
+  const _TopBar({
+    required this.onBack,
+    required this.onRemove,
+    required this.onOtherTasks,
+  });
 
   final VoidCallback onBack;
   final VoidCallback? onRemove;
+
+  /// Opens the Garden screen, the only place that adds, completes or skips
+  /// task types other than watering and feeding.
+  final VoidCallback onOtherTasks;
 
   @override
   Widget build(BuildContext context) {
@@ -612,8 +622,27 @@ class _TopBar extends StatelessWidget {
               tooltip: 'More',
               style: style,
               icon: const Icon(LucideIcons.ellipsis, size: 20),
-              onSelected: (_) => onRemove!(),
+              onSelected: (value) =>
+                  value == 'other-tasks' ? onOtherTasks() : onRemove!(),
               itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'other-tasks',
+                  child: Semantics(
+                    label: 'Other care tasks',
+                    excludeSemantics: true,
+                    child: Row(
+                      children: [
+                        Icon(
+                          LucideIcons.calendarCheck,
+                          size: 18,
+                          color: cs.onSurface,
+                        ),
+                        const SizedBox(width: 10),
+                        const Text('Other care tasks'),
+                      ],
+                    ),
+                  ),
+                ),
                 PopupMenuItem(
                   value: 'remove',
                   child: Row(

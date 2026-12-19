@@ -36,11 +36,7 @@ part of 'firestore_service.dart';
 /// await firestoreService.savePlant('userId', plant);
 ///
 /// // Stream plants (works offline with cached data)
-/// ref.watch(plantsStreamProvider('userId')).when(
-///   data: (plants) => PlantsList(plants: plants),
-///   loading: () => LoadingIndicator(),
-///   error: (error, stack) => ErrorWidget(error),
-/// );
+/// firestoreService.getPlantsStream('userId').listen(...);
 /// ```
 
 @ProviderFor(FirestoreService)
@@ -74,11 +70,7 @@ final firestoreServiceProvider = FirestoreServiceProvider._();
 /// await firestoreService.savePlant('userId', plant);
 ///
 /// // Stream plants (works offline with cached data)
-/// ref.watch(plantsStreamProvider('userId')).when(
-///   data: (plants) => PlantsList(plants: plants),
-///   loading: () => LoadingIndicator(),
-///   error: (error, stack) => ErrorWidget(error),
-/// );
+/// firestoreService.getPlantsStream('userId').listen(...);
 /// ```
 final class FirestoreServiceProvider
     extends $NotifierProvider<FirestoreService, void> {
@@ -110,11 +102,7 @@ final class FirestoreServiceProvider
   /// await firestoreService.savePlant('userId', plant);
   ///
   /// // Stream plants (works offline with cached data)
-  /// ref.watch(plantsStreamProvider('userId')).when(
-  ///   data: (plants) => PlantsList(plants: plants),
-  ///   loading: () => LoadingIndicator(),
-  ///   error: (error, stack) => ErrorWidget(error),
-  /// );
+  /// firestoreService.getPlantsStream('userId').listen(...);
   /// ```
   FirestoreServiceProvider._()
     : super(
@@ -143,7 +131,7 @@ final class FirestoreServiceProvider
   }
 }
 
-String _$firestoreServiceHash() => r'2cf7fb790a1885b2b3ebabb5a340231442358e57';
+String _$firestoreServiceHash() => r'ee8eeaa7ddb3161cd07e4a074cfa6fe6b5b569a7';
 
 /// Firestore service for offline data persistence and cross-device sync
 ///
@@ -173,11 +161,7 @@ String _$firestoreServiceHash() => r'2cf7fb790a1885b2b3ebabb5a340231442358e57';
 /// await firestoreService.savePlant('userId', plant);
 ///
 /// // Stream plants (works offline with cached data)
-/// ref.watch(plantsStreamProvider('userId')).when(
-///   data: (plants) => PlantsList(plants: plants),
-///   loading: () => LoadingIndicator(),
-///   error: (error, stack) => ErrorWidget(error),
-/// );
+/// firestoreService.getPlantsStream('userId').listen(...);
 /// ```
 
 abstract class _$FirestoreService extends $Notifier<void> {
@@ -196,98 +180,4 @@ abstract class _$FirestoreService extends $Notifier<void> {
             >;
     return element.handleCreate(ref, build);
   }
-}
-
-/// Provider for plants stream by user ID
-///
-/// This provider automatically handles offline/online transitions
-
-@ProviderFor(plantsStream)
-final plantsStreamProvider = PlantsStreamFamily._();
-
-/// Provider for plants stream by user ID
-///
-/// This provider automatically handles offline/online transitions
-
-final class PlantsStreamProvider
-    extends
-        $FunctionalProvider<
-          AsyncValue<PlantsSnapshot>,
-          PlantsSnapshot,
-          Stream<PlantsSnapshot>
-        >
-    with $FutureModifier<PlantsSnapshot>, $StreamProvider<PlantsSnapshot> {
-  /// Provider for plants stream by user ID
-  ///
-  /// This provider automatically handles offline/online transitions
-  PlantsStreamProvider._({
-    required PlantsStreamFamily super.from,
-    required String super.argument,
-  }) : super(
-         retry: null,
-         name: r'plantsStreamProvider',
-         isAutoDispose: true,
-         dependencies: null,
-         $allTransitiveDependencies: null,
-       );
-
-  @override
-  String debugGetCreateSourceHash() => _$plantsStreamHash();
-
-  @override
-  String toString() {
-    return r'plantsStreamProvider'
-        ''
-        '($argument)';
-  }
-
-  @$internal
-  @override
-  $StreamProviderElement<PlantsSnapshot> $createElement(
-    $ProviderPointer pointer,
-  ) => $StreamProviderElement(pointer);
-
-  @override
-  Stream<PlantsSnapshot> create(Ref ref) {
-    final argument = this.argument as String;
-    return plantsStream(ref, argument);
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is PlantsStreamProvider && other.argument == argument;
-  }
-
-  @override
-  int get hashCode {
-    return argument.hashCode;
-  }
-}
-
-String _$plantsStreamHash() => r'6f22a4b58a4dbf7108a7f083d2e8f0bd5d4d8cbf';
-
-/// Provider for plants stream by user ID
-///
-/// This provider automatically handles offline/online transitions
-
-final class PlantsStreamFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<PlantsSnapshot>, String> {
-  PlantsStreamFamily._()
-    : super(
-        retry: null,
-        name: r'plantsStreamProvider',
-        dependencies: null,
-        $allTransitiveDependencies: null,
-        isAutoDispose: true,
-      );
-
-  /// Provider for plants stream by user ID
-  ///
-  /// This provider automatically handles offline/online transitions
-
-  PlantsStreamProvider call(String userId) =>
-      PlantsStreamProvider._(argument: userId, from: this);
-
-  @override
-  String toString() => r'plantsStreamProvider';
 }

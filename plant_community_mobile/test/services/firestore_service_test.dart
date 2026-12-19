@@ -343,18 +343,6 @@ void main() {
       expect(snapshot.plants.map((p) => p.id).toList(), ['good']);
     });
 
-    test('deletePlant removes a plant', () async {
-      await service.savePlant(
-        uid,
-        plantAt('p1', DateTime.parse('2026-01-01T00:00:00Z')),
-      );
-
-      await service.deletePlant(uid, 'p1');
-
-      final snapshot = await service.getPlantsStream(uid).first;
-      expect(snapshot.plants, isEmpty);
-    });
-
     test('getPlant returns the plant, or null when missing', () async {
       await service.savePlant(
         uid,

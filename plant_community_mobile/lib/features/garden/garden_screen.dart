@@ -7,7 +7,6 @@ import '../../core/constants/app_spacing.dart';
 import '../../core/theme/green_thumb_extension.dart';
 import '../../services/api_service.dart';
 import 'models/models.dart';
-import 'providers/garden_focus_provider.dart';
 import 'providers/garden_provider.dart';
 import 'services/garden_api_service.dart';
 
@@ -16,8 +15,10 @@ import 'services/garden_api_service.dart';
 /// Built on the houseplant core of `apps/garden_calendar` only — plants
 /// without beds, CareTasks and the CareLog (owner decision 2026-09-24). A
 /// pending task that falls due is pushed to the device by the server's
-/// reminder sweep (todo 410), and tapping that push opens this screen,
-/// highlighting the task it named (todo 621, via [gardenFocusProvider]).
+/// reminder sweep (todo 410). Care reminders now open My Plants; this screen
+/// stays for what My Plants cannot do yet: adding a plant by hand and adding,
+/// completing or skipping other task types. It is reached from a plant's
+/// "···" menu ("Other care tasks").
 ///
 /// Auth-only: the route is in the router's `protectedRoutes`.
 class GardenScreen extends ConsumerWidget {
@@ -56,9 +57,7 @@ class GardenScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            // Settled: not mid-reload, so a push's target is checked
-            // against the list the server has now.
-            data: (data) => _GardenList(data: data, settled: !garden.isLoading),
+            data: (data) => _GardenList(data: data),
           ),
         ),
       ),
@@ -66,75 +65,13 @@ class GardenScreen extends ConsumerWidget {
   }
 }
 
-class _GardenList extends ConsumerStatefulWidget {
-  const _GardenList({required this.data, required this.settled});
+class _GardenList extends StatelessWidget {
+  const _GardenList({required this.data});
 
   final GardenData data;
-  final bool settled;
-
-  @override
-  ConsumerState<_GardenList> createState() => _GardenListState();
-}
-
-/// Shown when a tapped reminder names a task that is not among the user's
-/// pending ones: done or skipped since, deleted, or not theirs (todo 621).
-const String gardenTaskGoneNotice = 'That care task is no longer due.';
-
-class _GardenListState extends ConsumerState<_GardenList> {
-  /// The task a tapped reminder pointed at, once found in the list.
-  String? _highlighted;
-
-  /// Bumped by each reminder that names a task, so a repeat tap scrolls back
-  /// to it. [_revealedSeq] is the last one a tile claimed: a lazily rebuilt
-  /// tile reuses this list's last widget, token included, so the claim (not
-  /// the widget) is what stops it yanking the list mid-drag.
-  int _revealSeq = 0;
-  int _revealedSeq = 0;
-
-  bool _claimReveal(int seq) {
-    if (seq == _revealedSeq) return false;
-    _revealedSeq = seq;
-    return true;
-  }
-
-  /// Applies a pending [GardenFocus] once the list is settled, then clears
-  /// it, so it is acted on once.
-  void _consume(GardenFocus focus) {
-    // Already consumed by an earlier frame's callback, or replaced.
-    if (!mounted || ref.read(gardenFocusProvider) != focus) return;
-    ref.read(gardenFocusProvider.notifier).clear();
-    final id = focus.taskId;
-    if (id == null) {
-      // The due list: it heads the screen already.
-      setState(() => _highlighted = null);
-      return;
-    }
-    final found = widget.data.tasks.any((t) => t.id.toLowerCase() == id);
-    if (!found) {
-      setState(() => _highlighted = null);
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(const SnackBar(content: Text(gardenTaskGoneNotice)));
-      return;
-    }
-    // The tile scrolls itself into view once, for this reminder.
-    setState(() {
-      _highlighted = id;
-      _revealSeq++;
-    });
-    // A tile built this frame claims the reveal first. One not built yet
-    // (past the cache extent) never claims it later, mid-drag.
-    final seq = _revealSeq;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _claimReveal(seq));
-  }
 
   @override
   Widget build(BuildContext context) {
-    final data = widget.data;
-    final focus = ref.watch(gardenFocusProvider);
-    if (focus != null && widget.settled) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _consume(focus));
-    }
     final ext =
         Theme.of(context).extension<GreenThumbExtension>() ??
         GreenThumbExtension.fallback;
@@ -169,17 +106,8 @@ class _GardenListState extends ConsumerState<_GardenList> {
             style: muted,
           )
         else
-          // The same key and parent highlighted or not, so a highlight never
-          // discards a tile's state: an in-flight Mark done or Skip keeps its
-          // buttons disabled (todo 650 #1).
           for (final task in data.tasks)
-            _TaskTile(
-              key: ValueKey(task.id),
-              task: task,
-              highlighted: task.id.toLowerCase() == _highlighted,
-              revealSeq: task.id.toLowerCase() == _highlighted ? _revealSeq : 0,
-              claimReveal: _claimReveal,
-            ),
+            _TaskTile(key: ValueKey(task.id), task: task),
         SizedBox(height: ext.gapY * 2),
         Text('YOUR PLANTS', style: eyebrow),
         SizedBox(height: ext.gapY),
@@ -198,23 +126,9 @@ class _GardenListState extends ConsumerState<_GardenList> {
 /// one request, not two (todo 386 review; the server also refuses the
 /// loser, but a disabled button never sends it).
 class _TaskTile extends ConsumerStatefulWidget {
-  const _TaskTile({
-    super.key,
-    required this.task,
-    this.highlighted = false,
-    this.revealSeq = 0,
-    this.claimReveal,
-  });
+  const _TaskTile({super.key, required this.task});
 
   final CareTask task;
-
-  /// The task a tapped reminder named (todo 621).
-  final bool highlighted;
-
-  /// The reminder this tile was highlighted by (0: none). It scrolls into
-  /// view only if [claimReveal] grants that value, which happens once.
-  final int revealSeq;
-  final bool Function(int seq)? claimReveal;
 
   @override
   ConsumerState<_TaskTile> createState() => _TaskTileState();
@@ -222,33 +136,6 @@ class _TaskTile extends ConsumerStatefulWidget {
 
 class _TaskTileState extends ConsumerState<_TaskTile> {
   bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _maybeReveal();
-  }
-
-  @override
-  void didUpdateWidget(covariant _TaskTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.revealSeq != oldWidget.revealSeq) _maybeReveal();
-  }
-
-  /// Scrolls this tile into view after the frame that highlighted it, once
-  /// per reminder.
-  void _maybeReveal() {
-    final seq = widget.revealSeq;
-    if (seq == 0 || !(widget.claimReveal?.call(seq) ?? false)) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      Scrollable.ensureVisible(
-        context,
-        alignment: 0.2,
-        duration: const Duration(milliseconds: 250),
-      );
-    });
-  }
 
   Future<void> _mutate(
     Future<Object?> Function() action, {
@@ -269,14 +156,7 @@ class _TaskTileState extends ConsumerState<_TaskTile> {
     final cs = Theme.of(context).colorScheme;
     final due = _dueLabel(task);
     return Card(
-      shape: widget.highlighted
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: cs.primary, width: 2),
-            )
-          : null,
       child: ListTile(
-        selected: widget.highlighted,
         title: Text(task.title.isEmpty ? task.taskTypeDisplay : task.title),
         subtitle: Text(
           '${task.plantName} · $due',
