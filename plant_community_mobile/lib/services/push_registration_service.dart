@@ -109,10 +109,22 @@ class PushRegistrationService {
     this.retryDelays = defaultRetryDelays,
     this.reconcileInterval = defaultReconcileInterval,
     String? platform,
+    ValueListenable<bool>? localCareReminders,
   }) : _installationId = installationId ?? _secureInstallationId,
-       _platform = platform ?? _currentPlatform();
+       _platform = platform ?? _currentPlatform(),
+       _localCareReminders = localCareReminders {
+    _localCareReminders?.addListener(_onLocalCareRemindersChanged);
+  }
 
   final ApiService _apiService;
+
+  /// Whether this phone schedules its own care reminders
+  /// (`CareReminderScheduler.enabled`, My Plants slice 3 Task 8). Sent as
+  /// `local_care_reminders` on EVERY registration, a token rotation
+  /// included: the server makes a new device row for a new token, which
+  /// starts false, so a registration without it would bring back a second
+  /// (server) notification per due task. Null = false.
+  final ValueListenable<bool>? _localCareReminders;
   final Future<String?> Function() _installationId;
   final String _platform;
 
@@ -166,6 +178,12 @@ class PushRegistrationService {
   bool _active = false;
 
   String? _lastSyncedToken;
+
+  /// The `local_care_reminders` value [_lastSyncedToken] was registered
+  /// with. A change re-registers the same token.
+  bool? _lastSyncedLocalReminders;
+
+  bool get _localRemindersNow => _localCareReminders?.value ?? false;
 
   /// Whether [_lastSyncedToken] went through the legacy profile field (a
   /// backend from before todo 621), so sign-out clears it the same way.
@@ -253,7 +271,8 @@ class PushRegistrationService {
       _scheduleRetry(epoch);
       return;
     }
-    if (token != _lastSyncedToken) {
+    if (token != _lastSyncedToken ||
+        _localRemindersNow != _lastSyncedLocalReminders) {
       await registerToken(token);
     } else {
       _setStatus(registration: PushRegistration.registered);
@@ -268,7 +287,8 @@ class PushRegistrationService {
   /// scheduled; the sync marker stays unset, so the next login, rotation or
   /// resume retries too.
   Future<void> registerToken(String token) async {
-    if (token == _lastSyncedToken) {
+    if (token == _lastSyncedToken &&
+        _localRemindersNow == _lastSyncedLocalReminders) {
       // FCM emits an onTokenRefresh for the token's FIRST generation too —
       // observed live in the on-device E2E as a duplicate request right
       // after registration.
@@ -279,13 +299,14 @@ class PushRegistrationService {
     _inFlight = done.future;
     _setStatus(registration: PushRegistration.pending);
     try {
-      final viaLegacy = await _register(token);
+      final (viaLegacy, sentLocalReminders) = await _register(token);
       if (epoch != _epoch) {
         // Signed out while the request was in flight — the marker must not
         // resurrect for the next account on this device.
         return;
       }
       _lastSyncedToken = token;
+      _lastSyncedLocalReminders = sentLocalReminders;
       _syncedViaLegacy = viaLegacy;
       _retryAttempt = 0;
       _retryTimer?.cancel();
@@ -305,11 +326,19 @@ class PushRegistrationService {
       done.complete();
       if (identical(_inFlight, done.future)) _inFlight = null;
     }
+    // The flag changed while that request was in flight: send it again.
+    if (epoch == _epoch &&
+        _lastSyncedToken == token &&
+        _lastSyncedLocalReminders != _localRemindersNow) {
+      await registerToken(token);
+    }
   }
 
-  /// One registration request; true when it had to use the legacy field.
-  Future<bool> _register(String token) async {
+  /// One registration request; returns whether it had to use the legacy
+  /// field, and the `local_care_reminders` value it sent.
+  Future<(bool, bool)> _register(String token) async {
     final installationId = await _installationId();
+    final localReminders = _localRemindersNow;
     try {
       await _apiService.post(
         devicesPath,
@@ -317,15 +346,28 @@ class PushRegistrationService {
           'token': token,
           'installation_id': ?installationId,
           if (_platform.isNotEmpty) 'platform': _platform,
+          'local_care_reminders': localReminders,
         },
       );
-      return false;
+      return (false, localReminders);
     } on ApiException catch (e) {
       if (e.statusCode != 404) rethrow;
-      // A backend from before todo 621 (deploy skew).
+      // A backend from before todo 621 (deploy skew); it has no flag, so
+      // its care push reaches this phone too.
       await _apiService.patch(legacyProfilePath, data: {'fcm_token': token});
-      return true;
+      return (true, localReminders);
     }
+  }
+
+  /// The scheduler turned on or off (permission granted or revoked, the
+  /// plugin became ready): tell the server, with the same token. Only once
+  /// a registration has happened; a registration in flight re-sends after
+  /// it lands (see [registerToken]), and the first one reads the flag then.
+  void _onLocalCareRemindersChanged() {
+    final token = _lastSyncedToken;
+    if (!_active || token == null || _inFlight != null) return;
+    if (_syncedViaLegacy) return;
+    unawaited(registerToken(token));
   }
 
   /// A network error, a 5xx or a lost race (409) may pass on retry. A 400
@@ -370,6 +412,9 @@ class PushRegistrationService {
     final now = DateTime.now();
     final last = _lastReconcile;
     if (!force && last != null && now.difference(last) < reconcileInterval) {
+      // Still re-read the permission: a quick trip to the OS settings must
+      // reach the care-reminder flag (and so the server) at once.
+      await _refreshPermission(askIfUndetermined: false);
       return;
     }
     _lastReconcile = now;
@@ -390,6 +435,7 @@ class PushRegistrationService {
   Future<void> requestPermission() async {
     try {
       final settings = await messaging.requestPermission();
+      // The care-reminder flag follows this status, and re-registers.
       _setStatus(permission: _permissionOf(settings.authorizationStatus));
     } catch (e) {
       if (kDebugMode) debugPrint('[PUSH] Permission request failed: $e');
@@ -515,8 +561,15 @@ class PushRegistrationService {
     _retryAttempt = 0;
     _lastReconcile = null;
     _lastSyncedToken = null;
+    _lastSyncedLocalReminders = null;
     _syncedViaLegacy = false;
     _setStatus(registration: PushRegistration.signedOut);
+  }
+
+  /// Provider disposal: [detach] first, then this.
+  void dispose() {
+    _localCareReminders?.removeListener(_onLocalCareRemindersChanged);
+    status.dispose();
   }
 
   void _setStatus({
@@ -602,10 +655,23 @@ String _currentPlatform() => switch (defaultTargetPlatform) {
 /// a stateless-between-sessions service object, no codegen needed (the
 /// docs/patterns/riverpod.md "plain Provider" DI pattern). Reconciles on
 /// every return to the foreground.
+/// Whether this phone schedules its own care reminders: written by the
+/// care-reminder scheduler, read by [PushRegistrationService] as
+/// `local_care_reminders`. Its own leaf provider, so neither of the two
+/// watches the other.
+final localCareRemindersFlagProvider = Provider<ValueNotifier<bool>>((ref) {
+  final flag = ValueNotifier(false);
+  ref.onDispose(flag.dispose);
+  return flag;
+});
+
 final pushRegistrationServiceProvider = Provider<PushRegistrationService>((
   ref,
 ) {
-  final service = PushRegistrationService(ref.watch(apiServiceProvider));
+  final service = PushRegistrationService(
+    ref.watch(apiServiceProvider),
+    localCareReminders: ref.watch(localCareRemindersFlagProvider),
+  );
   AppLifecycleListener? lifecycle;
   try {
     lifecycle = AppLifecycleListener(
@@ -617,7 +683,7 @@ final pushRegistrationServiceProvider = Provider<PushRegistrationService>((
   ref.onDispose(() {
     lifecycle?.dispose();
     service.detach();
-    service.status.dispose();
+    service.dispose();
   });
   return service;
 });

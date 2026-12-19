@@ -12,6 +12,7 @@ import 'features/auth/consent_sheet.dart';
 import 'features/auth/password_reset_link.dart';
 import 'features/scan/widgets/scan_job_pill.dart';
 import 'features/forum/services/forum_link_launcher.dart';
+import 'features/my_plants/reminders/care_reminder_providers.dart';
 import 'services/auth_service.dart';
 import 'services/push_foreground_presenter.dart';
 import 'services/push_message_router_service.dart';
@@ -84,6 +85,9 @@ class MyApp extends ConsumerWidget {
     ref.watch(pushMessageRouterServiceProvider);
     // Foreground pushes: in-app banner + data refresh (todo 621).
     ref.watch(pushForegroundPresenterProvider);
+    // Local care reminders from the My Plants mirror (slice 3 Task 8):
+    // initialised once here, and kept in step for the app's whole life.
+    ref.watch(careReminderSchedulerProvider);
     ref.listen<AuthState>(authServiceProvider, (previous, next) {
       // The exchange's 428: this new account needs the sign-up consent.
       // Opened over whatever screen is up; showConsentSheet ignores a second

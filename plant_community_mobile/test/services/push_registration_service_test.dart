@@ -6,7 +6,11 @@ import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:plant_community_mobile/features/my_plants/reminders/care_reminder_scheduler.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
+import 'package:timezone/timezone.dart' as tz;
 import 'package:plant_community_mobile/services/push_registration_service.dart';
 
 /// Todo 621 moved registration from the legacy `PATCH /forum/me/profile/`
@@ -15,10 +19,15 @@ import 'package:plant_community_mobile/services/push_registration_service.dart';
 /// Every test from before todo 621 keeps its name and intent; the new ones
 /// cover the installation id, the deploy-skew fallback, the user-visible
 /// status, the bounded retries and the sign-out races.
+/// Every registration carries `local_care_reminders` (slice 3 Task 8): a
+/// rotated token makes a new device row server-side, which starts false, so
+/// omitting the flag on any registration would bring back duplicate care
+/// notifications. Without a scheduler wired in, it is false.
 const _register = {
   'token': 'device-token-1',
   'installation_id': 'install-1',
   'platform': 'ios',
+  'local_care_reminders': false,
 };
 
 Map<String, Object?> _registration(String token) => {
@@ -438,6 +447,7 @@ void main() {
         expect(fakeApi.calls.single.data, {
           'token': 'device-token-1',
           'platform': 'ios',
+          'local_care_reminders': false,
         });
       },
     );
@@ -643,6 +653,122 @@ void main() {
     });
   });
 
+  group('local care reminders (slice 3 Task 8)', () {
+    late ValueNotifier<bool> flag;
+    late _TestablePushRegistrationService flagged;
+
+    setUp(() {
+      flag = ValueNotifier(false);
+      flagged = _TestablePushRegistrationService(
+        fakeApi,
+        fakeMessaging,
+        localCareReminders: flag,
+      );
+    });
+
+    tearDown(() {
+      flagged.detach();
+      flag.dispose();
+    });
+
+    test('registration_sends_flag_false_when_permission_denied', () async {
+      fakeMessaging.authorization = AuthorizationStatus.denied;
+      final scheduler = CareReminderScheduler(
+        notifications: _ReadyNotifications(),
+        log: _NoLog(),
+        pushStatus: flagged.status,
+        enabledFlag: flag,
+      );
+      await scheduler.start(onTap: (_) {});
+      fakeMessaging.token = 'device-token-1';
+
+      await flagged.syncAfterLogin();
+
+      expect(scheduler.enabled, isFalse);
+      expect(fakeApi.calls.single.data!['local_care_reminders'], false);
+      scheduler.dispose();
+    });
+
+    test('sends true once the scheduler is enabled', () async {
+      final scheduler = CareReminderScheduler(
+        notifications: _ReadyNotifications(),
+        log: _NoLog(),
+        pushStatus: flagged.status,
+        enabledFlag: flag,
+      );
+      await scheduler.start(onTap: (_) {});
+      fakeMessaging.token = 'device-token-1';
+
+      await flagged.syncAfterLogin();
+
+      expect(scheduler.enabled, isTrue);
+      expect(fakeApi.calls, hasLength(1));
+      expect(fakeApi.calls.single.data!['local_care_reminders'], true);
+      scheduler.dispose();
+    });
+
+    test('a token refresh carries the flag too', () async {
+      flag.value = true;
+      fakeMessaging.token = 'device-token-1';
+      await flagged.syncAfterLogin();
+
+      fakeMessaging.tokenRefreshController.add('device-token-2');
+      await pumpEventQueue();
+
+      expect(fakeApi.calls.last.data, {
+        ..._registration('device-token-2'),
+        'local_care_reminders': true,
+      });
+    });
+
+    test('registers again when the flag changes, same token', () async {
+      fakeMessaging.token = 'device-token-1';
+      await flagged.syncAfterLogin();
+      expect(fakeApi.calls, hasLength(1));
+
+      flag.value = true;
+      await pumpEventQueue();
+      expect(fakeApi.calls, hasLength(2));
+      expect(fakeApi.calls.last.data!['local_care_reminders'], true);
+
+      // Unchanged again: no further request.
+      await flagged.reconcile(force: true);
+      expect(fakeApi.calls, hasLength(2));
+    });
+
+    test(
+      'a resume inside the throttle still re-reads the permission',
+      () async {
+        final scheduler = CareReminderScheduler(
+          notifications: _ReadyNotifications(),
+          log: _NoLog(),
+          pushStatus: flagged.status,
+          enabledFlag: flag,
+        );
+        await scheduler.start(onTap: (_) {});
+        fakeMessaging.token = 'device-token-1';
+        await flagged.syncAfterLogin();
+        await flagged.reconcile(); // starts the throttle window
+        expect(fakeApi.calls.last.data!['local_care_reminders'], true);
+
+        // Turned off in the OS settings, back within the 5 minutes.
+        fakeMessaging.authorization = AuthorizationStatus.denied;
+        await flagged.reconcile();
+        await pumpEventQueue();
+
+        expect(scheduler.enabled, isFalse);
+        expect(fakeApi.calls.last.data!['local_care_reminders'], false);
+        scheduler.dispose();
+      },
+    );
+
+    test('signed out: a flag change sends nothing', () async {
+      flag.value = true;
+      await pumpEventQueue();
+      expect(fakeApi.calls, isEmpty);
+    });
+  });
+
   group('detach', () {
     test('clears the sync marker so a different user on this device is never '
         'dedupe-skipped', () async {
@@ -738,6 +864,7 @@ class _TestablePushRegistrationService extends PushRegistrationService {
     this._messaging, {
     Future<String?> Function()? installationId,
     super.retryDelays,
+    super.localCareReminders,
   }) : super(
          installationId: installationId ?? () async => 'install-1',
          platform: 'ios',
@@ -817,4 +944,38 @@ class _FakeMessaging implements FirebaseMessaging {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A plugin that initialises and schedules nothing.
+class _ReadyNotifications implements CareNotifications {
+  @override
+  Future<bool> initialize({
+    required void Function(String? payload) onTap,
+  }) async => true;
+
+  @override
+  Future<String?> launchPayload() async => null;
+
+  @override
+  Future<List<PendingNotificationRequest>> pending() async => const [];
+
+  @override
+  Future<void> cancel(int id) async {}
+
+  @override
+  Future<void> schedule({
+    required int id,
+    required String title,
+    required String body,
+    required String payload,
+    required tz.TZDateTime at,
+  }) async {}
+}
+
+class _NoLog implements CareReminderLog {
+  @override
+  Future<Set<String>> load() async => {};
+
+  @override
+  Future<void> save(Set<String> keys) async {}
 }
