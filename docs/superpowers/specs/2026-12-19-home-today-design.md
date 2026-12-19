@@ -1,0 +1,249 @@
+# Home tab "Today" — design
+
+Date: 2026-12-19
+Status: approved by the owner 2026-12-19
+Scope: `plant_community_mobile` only. No backend, web or Firebase change.
+
+## Why
+
+The owner's words: the Home tab "offers no visual excitement and looks like it
+was made by AI", and "personalization is key". Today Home is a brochure: a
+hero, the onboarding checklist, five identical feature cards and a second
+"Get Started" button. Nothing on it changes with the user's plants.
+
+Three directions were mocked on a canvas. The owner picked **A, "Today"**: Home
+leads with what the user's own plants need today. He then chose to build it
+from data the app already has, and to file the day-by-day treatment plan as
+todo 741.
+
+## Goals
+
+- Home shows the signed-in user's own plants: which need care today, with
+  their photos, and lets them log that care without leaving Home.
+- A new or signed-out user gets a Home that points at one action: scan a
+  first plant.
+- Canopy colours and fonts are unchanged. Layout, scale and photography are
+  free.
+- Every route Home reaches today is still reachable.
+
+## Non-goals
+
+- The "day 4 of 14" treatment step track (todo 741).
+- Room names on plants. The model has none.
+- Guides or threads matched to the user's plants. The app shows the latest.
+- A notification bell. The app has no app-wide notification centre.
+- Any backend, Firestore-rules or web change.
+
+## Anti-goals
+
+- A second way to log care. Home must use the same outbox path as My Plants.
+- A flash of the new-user screen for a returning user while plants load.
+- Headings that claim personalisation the data does not back ("For your
+  plants" over a generic latest post).
+
+## Constraints
+
+- Home stays mounted in the tab shell, so it must update at midnight and when
+  the app resumes, as My Plants does.
+- The shell's stethoscope button floats over every tab. Home keeps
+  `MainShell.fabClearanceOf(context)` bottom padding and adds no second
+  floating button.
+- Test keys `home-check-plant` and `home-just-identify` stay, on the controls
+  that open the camera in diagnose and identify mode.
+- Riverpod 3 `@riverpod` providers, Canopy tokens through
+  `GreenThumbExtension` and `AppTypography`, no raw colours or font sizes in
+  feature code.
+
+## Approaches considered
+
+1. **Existing data only (chosen).** Build the whole screen from
+   `myPlantsViewProvider`, the blog and forum providers and the scan
+   allowance. The treatment card becomes a health card.
+2. **Option 1 plus a treatment-plan backend.** Makes the step track real, but
+   is a second project and would hold Home back. Filed as todo 741.
+3. **Hero only.** Replace the top of Home and keep the five feature cards.
+   Smallest, but keeps the part the owner disliked.
+
+The owner picked 1 on 2026-12-19: "Option 1 but create a todo for the
+treatment plan."
+
+## What the user sees
+
+Mockups: canvas "Home tab redesign", boards "A · Today (with plants)" and
+"A · Today (new user)". Where this document and the mockup differ, this
+document wins; the differences are listed under "Changes from the mockup".
+
+### Which screen
+
+Checked in this order. "Signed in" means `currentUserIdProvider` is not null,
+as in `MyPlantsScreen`.
+
+| Condition | Screen |
+|---|---|
+| No signed-in user | New-user screen, without the checklist |
+| `view.error` set and no plants to show | Today screen with the plant sections replaced by one message row. The row follows `MyPlantsScreen`: for `permission-denied` it says to verify the email address; otherwise "Couldn't load your plants" with "Try again", which invalidates the mirror provider |
+| `view.loaded` false, or no plants and `view.isFromCache` | Loading screen. After 3 seconds of an empty cached result it becomes the new-user screen, so an offline new user is not left on placeholders |
+| Loaded, no plants | New-user screen |
+| One or more plants | Today screen |
+
+### Today screen, top to bottom
+
+1. **Header row.** Today's date in the label style ("SAT 19 DEC") on the
+   left. On the right a round avatar that opens the Profile tab: the first
+   letter of the Firebase `displayName`, or a person icon when it is empty.
+   The date must also change at midnight for a signed-out user, where the
+   plant view never changes.
+2. **Headline** in the display font, one of:
+   - one task due: "Monstera needs you today."
+   - several due: "Two plants need you today." (counts distinct plants, in
+     words up to ten, digits above)
+   - none due, something upcoming: "Nothing to do today." with a standfirst
+     "Next up: Fiddle-leaf fig on Tuesday."
+   - none due, nothing upcoming: "Nothing to do today."
+   When the Firebase `displayName` is set, its first word is appended to the
+   first two forms ("…today, Sam."). Plant names come from
+   `PlantTile.nameOf`. One plant with watering and feeding both due counts as
+   one plant.
+3. **Due cards.** One card per entry of `view.dueToday`, in that order.
+   - Each card is a tall photo card: the plant's photo fills it, a chip top
+     left shows the existing `dueLabel` text unchanged ("Today", or its late
+     wording), and a
+     solid panel at the bottom carries the plant's name, its scientific name
+     on one ellipsised line, "Every 9 days" when the interval is known, and
+     a filled button "Watered" or "Fed".
+   - A plant without a photo shows the same placeholder My Plants uses.
+   - One card: full width. Two or more: a horizontal pager with the next
+     card peeking and page dots.
+   - The button calls the existing `logDueCare`. The card leaves when the
+     view updates; Undo in the snack bar brings it back.
+   - Tapping the card outside the button opens that plant's screen with
+     `context.push(myPlantPath(uuid))`. Photos use `PlantPhoto`. `PlantTile`
+     and its static keys are not reused, because My Plants stays mounted.
+   - A plant with watering and feeding both due gets two cards.
+4. **Health card**, only when a plant's health status is not `thriving` or
+   `healthy` and its source is not `default`.
+   - Heading "Needs a look".
+   - Shows the plant's photo, "Marble Queen · Diseased" (name and health
+     label), the health summary, and an outlined button "Re-check with a
+     photo" that opens `/camera?mode=diagnose&plant=<uuid>`.
+   - While that plant has a pending re-scan, the button is replaced by the
+     text "Re-check in progress".
+   - Several such plants: show the worst (struggling, dying, dead before
+     fair, diseased, pest damage; any other status last; ties by most recent
+     `updatedAt`) and a link
+     "and 2 more" to the My Plants tab.
+5. **This week.** Heading "This week". Up to four rows from `view.upcoming` that fall
+   within seven days: thumbnail, name, task, and the day in the label style
+   ("TUE 22"). A row opens the plant's screen. Hidden when empty.
+6. **Reading.** Heading "From the blog", link "All posts" to
+   `AppRoutes.blog`. `blogPostsProvider(null)` returns every post, not only
+   care guides, so the heading does not say "guide".
+   - The newest blog post as a wide cover card with its title and reading
+     time.
+   - One forum thread card: the first unpinned topic from
+     `homeRecentTopicsProvider`, with its board, reply count and a "Solved"
+     chip when solved. It opens the thread with
+     `context.pushNamed('forumTopic', …)` as the forum home does, never `go`.
+   - Each hides on loading failure or when empty; no error text.
+   - Both refetch on pull-to-refresh and when the app resumes, because Home
+     never unmounts.
+   - Two plain rows that always show: "Care list" to `AppRoutes.careList`
+     and "Look up care for any plant" to `AppRoutes.care`.
+7. **Check row.** An outlined row "Something look off?" with the allowance
+   line under it ("1 check left today"), opening the camera in diagnose mode
+   (key `home-check-plant`). Under it a text link "Just identify a plant"
+   (key `home-just-identify`). The row's right edge stops short of the
+   floating button.
+
+### New-user screen
+
+1. The same header row (no avatar when signed out; a "Sign in" text button
+   instead).
+2. Headline "Let's meet your first plant." and standfirst "Take one photo.
+   We'll name it, check its health and set up its care."
+3. A card with one bundled example photo, labelled "Example", and under it
+   the filled button "Check a sick plant" (key `home-check-plant`), the text
+   link "Just identify a plant" (key `home-just-identify`) and the allowance
+   line.
+4. The existing `OnboardingChecklistCard`, unchanged. It already shows only
+   for a signed-in user.
+5. The Reading section as above.
+
+### Loading screen
+
+The header row, then grey placeholder blocks in the shape of the headline and
+one due card. No spinner. The Reading section and check row render normally
+below.
+
+### Changes from the mockup
+
+- No bell.
+- "In treatment" with its step track becomes "Needs a look" without it.
+- "For your plants" becomes "From the blog".
+- The `BrandLockup` at the top of today's Home is gone from both screens, as
+  in the mockup.
+- No room names.
+- The new-user card keeps the app's two existing buttons instead of one
+  combined button.
+- "Care list" and "Look up care for any plant" rows are added, so both
+  screens stay reachable from Home in every state.
+
+## How it is built
+
+Decided by the builder's call unless marked "owner".
+
+- `HomePage` becomes a `ConsumerStatefulWidget` using the `DayRollover`
+  mixin, like `MyPlantsScreen`, and watches `myPlantsViewProvider`.
+- The sections are separate widgets under
+  `lib/features/home/widgets/`: header, headline, due pager, health card,
+  this-week list, reading section, check row, new-user card, loading
+  skeleton. `home_page.dart` only picks the screen and lays them out.
+- The headline text is a pure function of the view and the display name, in
+  its own file, so it is unit tested without a widget.
+- Home mixes in `RejectionSnackBars`, so a care log the server refuses is
+  reported on Home too. It already de-duplicates across mounted screens.
+- Watching the view from Home adds no side effect: `careReminderSyncProvider`
+  in `main.dart` already keeps the view, mirror and outbox alive app-wide.
+- `FeatureCard` stays. Home stops using it, but a golden test and its own
+  test still do.
+- The example photo is one JPEG under a new `assets/images/`, 800 px on its
+  long side. `pubspec.yaml` has no `assets:` section yet and gains one.
+- Motion: there are no shared duration or curve tokens; Home defines its own
+  constants in one file, as the other screens do. With reduced motion on,
+  changes cut.
+- Accessibility: every tap target is at least 44 pt; each due card has one
+  semantics label ("Monstera, watering due today") and its button a second;
+  the layout holds at 1.5× text scale on a 375 pt wide screen.
+- Dark mode needs no separate design: all colour comes from theme tokens. It
+  is checked in the stills.
+
+## Testing
+
+- Unit: the headline function for each count, with and without a name.
+- Widget, with overridden providers: each row of the "Which screen" table;
+  one and three due cards; a plant with no photo and a 40-character
+  scientific name; "Watered" calls the outbox and the card leaves; the health
+  card's three states (none, one, several) and the pending re-scan text; both
+  test keys open the right camera mode.
+- Existing tests that mount the real Home are updated, not deleted, where
+  they assert behaviour that still exists. Known ones:
+  `test/features/home/home_page_test.dart` (asserts `FeatureCard` and "Care
+  today"), `test/integration/plant_identification_flow_test.dart` (taps "Get
+  Started", expects the old hero copy), `test/routing/app_router_test.dart`,
+  `test/routing/navigation_shell_test.dart` and
+  `test/services/push_message_router_service_test.dart`. Home now starts blog,
+  forum and Firestore reads, so each needs those providers overridden.
+- Stills: Today, new-user and loading, light and dark, at the owner's device
+  width with data shaped like real data, reviewed before the device check.
+- The owner checks it on his phone before merge.
+
+## Left to the builder
+
+- Exact sizes and spacing, within the Canopy scale.
+- How the pager peeks and snaps.
+- Whether sections become one or several files each.
+
+## Owner decisions
+
+- 2026-12-19: the new-user card keeps the bundled example photo (the doc was
+  approved as written).
