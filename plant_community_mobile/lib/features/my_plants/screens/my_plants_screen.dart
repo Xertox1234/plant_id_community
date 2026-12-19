@@ -680,22 +680,39 @@ class _PlantGrid extends StatelessWidget {
       if (showScanTile)
         ScanNewPlantTile(onTap: () => context.push(AppRoutes.camera)),
     ];
-    final rows = (tiles.length + 1) ~/ 2;
-    return SliverList.separated(
-      itemCount: rows,
-      separatorBuilder: (_, _) => const SizedBox(height: _gap),
-      itemBuilder: (context, r) {
-        final left = tiles[r * 2];
-        final right = r * 2 + 1 < tiles.length ? tiles[r * 2 + 1] : null;
-        return IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: left),
-              const SizedBox(width: _gap),
-              Expanded(child: right ?? const SizedBox.shrink()),
-            ],
-          ),
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        // Two columns unless a word on some tile would break mid-word at
+        // this text size; then one column, full width.
+        final tileWidth = (constraints.crossAxisExtent - _gap) / 2;
+        final twoColumns = plants.every(
+          (p) => PlantTile.wordsFit(context, p, tileWidth),
+        );
+        if (!twoColumns) {
+          return SliverList.separated(
+            itemCount: tiles.length,
+            separatorBuilder: (_, _) => const SizedBox(height: _gap),
+            itemBuilder: (context, i) => tiles[i],
+          );
+        }
+        final rows = (tiles.length + 1) ~/ 2;
+        return SliverList.separated(
+          itemCount: rows,
+          separatorBuilder: (_, _) => const SizedBox(height: _gap),
+          itemBuilder: (context, r) {
+            final left = tiles[r * 2];
+            final right = r * 2 + 1 < tiles.length ? tiles[r * 2 + 1] : null;
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: left),
+                  const SizedBox(width: _gap),
+                  Expanded(child: right ?? const SizedBox.shrink()),
+                ],
+              ),
+            );
+          },
         );
       },
     );

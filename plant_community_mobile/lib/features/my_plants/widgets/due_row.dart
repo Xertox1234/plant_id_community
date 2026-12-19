@@ -97,6 +97,70 @@ class DueRow extends StatelessWidget {
     final name = _name;
     final onDone = this.onDone;
 
+    final photo = ClipRRect(
+      borderRadius: BorderRadius.circular(AppSpacing.rTileSm),
+      child: SizedBox.square(
+        dimension: _photoSize,
+        child: ExcludeSemantics(child: PlantPhoto(plant: plant)),
+      ),
+    );
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.body.copyWith(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            height: 1.2,
+            color: cs.onSurface,
+          ),
+        ),
+        Text(
+          '$what · $when',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.meta.copyWith(
+            fontSize: 12.5,
+            color: late ? ext.berry : ext.ink3,
+            fontWeight: late ? FontWeight.w500 : null,
+          ),
+        ),
+      ],
+    );
+    final button = onDone == null
+        ? null
+        : Semantics(
+            button: true,
+            label: '$doneLabel: $name',
+            onTap: onDone,
+            excludeSemantics: true,
+            child: OutlinedButton.icon(
+              key: doneKeyFor(plant.uuid, task.taskType),
+              onPressed: onDone,
+              icon: Icon(
+                LucideIcons.check,
+                size: _checkSize,
+                color: cs.primary,
+              ),
+              label: Text(doneLabel),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                padding: const EdgeInsets.symmetric(horizontal: _buttonPadX),
+                foregroundColor: cs.primary,
+                backgroundColor: ext.surface2,
+                side: BorderSide(color: ext.line2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppSpacing.rTileSm),
+                ),
+                textStyle: _buttonTextStyle,
+              ),
+            ),
+          );
+
     return Container(
       padding: const EdgeInsets.fromLTRB(9, 9, 10, 9),
       decoration: BoxDecoration(
@@ -104,77 +168,73 @@ class DueRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppSpacing.rMd),
         border: Border.all(color: ext.line),
       ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppSpacing.rTileSm),
-            child: SizedBox.square(
-              dimension: 40,
-              child: ExcludeSemantics(child: PlantPhoto(plant: plant)),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final top = Row(
+            children: [
+              photo,
+              const SizedBox(width: _photoGap),
+              Expanded(child: text),
+            ],
+          );
+          if (button == null) return top;
+          // At large text the button would squeeze the name to nothing
+          // (61 pt over on a 375-pt phone at the largest size): put it
+          // under the name instead.
+          final beside =
+              _photoSize +
+                  _photoGap +
+                  _minTextWidth +
+                  AppSpacing.sm +
+                  _buttonWidth(context, doneLabel) <=
+              constraints.maxWidth;
+          if (!beside) {
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.body.copyWith(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    height: 1.2,
-                    color: cs.onSurface,
-                  ),
-                ),
-                Text(
-                  '$what · $when',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.meta.copyWith(
-                    fontSize: 12.5,
-                    color: late ? ext.berry : ext.ink3,
-                    fontWeight: late ? FontWeight.w500 : null,
-                  ),
-                ),
+                top,
+                const SizedBox(height: AppSpacing.sm),
+                button,
               ],
-            ),
-          ),
-          if (onDone != null) ...[
-            const SizedBox(width: AppSpacing.sm),
-            Semantics(
-              button: true,
-              label: '$doneLabel: $name',
-              onTap: onDone,
-              excludeSemantics: true,
-              child: OutlinedButton.icon(
-                key: doneKeyFor(plant.uuid, task.taskType),
-                onPressed: onDone,
-                icon: Icon(LucideIcons.check, size: 15, color: cs.primary),
-                label: Text(doneLabel),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(44, 44),
-                  tapTargetSize: MaterialTapTargetSize.padded,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  foregroundColor: cs.primary,
-                  backgroundColor: ext.surface2,
-                  side: BorderSide(color: ext.line2),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppSpacing.rTileSm),
-                  ),
-                  textStyle: AppTypography.body.copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
+            );
+          }
+          return Row(
+            children: [
+              photo,
+              const SizedBox(width: _photoGap),
+              Expanded(child: text),
+              const SizedBox(width: AppSpacing.sm),
+              button,
+            ],
+          );
+        },
       ),
     );
+  }
+
+  static const _photoSize = 40.0;
+  static const _photoGap = 10.0;
+  static const _checkSize = 15.0;
+  static const _buttonPadX = 12.0;
+
+  /// The least room the name keeps beside the button.
+  static const _minTextWidth = 96.0;
+
+  static TextStyle get _buttonTextStyle =>
+      AppTypography.body.copyWith(fontSize: 13, fontWeight: FontWeight.w600);
+
+  /// The Watered / Fed button's natural width at the current text size:
+  /// label, check icon, the icon gap (8), padding and border.
+  static double _buttonWidth(BuildContext context, String label) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: _buttonTextStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width + _checkSize + 8 + 2 * _buttonPadX + 2;
+    painter.dispose();
+    return width;
   }
 }
 

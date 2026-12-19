@@ -57,6 +57,60 @@ class PlantTile extends ConsumerWidget {
   /// The tile's corner radius.
   static const radius = AppSpacing.rLg - 2;
 
+  /// The text block's padding, each side.
+  static const _bodyInsetX = 11.0;
+
+  static TextStyle get _titleStyle =>
+      AppTypography.h3.copyWith(fontSize: 15, height: 1.2);
+
+  static TextStyle get _latinStyle => AppTypography.meta.copyWith(
+    fontSize: 12,
+    height: 1.25,
+    fontStyle: FontStyle.italic,
+  );
+
+  /// The name the tile shows: the common name, else the scientific one.
+  static String nameOf(MyPlant plant) {
+    final latin = plant.scientificName.trim();
+    final common = plant.commonName.trim();
+    if (common.isNotEmpty) return common;
+    return latin.isEmpty ? 'Unnamed plant' : latin;
+  }
+
+  /// Whether every word on [plant]'s tile fits on one line in a tile
+  /// [tileWidth] wide at the current text size. A word that does not fit
+  /// is broken mid-word ("Health / y" at the largest text on a 375-pt
+  /// phone), so the grid uses one column instead.
+  static bool wordsFit(BuildContext context, MyPlant plant, double tileWidth) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final room = tileWidth - 2 * _bodyInsetX;
+    bool fits(String text, TextStyle style, double width) {
+      for (final word in text.split(RegExp(r'\s+'))) {
+        if (word.isEmpty) continue;
+        final painter = TextPainter(
+          text: TextSpan(text: word, style: style),
+          textDirection: direction,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        final over = painter.width > width;
+        painter.dispose();
+        if (over) return false;
+      }
+      return true;
+    }
+
+    final latin = plant.scientificName.trim();
+    return fits(nameOf(plant), _titleStyle, room) &&
+        fits(latin, _latinStyle, room) &&
+        fits(
+          plant.health.label,
+          HealthDotLabel.textStyle,
+          room - HealthDotLabel.leadWidth,
+        );
+  }
+
   /// Opens plant [uuid]'s expanded card, morphing from its tile when the
   /// tile is laid out.
   static void open(BuildContext context, String uuid) {
@@ -90,9 +144,7 @@ class PlantTile extends ConsumerWidget {
     final badge = water == null ? null : dueLabel(water.scheduledDate, at);
     final late = water != null && daysUntil(water.scheduledDate, at) < 0;
     final latin = plant.scientificName.trim();
-    final name = plant.commonName.trim().isEmpty
-        ? (latin.isEmpty ? 'Unnamed plant' : latin)
-        : plant.commonName.trim();
+    final name = nameOf(plant);
     final showLatin =
         latin.isNotEmpty && latin.toLowerCase() != name.toLowerCase();
     final corners = BorderRadius.circular(radius);
@@ -150,7 +202,12 @@ class PlantTile extends ConsumerWidget {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(11, 9, 11, 11),
+                    padding: const EdgeInsets.fromLTRB(
+                      _bodyInsetX,
+                      9,
+                      _bodyInsetX,
+                      11,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -158,11 +215,7 @@ class PlantTile extends ConsumerWidget {
                           name,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTypography.h3.copyWith(
-                            fontSize: 15,
-                            height: 1.2,
-                            color: cs.onSurface,
-                          ),
+                          style: _titleStyle.copyWith(color: cs.onSurface),
                         ),
                         if (showLatin) ...[
                           const SizedBox(height: 1),
@@ -170,12 +223,7 @@ class PlantTile extends ConsumerWidget {
                             latin,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTypography.meta.copyWith(
-                              fontSize: 12,
-                              height: 1.25,
-                              fontStyle: FontStyle.italic,
-                              color: ext.ink3,
-                            ),
+                            style: _latinStyle.copyWith(color: ext.ink3),
                           ),
                         ],
                         if (plant.health.label.isNotEmpty) ...[
@@ -205,6 +253,12 @@ class HealthDotLabel extends StatelessWidget {
   final String status;
   final String label;
 
+  /// The dot and the gap after it.
+  static const leadWidth = 8.0 + 6.0;
+
+  static TextStyle get textStyle =>
+      AppTypography.meta.copyWith(fontSize: 12, fontWeight: FontWeight.w500);
+
   /// Thriving and healthy are well, fair wants a look, struggling is bad.
   static Color colorOf(String status, GreenThumbExtension ext) =>
       switch (status) {
@@ -233,11 +287,7 @@ class HealthDotLabel extends StatelessWidget {
             label,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: AppTypography.meta.copyWith(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: ext.ink2,
-            ),
+            style: textStyle.copyWith(color: ext.ink2),
           ),
         ),
       ],

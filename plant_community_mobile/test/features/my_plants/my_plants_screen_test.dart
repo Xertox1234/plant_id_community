@@ -787,6 +787,37 @@ void main() {
     });
   });
 
+  testWidgets('a word that would break mid-word drops the grid to one column', (
+    tester,
+  ) async {
+    // 375 pt at the largest iOS text size: "Needs attention" and the
+    // names no longer fit two to a row, so every tile is full width.
+    final rig = _Rig(tester);
+    await rig.pump(
+      plants: _threePlants(),
+      size: const Size(375, 8000),
+      textScale: 3.1,
+    );
+    final tiles = find.byType(PlantTile);
+    expect(tiles, findsNWidgets(3));
+    final first = tester.getRect(tiles.at(0));
+    final second = tester.getRect(tiles.at(1));
+    expect(second.top, greaterThan(first.bottom), reason: 'stacked');
+    expect(first.width, greaterThan(300));
+  });
+
+  testWidgets('at the default text size the grid has two columns', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(plants: _threePlants(), size: const Size(375, 4000));
+    final tiles = find.byType(PlantTile);
+    final first = tester.getRect(tiles.at(0));
+    final second = tester.getRect(tiles.at(1));
+    expect(second.top, first.top, reason: 'side by side');
+    expect(second.left, greaterThan(first.right));
+  });
+
   testWidgets('text scale 2.0 does not overflow', (tester) async {
     final rig = _Rig(tester);
     await rig.pump(
