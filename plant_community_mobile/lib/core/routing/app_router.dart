@@ -32,10 +32,10 @@ import '../../features/forum/screens/forum_new_group_screen.dart';
 import '../../features/forum/screens/forum_notifications_screen.dart';
 import '../../features/forum/screens/forum_search_screen.dart';
 import '../../features/forum/screens/forum_user_profile_screen.dart';
+import '../../features/my_plants/screens/care_list_screen.dart';
 import '../../features/my_plants/screens/my_plants_screen.dart';
 import '../../features/my_plants/widgets/card_morph_page.dart';
 import '../../features/my_plants/screens/plant_screen.dart';
-import '../../features/my_plants/screens/route_placeholders.dart';
 import '../../features/garden/garden_screen.dart';
 
 import '../../services/auth_service.dart';
@@ -490,7 +490,7 @@ GoRouter appRouter(Ref ref) {
         pageBuilder: (context, state) => _buildPageWithTransition(
           context: context,
           state: state,
-          child: const CareListPlaceholderScreen(),
+          child: CareListScreen(initialTab: CareListScreen.tabOf(state.uri)),
         ),
       ),
       GoRoute(

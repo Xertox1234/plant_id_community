@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -26,12 +25,12 @@ import '../data/my_plants_outbox.dart';
 import '../data/my_plants_view.dart';
 import '../data/pending_actions.dart';
 import '../models/my_plant.dart';
-import '../my_plants_constants.dart';
+import '../widgets/day_rollover.dart';
 import '../widgets/due_row.dart';
+import '../widgets/log_care.dart';
 import '../widgets/plant_tile.dart';
 import '../widgets/rejection_snack_bars.dart';
 import '../widgets/sync_badge.dart';
-import '../widgets/undo_snack_bar.dart';
 
 /// The My Plants tab (mockup screen 1): the title, a search field, "Needs
 /// care today" with one-tap Watered / Fed, the plant grid, and the scans
@@ -53,11 +52,9 @@ class MyPlantsScreen extends ConsumerStatefulWidget {
 }
 
 class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen>
-    with RejectionSnackBars {
+    with RejectionSnackBars, DayRollover {
   final _search = TextEditingController();
   String _query = '';
-  Timer? _midnight;
-  late final AppLifecycleListener _lifecycle;
 
   DateTime _now() {
     final DateTime Function() clock =
@@ -68,35 +65,14 @@ class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen>
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _refreshDays);
-    _scheduleMidnight();
+    startDayRollover(_now);
     listenForRejections();
   }
 
   @override
   void dispose() {
-    _midnight?.cancel();
-    _lifecycle.dispose();
     _search.dispose();
     super.dispose();
-  }
-
-  /// Rebuilds the day buckets ("Today", "1 day late") from the clock.
-  void _refreshDays() {
-    if (!mounted) return;
-    ref.invalidate(myPlantsViewProvider);
-  }
-
-  /// Fires just after the next local midnight, then schedules the next one.
-  void _scheduleMidnight() {
-    _midnight?.cancel();
-    final now = _now().toLocal();
-    final next = DateTime(now.year, now.month, now.day + 1);
-    _midnight = Timer(next.difference(now) + const Duration(seconds: 1), () {
-      if (!mounted) return;
-      _refreshDays();
-      _scheduleMidnight();
-    });
   }
 
   @override
@@ -321,23 +297,7 @@ class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen>
   }
 
   /// "Watered" / "Fed": queued with an undo window, shown at once.
-  void _logCare(DueCare due) {
-    final outbox = ref.read(myPlantsOutboxProvider);
-    final id = outbox.send(
-      LogCare(plant: due.plant.uuid, activity: due.task.taskType),
-      undoWindow: myPlantsUndoWindow,
-    );
-    unawaited(HapticFeedback.lightImpact());
-    final verb = due.task.taskType == 'watering' ? 'Watered' : 'Fed';
-    final name = due.plant.commonName.trim().isEmpty
-        ? due.plant.scientificName
-        : due.plant.commonName;
-    showUndoSnackBar(
-      context,
-      message: '$verb $name',
-      onUndo: () => outbox.undo(id),
-    );
-  }
+  void _logCare(DueCare due) => logDueCare(context, ref, due);
 }
 
 /// "My Plants", large and left-aligned, with the sync badge at the end.
