@@ -131,3 +131,14 @@ Option 1. Settle the API key question with the owner before writing code.
   "Set variables RESEND_API_KEY". It is now declared `preserve()` in
   `.railway/railway.ts`. Left open: the todo 733 prod re-read after this
   deploys and a tracked email goes out.
+
+### 2026-12-18 - Review and CodeQL
+
+- `/code-review low` on PR #1502 (P3 policy): one finding, declined. It
+  supposed a retry reuses the failed row's uuid, so a second create would
+  collide. It cannot: `send_email` makes a fresh `uuid.uuid4()` on every call
+  and takes none from its caller, so each outbox attempt gets its own row,
+  Idempotency-Key and tag; a failed attempt's row stays `failed`.
+- CodeQL alerts 178-180 (clear-text logging, high) on the three new log lines
+  were dismissed as false positives with the owner's approval: the taint
+  source is the `EmailType.PASSWORD_RESET` label, as for #150-#156.
