@@ -308,6 +308,30 @@ def test_log_watering_completes_task_and_writes_log(user):
     assert nxt.pk != first.pk and nxt.is_recurring
 
 
+def test_a_backdated_log_does_not_complete_a_task_created_after_it(user):
+    # A watering queued offline yesterday reaches the server after a
+    # schedule edit created today's task: that task is not the one it did.
+    plant = _plant(user)
+    task = _tasks(plant, "watering").get()
+    when = task.created_at - timedelta(hours=1)
+    log = log_care(plant, user, "watering", logged_at=when)
+    task.refresh_from_db()
+    assert task.completed is False
+    assert _tasks(plant, "watering").get().pk == task.pk
+    assert log.log_date == when
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 1
+
+
+def test_a_backdated_log_completes_a_task_that_existed_then(user):
+    plant = _plant(user)
+    task = _tasks(plant, "watering").get()
+    when = task.created_at + timedelta(minutes=5)
+    log_care(plant, user, "watering", logged_at=when)
+    task.refresh_from_db()
+    assert task.completed is True
+    assert task.completed_at == when
+
+
 def test_log_care_without_pending_task_only_logs(user):
     plant = _plant(user)
     log = log_care(plant, user, "fertilizing")

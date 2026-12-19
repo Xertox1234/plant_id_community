@@ -450,7 +450,10 @@ def log_care(
     ``logged_at`` (default now) is when the care happened: the log's date,
     the completion time the next occurrence is counted from, and the centre
     of the double-tap window. The outbox passes the phone's tap time, so a
-    watering queued offline keeps its time (clamped by the caller).
+    watering queued offline keeps its time (clamped by the caller). A
+    pending task created after ``logged_at`` (a schedule edit or another
+    log in the meantime) is not the one that care was for: it is left
+    pending and only the log is written.
     """
     when = logged_at or timezone.now()
     window = timedelta(seconds=MY_PLANTS_LOG_DEDUP_SECONDS)
@@ -484,6 +487,8 @@ def log_care(
             if just_done
             else _pending(plant, activity).order_by("scheduled_date").first()
         )
+        if task is not None and task.created_at > when:
+            task = None
         if task is not None:
             try:
                 task.mark_complete(user, completed_at=when)
