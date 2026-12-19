@@ -470,8 +470,11 @@ MIRROR_PENDING_KEY = "my_plants:mirror:pending:{user_id}"
 MIRROR_PENDING_TTL_SECONDS = 60
 # One rebuild per user at a time: two overlapping rebuilds could let the older
 # one delete a document the newer one just wrote. A rebuild that finds the lock
-# held retries later; the wait (retry seconds x max retries) outlasts the lock
-# TTL, so a holder that died without releasing never drops a change.
+# held re-enqueues itself (a fresh message carrying a ``lock_waits`` count, so
+# the waits never use up the Firestore-error retries); the wait (retry seconds
+# x max waits) outlasts the lock TTL, so a holder that died without releasing
+# never drops a change. An account deletion's Firestore erase takes the same
+# lock (apps/users/deletion.py), so no rebuild re-creates what it deletes.
 MIRROR_REBUILD_LOCK_KEY = "my_plants:mirror:lock:{user_id}"
 MIRROR_REBUILD_LOCK_SECONDS = 120
 MIRROR_REBUILD_LOCK_RETRY_SECONDS = 10
@@ -487,6 +490,16 @@ OUTBOX_LOCK_SECONDS = 120
 # The beat sweep's interval (settings.CELERY_BEAT_SCHEDULE["my-plants-outbox-sweep"]).
 # Keep this equal to that entry's crontab: a test asserts they match.
 OUTBOX_SWEEP_MINUTES = 5
+# The sweep's own limits, inside the beat interval so two sweeps never overlap
+# (the global 90/120 s is request-shaped, docs/rules/celery.md). The gap before
+# the hard kill lets the soft limit's ``finally`` blocks free the outbox locks.
+OUTBOX_SWEEP_SOFT_TIME_LIMIT = 3 * 60 + 30
+OUTBOX_SWEEP_TIME_LIMIT = 4 * 60
+# The last owner pk a sweep finished. The next sweep starts after it and wraps
+# round to the start, so owners late in pk order are not starved by a sweep
+# that keeps running out of time. Cleared once a sweep finishes a full pass.
+OUTBOX_SWEEP_CURSOR_KEY = "my_plants:outbox:sweep_cursor"
+OUTBOX_SWEEP_CURSOR_TTL_SECONDS = 24 * 60 * 60
 # A rejected doc stays this long so the phone can show why, then is deleted.
 REJECTED_ACTION_KEEP_DAYS = 7
 RATE_LIMIT_MY_PLANTS_FLUSH = "30/m"

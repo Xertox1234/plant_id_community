@@ -45,6 +45,7 @@ from typing import Any, Dict, List, Literal, Optional, cast
 
 from apps.plant_identification.scan_models import ScanJob
 from apps.plant_identification.services.scan_keep import keep_scan
+from celery.exceptions import SoftTimeLimitExceeded
 from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
@@ -250,7 +251,8 @@ def apply_actions(user: Any, actions: List[Dict[str, Any]]) -> List[ActionResult
 
     One action's rejection or failure never stops the rest: an unexpected
     exception is logged and reported as ``rejected/"error"`` (nothing stored,
-    so a later flush retries it).
+    so a later flush retries it). A Celery soft time limit is re-raised, not
+    swallowed: the sweep must stop and free its locks before the hard kill.
     """
     results: List[ActionResult] = []
     for action in sorted(actions, key=lambda a: (a["client_ts"], a["action_id"])):
@@ -265,6 +267,8 @@ def apply_actions(user: Any, actions: List[Dict[str, Any]]) -> List[ActionResult
                     action["client_ts"],
                 )
             )
+        except SoftTimeLimitExceeded:
+            raise
         except Exception:
             logger.exception(
                 "[MY_PLANTS] action %s (%s) failed for user=%s",

@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List
 
 from apps.core.firebase_config import get_firestore_client
 from apps.plant_identification.scan_models import ScanJob
+from django.contrib.auth import get_user_model
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
@@ -86,9 +87,12 @@ def _mirror_queryset(user: "User") -> "QuerySet[Plant]":
     return queryset
 
 
-def _commit_in_chunks(client: Any, operations: Iterable[Any]) -> None:
+def _commit_in_chunks(
+    client: Any, operations: Iterable[Any], may_commit: Callable[[], bool]
+) -> bool:
     """Run ``(kind, ref, doc)`` operations through batches of at most
-    ``MIRROR_BATCH_SIZE`` writes."""
+    ``MIRROR_BATCH_SIZE`` writes. ``may_commit`` is asked before each commit;
+    once it says no, nothing more is committed and this returns False."""
     batch = client.batch()
     pending = 0
     for kind, ref, doc in operations:
@@ -98,11 +102,23 @@ def _commit_in_chunks(client: Any, operations: Iterable[Any]) -> None:
             batch.delete(ref)
         pending += 1
         if pending >= MIRROR_BATCH_SIZE:
+            if not may_commit():
+                return False
             batch.commit()
             batch = client.batch()
             pending = 0
     if pending:
+        if not may_commit():
+            return False
         batch.commit()
+    return True
+
+
+def _still_active(user_id: int) -> bool:
+    """A fresh read: the account still exists and is active. An account
+    deletion deactivates the user at request time and deletes the row before
+    its Firestore erase, so either way a rebuild stops writing."""
+    return get_user_model().objects.filter(pk=user_id, is_active=True).exists()
 
 
 def rebuild_user_mirror(user: "User") -> tuple[int, int]:
@@ -113,6 +129,11 @@ def rebuild_user_mirror(user: "User") -> tuple[int, int]:
     ``(written, deleted)``. A user with no ``firebase_uid`` has no mirror:
     returns ``(0, 0)`` without touching Firestore. Raises ``MirrorUnavailable``
     when there is no Firestore client.
+
+    The account is re-read before every batch commit: once it is inactive or
+    gone (an account deletion under way), the rebuild stops, commits nothing
+    more and returns ``(0, 0)``, so it cannot re-create documents the
+    deletion's Firestore erase removes.
     """
     uid = user.firebase_uid
     if not uid:
@@ -135,7 +156,13 @@ def rebuild_user_mirror(user: "User") -> tuple[int, int]:
     stale = [ref for ref in existing if ref.id not in active_ids]
     operations.extend(("delete", ref, None) for ref in stale)
 
-    _commit_in_chunks(client, operations)
+    if not _commit_in_chunks(client, operations, lambda: _still_active(user.pk)):
+        logger.info(
+            "[MY_PLANTS] Mirror rebuild stopped: account user=%s is inactive or "
+            "gone",
+            user.pk,
+        )
+        return 0, 0
     logger.info(
         "[MY_PLANTS] Rebuilt mirror: %d written, %d deleted", len(plants), len(stale)
     )

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import time
 import uuid
 from collections.abc import Callable, Iterable
 from datetime import timedelta
@@ -15,11 +16,16 @@ from typing import TYPE_CHECKING, Any
 
 from apps.core.email_feedback import address_hash
 from apps.core.firebase_config import get_firestore_client, initialize_firebase
+from apps.garden_calendar.constants import (
+    MIRROR_REBUILD_LOCK_KEY,
+    MIRROR_REBUILD_LOCK_SECONDS,
+)
 from auditlog import get_logentry_model
 from auditlog.context import disable_auditlog
 from auditlog.registry import auditlog
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
+from django.core.cache import cache
 from django.db import router, transaction
 from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.db.models.deletion import Collector
@@ -42,6 +48,8 @@ from .constants import (
     DELETED_TOPIC_TITLE,
     ERASE_FORUM_POST_CHUNK_SIZE,
     ERASE_LOGENTRY_CHUNK_SIZE,
+    ERASE_MIRROR_LOCK_POLL_SECONDS,
+    ERASE_MIRROR_LOCK_WAIT_SECONDS,
     ERASE_STEP_DJANGO,
     ERASE_STEP_EMAIL,
     ERASE_STEP_FIREBASE_AUTH,
@@ -407,7 +415,7 @@ def erase_firebase_data(record: DeletedAccount) -> None:
     silently. Both Firebase calls are idempotent, so a retry after a failure
     between the call and the save is safe.
     """
-    steps = (
+    steps: tuple[tuple[str, Callable[[DeletedAccount], None]], ...] = (
         (ERASE_STEP_FIRESTORE, _erase_firestore),
         (ERASE_STEP_FIREBASE_AUTH, _erase_firebase_auth),
     )
@@ -416,28 +424,77 @@ def erase_firebase_data(record: DeletedAccount) -> None:
         def work(locked: DeletedAccount, step=step) -> bool:
             if not locked.firebase_uid:
                 return False
-            step(locked.firebase_uid)
+            step(locked)
             return True
 
         _run_erase_step(record, name, work, skipped_note="no firebase uid")
 
 
-def _erase_firestore(uid: str) -> None:
-    """Step ``firestore``: ``users/<uid>`` and everything beneath it."""
+def _erase_firestore(record: DeletedAccount) -> None:
+    """Step ``firestore``: ``users/<uid>`` and everything beneath it.
+
+    Holds the account's My Plants mirror rebuild lock while it deletes, so a
+    rebuild cannot re-create documents behind it (``_take_mirror_lock``).
+    """
     client = get_firestore_client()
     if client is None:
         raise RuntimeError("Firebase is not configured: cannot erase Firestore data")
-    client.recursive_delete(client.collection("users").document(uid))
+    lock_key = (
+        MIRROR_REBUILD_LOCK_KEY.format(user_id=record.user_id)
+        if record.user_id is not None
+        else None
+    )
+    owned = lock_key is not None and _take_mirror_lock(lock_key, record)
+    try:
+        client.recursive_delete(
+            client.collection("users").document(record.firebase_uid)
+        )
+    finally:
+        if owned and lock_key is not None:
+            cache.delete(lock_key)
 
 
-def _erase_firebase_auth(uid: str) -> None:
+def _take_mirror_lock(lock_key: str, record: DeletedAccount) -> bool:
+    """Take the mirror rebuild lock, waiting up to
+    ``ERASE_MIRROR_LOCK_WAIT_SECONDS`` for a running rebuild to finish.
+
+    Returns whether it was taken. The erase is never skipped: when the lock
+    stays busy (or the cache cannot be reached) it goes ahead without it and
+    logs; the rebuild re-reads the account before each commit and stops,
+    because the account is inactive or already gone.
+    """
+    polls = int(ERASE_MIRROR_LOCK_WAIT_SECONDS / ERASE_MIRROR_LOCK_POLL_SECONDS)
+    for attempt in range(polls + 1):
+        try:
+            if cache.add(lock_key, "erase", MIRROR_REBUILD_LOCK_SECONDS):
+                return True
+        except Exception as exc:
+            logger.warning(
+                "[ACCOUNT DELETE] account %s: mirror lock unavailable (%s); "
+                "erasing Firestore without it",
+                record.user_id,
+                type(exc).__name__,
+            )
+            return False
+        if attempt < polls:
+            time.sleep(ERASE_MIRROR_LOCK_POLL_SECONDS)
+    logger.warning(
+        "[ACCOUNT DELETE] account %s: a My Plants mirror rebuild still holds its "
+        "lock after %ss; erasing Firestore anyway",
+        record.user_id,
+        ERASE_MIRROR_LOCK_WAIT_SECONDS,
+    )
+    return False
+
+
+def _erase_firebase_auth(record: DeletedAccount) -> None:
     """Step ``firebase_auth``: the Firebase login. Already gone counts as done."""
     from firebase_admin import auth as firebase_auth
 
     if not initialize_firebase():
         raise RuntimeError("Firebase is not configured: cannot delete the login")
     try:
-        firebase_auth.delete_user(uid)
+        firebase_auth.delete_user(record.firebase_uid)
     except firebase_auth.UserNotFoundError:
         pass
 

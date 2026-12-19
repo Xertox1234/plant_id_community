@@ -10,7 +10,7 @@ import logging
 import sys
 from collections import defaultdict
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Generator, Iterator
 
 from apps.core.fcm import (
     FCM_CREDENTIALS_STOP_FAILURES,
@@ -46,9 +46,17 @@ from .constants import (
     MIRROR_REBUILD_LOCK_MAX_RETRIES,
     MIRROR_REBUILD_LOCK_RETRY_SECONDS,
     MIRROR_REBUILD_LOCK_SECONDS,
+    OUTBOX_SWEEP_CURSOR_KEY,
+    OUTBOX_SWEEP_CURSOR_TTL_SECONDS,
+    OUTBOX_SWEEP_SOFT_TIME_LIMIT,
+    OUTBOX_SWEEP_TIME_LIMIT,
 )
 from .services.my_plants_mirror import MirrorUnavailable, rebuild_user_mirror
-from .services.my_plants_outbox import OutboxUnavailable, process_user_outbox
+from .services.my_plants_outbox import (
+    OutboxCallFailed,
+    OutboxUnavailable,
+    process_user_outbox,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -601,7 +609,7 @@ def send_care_reminder_to_device(
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True)
-def rebuild_my_plants_mirror(self: Any, user_id: int) -> None:
+def rebuild_my_plants_mirror(self: Any, user_id: int, lock_waits: int = 0) -> None:
     """Rebuild one user's My Plants Firestore mirror (slice 2).
 
     The pending key is deleted FIRST, so a change made while this runs
@@ -611,8 +619,11 @@ def rebuild_my_plants_mirror(self: Any, user_id: int) -> None:
     no-op, so a rebuild cannot recreate the mirror the deletion erases.
 
     One rebuild per user at a time: a rebuild that finds another holding the
-    lock retries later rather than racing it (the older one could delete a
-    document the newer one wrote).
+    lock (or the account deletion's Firestore erase) tries again later rather
+    than racing it (the older one could delete a document the newer one
+    wrote). It waits by re-enqueueing itself with ``lock_waits`` + 1, not by
+    ``self.retry``: lock waits and Firestore-error retries are counted apart,
+    so waiting never uses up the ``max_retries`` a Firestore error gets.
     """
     cache.delete(MIRROR_PENDING_KEY.format(user_id=user_id))
     user = get_user_model().objects.filter(pk=user_id).first()
@@ -620,14 +631,29 @@ def rebuild_my_plants_mirror(self: Any, user_id: int) -> None:
         return
     lock_key = MIRROR_REBUILD_LOCK_KEY.format(user_id=user_id)
     if not cache.add(lock_key, 1, MIRROR_REBUILD_LOCK_SECONDS):
+        if lock_waits >= MIRROR_REBUILD_LOCK_MAX_RETRIES:
+            logger.error(
+                "[CELERY] My Plants mirror rebuild still busy after %d waits "
+                "(user=%s, task_id=%s): giving up",
+                lock_waits,
+                user_id,
+                self.request.id,
+            )
+            return
         logger.info(
-            "[CELERY] My Plants mirror rebuild busy (user=%s): retrying later",
+            "[CELERY] My Plants mirror rebuild busy (user=%s): waiting %d/%d",
             user_id,
+            lock_waits + 1,
+            MIRROR_REBUILD_LOCK_MAX_RETRIES,
         )
-        raise self.retry(
+        # Carry the Firestore retry count over unchanged: a wait neither adds
+        # to it nor resets it.
+        rebuild_my_plants_mirror.apply_async(
+            kwargs={"user_id": user_id, "lock_waits": lock_waits + 1},
             countdown=MIRROR_REBUILD_LOCK_RETRY_SECONDS,
-            max_retries=MIRROR_REBUILD_LOCK_MAX_RETRIES,
+            retries=self.request.retries,
         )
+        return
     try:
         rebuild_user_mirror(user)
     # GoogleAPIError covers RetryError (a call's own retries ran out), which is
@@ -645,17 +671,31 @@ def rebuild_my_plants_mirror(self: Any, user_id: int) -> None:
         cache.delete(lock_key)
 
 
-@shared_task(ignore_result=True)
+@shared_task(
+    ignore_result=True,
+    soft_time_limit=OUTBOX_SWEEP_SOFT_TIME_LIMIT,
+    time_limit=OUTBOX_SWEEP_TIME_LIMIT,
+)
 def sweep_my_plants_actions() -> int:
     """Celery beat entry (every ``OUTBOX_SWEEP_MINUTES``): pick up every
     owner's queued phone actions that no flush has applied yet.
 
-    Owners are active users with a ``firebase_uid`` and at least one plant or
-    one kept scan (an account pending deletion is inactive and skipped).
-    One owner's failure is logged and the sweep goes on; Firestore
-    being unavailable (no client, or a failed call) stops it after one log
-    line, since every later owner would fail the same way. Returns how many
-    owners were processed without an error.
+    Owners are active users with a ``firebase_uid`` and at least one plant,
+    one kept scan or one undecided scan (a first-time user's only scan is
+    undecided until a queued ``keep_scan`` is applied). An account pending
+    deletion is inactive and skipped.
+
+    One owner's failure, including a Firestore error on that owner's call
+    alone (``OutboxCallFailed``), is logged and the sweep goes on; Firestore
+    being down (no client, unavailable, retries given up, credentials) stops
+    it after one log line, since every later owner would fail the same way.
+
+    The sweep resumes where the last one stopped: it starts after the owner
+    in ``OUTBOX_SWEEP_CURSOR_KEY`` (the last one it finished) and wraps round
+    to the start, and clears the cursor after a full pass. On its soft time
+    limit it re-raises, so each pickup's ``finally`` frees that owner's lock
+    before the hard kill. Returns how many owners were processed without an
+    error.
     """
     from apps.plant_identification.scan_models import ScanJob
 
@@ -668,14 +708,52 @@ def sweep_my_plants_actions() -> int:
         .exclude(firebase_uid="")
         .filter(
             Exists(Plant.objects.filter(owner=OuterRef("pk")))
-            | Exists(ScanJob.objects.filter(user=OuterRef("pk"), decision="kept"))
+            | Exists(
+                ScanJob.objects.filter(
+                    user=OuterRef("pk"), decision__in=("kept", "undecided")
+                )
+            )
         )
         .order_by("pk")
     )
+    ordered = _owners_from_cursor(owners, cache.get(OUTBOX_SWEEP_CURSOR_KEY) or 0)
+    try:
+        return _sweep_owners(ordered)
+    finally:
+        # A sweep that stops early leaves a server-side cursor open: close it
+        # now rather than at garbage collection.
+        ordered.close()
+
+
+def _owners_from_cursor(owners: Any, cursor: int) -> Generator[Any, None, None]:
+    """``owners`` after ``cursor``, then wrapped round to the start."""
+    yield from owners.filter(pk__gt=cursor).iterator()
+    yield from owners.filter(pk__lte=cursor).iterator()
+
+
+def _sweep_owners(owners: Iterator[Any]) -> int:
+    """The sweep's loop (see ``sweep_my_plants_actions``). The cursor moves
+    past each owner that was finished, errors included, and is cleared after
+    a full pass; an outage or the time limit leaves it at the last one."""
     processed = 0
-    for user in owners.iterator():
+    for user in owners:
         try:
             process_user_outbox(user)
+        except SoftTimeLimitExceeded:
+            # Not advanced past this owner: the next sweep starts with it.
+            logger.warning(
+                "[CELERY] My Plants outbox sweep hit its time limit at user=%s; "
+                "the next sweep resumes there",
+                user.pk,
+            )
+            raise
+        except OutboxCallFailed as exc:
+            # The error's type name only: its text can name the user's path.
+            logger.warning(
+                "[CELERY] My Plants outbox pickup failed for user=%s: %s",
+                user.pk,
+                exc,
+            )
         except OutboxUnavailable:
             logger.warning(
                 "[CELERY] My Plants outbox sweep stopped at user=%s: Firestore "
@@ -687,6 +765,9 @@ def sweep_my_plants_actions() -> int:
             logger.exception(
                 "[CELERY] My Plants outbox pickup failed for user=%s", user.pk
             )
-            continue
-        processed += 1
+        else:
+            processed += 1
+        cache.set(OUTBOX_SWEEP_CURSOR_KEY, user.pk, OUTBOX_SWEEP_CURSOR_TTL_SECONDS)
+    else:
+        cache.delete(OUTBOX_SWEEP_CURSOR_KEY)
     return processed

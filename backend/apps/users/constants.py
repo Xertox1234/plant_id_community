@@ -180,6 +180,14 @@ ACCOUNT_DELETED_EMAIL_SUBJECT = "Your Houseplant MD account has been deleted"
 # chunks, so a kill keeps the chunks already done and the retry carries on.
 ACCOUNT_DELETE_SOFT_TIME_LIMIT = 900
 ACCOUNT_DELETE_TIME_LIMIT = 960
+# The Firestore erase step takes the account's My Plants mirror rebuild lock
+# (garden_calendar MIRROR_REBUILD_LOCK_KEY) so no rebuild re-creates what it
+# deletes. A running rebuild is waited for at most this long, polling every
+# ERASE_MIRROR_LOCK_POLL_SECONDS; then the erase goes ahead anyway (it is never
+# skipped), and the rebuild's own active-account check before each commit
+# stops it. Short: the wait holds the DeletedAccount row lock.
+ERASE_MIRROR_LOCK_WAIT_SECONDS = 30
+ERASE_MIRROR_LOCK_POLL_SECONDS = 0.5
 # Audit-log rows deleted per statement while erasing.
 ERASE_LOGENTRY_CHUNK_SIZE = 500
 # Forum posts erased per committed transaction, before the forum step itself.

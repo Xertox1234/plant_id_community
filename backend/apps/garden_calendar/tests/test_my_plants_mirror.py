@@ -130,6 +130,42 @@ def test_rebuild_chunks_batches(user):
     assert client.batch.call_count == 2
 
 
+def _deactivate(user):
+    get_user_model().objects.filter(pk=user.pk).update(is_active=False)
+
+
+def test_rebuild_stops_before_the_next_commit_once_the_account_is_inactive(user):
+    for i in range(3):
+        _plant(user, f"P{i}")
+    client = _client()
+    # An account deletion is requested after the first batch lands.
+    client.batch.return_value.commit.side_effect = lambda: _deactivate(user)
+    with (
+        patch(CLIENT_PATH, return_value=client),
+        patch("apps.garden_calendar.services.my_plants_mirror.MIRROR_BATCH_SIZE", 2),
+    ):
+        assert rebuild_user_mirror(user) == (0, 0)
+    assert client.batch.return_value.commit.call_count == 1
+
+
+def test_rebuild_commits_nothing_for_an_account_deactivated_after_it_was_read(user):
+    _plant(user)
+    _deactivate(user)  # the in-memory user still reads is_active=True
+    client = _client()
+    with patch(CLIENT_PATH, return_value=client):
+        assert rebuild_user_mirror(user) == (0, 0)
+    client.batch.return_value.commit.assert_not_called()
+
+
+def test_rebuild_commits_nothing_once_the_user_row_is_gone(user):
+    _plant(user)
+    client = _client(existing_ids=["stale-doc"])
+    get_user_model().objects.filter(pk=user.pk).delete()
+    with patch(CLIENT_PATH, return_value=client):
+        assert rebuild_user_mirror(user) == (0, 0)
+    client.batch.return_value.commit.assert_not_called()
+
+
 def _rebuild_query_count(user):
     with patch(CLIENT_PATH, return_value=_client()):
         with CaptureQueriesContext(connection) as ctx:

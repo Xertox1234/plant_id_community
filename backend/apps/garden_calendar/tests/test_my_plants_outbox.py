@@ -11,7 +11,10 @@ import pytest
 from apps.garden_calendar.constants import (
     ACTIONS_COLLECTION,
     OUTBOX_LOCK_KEY,
+    OUTBOX_SWEEP_CURSOR_KEY,
     OUTBOX_SWEEP_MINUTES,
+    OUTBOX_SWEEP_SOFT_TIME_LIMIT,
+    OUTBOX_SWEEP_TIME_LIMIT,
     REJECTED_ACTION_KEEP_DAYS,
 )
 from apps.garden_calendar.models import CareLog, MyPlantsAction
@@ -23,12 +26,18 @@ from apps.garden_calendar.services.my_plants_outbox import (
 )
 from apps.garden_calendar.tasks import sweep_my_plants_actions
 from apps.plant_identification.scan_models import ScanJob
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.utils import timezone
 from firebase_admin import firestore
-from google.api_core.exceptions import NotFound, RetryError, ServiceUnavailable
+from google.api_core.exceptions import (
+    NotFound,
+    PermissionDenied,
+    RetryError,
+    ServiceUnavailable,
+)
 from google.auth.exceptions import RefreshError
 from rest_framework.test import APIClient
 
@@ -567,3 +576,172 @@ def test_sweep_goes_on_after_a_doc_vanishes():
     client = _client([doc])
     with patch(CLIENT_PATH, return_value=client):
         assert sweep_my_plants_actions() == 2
+
+
+# ------------------------------------------- the sweep's time limit (PR #1504)
+
+
+def test_apply_actions_reraises_the_soft_time_limit(user):
+    plant = _plant(user)
+    action = {"action_id": "t-1", **_log(plant)}
+    action["action_type"] = action.pop("type")
+    with patch.object(
+        my_plants_actions, "apply_action", side_effect=SoftTimeLimitExceeded()
+    ):
+        with pytest.raises(SoftTimeLimitExceeded):
+            my_plants_actions.apply_actions(user, [action])
+
+
+def test_outbox_lock_released_on_the_soft_time_limit(user):
+    plant = _plant(user)
+    with (
+        patch(CLIENT_PATH, return_value=_client([_doc("t-2", _log(plant))])),
+        patch(
+            "apps.garden_calendar.services.my_plants_outbox.apply_actions",
+            side_effect=SoftTimeLimitExceeded(),
+        ),
+    ):
+        with pytest.raises(SoftTimeLimitExceeded):
+            process_user_outbox(user)
+    assert cache.get(OUTBOX_LOCK_KEY.format(user_id=user.pk)) is None
+
+
+def test_sweep_has_its_own_time_limits_inside_the_beat_interval():
+    assert sweep_my_plants_actions.soft_time_limit == OUTBOX_SWEEP_SOFT_TIME_LIMIT
+    assert sweep_my_plants_actions.time_limit == OUTBOX_SWEEP_TIME_LIMIT
+    assert OUTBOX_SWEEP_SOFT_TIME_LIMIT < OUTBOX_SWEEP_TIME_LIMIT
+    assert OUTBOX_SWEEP_TIME_LIMIT < OUTBOX_SWEEP_MINUTES * 60
+
+
+def _three_owners():
+    owners = [_user(f"cursor-{n}", f"uid-cursor-{n}") for n in "abc"]
+    for owner in owners:
+        _plant(owner)
+    return [owner.pk for owner in owners]
+
+
+def test_sweep_soft_time_limit_reraises_and_next_run_resumes():
+    a, b, c = _three_owners()
+    seen = []
+
+    def interrupted(u):
+        seen.append(u.pk)
+        if u.pk == b:
+            raise SoftTimeLimitExceeded()
+        return []
+
+    with patch(
+        "apps.garden_calendar.tasks.process_user_outbox", side_effect=interrupted
+    ):
+        with pytest.raises(SoftTimeLimitExceeded):
+            sweep_my_plants_actions()
+    assert seen == [a, b]
+
+    seen.clear()
+    with patch(
+        "apps.garden_calendar.tasks.process_user_outbox",
+        side_effect=lambda u: seen.append(u.pk) or [],
+    ):
+        assert sweep_my_plants_actions() == 3
+    # Starts at the interrupted owner, then wraps round to the start.
+    assert seen == [b, c, a]
+    # A full pass clears the cursor: the next run starts at the lowest pk.
+    assert cache.get(OUTBOX_SWEEP_CURSOR_KEY) is None
+
+
+def test_sweep_stopped_by_an_outage_resumes_at_the_failed_owner():
+    a, b, c = _three_owners()
+    seen = []
+
+    def down_at_b(u):
+        seen.append(u.pk)
+        if u.pk == b:
+            raise OutboxUnavailable("down")
+        return []
+
+    with patch("apps.garden_calendar.tasks.process_user_outbox", side_effect=down_at_b):
+        assert sweep_my_plants_actions() == 1
+    seen.clear()
+    with patch(
+        "apps.garden_calendar.tasks.process_user_outbox",
+        side_effect=lambda u: seen.append(u.pk) or [],
+    ):
+        sweep_my_plants_actions()
+    assert seen == [b, c, a]
+
+
+# ------------------------------------ owners with only an undecided scan
+
+
+def test_sweep_picks_up_keep_scan_for_user_with_only_an_undecided_scan():
+    newcomer = _user("sweep-new", "uid-new")
+    job = ScanJob.objects.create(
+        user=newcomer,
+        mode="identify",
+        status="done",
+        decision="undecided",
+        result={"plant_name": "Monty", "scientific_name": "Monstera"},
+        local_date=timezone.now().date(),
+        finished_at=timezone.now(),
+    )
+    doc = _doc(
+        "keep-1",
+        {
+            "type": "keep_scan",
+            "payload": {"scan": str(job.uuid)},
+            "client_ts": timezone.now(),
+        },
+    )
+    with patch(CLIENT_PATH, return_value=_client([doc])):
+        assert sweep_my_plants_actions() == 1
+    job.refresh_from_db()
+    assert job.decision == "kept"
+    doc.reference.delete.assert_called_once()
+
+
+# ------------------------------- one user's API error does not stop the sweep
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        PermissionDenied("users/uid-api-a/my_plants_actions denied"),
+        NotFound("users/uid-api-a/my_plants_actions missing"),
+    ],
+    ids=["permission-denied", "not-found"],
+)
+def test_sweep_goes_on_after_one_users_api_error(exc, caplog):
+    _plant(_user("api-a", "uid-api-a"))
+    _plant(_user("api-b", "uid-api-b"))
+    client = _client([])
+    stream = client.collection.return_value.document.return_value.collection
+    stream.return_value.stream.side_effect = [exc, iter([])]
+    with patch(CLIENT_PATH, return_value=client):
+        assert sweep_my_plants_actions() == 1
+    assert stream.return_value.stream.call_count == 2
+    assert "uid-api-a" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [ServiceUnavailable("down"), RefreshError("offline")],
+    ids=["service-unavailable", "auth-refresh-error"],
+)
+def test_sweep_stops_when_firestore_is_down(exc):
+    _plant(_user("down-a", "uid-down-a"))
+    _plant(_user("down-b", "uid-down-b"))
+    client = _client([])
+    stream = client.collection.return_value.document.return_value.collection
+    stream.return_value.stream.side_effect = exc
+    with patch(CLIENT_PATH, return_value=client):
+        assert sweep_my_plants_actions() == 0
+    assert stream.return_value.stream.call_count == 1
+
+
+def test_flush_endpoint_503_on_a_per_user_api_error(api):
+    client = _client([])
+    stream = client.collection.return_value.document.return_value.collection
+    stream.return_value.stream.side_effect = PermissionDenied("denied")
+    with patch(CLIENT_PATH, return_value=client):
+        response = api.post(FLUSH_URL)
+    assert response.status_code == 503

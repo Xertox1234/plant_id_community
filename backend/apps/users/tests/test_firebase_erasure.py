@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from apps.garden_calendar.constants import MIRROR_REBUILD_LOCK_KEY
 from apps.users.constants import (
     DELETED_ACCOUNT_REASON_SELF,
     ERASE_STEP_FIREBASE_AUTH,
@@ -10,6 +11,7 @@ from apps.users.constants import (
 )
 from apps.users.deletion import email_hash, erase_firebase_data
 from apps.users.models import DeletedAccount
+from django.core.cache import cache
 from firebase_admin import auth
 
 pytestmark = pytest.mark.django_db
@@ -139,3 +141,73 @@ def test_a_failed_firestore_delete_is_not_recorded_and_retries(record, calls):
     record.refresh_from_db()
     assert record.steps_done == [ERASE_STEP_FIRESTORE, ERASE_STEP_FIREBASE_AUTH]
     assert calls.client.recursive_delete.call_count == 2
+
+
+# ----------------- the erase vs an in-flight My Plants mirror rebuild (PR #1504)
+
+USER_ID = 424242
+LOCK_KEY = MIRROR_REBUILD_LOCK_KEY.format(user_id=USER_ID)
+
+
+@pytest.fixture
+def record_with_user_id(record):
+    record.user_id = USER_ID
+    record.save(update_fields=["user_id"])
+    cache.delete(LOCK_KEY)
+    yield record
+    cache.delete(LOCK_KEY)
+
+
+def test_erase_holds_the_rebuild_lock_while_it_deletes(record_with_user_id, calls):
+    held = []
+    calls.client.recursive_delete.side_effect = lambda ref: held.append(
+        cache.get(LOCK_KEY)
+    )
+
+    erase_firebase_data(record_with_user_id)
+
+    # No rebuild can start (and re-create documents) while the tree goes.
+    assert held and held[0] is not None
+    assert cache.get(LOCK_KEY) is None
+
+
+def test_erase_waits_for_a_running_rebuild_then_deletes(record_with_user_id, calls):
+    cache.add(LOCK_KEY, "rebuild", 120)
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 3:
+            cache.delete(LOCK_KEY)  # the rebuild finishes
+
+    held = []
+    calls.client.recursive_delete.side_effect = lambda ref: held.append(
+        cache.get(LOCK_KEY)
+    )
+    with patch("apps.users.deletion.time.sleep", side_effect=sleep):
+        erase_firebase_data(record_with_user_id)
+
+    assert len(waits) == 3
+    assert held and held[0] not in (None, "rebuild")
+    calls.client.recursive_delete.assert_called_once()
+    assert cache.get(LOCK_KEY) is None
+
+
+def test_erase_is_never_skipped_when_the_lock_stays_busy(record_with_user_id, calls):
+    cache.add(LOCK_KEY, "rebuild", 120)
+    with patch("apps.users.deletion.time.sleep") as sleep:
+        erase_firebase_data(record_with_user_id)
+
+    assert sleep.call_count >= 1
+    calls.client.recursive_delete.assert_called_once()
+    # Not ours to release: the rebuild still owns it.
+    assert cache.get(LOCK_KEY) == "rebuild"
+    record_with_user_id.refresh_from_db()
+    assert ERASE_STEP_FIRESTORE in record_with_user_id.steps_done
+
+
+def test_erase_without_user_id_takes_no_lock(record, calls):
+    with patch("apps.users.deletion.cache") as fake_cache:
+        erase_firebase_data(record)
+    fake_cache.add.assert_not_called()
+    calls.client.recursive_delete.assert_called_once()

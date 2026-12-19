@@ -413,22 +413,66 @@ def test_command_refuses_inactive_user(user):
 # ------------------------------------------- one rebuild per user at a time
 
 
-def test_task_retries_when_another_rebuild_holds_the_lock(user):
+def test_task_waits_when_another_rebuild_holds_the_lock(user):
     lock_key = MIRROR_REBUILD_LOCK_KEY.format(user_id=user.id)
     cache.add(lock_key, 1, MIRROR_REBUILD_LOCK_SECONDS)
-    with patch(
-        "apps.garden_calendar.tasks.rebuild_user_mirror"
-    ) as rebuild, patch.object(
-        rebuild_my_plants_mirror, "retry", side_effect=RuntimeError("retried")
-    ) as retry:
-        with pytest.raises(RuntimeError, match="retried"):
-            rebuild_my_plants_mirror.run(user.id)
+    with patch("apps.garden_calendar.tasks.rebuild_user_mirror") as rebuild, patch(
+        APPLY
+    ) as apply_async, patch.object(rebuild_my_plants_mirror, "retry") as retry:
+        rebuild_my_plants_mirror.run(user.id, lock_waits=2)
     rebuild.assert_not_called()
-    retry.assert_called_once_with(
-        countdown=MIRROR_REBUILD_LOCK_RETRY_SECONDS,
-        max_retries=MIRROR_REBUILD_LOCK_MAX_RETRIES,
+    # A lock wait is a fresh message, not a retry: it leaves the Firestore
+    # retry count alone.
+    retry.assert_not_called()
+    apply_async.assert_called_once()
+    assert apply_async.call_args.kwargs["kwargs"] == {
+        "user_id": user.id,
+        "lock_waits": 3,
+    }
+    assert (
+        apply_async.call_args.kwargs["countdown"] == MIRROR_REBUILD_LOCK_RETRY_SECONDS
     )
     assert cache.get(lock_key) == 1
+
+
+def test_task_stops_waiting_after_the_lock_wait_cap(user):
+    lock_key = MIRROR_REBUILD_LOCK_KEY.format(user_id=user.id)
+    cache.add(lock_key, 1, MIRROR_REBUILD_LOCK_SECONDS)
+    with patch("apps.garden_calendar.tasks.rebuild_user_mirror") as rebuild, patch(
+        APPLY
+    ) as apply_async:
+        rebuild_my_plants_mirror.run(
+            user.id, lock_waits=MIRROR_REBUILD_LOCK_MAX_RETRIES
+        )
+    rebuild.assert_not_called()
+    apply_async.assert_not_called()
+
+
+def test_firestore_error_still_retries_after_lock_waits(user):
+    """Lock waits used to share ``request.retries`` with Firestore errors:
+    after them, a Firestore error got no retry at all."""
+    real_add = cache.add
+    busy = iter([False] * 5)
+
+    def add(key, *args, **kwargs):
+        if key == MIRROR_REBUILD_LOCK_KEY.format(user_id=user.id):
+            return next(busy, True) and real_add(key, *args, **kwargs)
+        return real_add(key, *args, **kwargs)
+
+    def requeue(*args, **kwargs):
+        return rebuild_my_plants_mirror.apply(
+            kwargs=kwargs["kwargs"], retries=kwargs.get("retries", 0)
+        )
+
+    with patch("apps.garden_calendar.tasks.cache.add", side_effect=add), patch(
+        APPLY, side_effect=requeue
+    ), patch(
+        "apps.garden_calendar.tasks.rebuild_user_mirror",
+        side_effect=ServiceUnavailable("down"),
+    ) as rebuild:
+        rebuild_my_plants_mirror.apply(args=(user.id,))
+    # The first try plus max_retries (3) Firestore retries.
+    assert rebuild.call_count == 1 + rebuild_my_plants_mirror.max_retries
 
 
 def test_task_releases_the_lock(user):

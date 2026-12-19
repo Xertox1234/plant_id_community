@@ -35,7 +35,12 @@ from apps.core.firebase_config import get_firestore_client
 from django.core.cache import cache
 from django.utils import timezone
 from firebase_admin import firestore
-from google.api_core.exceptions import GoogleAPIError, NotFound
+from google.api_core.exceptions import (
+    GoogleAPIError,
+    NotFound,
+    RetryError,
+    ServiceUnavailable,
+)
 from google.auth.exceptions import GoogleAuthError
 
 from ..constants import (
@@ -59,6 +64,22 @@ logger = logging.getLogger(__name__)
 
 class OutboxUnavailable(Exception):
     """Firestore is not configured or could not be reached."""
+
+
+class OutboxCallFailed(OutboxUnavailable):
+    """One user's Firestore call failed in a way that says nothing about
+    Firestore as a whole (``PermissionDenied``, ``NotFound``, ...).
+
+    A subclass, so the flush endpoint still answers 503; the beat sweep logs
+    it and goes on to the next owner instead of stopping for everyone.
+    """
+
+
+# Errors that mean Firestore itself is down or cannot be reached, so every
+# later owner would fail the same way: the sweep stops on these. RetryError is
+# the default retry giving up on a sustained outage; GoogleAuthError (refresh,
+# transport) is the server's credentials, never one user's.
+_FIRESTORE_DOWN = (ServiceUnavailable, RetryError, GoogleAuthError)
 
 
 def _rejected_update(reason: str) -> Dict[str, Any]:
@@ -180,8 +201,9 @@ def process_user_outbox(user: "User") -> List[ActionResult]:
     (an account pending deletion: its Firestore data is being erased), and
     when another
     pickup for the same user holds the lock. Raises ``OutboxUnavailable``
-    when there is no Firestore client, a Firestore call fails or gives up
-    retrying, or its credentials cannot be refreshed. The results
+    when there is no Firestore client, Firestore is unavailable or a call gives
+    up retrying, or its credentials cannot be refreshed; any other failed
+    Firestore call raises its subclass ``OutboxCallFailed``. The results
     include ``rejected/"error"`` entries, whose docs were left to retry.
     """
     uid = user.firebase_uid
@@ -200,10 +222,11 @@ def process_user_outbox(user: "User") -> List[ActionResult]:
         )
         try:
             return _pick_up(user, collection)
-        except (GoogleAPIError, GoogleAuthError) as exc:
-            # GoogleAPIError, not GoogleAPICallError: RetryError (the default
-            # retry giving up on a sustained outage) subclasses only the base.
-            # GoogleAuthError: a credential refresh failing while offline.
-            raise OutboxUnavailable("Firestore call failed") from exc
+        except _FIRESTORE_DOWN as exc:
+            raise OutboxUnavailable("Firestore unavailable") from exc
+        except GoogleAPIError as exc:
+            # GoogleAPIError, not GoogleAPICallError, so nothing that
+            # subclasses only the base slips through as an unexpected error.
+            raise OutboxCallFailed(type(exc).__name__) from exc
     finally:
         cache.delete(lock_key)
