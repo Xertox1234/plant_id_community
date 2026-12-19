@@ -85,6 +85,7 @@ MyPlant? _apply(MyPlant plant, ActionDoc action) {
             activity: type.name,
             notes: '',
             at: action.clientTs,
+            pending: true,
           ),
           ...plant.recentCare,
         ],

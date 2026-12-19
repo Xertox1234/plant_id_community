@@ -405,7 +405,13 @@ class _PlantScreenState extends ConsumerState<PlantScreen> {
     final water = plant.nextTasks
         .where((t) => t.type == CareType.watering)
         .firstOrNull;
-    final watered = water?.awaitingServer ?? false;
+    // Also a plant with no watering schedule: its logged watering has no
+    // task to mark, only the pending care entry.
+    final watered =
+        (water?.awaitingServer ?? false) ||
+        plant.recentCare.any(
+          (c) => c.pending && c.activity == CareType.watering.name,
+        );
     final source = healthSourceText(plant.health);
     final summary = plant.health.summary.trim();
     final top = MediaQuery.paddingOf(context).top;

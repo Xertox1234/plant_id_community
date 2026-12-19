@@ -199,12 +199,16 @@ class CareEntry {
     required this.activity,
     required this.notes,
     this.at,
+    this.pending = false,
   });
 
   final String uuid;
   final String activity;
   final String notes;
   final DateTime? at;
+
+  /// Laid over the mirror from a not-yet-applied outbox action.
+  final bool pending;
 
   factory CareEntry.fromMirror(Map<String, dynamic> j) => CareEntry(
     uuid: _str(j['uuid']),

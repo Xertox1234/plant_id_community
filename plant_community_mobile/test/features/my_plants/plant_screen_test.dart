@@ -30,6 +30,7 @@ const _monstera = '1a2b3c4d-0000-4e5f-8a9b-0c1d2e3f4a51';
 const _snake = '1a2b3c4d-0000-4e5f-8a9b-0c1d2e3f4a54';
 const _pothos = '1a2b3c4d-0000-4e5f-8a9b-0c1d2e3f4a53';
 const _gone = '1a2b3c4d-0000-4e5f-8a9b-0c1d2e3f4a99';
+const _unscheduled = '1a2b3c4d-0000-4e5f-8a9b-0c1d2e3f4a55';
 
 /// Noon local time on the day every test runs on.
 final _now = DateTime(2026, 12, 18, 12);
@@ -120,6 +121,16 @@ Map<String, Map<String, dynamic>> _mirror() => {
     ],
     'care': {'watering_days': 5, 'fertilizing_days': 1},
     'added_at': '2026-12-01T00:00:00Z',
+  },
+  // No watering schedule: a logged watering has no task to mark.
+  _unscheduled: {
+    'uuid': _unscheduled,
+    'common_name': 'Desk fern',
+    'scientific_name': '',
+    'health': {'status': 'healthy', 'label': 'Healthy'},
+    'next_tasks': <Map<String, dynamic>>[],
+    'care': <String, dynamic>{},
+    'added_at': '2026-11-01T00:00:00Z',
   },
 };
 
@@ -727,6 +738,20 @@ void main() {
     await tester.tap(find.text('Watered'), warnIfMissed: false);
     await _settle(tester);
     expect(await rig.docs(), hasLength(1));
+  });
+
+  testWidgets('Log watering on a plant with no watering schedule still '
+      'shows Watered', (tester) async {
+    final rig = await _pump(tester, location: '/my-plants/$_unscheduled');
+
+    await tester.tap(find.text('Log watering'));
+    await _settle(tester);
+
+    expect(await rig.docs(), hasLength(1));
+    expect(find.text('Watered'), findsOneWidget);
+    await tester.tap(find.text('Watered'), warnIfMissed: false);
+    await _settle(tester);
+    expect(await rig.docs(), hasLength(1), reason: 'no second log');
   });
 
   group('top bar over scrolled content', () {

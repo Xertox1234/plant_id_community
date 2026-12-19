@@ -130,6 +130,7 @@ void main() {
     expect(feed.awaitingServer, isFalse);
     expect(shown.single.recentCare.first.activity, 'watering');
     expect(shown.single.recentCare.first.at, t0);
+    expect(shown.single.recentCare.first.pending, isTrue);
   });
 
   test('overlay_ignores_processed_actions', () {
