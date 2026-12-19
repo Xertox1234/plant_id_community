@@ -672,6 +672,37 @@ void _providerTests() {
     expect(registration.reports.last, isEmpty);
   });
 
+  testWidgets('without local reminders (Android) a signed-in start cancels '
+      'leftovers before the plants load', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await tester.runAsync(SharedPreferences.getInstance);
+    final notifier = _FakeNotifier();
+    await tester.runAsync(
+      () => CareReminderScheduler(notifier, prefs!).sync([
+        _plant(_monstera, 'Monstera', water: DateTime(2026, 12, 21, 17)),
+      ], _now),
+    );
+    expect(notifier.pending, hasLength(1));
+
+    final container = ProviderContainer(
+      overrides: [
+        localNotifierProvider.overrideWithValue(notifier),
+        pushRegistrationServiceProvider.overrideWithValue(_Registration()),
+        currentUserIdProvider.overrideWith((ref) => ref.watch(_session).$1),
+        myPlantsViewProvider.overrideWith((ref) => ref.watch(_session).$2),
+        myPlantsClockProvider.overrideWithValue(() => _now),
+        localCareRemindersOnProvider.overrideWithValue(false),
+      ],
+    );
+    addTearDown(container.dispose);
+    // Signed in, but the mirror never loads (offline, or an error).
+    container.read(_session.notifier).set('user-1', const MyPlantsView());
+    container.listen(careReminderSyncProvider, (_, _) {});
+    await _drain(tester);
+
+    expect(notifier.pending, isEmpty);
+  });
+
   testWidgets('a cold start with no account cancels reminders left behind', (
     tester,
   ) async {

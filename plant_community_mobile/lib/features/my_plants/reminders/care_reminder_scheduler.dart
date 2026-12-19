@@ -495,16 +495,19 @@ final careReminderSyncProvider = Provider<void>((ref) {
     }
   }
 
-  /// A cold start signed out: touches the plugin only when a previous run
-  /// left reminders behind.
-  Future<void> cancelLeftovers() async {
+  /// A cold start signed out, or any start on a phone without local
+  /// reminders (Android): touches the plugin only when a previous run left
+  /// reminders behind. On Android this does not wait for the plants to load,
+  /// since the server pushes again as soon as registration sends no claims.
+  Future<void> cancelLeftovers({bool signedInToo = false}) async {
     try {
       final prefs = await ref.read(myPlantsPrefsProvider);
       if (!CareReminderScheduler.hasRecordsIn(prefs)) return;
     } catch (_) {
       return; // No prefs (a plain widget test): nothing was left.
     }
-    if (lastUid != null) return; // Signed in meanwhile: its sync cancels.
+    // Signed in meanwhile: its sync cancels.
+    if (lastUid != null && !signedInToo) return;
     await run((s) => s.cancelAll());
   }
 
@@ -529,7 +532,11 @@ final careReminderSyncProvider = Provider<void>((ref) {
     if (!started) {
       started = true;
       lastUid = uid;
-      if (uid == null) unawaited(cancelLeftovers());
+      if (uid == null) {
+        unawaited(cancelLeftovers());
+      } else if (!ref.read(localCareRemindersOnProvider)) {
+        unawaited(cancelLeftovers(signedInToo: true));
+      }
       return;
     }
     if (uid == lastUid) return;
