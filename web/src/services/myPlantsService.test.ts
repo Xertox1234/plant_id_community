@@ -1,0 +1,167 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { getCsrfToken } from '../utils/csrf';
+import {
+  fullUrl,
+  httpError,
+  installAdapter,
+  ok,
+  restoreAdapter,
+  type AdapterMock,
+} from '../tests/apiClientHarness';
+import { AxiosError } from 'axios';
+import { myPlantsService, MyPlantGone, MyPlantsWriteError } from './myPlantsService';
+
+vi.mock('../utils/csrf', () => ({
+  getCsrfToken: vi.fn(),
+  clearCsrfToken: vi.fn(),
+  refreshCsrfToken: vi.fn(),
+}));
+vi.mock('../utils/logger', () => ({
+  logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+const UUID = '11111111-1111-1111-1111-111111111111';
+const BASE = '/api/v1/calendar/api/my-plants/';
+
+describe('myPlantsService', () => {
+  let adapter: AdapterMock;
+
+  beforeEach(() => {
+    vi.mocked(getCsrfToken).mockResolvedValue('csrf-123');
+    adapter = installAdapter();
+  });
+  afterEach(() => {
+    restoreAdapter();
+    vi.restoreAllMocks();
+  });
+
+  it('list sends the utc offset, computed per call', async () => {
+    adapter.mockImplementation(async (config) =>
+      ok(config, { due_today: [], done_recent: [], results: [] })
+    );
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(420);
+    await myPlantsService.list();
+    expect(fullUrl(adapter.mock.calls[0][0])).toContain(`${BASE}?utc_offset_minutes=-420`);
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-60);
+    await myPlantsService.list();
+    expect(fullUrl(adapter.mock.calls[1][0])).toContain('utc_offset_minutes=60');
+  });
+
+  it('log POSTs the activity with the CSRF header', async () => {
+    adapter.mockImplementation(async (config) =>
+      ok(config, { log_uuid: 'l', next_scheduled_date: null })
+    );
+    await expect(myPlantsService.log(UUID, 'watering')).resolves.toEqual({
+      log_uuid: 'l',
+      next_scheduled_date: null,
+    });
+    const config = adapter.mock.calls[0][0];
+    expect(config.method).toBe('post');
+    expect(fullUrl(config)).toMatch(new RegExp(`${BASE}${UUID}/log/$`));
+    expect(config.headers.get('X-CSRFToken')).toBe('csrf-123');
+    expect(JSON.parse(config.data)).toEqual({ activity: 'watering' });
+  });
+
+  it('setSchedule PATCHes the schedule', async () => {
+    adapter.mockImplementation(async (config) => ok(config, { uuid: UUID }));
+    await myPlantsService.setSchedule(UUID, { watering_days: 5 });
+    const config = adapter.mock.calls[0][0];
+    expect(config.method).toBe('patch');
+    expect(fullUrl(config)).toMatch(new RegExp(`${BASE}${UUID}/schedule/$`));
+  });
+
+  it('create POSTs to the collection and edit PATCHes the plant', async () => {
+    adapter.mockImplementation(async (config) => ok(config, { uuid: UUID }, 201));
+    await myPlantsService.create({ common_name: 'Fern' });
+    expect(adapter.mock.calls[0][0].method).toBe('post');
+    expect(fullUrl(adapter.mock.calls[0][0])).toMatch(new RegExp(`${BASE}$`));
+    await myPlantsService.edit(UUID, { notes: 'n' });
+    expect(adapter.mock.calls[1][0].method).toBe('patch');
+    expect(fullUrl(adapter.mock.calls[1][0])).toMatch(new RegExp(`${BASE}${UUID}/$`));
+  });
+
+  it('setHealth POSTs health; remove POSTs remove', async () => {
+    adapter.mockImplementation(async (config) => ok(config, {}));
+    await myPlantsService.setHealth(UUID, 'fair');
+    expect(fullUrl(adapter.mock.calls[0][0])).toMatch(new RegExp(`${UUID}/health/$`));
+    expect(JSON.parse(adapter.mock.calls[0][0].data)).toEqual({ status: 'fair' });
+    await myPlantsService.remove(UUID);
+    expect(adapter.mock.calls[1][0].method).toBe('post');
+    expect(fullUrl(adapter.mock.calls[1][0])).toMatch(new RegExp(`${UUID}/remove/$`));
+  });
+
+  it('keepScan and dismissScan POST; undecidedScans GETs', async () => {
+    adapter.mockImplementation(async (config) => ok(config, []));
+    await myPlantsService.keepScan('s1');
+    expect(adapter.mock.calls[0][0].method).toBe('post');
+    expect(fullUrl(adapter.mock.calls[0][0])).toMatch(
+      /\/api\/v1\/plant-identification\/scans\/s1\/keep\/$/
+    );
+    await myPlantsService.dismissScan('s1');
+    expect(fullUrl(adapter.mock.calls[1][0])).toMatch(/scans\/s1\/dismiss\/$/);
+    await myPlantsService.undecidedScans();
+    expect(adapter.mock.calls[2][0].method).toBe('get');
+    expect(fullUrl(adapter.mock.calls[2][0])).toMatch(/scans\/\?decision=undecided$/);
+  });
+
+  it('scanPhotoUrl builds the authenticated stream url', () => {
+    expect(myPlantsService.scanPhotoUrl('s1', 'whole')).toMatch(
+      /\/api\/v1\/plant-identification\/scans\/s1\/photos\/whole\/$/
+    );
+  });
+
+  it('a 404 on get and log rejects with MyPlantGone', async () => {
+    adapter.mockImplementation(async (config) => {
+      throw httpError(config, 404, {});
+    });
+    await expect(myPlantsService.get(UUID)).rejects.toBeInstanceOf(MyPlantGone);
+    await expect(myPlantsService.log(UUID, 'watering')).rejects.toBeInstanceOf(MyPlantGone);
+  });
+
+  it('a 429 on setSchedule is a rate_limited write error with its message', async () => {
+    adapter.mockImplementation(async (config) => {
+      throw httpError(config, 429, {});
+    });
+    const err = await myPlantsService.setSchedule(UUID, {}).catch((e) => e);
+    expect(err).toBeInstanceOf(MyPlantsWriteError);
+    expect(err.kind).toBe('rate_limited');
+    expect(err.message).toBe('Too many changes. Try again in a minute.');
+  });
+
+  it('a network error is offline; a 5xx is server; a 400 is invalid with the field message', async () => {
+    adapter.mockImplementation(async (config) => {
+      throw new AxiosError('Network Error', 'ERR_NETWORK', config);
+    });
+    let err = await myPlantsService.setSchedule(UUID, {}).catch((e) => e);
+    expect(err.kind).toBe('offline');
+    expect(err.message).toBe('Check your connection and try again.');
+
+    adapter.mockImplementation(async (config) => {
+      throw httpError(config, 503, {});
+    });
+    err = await myPlantsService.log(UUID, 'watering').catch((e) => e);
+    expect(err.kind).toBe('server');
+
+    adapter.mockImplementation(async (config) => {
+      throw httpError(config, 400, { watering_days: ['Ensure this value is >= 1.'] });
+    });
+    err = await myPlantsService.setSchedule(UUID, { watering_days: 0 }).catch((e) => e);
+    expect(err.kind).toBe('invalid');
+    expect(err.message).toContain('Ensure this value is >= 1.');
+  });
+
+  it('logOnUnload fires a keepalive POST to the same url', () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    myPlantsService.logOnUnload(UUID, 'fertilizing');
+    return vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(String(url)).toMatch(new RegExp(`${BASE}${UUID}/log/$`));
+      expect(init.keepalive).toBe(true);
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toEqual({ activity: 'fertilizing' });
+      vi.unstubAllGlobals();
+    });
+  });
+});
