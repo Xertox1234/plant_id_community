@@ -10,7 +10,13 @@ vi.mock('./myPlantsService', async (orig) => {
   const actual = await orig<typeof import('./myPlantsService')>();
   return {
     ...actual,
-    myPlantsService: { log: vi.fn(), logOnUnload: vi.fn(), list: vi.fn(), get: vi.fn() },
+    myPlantsService: {
+      log: vi.fn(),
+      logOnUnload: vi.fn(),
+      warmUnload: vi.fn(),
+      list: vi.fn(),
+      get: vi.fn(),
+    },
   };
 });
 

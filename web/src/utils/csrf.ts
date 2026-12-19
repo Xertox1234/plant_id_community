@@ -74,6 +74,18 @@ export async function getCsrfToken(): Promise<string | null> {
   return fetchTokenFromApi();
 }
 
+/**
+ * The token, synchronously, or null when it is not known yet: the cache, then
+ * the meta tag. Never fetches. For a page being torn down (`pagehide`), which
+ * cannot wait for `getCsrfToken()`; warm the cache with it beforehand.
+ */
+export function peekCsrfToken(): string | null {
+  if (csrfToken) return csrfToken;
+  const content = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+  if (content) csrfToken = content;
+  return csrfToken;
+}
+
 async function fetchTokenFromApi(): Promise<string | null> {
   try {
     const response = await fetch(`${API_ORIGIN}/api/csrf/`, {
@@ -133,6 +145,7 @@ export function clearCsrfToken(): void {
 
 export default {
   getCsrfToken,
+  peekCsrfToken,
   clearCsrfToken,
   refreshCsrfToken,
 };

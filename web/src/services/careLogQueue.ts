@@ -5,7 +5,8 @@
  * sent at 5 s, and whatever page is shown then reloads on `sent`.
  *
  * Closing the tab (`pagehide`) sends every held log at once through
- * `logOnUnload` (fetch keepalive), so a log is never lost. There is no
+ * `logOnUnload` (fetch keepalive) in the same tick, with the CSRF token
+ * `hold` warmed, so a log is never lost. There is no
  * un-log endpoint, so Undo exists only while a log is held, never after.
  */
 import { myPlantsService } from './myPlantsService';
@@ -100,6 +101,8 @@ export const careLogQueue = {
     const key = keyOf(plantUuid, activity);
     if (entries.has(key)) return false;
     hookUnload();
+    // pagehide cannot wait for a token fetch: have it cached before then.
+    myPlantsService.warmUnload();
     const entry: Entry = { plantUuid, activity, name, state: 'held', timer: null };
     entries.set(key, entry);
     entry.timer = setTimeout(() => send(key), CARE_LOG_HOLD_MS);

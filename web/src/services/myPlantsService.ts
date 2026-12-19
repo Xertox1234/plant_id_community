@@ -7,7 +7,8 @@
  */
 import axios from 'axios';
 import apiClient from '../utils/httpClient';
-import { csrfFetch } from '../utils/csrfFetch';
+import { getCsrfToken, peekCsrfToken } from '../utils/csrf';
+import { logger } from '../utils/logger';
 import { httpErrorMessage } from '../utils/httpError';
 import { API_ORIGIN } from '@/config/api';
 import type {
@@ -94,12 +95,39 @@ export const myPlantsService = {
     );
   },
 
-  /** Fire-and-forget log for page unload: `keepalive` lets it outlive the page. */
+  /**
+   * Fill the CSRF cache now, while a log is held, so `logOnUnload` has the
+   * token in hand at `pagehide` (nothing warms it at boot).
+   */
+  warmUnload(): void {
+    void getCsrfToken();
+  },
+
+  /**
+   * Fire-and-forget log for page unload: `keepalive` lets it outlive the page.
+   * Sent in the same tick: a page being torn down never runs an awaited
+   * continuation, so the token is read from the cache (`warmUnload`), not
+   * fetched. With no token yet (the warm-up GET has not answered), the POST
+   * still goes, the server refuses it (403 CSRF) and that log is lost; it is
+   * logged here, since nothing on a closing page can show it.
+   */
   logOnUnload(uuid: string, activity: CareActivity): void {
-    void csrfFetch(`${API_ORIGIN}${plantUrl(uuid, 'log/')}`, {
+    const token = peekCsrfToken();
+    if (!token) {
+      logger.warn('[MyPlants] Unload log sent with no CSRF token; the server will refuse it', {
+        component: 'myPlantsService',
+        context: { activity },
+      });
+    }
+    fetch(`${API_ORIGIN}${plantUrl(uuid, 'log/')}`, {
       method: 'POST',
       keepalive: true,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(token && { 'X-CSRFToken': token }),
+      },
       body: JSON.stringify({ activity }),
     }).catch(() => undefined);
   },

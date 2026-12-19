@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { getCsrfToken } from '../utils/csrf';
+import { getCsrfToken, peekCsrfToken } from '../utils/csrf';
 import {
   fullUrl,
   httpError,
@@ -13,6 +13,7 @@ import { myPlantsService, MyPlantGone, MyPlantsWriteError } from './myPlantsServ
 
 vi.mock('../utils/csrf', () => ({
   getCsrfToken: vi.fn(),
+  peekCsrfToken: vi.fn(),
   clearCsrfToken: vi.fn(),
   refreshCsrfToken: vi.fn(),
 }));
@@ -180,18 +181,19 @@ describe('myPlantsService', () => {
     expect(err.message).toContain('Ensure this value is >= 1.');
   });
 
-  it('logOnUnload fires a keepalive POST to the same url', () => {
+  it('logOnUnload fires a keepalive POST to the same url, synchronously, with the cached token', () => {
+    vi.mocked(peekCsrfToken).mockReturnValue('csrf-123');
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
     myPlantsService.logOnUnload(UUID, 'fertilizing');
-    return vi.waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
-      const [url, init] = fetchMock.mock.calls[0];
-      expect(String(url)).toMatch(new RegExp(`${BASE}${UUID}/log/$`));
-      expect(init.keepalive).toBe(true);
-      expect(init.method).toBe('POST');
-      expect(JSON.parse(init.body)).toEqual({ activity: 'fertilizing' });
-      vi.unstubAllGlobals();
-    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(new RegExp(`${BASE}${UUID}/log/$`));
+    expect(init.keepalive).toBe(true);
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('include');
+    expect(init.headers['X-CSRFToken']).toBe('csrf-123');
+    expect(JSON.parse(init.body)).toEqual({ activity: 'fertilizing' });
+    vi.unstubAllGlobals();
   });
 });

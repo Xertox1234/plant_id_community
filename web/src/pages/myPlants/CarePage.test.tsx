@@ -10,6 +10,7 @@ const svc = vi.hoisted(() => ({
   list: vi.fn(),
   log: vi.fn(),
   logOnUnload: vi.fn(),
+  warmUnload: vi.fn(),
 }));
 
 // Keep the real error classes: the list hook branches on `instanceof`.

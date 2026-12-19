@@ -20,6 +20,7 @@ const svc = vi.hoisted(() => ({
   dismissScan: vi.fn(),
   log: vi.fn(),
   logOnUnload: vi.fn(),
+  warmUnload: vi.fn(),
   scanPhotoUrl: (scan: string, role: string) => `https://api.test/scans/${scan}/photos/${role}/`,
 }));
 

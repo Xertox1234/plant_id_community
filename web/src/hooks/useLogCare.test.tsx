@@ -8,7 +8,10 @@ import type { CareActivity } from '../types/myPlants';
 
 vi.mock('../services/myPlantsService', async (orig) => {
   const actual = await orig<typeof import('../services/myPlantsService')>();
-  return { ...actual, myPlantsService: { log: vi.fn(), logOnUnload: vi.fn() } };
+  return {
+    ...actual,
+    myPlantsService: { log: vi.fn(), logOnUnload: vi.fn(), warmUnload: vi.fn() },
+  };
 });
 
 function Harness({ activity = 'watering' }: { activity?: CareActivity }) {
