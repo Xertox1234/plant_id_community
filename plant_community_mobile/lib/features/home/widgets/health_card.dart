@@ -1,0 +1,154 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../core/routing/app_router.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/green_thumb_extension.dart';
+import '../../my_plants/models/my_plant.dart';
+import '../../my_plants/widgets/health_chip.dart';
+import '../../my_plants/widgets/plant_tile.dart';
+import '../home_motion.dart';
+import 'home_section_heading.dart';
+
+/// "Needs a look": the plant whose health most wants attention, with a way
+/// to check it again. [others] more plants qualify.
+class HealthCard extends StatelessWidget {
+  const HealthCard({super.key, required this.plant, required this.others});
+
+  final MyPlant plant;
+  final int others;
+
+  static const summaryKey = Key('home-health-summary');
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = context.canopy;
+    final cs = Theme.of(context).colorScheme;
+    final health = plant.health;
+    final name = PlantTile.nameOf(plant);
+    final title = health.label.isEmpty ? name : '$name · ${health.label}';
+    final summary = health.summary.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const HomeSectionHeading('Needs a look'),
+        SizedBox(height: ext.gapY),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: ext.surface2,
+            borderRadius: BorderRadius.circular(homeRadiusLg),
+            border: Border.all(color: ext.line),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: SizedBox.square(
+                        dimension: 84,
+                        child: PlantPhoto(plant: plant),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 7,
+                                  right: 8,
+                                ),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: healthColorOf(health.status, ext),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const SizedBox.square(dimension: 8),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.h3.copyWith(
+                                    color: cs.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (summary.isNotEmpty)
+                            Padding(
+                              key: summaryKey,
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                summary,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.bodySm.copyWith(
+                                  color: ext.ink2,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (plant.pendingRescans.isEmpty)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: () => context.push(
+                      '${AppRoutes.camera}?mode=diagnose&plant=${plant.uuid}',
+                    ),
+                    icon: const Icon(LucideIcons.camera, size: 18),
+                    label: const Text('Re-check with a photo'),
+                  )
+                else
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(LucideIcons.loader, size: 16, color: ext.ink2),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'Re-check in progress',
+                          style: AppTypography.uiLabel.copyWith(
+                            color: ext.ink2,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (others > 0)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+              onPressed: () => context.go(AppRoutes.myPlants),
+              child: Text('and $others more'),
+            ),
+          ),
+      ],
+    );
+  }
+}
