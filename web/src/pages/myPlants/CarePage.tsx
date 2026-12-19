@@ -139,6 +139,91 @@ function useSessionLogs(): SessionLog[] {
   return logs;
 }
 
+/**
+ * Which Today rows to keep off the list because their log is in the queue.
+ * Keyed by plant + activity, as the queue is (one held log per pair), and
+ * naming the ticked task when this page ticked it: two open waterings for
+ * one plant then hide one row, not both. A log held elsewhere (the panel)
+ * names no task, so the earliest due row for it hides: the server completes
+ * the earliest. Undone or failed: shown again at once. Sent: hidden until
+ * the list reloads (`sent` triggers it), then the server's list decides; so
+ * after a reload the row gone may be the earliest, not the one ticked.
+ */
+interface HiddenLog {
+  task: string | null;
+  /** The list shown when the log was sent; a newer list ends the hiding. */
+  sentWith?: MyPlantList | null;
+}
+
+function useHiddenLogs(list: MyPlantList | null) {
+  const [hidden, setHidden] = useState<ReadonlyMap<string, HiddenLog>>(() => {
+    const held = careLogQueue.latestHeld();
+    return new Map(held ? [[keyOf(held.plantUuid, held.activity), { task: null }]] : []);
+  });
+  const listRef = useRef(list);
+  useEffect(() => {
+    listRef.current = list;
+  }, [list]);
+
+  useEffect(
+    () =>
+      careLogQueue.subscribe((event) => {
+        const key = keyOf(event.plantUuid, event.activity);
+        setHidden((current) => {
+          const entry = current.get(key);
+          if (event.type === 'held') {
+            if (entry && entry.sentWith === undefined) return current;
+            return new Map(current).set(key, { task: null });
+          }
+          if (!entry) return current;
+          const next = new Map(current);
+          if (event.type === 'sent') next.set(key, { ...entry, sentWith: listRef.current });
+          else next.delete(key);
+          return next;
+        });
+      }),
+    []
+  );
+
+  // A reload after a send: drop what it settled.
+  useEffect(() => {
+    setHidden((current) => {
+      const stale = Array.from(current.entries()).filter(
+        ([, e]) => e.sentWith !== undefined && e.sentWith !== list
+      );
+      if (stale.length === 0) return current;
+      const next = new Map(current);
+      stale.forEach(([key]) => next.delete(key));
+      return next;
+    });
+  }, [list]);
+
+  const hide = useCallback((key: string, task: string) => {
+    setHidden((current) => new Map(current).set(key, { task }));
+  }, []);
+
+  const tasks = useCallback(
+    (shown: MyPlantList | null): ReadonlySet<string> => {
+      const out = new Set<string>();
+      hidden.forEach((entry, key) => {
+        if (entry.sentWith !== undefined && entry.sentWith !== shown) return;
+        if (entry.task) {
+          out.add(entry.task);
+          return;
+        }
+        const earliest = (shown?.due_today ?? [])
+          .filter((t) => LOGGABLE[t.task_type] && keyOf(t.plant_uuid, t.task_type) === key)
+          .sort((a, b) => Date.parse(a.scheduled_date) - Date.parse(b.scheduled_date))[0];
+        if (earliest) out.add(earliest.task_uuid);
+      });
+      return out;
+    },
+    [hidden]
+  );
+
+  return useMemo(() => ({ hide, tasks }), [hide, tasks]);
+}
+
 /** Today's date, re-read on focus and once a minute; a new object only when the day changes. */
 function useLocalDay(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -172,7 +257,11 @@ interface CareRowProps {
 
 function CareRow({ row, photo, end, leaving = false }: CareRowProps) {
   return (
-    <li data-care-row={row.logKey} className={leaving ? 'care-row-out' : undefined}>
+    <li
+      data-care-row={row.logKey}
+      data-care-task={row.key}
+      className={leaving ? 'care-row-out' : undefined}
+    >
       <div className="flex items-center gap-3 rounded-lg border border-line bg-surface-2 p-2.5">
         <Link
           to={`/my-plants/${row.plantUuid}`}
@@ -255,7 +344,7 @@ function ListSkeleton() {
 
 export default function CarePage() {
   const { data, error, loading, reload } = useMyPlantsList();
-  const { log } = useLogCare();
+  const { log, pending } = useLogCare();
   const sessionLogs = useSessionLogs();
   const now = useLocalDay();
   // A new local day changes what is due: fetch the list again (not on mount,
@@ -266,7 +355,12 @@ export default function CarePage() {
   }, [now, reload]);
   const [tab, setTab] = useState<TabKey>('today');
   const [retrying, setRetrying] = useState(false);
+  /** Today rows (by task uuid) checked moments ago, playing their exit. */
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
+  const hiddenLogs = useHiddenLogs(data);
+  const { hide } = hiddenLogs;
+  /** Plant + activity → the task row last ticked for it, for Undo's focus. */
+  const tickedRowRef = useRef(new Map<string, string>());
   const leaveTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const tabRefs = useRef<Partial<Record<TabKey, HTMLButtonElement | null>>>({});
   const todayPanelRef = useRef<HTMLDivElement | null>(null);
@@ -290,12 +384,17 @@ export default function CarePage() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const active = document.activeElement;
-        if (active && active !== document.body && active.isConnected) return;
+        // Focus parked on the list (its row left) counts as nowhere too.
+        const parked = active === todayPanelRef.current;
+        if (active && active !== document.body && active.isConnected && !parked) return;
         // Only on Today: a check box in a hidden panel cannot take focus.
         if (todayPanelRef.current?.hidden) return;
-        const box = todayPanelRef.current?.querySelector<HTMLElement>(
-          `[data-care-row="${key}"] [role="checkbox"]`
-        );
+        const task = tickedRowRef.current.get(key);
+        const panel = todayPanelRef.current;
+        const box =
+          (task &&
+            panel?.querySelector<HTMLElement>(`[data-care-task="${task}"] [role="checkbox"]`)) ||
+          panel?.querySelector<HTMLElement>(`[data-care-row="${key}"] [role="checkbox"]`);
         (box ?? todayPanelRef.current)?.focus({ preventScroll: true });
       });
     });
@@ -312,19 +411,12 @@ export default function CarePage() {
     return (uuid: string) => byUuid.get(uuid)?.photo_url ?? null;
   }, [plants]);
 
-  /** Plant + activity pairs logged from this tab (held or sent): off Today, on Done. */
-  const logged = useMemo(
-    () => new Set(sessionLogs.map((l) => keyOf(l.plantUuid, l.activity))),
-    [sessionLogs]
-  );
+  /** Today rows whose log is held or sending (or sent, until the list reloads). */
+  const hiddenTasks = useMemo(() => hiddenLogs.tasks(list), [hiddenLogs, list]);
 
   const todayRows = useMemo(() => {
     const rows: Row[] = (list?.due_today ?? [])
-      .filter((t) => {
-        const activity = LOGGABLE[t.task_type];
-        const key = activity ? keyOf(t.plant_uuid, activity) : '';
-        return !activity || !logged.has(key) || leaving.has(key);
-      })
+      .filter((t) => !hiddenTasks.has(t.task_uuid) || leaving.has(t.task_uuid))
       .map((t) => ({
         key: t.task_uuid,
         logKey: LOGGABLE[t.task_type] ? keyOf(t.plant_uuid, t.task_type) : undefined,
@@ -341,10 +433,10 @@ export default function CarePage() {
       .map(({ bucket: b, ...r }) => ({ ...r, late: b === 'late' }))
       .sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
     return { late: rows.filter((r) => r.late), today: rows.filter((r) => !r.late) };
-  }, [list, logged, leaving, now]);
+  }, [list, hiddenTasks, leaving, now]);
 
   const todayCount = [...todayRows.late, ...todayRows.today].filter(
-    (r) => !(r.logKey && leaving.has(r.logKey))
+    (r) => !leaving.has(r.key)
   ).length;
 
   const upcomingRows = useMemo(() => {
@@ -397,9 +489,17 @@ export default function CarePage() {
     (row: Row) => {
       const activity = LOGGABLE[row.taskType];
       if (!activity) return;
-      const key = keyOf(row.plantUuid, activity);
+      // One log per plant and activity is held at a time: a sibling row's
+      // tick (two open waterings) is refused, so it must not leave as logged.
+      if (pending(row.plantUuid, activity)) return;
+      if (!log(row.plantUuid, activity, row.name)) return;
+      const logKey = keyOf(row.plantUuid, activity);
+      // After `log`: its `held` event already hid this plant and activity
+      // without a task; this names the row that was ticked.
+      hide(logKey, row.key);
+      tickedRowRef.current.set(logKey, row.key);
+      const key = row.key;
       setLeaving((current) => new Set(current).add(key));
-      log(row.plantUuid, activity, row.name);
       const timers = leaveTimersRef.current;
       const old = timers.get(key);
       if (old) clearTimeout(old);
@@ -409,7 +509,7 @@ export default function CarePage() {
           timers.delete(key);
           // Focus was on the row that is leaving: keep it in the list, not on <body>.
           const active = document.activeElement;
-          if (active instanceof HTMLElement && active.closest(`[data-care-row="${key}"]`)) {
+          if (active instanceof HTMLElement && active.closest(`[data-care-task="${key}"]`)) {
             todayPanelRef.current?.focus({ preventScroll: true });
           }
           setLeaving((current) => {
@@ -420,7 +520,7 @@ export default function CarePage() {
         }, ROW_EXIT_MS)
       );
     },
-    [log]
+    [log, pending, hide]
   );
 
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -452,15 +552,19 @@ export default function CarePage() {
 
   const checkBox = (row: Row) => {
     if (!row.logKey) return null;
-    const checked = leaving.has(row.logKey);
+    const checked = leaving.has(row.key);
     return (
       <button
         type="button"
         role="checkbox"
         aria-checked={checked}
         aria-label={`${taskTypeLabel(row.taskType)} ${row.name}`}
-        disabled={checked}
-        onClick={() => tick(row)}
+        // aria-disabled, not disabled: disabling the focused box drops focus
+        // to <body> before the row's exit timer can rescue it.
+        aria-disabled={checked}
+        onClick={() => {
+          if (!checked) tick(row);
+        }}
         className={`grid h-11 w-11 flex-none place-items-center rounded-md border-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary motion-safe:transition-colors ${
           checked
             ? 'border-primary bg-primary text-on-primary'
@@ -524,7 +628,7 @@ export default function CarePage() {
                     row={row}
                     photo={photoOf(row.plantUuid)}
                     end={checkBox(row)}
-                    leaving={!!row.logKey && leaving.has(row.logKey)}
+                    leaving={leaving.has(row.key)}
                   />
                 )}
               />
@@ -537,7 +641,7 @@ export default function CarePage() {
                     row={row}
                     photo={photoOf(row.plantUuid)}
                     end={checkBox(row)}
-                    leaving={!!row.logKey && leaving.has(row.logKey)}
+                    leaving={leaving.has(row.key)}
                   />
                 )}
               />

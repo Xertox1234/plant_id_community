@@ -15,14 +15,17 @@ const subscribe = (onChange: () => void) => careLogQueue.subscribe(onChange);
 const snapshot = () => careLogQueue.version();
 
 export function useLogCare(): {
-  log: (plantUuid: string, activity: CareActivity, name: string) => void;
+  /** False (nothing held) when this plant and activity is already held or sending. */
+  log: (plantUuid: string, activity: CareActivity, name: string) => boolean;
   pending: (plantUuid: string, activity: CareActivity) => boolean;
 } {
   const version = useSyncExternalStore(subscribe, snapshot, snapshot);
 
-  const log = useCallback((plantUuid: string, activity: CareActivity, name: string) => {
-    careLogQueue.hold(plantUuid, activity, name);
-  }, []);
+  const log = useCallback(
+    (plantUuid: string, activity: CareActivity, name: string) =>
+      careLogQueue.hold(plantUuid, activity, name),
+    []
+  );
 
   // Recreated when the queue changes, so a memoised child sees the new answer.
   const pending = useCallback(

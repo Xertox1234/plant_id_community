@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import CarePage from './CarePage';
-import { resetCareLogQueueForTests } from '../../services/careLogQueue';
+import { careLogQueue, resetCareLogQueueForTests } from '../../services/careLogQueue';
 import type { DoneRecent, DueTodayTask, MyPlantCard, MyPlantList } from '../../types/myPlants';
 
 const svc = vi.hoisted(() => ({
@@ -219,7 +219,9 @@ describe('CarePage', () => {
     const box = within(today).getByRole('checkbox', { name: 'Water Peace lily' });
 
     fireEvent.click(box);
-    expect(box).toBeDisabled();
+    // aria-disabled, not disabled: a disabled box would drop focus to <body>.
+    expect(box).toHaveAttribute('aria-disabled', 'true');
+    expect(box).not.toBeDisabled();
     expect(box).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(box);
 
@@ -295,6 +297,96 @@ describe('CarePage', () => {
     doneTab = await openTab('Done');
     await waitFor(() => expect(within(doneTab).getAllByText('Peace lily')).toHaveLength(1));
     expect(within(doneTab).getByText('Watered · Today')).toBeInTheDocument();
+  });
+
+  it('a sent log stops hiding: a later due row for the same plant shows after the reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    svc.list.mockResolvedValueOnce({
+      due_today: [due('t-1', LILY, inDays(0))],
+      done_recent: [],
+      results: [LILY],
+    });
+    let answer: (list: MyPlantList) => void = () => undefined;
+    svc.list.mockImplementationOnce(
+      () =>
+        new Promise<MyPlantList>((resolve) => {
+          answer = resolve;
+        })
+    );
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 1' });
+    fireEvent.click(within(today).getByRole('checkbox', { name: 'Water Peace lily' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(svc.log).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(svc.list).toHaveBeenCalledTimes(2));
+
+    // Sent, but the reload has not answered: the ticked row stays off Today.
+    expect(within(today).queryByText('Peace lily')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Today · 0' })).toBeInTheDocument();
+
+    // The reload lists a new due watering for the lily (a new day, a short
+    // schedule): it is not the one just logged, so it shows.
+    await act(async () => {
+      answer({
+        due_today: [due('t-9', LILY, inDays(0))],
+        done_recent: [done('l-new', LILY, new Date().toISOString())],
+        results: [LILY],
+      });
+    });
+    expect(await screen.findByRole('tab', { name: 'Today · 1' })).toBeInTheDocument();
+    expect(within(today).getByRole('checkbox', { name: 'Water Peace lily' })).toBeInTheDocument();
+  });
+
+  it('two waterings due for one plant: ticking one hides only that one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    svc.list.mockResolvedValue({
+      due_today: [due('t-late', LILY, inDays(-1)), due('t-now', LILY, inDays(0))],
+      done_recent: [],
+      results: [LILY],
+    });
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 2' });
+    const late = within(today).getByRole('list', { name: 'Late' });
+    fireEvent.click(within(late).getByRole('checkbox', { name: 'Water Peace lily' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+
+    expect(within(today).queryByRole('list', { name: 'Late' })).toBeNull();
+    const due0 = within(today).getByRole('list', { name: 'Today' });
+    const other = within(due0).getByRole('checkbox', { name: 'Water Peace lily' });
+    expect(other).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('tab', { name: 'Today · 1' })).toBeInTheDocument();
+
+    // One log per plant and activity is held at a time: the sibling's tick
+    // is refused, so it does not leave as if logged.
+    fireEvent.click(other);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(within(due0).getByRole('checkbox', { name: 'Water Peace lily' })).toHaveAttribute(
+      'aria-checked',
+      'false'
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(svc.log).toHaveBeenCalledTimes(1);
+  });
+
+  it('a log held on another page hides only the earliest due row for it', async () => {
+    svc.list.mockResolvedValue({
+      due_today: [due('t-late', LILY, inDays(-1)), due('t-now', LILY, inDays(0))],
+      done_recent: [],
+      results: [LILY],
+    });
+    careLogQueue.hold('p-2', 'watering', 'Peace lily');
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 1' });
+    expect(within(today).queryByRole('list', { name: 'Late' })).toBeNull();
+    expect(within(today).getByRole('list', { name: 'Today' })).toBeInTheDocument();
   });
 
   it('Done lists done_recent newest first', async () => {
