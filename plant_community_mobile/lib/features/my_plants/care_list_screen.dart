@@ -782,10 +782,16 @@ class _CheckBoxState extends State<_CheckBox> {
     final cs = Theme.of(context).colorScheme;
     final reduce = MediaQuery.disableAnimationsOf(context);
     final on = widget.checked;
+    // Its own node (container), enabled with a tap action while open: left
+    // to merge, it joined the row's node with no enabled state, and iOS read
+    // it as dimmed. Held or sent, it is disabled.
     return Semantics(
-      button: widget.onTap != null,
+      container: true,
+      button: true,
+      enabled: widget.onTap != null,
       checked: on,
       label: widget.label,
+      onTap: widget.onTap,
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

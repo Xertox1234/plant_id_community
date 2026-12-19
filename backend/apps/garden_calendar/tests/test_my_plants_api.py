@@ -493,3 +493,19 @@ def test_plant_removed_after_the_write_is_404_not_500(client, user):
         )
 
     assert response.status_code == 404
+
+
+def test_flush_route_matches_phone_constant():
+    """The phone's `MyPlantsOutbox.flushPath` (plant_community_mobile/lib/
+    features/my_plants/data/my_plants_outbox.dart, relative to `/api/v1`)
+    must equal this route. A mismatch falls through to Wagtail's catch-all
+    and gets a CSRF 403 on every flush, so queued changes never apply.
+    """
+    from django.urls import resolve, reverse
+
+    path = reverse("v1:garden_calendar:my-plants-flush")
+    assert path == "/api/v1/calendar/api/my-plants/actions/flush/"
+    assert resolve(path).func.cls is MyPlantViewSet
+    # The phone's old, wrong path must not reach the viewset.
+    stale = resolve("/api/v1/calendar/my-plants/actions/flush/")
+    assert getattr(stale.func, "cls", None) is not MyPlantViewSet

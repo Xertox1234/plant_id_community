@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
@@ -27,8 +28,10 @@ class MyPlantsOutbox {
        _api = api,
        _uid = uid;
 
-  /// Relative to the API base URL, which already ends in `/api/v1`.
-  static const flushPath = '/calendar/my-plants/actions/flush/';
+  /// Relative to the API base URL, which already ends in `/api/v1`. The
+  /// garden_calendar router is mounted under `calendar/api/`; the backend's
+  /// `test_flush_route_matches_phone_constant` pins the same string.
+  static const flushPath = '/calendar/api/my-plants/actions/flush/';
 
   final FirebaseFirestore _db;
   final ApiService _api;
@@ -108,13 +111,33 @@ class MyPlantsOutbox {
         try {
           await _api.post(flushPath);
         } catch (e) {
-          debugPrint('[MY_PLANTS] flush failed: ${e.runtimeType}');
+          _logFlushFailure(e);
         }
       } while (_again);
     } finally {
       _flushing = false;
     }
   }
+}
+
+/// 503 (Firebase down), 429 and offline are expected: the beat sweep catches
+/// up, so they stay silent. Any other 4xx means the flush itself is broken
+/// (wrong path, auth), so it is logged with its status code only: no body,
+/// no ids. Anything else logs its type.
+void _logFlushFailure(Object e) {
+  final int? code = switch (e) {
+    ApiException(:final statusCode) => statusCode,
+    DioException(:final response) => response?.statusCode,
+    _ => null,
+  };
+  if (e is ApiException || e is DioException) {
+    if (code == null || code == 503 || code == 429) return;
+    if (code >= 400 && code < 500) {
+      debugPrint('[MY_PLANTS] flush refused: HTTP $code');
+      return;
+    }
+  }
+  debugPrint('[MY_PLANTS] flush failed: ${e.runtimeType}');
 }
 
 /// A queued action the server refused, shown to the user once.

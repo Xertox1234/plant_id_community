@@ -68,6 +68,7 @@ class PlantScreen extends ConsumerStatefulWidget {
 
   static const backKey = Key('plant-back');
   static const menuKey = Key('plant-menu');
+  static const topBarBackingKey = Key('plant-top-bar-backing');
   static const healthChipKey = Key('plant-page-health-chip');
   static const removeButtonKey = Key('plant-remove');
 
@@ -360,7 +361,22 @@ class _PlantScreenState extends ConsumerState<PlantScreen> {
           child: Stack(
             children: [
               _content(context, plant),
-              _TopBar(onBack: _close, onRemove: () => _confirmRemove(plant)),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: ListenableBuilder(
+                  listenable: _scroll,
+                  builder: (context, _) => _TopBar(
+                    scrolled:
+                        _scroll.hasClients &&
+                        _scroll.offset > _TopBar.backingAfter,
+                    reduceMotion: reduce,
+                    onBack: _close,
+                    onRemove: () => _confirmRemove(plant),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -480,7 +496,7 @@ class _PlantScreenState extends ConsumerState<PlantScreen> {
                           watered ? LucideIcons.check : LucideIcons.droplet,
                           size: 18,
                         ),
-                        label: Text(watered ? 'Watered ✓' : 'Log watering'),
+                        label: Text(watered ? 'Watered' : 'Log watering'),
                       ),
                     ),
                   ),
@@ -857,12 +873,23 @@ class _PressScaleState extends State<_PressScale> {
 
 /// Back and "···" over the top of the page; both 44 pt round buttons.
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.onBack, required this.onRemove});
+  const _TopBar({
+    required this.scrolled,
+    required this.reduceMotion,
+    required this.onBack,
+    required this.onRemove,
+  });
 
+  /// True once content has scrolled under the bar: the backing shows.
+  final bool scrolled;
+  final bool reduceMotion;
   final VoidCallback onBack;
   final VoidCallback onRemove;
 
   static const height = 52.0;
+
+  /// Scroll offset after which the backing fades in.
+  static const backingAfter = 8.0;
 
   @override
   Widget build(BuildContext context) {
@@ -873,6 +900,39 @@ class _TopBar extends StatelessWidget {
       color: ext.surface2.withValues(alpha: 0.9),
       boxShadow: ext.shadow1,
     );
+    // Opaque to hits over its whole area (status bar included), so a tap
+    // here never reaches the content scrolled underneath.
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: AnimatedOpacity(
+              opacity: scrolled ? 1 : 0,
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              child: DecoratedBox(
+                key: PlantScreen.topBarBackingKey,
+                decoration: BoxDecoration(
+                  color: ext.ground,
+                  border: Border(bottom: BorderSide(color: ext.line)),
+                ),
+              ),
+            ),
+          ),
+          _controls(context, round, ext, cs),
+        ],
+      ),
+    );
+  }
+
+  Widget _controls(
+    BuildContext context,
+    BoxDecoration round,
+    GreenThumbExtension ext,
+    ColorScheme cs,
+  ) {
     return SafeArea(
       bottom: false,
       child: SizedBox(

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_repository.dart';
@@ -122,6 +123,48 @@ void main() {
     api.error = StateError('anything');
     await expectLater(outbox.flush(), completes);
     expect(api.paths, hasLength(3));
+  });
+
+  test('flush_path_is_the_mounted_api_route', () {
+    // The router is mounted under calendar/api/ (backend test
+    // test_my_plants_api.py::test_flush_route_matches_phone_constant guards
+    // the server side). The old /calendar/my-plants/... path fell through to
+    // Wagtail and got a CSRF 403 on every flush.
+    expect(MyPlantsOutbox.flushPath, '/calendar/api/my-plants/actions/flush/');
+  });
+
+  group('flush failure logging', () {
+    late List<String?> logs;
+    late DebugPrintCallback original;
+
+    setUp(() {
+      logs = [];
+      original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) => logs.add(message);
+    });
+    tearDown(() => debugPrint = original);
+
+    test('a 4xx other than 429 is logged with its status code', () async {
+      api.error = ApiException('forbidden', statusCode: 403);
+      await outbox.flush();
+      expect(logs, hasLength(1));
+      expect(logs.single, contains('[MY_PLANTS]'));
+      expect(logs.single, contains('403'));
+      expect(logs.single, isNot(contains('forbidden')));
+    });
+
+    test('503, 429 and offline stay silent', () async {
+      api.error = ApiException('down', statusCode: 503);
+      await outbox.flush();
+      api.error = ApiException('slow down', statusCode: 429);
+      await outbox.flush();
+      api.error = DioException.connectionError(
+        requestOptions: RequestOptions(path: MyPlantsOutbox.flushPath),
+        reason: 'offline',
+      );
+      await outbox.flush();
+      expect(logs, isEmpty);
+    });
   });
 
   test('flush_not_reentrant', () async {

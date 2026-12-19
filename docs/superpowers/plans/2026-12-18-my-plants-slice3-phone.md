@@ -49,7 +49,7 @@ Care reminders fire as local notifications, also offline. Re-scans attach to the
   - `remove {plant}`;
   - `keep_scan {scan}`.
 - **Rejection reasons the phone can see:** `plant_gone`, `invalid_payload`, `unknown_type`, `scan_not_found`, `not_undecided`, `error`. Each rejection is shown once.
-- **Flush endpoint:** `POST /api/v1/calendar/my-plants/actions/flush/` returns 200 `{applied, rejected[]}`. A 503 `firebase_unavailable` is not an error to the user: the 5-minute sweep catches up.
+- **Flush endpoint:** `POST /api/v1/calendar/api/my-plants/actions/flush/` (the router sits under `calendar/api/`; an earlier draft said `/calendar/my-plants/...`, which 403s) returns 200 `{applied, rejected[]}`. A 503 `firebase_unavailable` is not an error to the user: the 5-minute sweep catches up.
 - **Next watering date.** The phone never computes it; it comes from the mirror. While an action is pending, the overlay only marks the task "done, updating" and does not guess the new date (owner rule 2026-10-10: the server uses the later of the due date and the logged time).
 - **Health statuses.**
   - Labels come from the mirror's `health.label`.

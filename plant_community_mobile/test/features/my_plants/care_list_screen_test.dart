@@ -267,6 +267,44 @@ void main() {
     expect(lily, lessThan(monstera));
   });
 
+  testWidgets('an open check box is an enabled, tappable checkbox', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await _pump(tester);
+
+    // iOS read the open box as NotEnabled ("dimmed") while it was tappable.
+    expect(
+      tester.getSemantics(_check(_lily, CareType.watering)),
+      isSemantics(
+        hasEnabledState: true,
+        isEnabled: true,
+        hasTapAction: true,
+        hasCheckedState: true,
+        isChecked: false,
+        isButton: true,
+      ),
+    );
+
+    // Held for undo (shown on Done): checked, and no longer actionable.
+    await tester.tap(_check(_lily, CareType.watering));
+    await _settle(tester);
+    await tester.tap(find.text('Done'));
+    await _settle(tester);
+    expect(
+      tester.getSemantics(_check(_lily, CareType.watering)),
+      isSemantics(
+        hasEnabledState: true,
+        isEnabled: false,
+        hasTapAction: false,
+        isChecked: true,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 6));
+    await _settle(tester);
+    handle.dispose();
+  });
+
   testWidgets('check_then_undo_writes_nothing', (tester) async {
     final rig = await _pump(tester);
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart'
@@ -706,14 +707,102 @@ void main() {
       'plant': _monstera,
       'activity': 'watering',
     });
-    expect(find.text('Watered ✓'), findsOneWidget);
+    // One done mark: the check icon, not a "✓" in the label as well.
+    expect(find.text('Watered'), findsOneWidget);
+    expect(find.textContaining('✓'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Watered'),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        ),
+        matching: find.byIcon(LucideIcons.check),
+      ),
+      findsOneWidget,
+    );
     await _scrollTo(tester, find.text('Next care'));
     expect(find.text('Done, updating'), findsOneWidget);
 
     // A second tap while it waits sends nothing.
-    await tester.tap(find.text('Watered ✓'), warnIfMissed: false);
+    await tester.tap(find.text('Watered'), warnIfMissed: false);
     await _settle(tester);
     expect(await rig.docs(), hasLength(1));
+  });
+
+  group('top bar over scrolled content', () {
+    /// Scrolls the page so "Log watering" sits right under the Back button.
+    Future<void> scrollWateringUnderBar(WidgetTester tester) async {
+      final scrollable = find
+          .descendant(
+            of: find.byType(PlantScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final position = tester.state<ScrollableState>(scrollable).position;
+      final dy =
+          tester.getCenter(find.text('Log watering')).dy -
+          tester.getCenter(find.byKey(PlantScreen.backKey)).dy;
+      position.jumpTo(position.pixels + dy);
+      await tester.pump();
+    }
+
+    double backingOpacity(WidgetTester tester) => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(
+            of: find.byKey(PlantScreen.topBarBackingKey),
+            matching: find.byType(AnimatedOpacity),
+          ),
+        )
+        .opacity;
+
+    testWidgets('Back wins over the content scrolled under it', (tester) async {
+      final rig = await _pump(tester, location: AppRoutes.myPlants);
+      rig.router.go('/my-plants/$_monstera');
+      await _settle(tester);
+      await scrollWateringUnderBar(tester);
+
+      // Between the two buttons: the bar absorbs the tap.
+      final bar = tester.getCenter(find.byKey(PlantScreen.backKey));
+      await tester.tapAt(Offset(187, bar.dy + 20));
+      await _settle(tester);
+      expect(await rig.docs(), isEmpty);
+      expect(rig.location, '/my-plants/$_monstera');
+
+      await tester.tapAt(bar);
+      await _settle(tester);
+      expect(await rig.docs(), isEmpty, reason: 'no log_care written');
+      expect(rig.location, AppRoutes.myPlants);
+    });
+
+    testWidgets('the backing shows only once the page is scrolled', (
+      tester,
+    ) async {
+      await _pump(tester);
+      expect(backingOpacity(tester), 0);
+      await scrollWateringUnderBar(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(backingOpacity(tester), 1);
+      final box = tester.widget<DecoratedBox>(
+        find.byKey(PlantScreen.topBarBackingKey),
+      );
+      final ground = tester.element(find.byType(PlantScreen)).canopy.ground;
+      expect((box.decoration as BoxDecoration).color, ground);
+    });
+
+    testWidgets('reduced motion: the backing switches with no fade', (
+      tester,
+    ) async {
+      await _pump(tester, reduceMotion: true);
+      await scrollWateringUnderBar(tester);
+      final fade = tester.widget<AnimatedOpacity>(
+        find.ancestor(
+          of: find.byKey(PlantScreen.topBarBackingKey),
+          matching: find.byType(AnimatedOpacity),
+        ),
+      );
+      expect(fade.duration, Duration.zero);
+      expect(fade.opacity, 1);
+    });
   });
 
   testWidgets('Re-scan opens the camera for this plant', (tester) async {

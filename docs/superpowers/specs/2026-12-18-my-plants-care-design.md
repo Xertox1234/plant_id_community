@@ -210,6 +210,9 @@ and a motion test, not by the tool.
 - **How the server picks actions up** is left to the builder (see below). Options:
   the phone calls a small "flush" endpoint when it comes back online, a Firestore
   listener in the Celery worker, or a beat sweep. It must work with no Cloud Functions.
+  (As built: the flush endpoint is mounted at
+  `POST /api/v1/calendar/api/my-plants/actions/flush/`, under the garden_calendar
+  router's `calendar/api/` prefix; plans that write `/calendar/my-plants/...` omit `api/`.)
 - **Optimistic UI.** Because the phone reads the mirror and writes actions, an
   offline action shows immediately by overlaying pending actions on the mirror
   (Firestore's pending-write metadata), with the existing Offline/Syncing badge.
