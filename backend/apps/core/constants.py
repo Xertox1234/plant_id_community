@@ -227,6 +227,17 @@ EMAIL_FEEDBACK_PRUNE_BATCH = 5000
 # preferences or account-security link.
 EMAIL_TRACKED_LINK_KEYS = ("post_url", "topic_url")
 
+# Resend's HTTP API (todo 740): tracked email goes through POST /emails so
+# the returned id, and a tag naming the EmailNotification, link Resend's
+# webhook events back to the row. SMTP never learns that id.
+RESEND_API_URL = "https://api.resend.com/emails"
+# Seconds for the whole request. A forum reply batch sends one email per
+# recipient inside a Celery task, so a stalled API must not hold it long.
+RESEND_API_TIMEOUT_SECONDS = 15
+# The tag name that carries EmailNotification.uuid (hex). Resend allows
+# ASCII letters, digits, underscores and dashes in tag names and values.
+RESEND_NOTIFICATION_TAG = "hpmd_notification"
+
 # Admin sign-in hardening (todo 705 M22, audit 2026-11-10).
 #
 # Failed password sign-ins at the Wagtail (/cms/) and Django (/admin/) login

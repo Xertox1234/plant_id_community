@@ -10,6 +10,14 @@ The deployed provider is **Resend over SMTP** (`smtp.resend.com:587`, TLS, sendi
 from `houseplant-md.com`), identified by the owner on 2026-10-12. Resend reports
 delivery outcomes through a webhook signed with Svix.
 
+Tracked email (`EmailService.send_email`, the mail with an `EmailNotification`
+row) goes through Resend's HTTP API instead (`POST /emails`,
+`apps/core/resend_api.py`) whenever `RESEND_API_KEY` is set (todo 740, owner
+decision 2026-12-18: a separate sending key, not the SMTP password). The row is
+written `pending` first, tagged `hpmd_notification=<uuid>`, then becomes `sent`
+with Resend's email id or `failed` with the refusal's HTTP status. Everything
+else, and tracked mail while the key is unset, stays on SMTP.
+
 ## Feedback ingestion
 
 `POST /api/v1/email/webhooks/resend/` takes Resend's events.
@@ -38,9 +46,12 @@ delivery outcomes through a webhook signed with Svix.
   the result does not depend on arrival order.
 - **Correlation.** Each email sent through `EmailService.send_email` carries a
   Message-ID this app sets, `<hpmd.{uuid}@{sender domain}>`, stored on its
-  `EmailNotification`. Resend reports it as `data.message_id`; Resend's own
-  `data.email_id` is stored from the first match, so later events carrying only that
-  id still match. Mail sent outside `EmailService.send_email` (the digests, the
+  `EmailNotification`. Over SMTP Resend reports Amazon SES's Message-ID instead
+  (todo 733), so that match never fires there. Mail sent through the API (todo
+  740) matches by Resend's `data.email_id`, stored from the send's response, or
+  by the `hpmd_notification` tag in `data.tags`, which also finds a row whose
+  id is not stored yet. An event recorded before either could match is linked
+  when the send stores the id (`email_feedback.link_recorded_events`). Mail sent outside `EmailService.send_email` (the digests, the
   newsletter, lockout and other account mail) has no `EmailNotification` row; for
   that mail, only address-level suppression applies. **Not working in
   production:** the 2026-11-21 read found no event linked to its row (see
@@ -315,10 +326,10 @@ These need the owner. None of them can be settled from the repository.
    eligible event (the forum email's `email.delivered`, n = 1) not linked to its
    `EmailNotification`. The 2026-12-18 read (todo 733) verified why: Resend over
    SMTP does not echo our client-set Message-ID (it reports Amazon SES's).
-   Address-level suppression works either way. Per-email outcomes and
-   `delivered_at − sent_at` wait on sending through Resend's API
-   ([todo 740](../../todos/740-pending-p3-send-tracked-email-through-resend-api.md)),
-   then the re-read in [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
+   Address-level suppression works either way. Sending through Resend's API is
+   built ([todo 740](../../todos/740-pending-p3-send-tracked-email-through-resend-api.md))
+   and `RESEND_API_KEY` is set on Railway (2026-12-18), so it takes effect when
+   that change deploys; then the re-read in [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
 4. The initial baseline (todo 638) and the delivery outcomes (todo 692) are
    recorded above.
 5. **Sentry alert rules** (todo 623). The code sends Cron Monitor check-ins for

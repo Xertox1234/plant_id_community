@@ -22,7 +22,14 @@ Suppression only stops a message at the moment of sending. It never changes
 what an account-security flow does or answers: the verification allowance,
 lockout, tokens and every anti-enumeration response run exactly as before.
 
-Message correlation: ``EmailService.send_email`` sets the Message-ID of each
+Message correlation: ``EmailService.send_email`` sends tracked email through
+Resend's API while ``RESEND_API_KEY`` is set (``resend_api``, todo 740). The
+returned email id is stored on the row and the uuid rides as a tag, so an
+event matches by ``data.email_id`` or by ``data.tags``; an event recorded
+before either could match is linked by ``link_recorded_events``. Over SMTP
+(no key) the rest of this paragraph applies, and todo 733 found it never
+matches in prod: Resend reports Amazon SES's Message-ID, not ours.
+``EmailService.send_email`` sets the Message-ID of each
 tracked email itself (``<hpmd.{uuid}@{sender domain}>``) and stores it on the
 row; Resend reports it as ``data.message_id``. Its own ``data.email_id`` is
 stored from the first matching event, so a later event carrying only that id
@@ -46,6 +53,7 @@ import hashlib
 import hmac
 import logging
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
@@ -65,6 +73,7 @@ from .constants import (
     EMAIL_FEEDBACK_PRUNE_BATCH,
     EMAIL_FEEDBACK_RETENTION_DAYS,
     EMAIL_WEBHOOK_TOLERANCE_SECONDS,
+    RESEND_NOTIFICATION_TAG,
 )
 
 logger = logging.getLogger(__name__)
@@ -335,6 +344,9 @@ class ParsedEvent:
     bounce_type: str
     bounce_subtype: str
     sender: str = ""
+    # The EmailNotification uuid (hex) from our ``RESEND_NOTIFICATION_TAG``,
+    # set only on mail sent through Resend's API (todo 740), else "".
+    notification_tag: str = ""
 
 
 def _text(value, field: str, *, required: bool = False, limit: int = 255) -> str:
@@ -343,6 +355,27 @@ def _text(value, field: str, *, required: bool = False, limit: int = 255) -> str
     if not isinstance(value, str) or (required and not value):
         raise MalformedEvent(f"{field} must be a non-empty string")
     return value[:limit]
+
+
+def _notification_tag(tags) -> str:
+    """The uuid hex in ``data.tags`` under ``RESEND_NOTIFICATION_TAG``, or
+    "". Resend documents ``data.tags`` as an object; a list of name/value
+    objects is accepted too. Never raises: the webhook is account-wide, so
+    another product's tags, in any shape, must not fail the event."""
+    value = None
+    if isinstance(tags, dict):
+        value = tags.get(RESEND_NOTIFICATION_TAG)
+    elif isinstance(tags, list):
+        for tag in tags:
+            if isinstance(tag, dict) and tag.get("name") == RESEND_NOTIFICATION_TAG:
+                value = tag.get("value")
+                break
+    if not isinstance(value, str) or len(value) > 64:
+        return ""
+    try:
+        return uuid.UUID(value).hex
+    except ValueError:
+        return ""
 
 
 def _db_safe(value: str) -> str:
@@ -389,6 +422,7 @@ def parse_event(payload) -> ParsedEvent:
         bounce_type=_text(bounce.get("type"), "data.bounce.type", limit=32),
         bounce_subtype=_text(bounce.get("subType"), "data.bounce.subType", limit=32),
         sender=_text(data.get("from"), "data.from"),
+        notification_tag=_notification_tag(data.get("tags")),
     )
 
 
@@ -435,9 +469,12 @@ def _find_notification(event: ParsedEvent):
         if row is not None:
             return row
     if event.email_id:
-        return EmailNotification.objects.filter(
-            provider_email_id=event.email_id
-        ).first()
+        row = EmailNotification.objects.filter(provider_email_id=event.email_id).first()
+        if row is not None:
+            return row
+    if event.notification_tag:
+        # Validated as a uuid by parse_event, so this lookup cannot raise.
+        return EmailNotification.objects.filter(uuid=event.notification_tag).first()
     return None
 
 
@@ -543,6 +580,57 @@ def ingest(svix_id: str, event: ParsedEvent) -> str:
         f"(matched={row is not None})"
     )
     return "processed"
+
+
+def link_recorded_events(notification) -> int:
+    """Apply the already-recorded, still-unlinked events that carry
+    ``notification``'s Resend email id. Returns how many were linked.
+
+    Called once the API send has stored ``provider_email_id`` (todo 740): an
+    event that arrived before then, while the row was still pending and if
+    its tag could not name it, was recorded with no row and is linked here.
+    Never raises into the send: a failure here costs only the link."""
+    from .models import EmailNotification, EmailProviderEvent
+
+    email_id = notification.provider_email_id
+    if not email_id:
+        return 0
+    try:
+        with transaction.atomic():
+            events = list(
+                EmailProviderEvent.objects.select_for_update()
+                .filter(
+                    provider_email_id=email_id,
+                    notification__isnull=True,
+                    event_type__in=HANDLED_EVENTS,
+                )
+                .order_by("occurred_at", "pk")
+            )
+            if not events:
+                return 0
+            row = EmailNotification.objects.select_for_update().get(pk=notification.pk)
+            for record in events:
+                _apply_to_notification(
+                    row,
+                    ParsedEvent(
+                        event_type=record.event_type,
+                        occurred_at=record.occurred_at,
+                        email_id=record.provider_email_id,
+                        message_id="",
+                        recipients=(),
+                        bounce_type=record.bounce_type,
+                        bounce_subtype=record.bounce_subtype,
+                    ),
+                )
+                record.notification = row
+                record.save(update_fields=["notification"])
+    except DatabaseError as exc:
+        logger.warning(
+            f"[EMAIL] linking early provider events failed: {type(exc).__name__}"
+        )
+        return 0
+    logger.info(f"[EMAIL] {len(events)} early provider event(s) linked")
+    return len(events)
 
 
 # ---------------------------------------------------------------------------
