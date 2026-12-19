@@ -9,8 +9,9 @@ import 'package:flutter/material.dart';
 ///
 /// Three faces, three jobs (spec §5), all bundled in `pubspec.yaml`:
 ///   - **Bricolage Grotesque 600** — display/headings
-///   - **Geist 400–600** — body and UI
-///   - **Geist Mono** — data, eyebrows, tabular numbers
+///   - **Atkinson Hyperlegible Next 400–600** — body and UI (owner's pick,
+///     2026-12-18, matching the web)
+///   - **Atkinson Hyperlegible Mono** — data, eyebrows, tabular numbers
 ///
 /// Two deliberate corrections to what Flutter shipped before:
 ///
@@ -23,8 +24,8 @@ class AppTypography {
   AppTypography._();
 
   static const String _display = 'BricolageGrotesque';
-  static const String _body = 'Geist';
-  static const String _mono = 'GeistMono';
+  static const String _body = 'AtkinsonHyperlegibleNext';
+  static const String _mono = 'AtkinsonHyperlegibleMono';
 
   /// Display rungs. `letterSpacing` is the canonical `-0.02em` resolved against
   /// each size, because Flutter measures letter-spacing in logical pixels.

@@ -154,15 +154,15 @@ flutter:
         - asset: assets/fonts/BricolageGrotesque-SemiBoldItalic.ttf
           weight: 600
           style: italic
-    - family: Geist
+    - family: AtkinsonHyperlegibleNext
       fonts:
-        - asset: assets/fonts/Geist-Regular.ttf
+        - asset: assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf
           weight: 400
-        - asset: assets/fonts/Geist-Medium.ttf
+        - asset: assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf
           weight: 500
-        - asset: assets/fonts/Geist-SemiBold.ttf
+        - asset: assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf
           weight: 600
-    - family: GeistMono
+    - family: AtkinsonHyperlegibleMono
       fonts:
-        - asset: assets/fonts/GeistMono-Regular.ttf
+        - asset: assets/fonts/AtkinsonHyperlegibleMono-Regular.ttf
           weight: 400

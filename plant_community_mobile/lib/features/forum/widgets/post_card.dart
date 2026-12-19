@@ -393,7 +393,7 @@ class _EditedStamp extends StatelessWidget {
     final theme = Theme.of(context);
     // The forum's detail style, like the date above it: neither uppercased
     // nor letterspaced, and NOT italic. (The web uses its mono label face
-    // here; on the phone Geist Mono is kept for the uppercase eyebrow only.)
+    // here; on the phone the mono face is kept for the uppercase eyebrow only.)
     final style = forumMeta(context);
     final onTap = this.onTap;
     if (onTap == null) return Text('edited', style: style);

@@ -425,7 +425,7 @@
   },
   "fonts": {
     "display": "'Bricolage Grotesque', Georgia, serif",
-    "sans": "'Geist', system-ui, sans-serif",
-    "mono": "'Geist Mono', ui-monospace, monospace"
+    "sans": "'Atkinson Hyperlegible Next', system-ui, sans-serif",
+    "mono": "'Atkinson Hyperlegible Mono', ui-monospace, monospace"
   }
 }
