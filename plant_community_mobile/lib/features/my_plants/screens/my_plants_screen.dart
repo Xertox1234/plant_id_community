@@ -378,7 +378,14 @@ class _SectionHeader extends StatelessWidget {
       ),
       if (trailing != null) ...[
         const SizedBox(width: AppSpacing.sm),
-        Flexible(child: trailing!),
+        // Sized to its content and pinned right; capped so a long note
+        // at large text sizes wraps instead of squeezing the title.
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+          ),
+          child: trailing!,
+        ),
       ],
     ],
   );

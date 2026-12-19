@@ -416,6 +416,11 @@ class _Segments extends StatelessWidget {
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
     final reduce = MediaQuery.disableAnimationsOf(context);
+    // Raised reads as lighter than the track: in dark mode surface2 is
+    // darker than surface3, so lift the track tone instead.
+    final raised = Theme.of(context).brightness == Brightness.dark
+        ? Color.alphaBlend(cs.onSurface.withValues(alpha: 0.14), ext.surface3)
+        : ext.surface2;
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -450,8 +455,8 @@ class _Segments extends StatelessWidget {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: i == selected
-                            ? ext.surface2
-                            : ext.surface2.withValues(alpha: 0),
+                            ? raised
+                            : raised.withValues(alpha: 0),
                         borderRadius: BorderRadius.circular(AppSpacing.rTileSm),
                         boxShadow: i == selected ? ext.shadow1 : const [],
                       ),

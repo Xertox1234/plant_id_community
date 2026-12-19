@@ -176,8 +176,7 @@ class HomePage extends StatelessWidget {
       _FeatureData(
         icon: LucideIcons.sparkles,
         title: 'Track Your Collection',
-        description:
-            'Build your personal plant library and track identification history',
+        description: 'Keep your plants in one place and see what needs care',
         type: FeatureType.collection,
         route: AppRoutes.collection,
         isTab: true,

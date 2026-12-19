@@ -565,6 +565,7 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
           icon: LucideIcons.bell,
           label: 'Reminders',
           trailing: Switch.adaptive(
+            activeTrackColor: Theme.of(context).colorScheme.primary,
             value: care.remindersEnabled,
             onChanged: _setReminders,
           ),
