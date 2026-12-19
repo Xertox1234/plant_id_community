@@ -398,9 +398,11 @@ class _Code extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             child: Text(
               code,
-              // GeistMono, not the platform 'monospace': the app bundles the
+              // The bundled mono face, not the platform 'monospace': the app bundles the
               // design system's mono face and the web sets `font-mono` here.
-              style: AppTypography.bodySm.copyWith(fontFamily: 'GeistMono'),
+              style: AppTypography.bodySm.copyWith(
+                fontFamily: AppTypography.mono.fontFamily,
+              ),
             ),
           ),
         ],

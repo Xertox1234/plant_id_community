@@ -169,7 +169,7 @@ class AuthorAvatar extends StatelessWidget {
           child: MediaQuery.withNoTextScaling(
             child: Text(
               initial,
-              // Geist, not the mono label face: an "I" in mono reads as a
+              // The body face, not the mono label face: an "I" in mono reads as a
               // glyph from another font beside the name it stands for.
               // The initial grows with the square (11pt at the smallest, as
               // before) so a 56pt profile avatar does not carry an 11pt

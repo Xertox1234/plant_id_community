@@ -482,7 +482,7 @@ void main() {
     // assertion is font-independent. That matters, because flutter_test's
     // default font is MONOSPACE at 12.25px per character and inflates every
     // label -- measuring anything text-shaped here without first loading the
-    // real Geist face via FontLoader produces confident, wrong numbers.
+    // real body face via FontLoader produces confident, wrong numbers.
     for (final width in <double>[320.0, 390.0, 428.0]) {
       testWidgets('the Identify FAB never covers a tab selection indicator '
           '@${width.toInt()}pt', (tester) async {

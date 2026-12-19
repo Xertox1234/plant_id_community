@@ -16,16 +16,16 @@ void main() {
     test('display weight is 600', () {
       expect(AppTypography.display.fontWeight, FontWeight.w600);
     });
-    test('body uses Geist', () {
-      expect(AppTypography.body.fontFamily, 'Geist');
+    test('body uses Atkinson Hyperlegible Next', () {
+      expect(AppTypography.body.fontFamily, 'AtkinsonHyperlegibleNext');
     });
-    test('mono uses GeistMono', () {
-      expect(AppTypography.mono.fontFamily, 'GeistMono');
+    test('mono uses Atkinson Hyperlegible Mono', () {
+      expect(AppTypography.mono.fontFamily, 'AtkinsonHyperlegibleMono');
     });
     test('label is the canonical mono eyebrow (.gt-label)', () {
       // Was a Geist 600 / 0.06em treatment; the canonical web `.gt-label` is
       // mono at 0.08em, and it is now the app's ONLY eyebrow style.
-      expect(AppTypography.label.fontFamily, 'GeistMono');
+      expect(AppTypography.label.fontFamily, 'AtkinsonHyperlegibleMono');
       expect(AppTypography.label.fontSize, 11.0);
       expect(AppTypography.label.letterSpacing, closeTo(0.08 * 11, 0.01));
     });
