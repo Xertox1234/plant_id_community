@@ -237,7 +237,26 @@ describe('PlantPanel actions', () => {
         name: 'Remove',
       })
     );
-    expect(careLogQueue.isPending('p-1', 'watering')).toBe(false);
+    await waitFor(() => expect(careLogQueue.isPending('p-1', 'watering')).toBe(false));
+  });
+
+  it('a failed remove keeps the held log', async () => {
+    svc.remove.mockRejectedValue(new MyPlantsWriteError('server', 'Could not remove it.'));
+    const user = userEvent;
+    const dialog = await openPanel();
+    await user.click(within(dialog).getByRole('button', { name: 'Log watering' }));
+    expect(careLogQueue.isPending('p-1', 'watering')).toBe(true);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove plant' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Remove Monstera?' })).getByRole('button', {
+        name: 'Remove',
+      })
+    );
+    await waitFor(() => expect(svc.remove).toHaveBeenCalledWith('p-1'));
+    await waitFor(() => expect(screen.getByText('Could not remove it.')).toBeInTheDocument());
+    expect(careLogQueue.isPending('p-1', 'watering')).toBe(true);
+    expect(screen.getByTestId('where')).toHaveTextContent('/my-plants/p-1');
   });
 
   it('pending re-scan keep reloads detail', async () => {
@@ -290,6 +309,23 @@ describe('PlantPanel actions', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(svc.edit).not.toHaveBeenCalled();
     expect(within(dialog).queryByRole('textbox', { name: 'Notes' })).toBeNull();
+  });
+
+  it('Escape while editing cancels the edit, not the panel', async () => {
+    const user = userEvent;
+    const dialog = await openPanel();
+    await user.click(within(dialog).getByRole('button', { name: 'Edit notes' }));
+    await user.type(within(dialog).getByRole('textbox', { name: 'Notes' }), 'by the window');
+
+    await user.keyboard('{Escape}');
+    expect(within(dialog).queryByRole('textbox', { name: 'Notes' })).toBeNull();
+    expect(screen.getByTestId('where')).toHaveTextContent('/my-plants/p-1');
+    expect(svc.edit).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('button', { name: 'Edit notes' })).toHaveFocus();
+
+    // With the field closed, Escape closes the panel again.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-plants$/));
   });
 
   it('failed schedule write restores and says so', async () => {

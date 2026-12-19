@@ -109,13 +109,14 @@ export default function PlantPanel() {
   );
 
   const removePlant = useCallback(async (): Promise<WriteOutcome> => {
-    // A log held for it would only fail ("removed on another device") in 5 s.
-    careLogQueue.undoPlant(plantUuid);
     try {
       await myPlantsService.remove(plantUuid);
     } catch (e) {
+      // The plant is still there, so a log held for it is still wanted.
       return failure(e);
     }
+    // Only now: a log held for it would fail ("removed on another device") in 5 s.
+    careLogQueue.undoPlant(plantUuid);
     void reloadList();
     void navigate('/my-plants');
     return { ok: true, message: '' };

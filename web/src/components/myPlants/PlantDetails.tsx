@@ -166,6 +166,7 @@ export default function PlantDetails({
         name={plant.common_name}
         notes={plant.notes}
         save={(body) => runWrite(() => myPlantsService.edit(plant.uuid, body))}
+        onLayer={onLayer}
       />
 
       <div className="border-t border-line pt-4">

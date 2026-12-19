@@ -13,12 +13,15 @@ interface EditableFieldProps {
   /** Shown when the value is empty. */
   emptyText: string;
   save: (value: string) => Promise<WriteOutcome>;
+  /** Told while the field is open, so the panel's Escape leaves it alone. */
+  onLayer?: (layer: string, open: boolean) => void;
 }
 
 /**
  * One About row: the value and an Edit button; Edit swaps in a field with
  * Save / Cancel. Save keeps the field open with its message when the write
- * fails; closing returns focus to Edit.
+ * fails; closing returns focus to Edit. Escape in the field is Cancel: it
+ * closes the field only, never the panel under it.
  */
 function EditableField({
   label,
@@ -27,6 +30,7 @@ function EditableField({
   maxLength,
   emptyText,
   save,
+  onLayer,
 }: EditableFieldProps) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(value);
@@ -36,6 +40,16 @@ function EditableField({
   const fieldRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const wasEditing = useRef(false);
   const fieldId = useId();
+  const layer = `about-${label.toLowerCase()}`;
+
+  const onLayerRef = useRef(onLayer);
+  useEffect(() => {
+    onLayerRef.current = onLayer;
+  }, [onLayer]);
+  useEffect(() => {
+    onLayerRef.current?.(layer, editing);
+  }, [layer, editing]);
+  useEffect(() => () => onLayerRef.current?.(layer, false), [layer]);
 
   useEffect(() => {
     if (editing) fieldRef.current?.focus();
@@ -73,6 +87,11 @@ function EditableField({
     <div className="border-t border-line py-2.5 first:border-t-0">
       {editing ? (
         <form
+          onKeyDown={(e) => {
+            // Runs before the panel's document listener, which then sees the
+            // layer still open and leaves the panel be.
+            if (e.key === 'Escape') setEditing(false);
+          }}
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
@@ -158,10 +177,11 @@ interface AboutSectionProps {
   name: string;
   notes: string;
   save: (body: { common_name?: string; notes?: string }) => Promise<WriteOutcome>;
+  onLayer?: (layer: string, open: boolean) => void;
 }
 
 /** "About": the plant's name and notes, each edited inline. */
-export default function AboutSection({ name, notes, save }: AboutSectionProps) {
+export default function AboutSection({ name, notes, save, onLayer }: AboutSectionProps) {
   const headingId = useId();
   return (
     <section aria-labelledby={headingId}>
@@ -175,6 +195,7 @@ export default function AboutSection({ name, notes, save }: AboutSectionProps) {
         maxLength={NAME_MAX}
         emptyText="No name"
         save={(v) => save({ common_name: v })}
+        onLayer={onLayer}
       />
       <EditableField
         label="Notes"
@@ -183,6 +204,7 @@ export default function AboutSection({ name, notes, save }: AboutSectionProps) {
         maxLength={NOTES_MAX}
         emptyText="No notes yet"
         save={(v) => save({ notes: v })}
+        onLayer={onLayer}
       />
     </section>
   );
