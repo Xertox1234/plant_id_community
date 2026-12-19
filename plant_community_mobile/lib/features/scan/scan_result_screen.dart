@@ -72,8 +72,8 @@ Widget _fullResult(
 /// push land here).
 ///
 /// An undecided scan shows the [ShortScanCard]; View opens the full result
-/// at `/scans/<id>/full`, the one place it can be added to My Collection. A
-/// kept scan shows the full result marked "In My Collection". Once the job
+/// at `/scans/<id>/full`, the one place it can be added to My Plants. A
+/// kept scan shows the full result marked "In My Plants". Once the job
 /// has loaded with a result it tells the tracker ([ScanJobTracker.viewed]),
 /// which takes down the "ready" pill.
 class ScanResultScreen extends ConsumerWidget {
@@ -235,8 +235,8 @@ class _ShortCardPage extends ConsumerWidget {
 
 const _dismissFailed = "Couldn't dismiss the scan. Try again.";
 
-/// `/scans/<id>/full`: the whole result, with Add to My Collection and
-/// Dismiss while the scan is undecided, or "In My Collection" once kept.
+/// `/scans/<id>/full`: the whole result, with Add to My Plants and
+/// Dismiss while the scan is undecided, or "In My Plants" once kept.
 class ScanFullResultScreen extends ConsumerWidget {
   const ScanFullResultScreen({super.key, required this.jobId});
 
@@ -270,8 +270,8 @@ class ScanFullResultScreen extends ConsumerWidget {
   }
 }
 
-/// Under a full result: Add to My Collection and Dismiss for an undecided
-/// scan, "In My Collection" for a kept one.
+/// Under a full result: Add to My Plants and Dismiss for an undecided
+/// scan, "In My Plants" for a kept one.
 ///
 /// While Add runs both buttons are off and Add shows progress; the app bar's
 /// back still works. Offline, Add queues the keep and shows it kept. A
@@ -314,8 +314,7 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
-            apiErrorMessage(e) ??
-                "Couldn't add it to My Collection. Try again.",
+            apiErrorMessage(e) ?? "Couldn't add it to My Plants. Try again.",
           ),
         ),
       );
@@ -368,7 +367,7 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
               const SizedBox(width: AppSpacing.sm),
               Flexible(
                 child: Text(
-                  'In My Collection',
+                  'In My Plants',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -380,7 +379,7 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       );
     }
     final idle = _busy == _Busy.none;
-    // Stacked full-width: "Add to My Collection" must not ellipsise at a
+    // Stacked full-width: "Add to My Plants" must not ellipsise at a
     // large text scale on a narrow phone.
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -390,7 +389,7 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
           constraints: const BoxConstraints(minHeight: 48),
           child: ClayButton(
             key: ScanDecisionBar.addKey,
-            label: 'Add to My Collection',
+            label: 'Add to My Plants',
             fullWidth: true,
             loading: _busy == _Busy.adding,
             onPressed: idle ? _add : null,

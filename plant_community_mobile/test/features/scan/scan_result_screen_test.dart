@@ -381,11 +381,11 @@ void main() {
       expect(find.byType(ResultsScreen), findsNothing);
       expect(find.text('Monstera'), findsOneWidget);
       expect(find.text('Deletes in 18 h'), findsOneWidget);
-      expect(find.text('Add to My Collection'), findsNothing);
+      expect(find.text('Add to My Plants'), findsNothing);
       expect(_tracker.calls, contains('viewed:job-9'));
     });
 
-    testWidgets('View opens the full result with Add to My Collection', (
+    testWidgets('View opens the full result with Add to My Plants', (
       tester,
     ) async {
       await _pumpPushed(
@@ -397,11 +397,11 @@ void main() {
       await _settle(tester);
       expect(find.byType(ResultsScreen), findsOneWidget);
       expect(find.text('A climbing aroid.'), findsOneWidget);
-      expect(find.text('Add to My Collection'), findsOneWidget);
+      expect(find.text('Add to My Plants'), findsOneWidget);
       expect(find.byKey(ScanDecisionBar.dismissKey), findsOneWidget);
     });
 
-    testWidgets('Add calls keep and shows In My Collection', (tester) async {
+    testWidgets('Add calls keep and shows In My Plants', (tester) async {
       await _pumpPushed(
         tester,
         _undecided(ScanJobStatus.done),
@@ -410,7 +410,7 @@ void main() {
       await tester.tap(find.text('View'));
       await _settle(tester);
       _keepGate = Completer<void>();
-      await tester.tap(find.text('Add to My Collection'));
+      await tester.tap(find.text('Add to My Plants'));
       await tester.pump();
       // In flight: both buttons are off, but the way back still works.
       expect(_decisionCalls, ['keep:job-9']);
@@ -422,8 +422,8 @@ void main() {
 
       _keepGate!.complete();
       await _settle(tester);
-      expect(find.text('In My Collection'), findsOneWidget);
-      expect(find.text('Add to My Collection'), findsNothing);
+      expect(find.text('In My Plants'), findsOneWidget);
+      expect(find.text('Add to My Plants'), findsNothing);
       expect(find.byKey(ScanDecisionBar.dismissKey), findsNothing);
     });
 
@@ -438,11 +438,11 @@ void main() {
       await tester.tap(find.text('View'));
       await _settle(tester);
       _decisionError = ApiException('Scan already decided.', statusCode: 409);
-      await tester.tap(find.text('Add to My Collection'));
+      await tester.tap(find.text('Add to My Plants'));
       await _settle(tester);
       expect(find.text('Scan already decided.'), findsOneWidget);
-      expect(find.text('Add to My Collection'), findsOneWidget);
-      expect(find.text('In My Collection'), findsNothing);
+      expect(find.text('Add to My Plants'), findsOneWidget);
+      expect(find.text('In My Plants'), findsNothing);
     });
 
     testWidgets('Dismiss calls dismiss and leaves', (tester) async {
@@ -514,12 +514,12 @@ void main() {
       expect(find.byType(ShortScanCard), findsNothing);
     });
 
-    testWidgets('kept job shows In My Collection and no Add', (tester) async {
+    testWidgets('kept job shows In My Plants and no Add', (tester) async {
       await _pump(tester, _job(ScanJobStatus.done, result: _result));
       await tester.pump();
       expect(find.byType(ResultsScreen), findsOneWidget);
-      expect(find.text('In My Collection'), findsOneWidget);
-      expect(find.text('Add to My Collection'), findsNothing);
+      expect(find.text('In My Plants'), findsOneWidget);
+      expect(find.text('Add to My Plants'), findsNothing);
       expect(find.byType(ShortScanCard), findsNothing);
     });
 
@@ -585,7 +585,7 @@ void main() {
       expect(_decisionCalls, ['dismiss:job-9']);
       expect(_tracker.calls, isNot(contains('dismiss')));
     });
-    testWidgets('a 409 already_kept on Dismiss ends with In My Collection', (
+    testWidgets('a 409 already_kept on Dismiss ends with In My Plants', (
       tester,
     ) async {
       // Phone B: the scan was added on phone A after this screen loaded.
@@ -595,7 +595,7 @@ void main() {
           _job(ScanJobStatus.done, result: _result),
         ],
         dismissError: ApiException(
-          'This scan is already in My Collection.',
+          'This scan is already in My Plants.',
           statusCode: 409,
           code: 'already_kept',
         ),
@@ -611,13 +611,10 @@ void main() {
       await _settle(tester);
       await tester.tap(find.byKey(ScanDecisionBar.dismissKey));
       await _settle(tester);
-      expect(
-        find.text('This scan is already in My Collection.'),
-        findsOneWidget,
-      );
+      expect(find.text('This scan is already in My Plants.'), findsOneWidget);
       expect(api.gets, 2, reason: 'the job is fetched again');
       expect(find.byKey(ScanDecisionBar.keptKey), findsOneWidget);
-      expect(find.text('In My Collection'), findsOneWidget);
+      expect(find.text('In My Plants'), findsOneWidget);
       expect(find.byKey(ScanDecisionBar.dismissKey), findsNothing);
     });
 
@@ -636,12 +633,12 @@ void main() {
       );
       await tester.tap(find.text('View'));
       await _settle(tester);
-      await tester.tap(find.text('Add to My Collection'));
+      await tester.tap(find.text('Add to My Plants'));
       await _settle(tester);
       expect(api.gets, 2, reason: 'Add refetches the job, which fails');
       expect(find.byType(ErrorScreen), findsNothing);
       expect(find.byType(ResultsScreen), findsOneWidget);
-      expect(find.text('In My Collection'), findsOneWidget);
+      expect(find.text('In My Plants'), findsOneWidget);
     });
 
     testWidgets('Add from the full result clears the tracker pill', (
@@ -651,7 +648,7 @@ void main() {
       await _pumpPushed(tester, job, tracker: _trackerAt(job));
       await tester.tap(find.text('View'));
       await _settle(tester);
-      await tester.tap(find.text('Add to My Collection'));
+      await tester.tap(find.text('Add to My Plants'));
       await _settle(tester);
       expect(_decisionCalls, ['keep:job-9']);
       expect(_tracker.calls, contains('dismiss'));
@@ -665,7 +662,7 @@ void main() {
       );
       await tester.tap(find.text('View'));
       await _settle(tester);
-      await tester.tap(find.text('Add to My Collection'));
+      await tester.tap(find.text('Add to My Plants'));
       await _settle(tester);
       expect(_decisionCalls, ['keep:job-9']);
       expect(_tracker.calls, isNot(contains('dismiss')));

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -342,7 +343,55 @@ void main() {
     final doc = (await rig.actionDocs()).single;
     expect(doc['type'], 'log_care');
     expect(doc['payload'], {'plant': pothosId, 'activity': 'watering'});
+    // The snackbar leaves with the window: its exit animation only, well
+    // before the SDK's own timer (started after the entry) would fire.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Watered Pothos'), findsNothing);
+    expect(find.text('Undo'), findsNothing);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('Watered is one semantics node a screen reader can activate', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final rig = _Rig(tester);
+    await rig.pump(plants: _threePlants());
+
+    final watered = find.byKey(DueRow.doneKeyFor(pothosId, 'watering'));
+    final node = tester.getSemantics(watered);
+    expect(node.label, 'Watered: Pothos');
+    expect(node.childrenCount, 0);
+    tester.semantics.tap(find.semantics.byLabel('Watered: Pothos'));
+    await settle(tester);
+    expect(find.text('Watered Pothos'), findsOneWidget);
+    expect(find.byType(DueRow), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    handle.dispose();
+  });
+
+  testWidgets('tile, scan tile and care summary carry a semantics tap', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final rig = _Rig(tester);
+    await rig.pump(plants: _threePlants());
+
+    for (final label in [
+      RegExp(r'^Water 2 plants\.'),
+      RegExp(r'^Scan a new plant$'),
+      RegExp(r'^Snake plant'),
+    ]) {
+      final node = tester.getSemantics(find.bySemanticsLabel(label));
+      expect(node.childrenCount, 0, reason: '$label');
+      expect(
+        node.getSemanticsData().hasAction(SemanticsAction.tap),
+        isTrue,
+        reason: '$label',
+      );
+    }
+    handle.dispose();
   });
 
   testWidgets('Undo on the snackbar sends nothing', (tester) async {
@@ -381,6 +430,39 @@ void main() {
     expect(find.text('New scans'), findsOneWidget);
     expect(find.text('Re-scan of Monstera'), findsOneWidget);
     expect(find.text('Calathea'), findsOneWidget);
+  });
+
+  testWidgets('a re-scan of a removed or unknown plant reads as a new scan', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(
+      plants: _threePlants(),
+      undecided: [
+        _undecided(
+          'removed',
+          'Monstera deliciosa',
+          createdAt: _morning,
+          plant: const ScanPlantRef(uuid: monsteraId, isActive: false),
+        ),
+        _undecided(
+          'unknown',
+          'Calathea',
+          createdAt: _morning,
+          plant: const ScanPlantRef(uuid: 'not-in-mirror', isActive: true),
+        ),
+      ],
+    );
+    expect(find.textContaining('Re-scan of'), findsNothing);
+    for (final name in ['Monstera deliciosa', 'Calathea']) {
+      expect(
+        find.descendant(
+          of: find.byType(ShortScanCard),
+          matching: find.text(name),
+        ),
+        findsOneWidget,
+      );
+    }
   });
 
   testWidgets('removing a plant through an overlay hides its tile', (

@@ -30,6 +30,7 @@ import '../my_plants_constants.dart';
 import '../widgets/due_row.dart';
 import '../widgets/plant_tile.dart';
 import '../widgets/sync_badge.dart';
+import '../widgets/undo_snack_bar.dart';
 
 /// The My Plants tab (mockup screen 1): the title, a search field, "Needs
 /// care today" with one-tap Watered / Fed, the plant grid, and the scans
@@ -281,18 +282,20 @@ class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen> {
                       separatorBuilder: (_, _) => SizedBox(height: ext.gapY),
                       itemBuilder: (context, i) {
                         final job = cards[i];
+                        // A re-scan of a plant that was removed, or that
+                        // the mirror does not hold, reads as a new scan.
                         final ref0 = job.plant;
-                        final plant = ref0 == null
+                        final plant = ref0 == null || !ref0.isActive
                             ? null
                             : view.plantById(ref0.uuid);
-                        final plantName = plant?.commonName.trim();
+                        final plantName = plant?.commonName.trim() ?? '';
                         return _UndecidedCard(
                           key: ValueKey(job.id),
                           job: job,
                           now: _now,
-                          title: ref0 == null
+                          title: plant == null
                               ? null
-                              : 'Re-scan of ${plantName == null || plantName.isEmpty ? job.result?.plantName ?? 'a plant' : plantName}',
+                              : 'Re-scan of ${plantName.isEmpty ? plant.scientificName : plantName}',
                         );
                       },
                     ),
@@ -350,18 +353,11 @@ class _MyPlantsScreenState extends ConsumerState<MyPlantsScreen> {
     final name = due.plant.commonName.trim().isEmpty
         ? due.plant.scientificName
         : due.plant.commonName;
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('$verb $name'),
-          duration: myPlantsUndoWindow,
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () => outbox.undo(id),
-          ),
-        ),
-      );
+    showUndoSnackBar(
+      context,
+      message: '$verb $name',
+      onUndo: () => outbox.undo(id),
+    );
   }
 }
 
@@ -619,6 +615,7 @@ class _DueSummary extends StatelessWidget {
     return Semantics(
       button: true,
       label: [title, subtitle, ?feedLine, 'Open care list'].join('. '),
+      onTap: onTap,
       excludeSemantics: true,
       child: Material(
         color: cs.primary,

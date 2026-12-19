@@ -95,6 +95,7 @@ class DueRow extends StatelessWidget {
           Semantics(
             button: true,
             label: '$doneLabel: $name',
+            onTap: onDone,
             excludeSemantics: true,
             child: OutlinedButton.icon(
               key: doneKeyFor(plant.uuid, task.taskType),

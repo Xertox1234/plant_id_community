@@ -73,6 +73,7 @@ class PlantTile extends StatelessWidget {
         if (plant.health.label.isNotEmpty) plant.health.label,
         if (badge != null) 'Water: $badge',
       ].join(', '),
+      onTap: onOpen,
       excludeSemantics: true,
       child: DecoratedBox(
         key: morphKey,
@@ -322,6 +323,7 @@ class ScanNewPlantTile extends StatelessWidget {
     return Semantics(
       button: true,
       label: 'Scan a new plant',
+      onTap: onTap,
       excludeSemantics: true,
       child: CustomPaint(
         foregroundPainter: DashedBorderPainter(
