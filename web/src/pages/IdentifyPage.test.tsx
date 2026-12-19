@@ -276,6 +276,31 @@ describe('IdentifyPage', () => {
       );
     });
 
+    it('falls back to the plant name when the common name is blank', async () => {
+      vi.mocked(plantIdService.identifyPlant).mockResolvedValue({
+        ...REAL_SHAPE_RESULTS,
+        suggestions: [{ ...REAL_SHAPE_RESULTS.suggestions![0], common_names: ['  '] }],
+      });
+      vi.mocked(myPlantsService.create).mockResolvedValue({
+        uuid: 'u3',
+      } as unknown as Awaited<ReturnType<typeof myPlantsService.create>>);
+      render(
+        <MemoryRouter>
+          <IdentifyPage />
+        </MemoryRouter>
+      );
+
+      await identifyFirst();
+      await userEvent.click(await screen.findByRole('button', { name: /add to my plants/i }));
+
+      await waitFor(() =>
+        expect(myPlantsService.create).toHaveBeenCalledWith({
+          common_name: 'Monstera deliciosa',
+          scientific_name: 'Monstera deliciosa',
+        })
+      );
+    });
+
     it('surfaces a failure in the live region', async () => {
       vi.mocked(myPlantsService.create).mockRejectedValue(new Error('Save failed'));
       const { container } = render(

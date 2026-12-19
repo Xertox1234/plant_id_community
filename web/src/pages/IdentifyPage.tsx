@@ -153,7 +153,7 @@ export default function IdentifyPage() {
 
     try {
       const plant = await myPlantsService.create({
-        common_name: suggestion.common_names?.[0] ?? suggestion.plant_name,
+        common_name: suggestion.common_names?.[0]?.trim() || suggestion.plant_name,
         scientific_name: suggestion.plant_name,
       });
 
