@@ -328,7 +328,8 @@ These need the owner. None of them can be settled from the repository.
    SMTP does not echo our client-set Message-ID (it reports Amazon SES's).
    Address-level suppression works either way. Sending through Resend's API is
    built ([todo 740](../../todos/740-pending-p3-send-tracked-email-through-resend-api.md))
-   and takes effect once `RESEND_API_KEY` is set on Railway; then the re-read in [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
+   and `RESEND_API_KEY` is set on Railway (2026-12-18), so it takes effect when
+   that change deploys; then the re-read in [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
 4. The initial baseline (todo 638) and the delivery outcomes (todo 692) are
    recorded above.
 5. **Sentry alert rules** (todo 623). The code sends Cron Monitor check-ins for

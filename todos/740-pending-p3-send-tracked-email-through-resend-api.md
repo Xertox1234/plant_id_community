@@ -80,7 +80,7 @@ Option 1. Settle the API key question with the owner before writing code.
 - [x] Our `Message-ID` and `List-Unsubscribe` headers still go out (test)
 - [x] An API failure marks the notification failed, as an SMTP failure does
   (test)
-- [ ] `RESEND_API_KEY` is set on Railway (owner) and declared `preserve()` in
+- [x] `RESEND_API_KEY` is set on Railway (owner) and declared `preserve()` in
   `.railway/railway.ts`
 - [ ] Todo 733's prod check then passes
 
@@ -123,3 +123,11 @@ Option 1. Settle the API key question with the owner before writing code.
 - Not declared in `.railway/railway.ts` yet: the file declares a variable only
   after it is set on Railway. Left open: the owner sets the key, it is
   declared, then the 733 re-read.
+
+### 2026-12-18 - Key set on Railway
+
+- The owner set `RESEND_API_KEY` on the `plant_id_community` service
+  (production) with the Railway CLI from their own terminal; the CLI answered
+  "Set variables RESEND_API_KEY". It is now declared `preserve()` in
+  `.railway/railway.ts`. Left open: the todo 733 prod re-read after this
+  deploys and a tracked email goes out.
