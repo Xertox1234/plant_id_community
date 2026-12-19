@@ -1,9 +1,11 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/scan/capture_steps.dart';
 import 'package:plant_community_mobile/features/scan/scan_decisions.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
-import 'package:plant_community_mobile/models/plant.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/services/firestore_service.dart';
@@ -76,32 +78,20 @@ class _FakeApi extends ScanJobApi {
   }
 }
 
-class _FakeStore extends FirestoreService {
-  _FakeStore(this.calls);
-  final List<String> calls;
-  final saved = <Plant>[];
-
-  @override
-  Future<void> savePlant(String userId, Plant plant) async {
-    calls.add('fs.save:$userId:${plant.id}');
-    saved.add(plant);
-  }
-
-  @override
-  Future<void> deletePlant(String userId, String plantId) async {
-    calls.add('fs.delete:$userId:$plantId');
-  }
-}
-
 class _Rig {
   _Rig({String? uid = _uid}) {
     api = _FakeApi(calls);
-    store = _FakeStore(calls);
     container = ProviderContainer(
       overrides: [
         scanJobApiProvider.overrideWithValue(api),
         currentUserIdProvider.overrideWith((ref) => uid),
-        firestoreServiceProvider.overrideWith(() => store),
+        firebaseFirestoreProvider.overrideWithValue(firestore),
+        apiServiceProvider.overrideWithValue(
+          ApiService(baseUrl: 'https://api.test/api/v1'),
+        ),
+        myPlantsActionWriterProvider.overrideWithValue((uid, id, data) async {
+          written.add((uid, id, data));
+        }),
         privatePhotoCacheManagerProvider.overrideWithValue(photos),
       ],
     );
@@ -115,22 +105,13 @@ class _Rig {
       '$_uid|https://api.test/api/v1/plant-identification/scans/$_otherJob/photos/whole/',
     ],
   );
+  final firestore = FakeFirebaseFirestore();
+  final written = <(String, String, Map<String, Object>)>[];
   late final _FakeApi api;
-  late final _FakeStore store;
   late final ProviderContainer container;
 
   ScanDecisions get decisions => container.read(scanDecisionsProvider);
 }
-
-Plant _plant({String id = 'p1', String? imageUrl}) => Plant(
-  id: id,
-  name: 'Monstera',
-  scientificName: 'Monstera deliciosa',
-  description: '',
-  care: const [],
-  imageUrl: imageUrl,
-  timestamp: DateTime.utc(2026, 11, 2),
-);
 
 /// Watches the undecided list and the job, loads both once, then runs
 /// [refused] (which must throw [err]) and reports whether both reloaded.
@@ -164,28 +145,42 @@ void main() {
     expect(await container.read(undecidedScansProvider.future), isEmpty);
   });
 
-  test('keep calls api then firestore in that order', () async {
+  test('keep does not write identified_plants', () async {
     final rig = _Rig();
     addTearDown(rig.container.dispose);
     await rig.decisions.keep(_job());
-    expect(rig.calls, ['api.keep:$_jobId', 'fs.save:$_uid:$_jobId']);
-    final p = rig.store.saved.single;
-    expect(p.id, _jobId);
-    expect(p.name, 'Monstera');
-    expect(p.scientificName, 'Monstera deliciosa');
-    expect(p.description, 'A climbing aroid.');
-    expect(p.care, isEmpty);
-    expect(p.imageUrl, _job().coverPhoto);
-    expect(p.timestamp, DateTime.utc(2026, 11, 2, 9, 30));
+    expect(rig.calls, ['api.keep:$_jobId']);
+    final saved = await rig.firestore
+        .collection('users')
+        .doc(_uid)
+        .collection('identified_plants')
+        .get();
+    expect(saved.docs, isEmpty);
+    expect(rig.written, isEmpty, reason: 'online keep queues nothing');
   });
 
-  test('keep does not write firestore when api keep fails', () async {
+  test('keep offline queues keep_scan and returns normally', () async {
+    final rig = _Rig();
+    addTearDown(rig.container.dispose);
+    rig.api.error = ApiException('offline', connectivity: true);
+    await rig.decisions.keep(_job());
+    expect(rig.calls, ['api.keep:$_jobId']);
+    final (uid, id, data) = rig.written.single;
+    expect(uid, _uid);
+    expect(id, isNotEmpty);
+    expect(data['type'], 'keep_scan');
+    expect(data['payload'], {'scan': _jobId});
+    expect(data['client_ts'], isA<Timestamp>());
+  });
+
+  test('keep fails without queueing when the server refuses it', () async {
     final rig = _Rig();
     addTearDown(rig.container.dispose);
     final err = ApiException('offline', statusCode: 500);
     rig.api.error = err;
     await expectLater(rig.decisions.keep(_job()), throwsA(same(err)));
     expect(rig.calls, ['api.keep:$_jobId']);
+    expect(rig.written, isEmpty);
   });
 
   test(
@@ -217,50 +212,6 @@ void main() {
     expect(rig.api.undecidedCalls, 2);
   });
 
-  final scanUrl =
-      'https://api.test/api/v1/plant-identification/scans/$_jobId/photos/whole/';
-
-  test(
-    'removePlant on a scan plant calls api remove then deletePlant in that order',
-    () async {
-      final rig = _Rig();
-      addTearDown(rig.container.dispose);
-      await rig.decisions.removePlant(_plant(imageUrl: scanUrl));
-      expect(rig.calls, ['api.remove:$_jobId', 'fs.delete:$_uid:p1']);
-    },
-  );
-
-  test('removePlant does not delete the doc when api remove fails', () async {
-    final rig = _Rig();
-    addTearDown(rig.container.dispose);
-    final err = ApiException('offline');
-    rig.api.error = err;
-    await expectLater(
-      rig.decisions.removePlant(_plant(imageUrl: scanUrl)),
-      throwsA(same(err)),
-    );
-    expect(rig.calls, ['api.remove:$_jobId']);
-  });
-
-  test(
-    'removePlant ignores a 404 from api remove and still deletes the doc',
-    () async {
-      final rig = _Rig();
-      addTearDown(rig.container.dispose);
-      rig.api.error = ApiException('gone', statusCode: 404);
-      await rig.decisions.removePlant(_plant(imageUrl: scanUrl));
-      expect(rig.calls, ['api.remove:$_jobId', 'fs.delete:$_uid:p1']);
-    },
-  );
-
-  test('removePlant on a legacy plant calls only deletePlant', () async {
-    final rig = _Rig();
-    addTearDown(rig.container.dispose);
-    await rig.decisions.removePlant(
-      _plant(imageUrl: 'https://firebasestorage.googleapis.com/x.jpg'),
-    );
-    expect(rig.calls, ['fs.delete:$_uid:p1']);
-  });
   test('keep refused with 404 refreshes the list and the job', () async {
     final rig = _Rig();
     addTearDown(rig.container.dispose);
@@ -269,7 +220,8 @@ void main() {
       ApiException('Not found.', statusCode: 404),
       () => rig.decisions.keep(_job()),
     );
-    expect(rig.calls, ['api.keep:$_jobId'], reason: 'no Firestore write');
+    expect(rig.calls, ['api.keep:$_jobId']);
+    expect(rig.written, isEmpty);
   });
 
   test('dismiss refused with 409 refreshes the list and the job', () async {
@@ -309,25 +261,5 @@ void main() {
       everyElement(contains('/scans/$_jobId/photos/')),
     );
     expect(rig.photos.stored.single, contains(_otherJob));
-  });
-
-  test('removePlant on a scan plant evicts its photos', () async {
-    final rig = _Rig();
-    addTearDown(rig.container.dispose);
-    await rig.decisions.removePlant(_plant(imageUrl: scanUrl));
-    expect(rig.photos.removed, hasLength(2));
-    expect(
-      rig.photos.removed,
-      everyElement(contains('/scans/$_jobId/photos/')),
-    );
-  });
-
-  test('removePlant on a legacy plant evicts nothing', () async {
-    final rig = _Rig();
-    addTearDown(rig.container.dispose);
-    await rig.decisions.removePlant(
-      _plant(imageUrl: 'https://firebasestorage.googleapis.com/x.jpg'),
-    );
-    expect(rig.photos.removed, isEmpty);
   });
 }

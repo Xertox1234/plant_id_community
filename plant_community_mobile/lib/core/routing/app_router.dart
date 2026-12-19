@@ -32,7 +32,8 @@ import '../../features/forum/screens/forum_new_group_screen.dart';
 import '../../features/forum/screens/forum_notifications_screen.dart';
 import '../../features/forum/screens/forum_search_screen.dart';
 import '../../features/forum/screens/forum_user_profile_screen.dart';
-import '../../features/collection/collection_screen.dart';
+import '../../features/my_plants/screens/my_plants_screen.dart';
+import '../../features/my_plants/screens/route_placeholders.dart';
 import '../../features/garden/garden_screen.dart';
 
 import '../../services/auth_service.dart';
@@ -94,8 +95,23 @@ abstract class AppRoutes {
   static const forumBookmarks = '/forum/bookmarks';
   // Auth-only: the caller's own forum photo library (todo 374).
   static const forumMyImages = '/forum/my-photos';
+
+  /// The My Plants tab.
   static const collection = '/collection';
+
+  /// Prefix of the My Plants pages pushed over the tabs.
+  static const myPlants = '/my-plants';
+
+  /// The Care list (Today / Upcoming / Done). Declared before [myPlant] so
+  /// `care` is never read as a plant uuid.
+  static const careList = '/my-plants/care';
+
+  /// One plant's expanded card; build paths with [myPlantPath].
+  static const myPlant = '/my-plants/:uuid';
 }
+
+/// The expanded card of plant [uuid].
+String myPlantPath(String uuid) => '${AppRoutes.myPlants}/$uuid';
 
 /// Router provider for the app
 @riverpod
@@ -114,7 +130,7 @@ GoRouter appRouter(Ref ref) {
   // NB: AppRoutes.profile is deliberately ABSENT. It is a shell branch root,
   // and redirecting out of a branch root desyncs StatefulShellRoute's branch
   // index. ProfileScreen gates itself and renders a sign-in CTA when signed
-  // out -- the same shape CollectionScreen already uses (todo 384).
+  // out -- the same shape MyPlantsScreen already uses (todo 384).
   const protectedRoutes = {
     AppRoutes.garden,
     AppRoutes.diagnose,
@@ -131,6 +147,7 @@ GoRouter appRouter(Ref ref) {
     AppRoutes.forumMessages,
     AppRoutes.forumGroups,
     AppRoutes.scanResult,
+    AppRoutes.myPlants,
   };
   // Auth routes that authenticated users should not see
   const authOnlyRoutes = {AppRoutes.login, AppRoutes.register};
@@ -261,7 +278,7 @@ GoRouter appRouter(Ref ref) {
                 pageBuilder: (context, state) => _buildPageWithTransition(
                   context: context,
                   state: state,
-                  child: const CollectionScreen(),
+                  child: const MyPlantsScreen(),
                 ),
               ),
             ],
@@ -460,6 +477,28 @@ GoRouter appRouter(Ref ref) {
                 ? ScanMode.identify
                 : ScanMode.diagnose,
           ),
+        ),
+      ),
+      // My Plants' pages cover the tab bar, as in the mockups. `care` comes
+      // first so it is never matched as a plant uuid.
+      GoRoute(
+        path: AppRoutes.careList,
+        name: 'careList',
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => _buildPageWithTransition(
+          context: context,
+          state: state,
+          child: const CareListPlaceholderScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.myPlant,
+        name: 'myPlant',
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => _buildPageWithTransition(
+          context: context,
+          state: state,
+          child: MyPlantPlaceholderScreen(uuid: state.pathParameters['uuid']!),
         ),
       ),
       // Top-level on the root navigator, like the camera: the result of a

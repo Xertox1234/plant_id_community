@@ -391,3 +391,19 @@ List<String> _ids(Object? raw) => raw is List
           if (v is String) v,
       ]
     : const [];
+
+// ------------------------------------------------------------------- photos
+
+/// A mirror `photo_url` made loadable: an absolute URL as is, a bare path
+/// (dev, where `API_PUBLIC_URL` is unset) resolved against the origin of
+/// [apiBaseUrl]. Null for a missing or unusable value.
+String? resolvePlantPhotoUrl(String? url, String apiBaseUrl) {
+  if (url == null || url.isEmpty) return null;
+  final parsed = Uri.tryParse(url);
+  if (parsed == null) return null;
+  if (parsed.hasScheme) return url;
+  if (!url.startsWith('/')) return null;
+  final base = Uri.tryParse(apiBaseUrl);
+  if (base == null || !base.hasScheme || base.host.isEmpty) return null;
+  return base.resolve(url).toString();
+}

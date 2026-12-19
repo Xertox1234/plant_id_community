@@ -681,7 +681,7 @@ class _LogoutButton extends ConsumerWidget {
 /// Deliberately NOT a router redirect to `/login`. This is a shell branch root;
 /// redirecting out of one desyncs `StatefulShellRoute`'s branch index, and a
 /// tab that bounces you elsewhere the moment you tap it reads as broken. Same
-/// shape `CollectionScreen` already uses for its null-uid case.
+/// shape `MyPlantsScreen` already uses for its null-uid case.
 class _SignedOutProfile extends StatelessWidget {
   const _SignedOutProfile();
 

@@ -46,9 +46,13 @@ class ShortScanCard extends StatefulWidget {
     required this.onDismiss,
     this.onTryAgain,
     this.now,
+    this.title,
   });
 
   final ScanJob job;
+
+  /// Replaces the plant name as the card's title ("Re-scan of Monstera").
+  final String? title;
   final VoidCallback onView;
 
   /// Awaited: the buttons stay off until it settles. Errors are the
@@ -118,7 +122,7 @@ class _ShortScanCardState extends State<ShortScanCard> {
           children: [
             Expanded(
               child: Text(
-                result?.plantName ?? '',
+                widget.title ?? result?.plantName ?? '',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -200,7 +204,7 @@ class _ShortScanCardState extends State<ShortScanCard> {
     );
 
     return CustomPaint(
-      foregroundPainter: _DashedBorderPainter(
+      foregroundPainter: DashedBorderPainter(
         color: ext.statusWarn,
         radius: AppSpacing.rMd,
       ),
@@ -256,23 +260,29 @@ class _PhotoPlaceholder extends StatelessWidget {
   );
 }
 
-/// A 2px dashed rounded-rectangle edge (Flutter has no dashed border).
-class _DashedBorderPainter extends CustomPainter {
-  const _DashedBorderPainter({required this.color, required this.radius});
+/// A dashed rounded-rectangle edge (Flutter has no dashed border); 2px by
+/// default.
+class DashedBorderPainter extends CustomPainter {
+  const DashedBorderPainter({
+    required this.color,
+    required this.radius,
+    this.stroke = 2.0,
+  });
 
   final Color color;
   final double radius;
-  static const _dash = 6.0, _gap = 4.0, _stroke = 2.0;
+  final double stroke;
+  static const _dash = 6.0, _gap = 4.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = (Offset.zero & size).deflate(_stroke / 2);
+    final rect = (Offset.zero & size).deflate(stroke / 2);
     final path = Path()
       ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = _stroke;
+      ..strokeWidth = stroke;
     for (final PathMetric metric in path.computeMetrics()) {
       for (var d = 0.0; d < metric.length; d += _dash + _gap) {
         canvas.drawPath(metric.extractPath(d, d + _dash), paint);
@@ -281,6 +291,6 @@ class _DashedBorderPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashedBorderPainter old) =>
-      old.color != color || old.radius != radius;
+  bool shouldRepaint(DashedBorderPainter old) =>
+      old.color != color || old.radius != radius || old.stroke != stroke;
 }

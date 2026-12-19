@@ -1,0 +1,379 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../core/constants/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/canopy_palette.dart';
+import '../../../core/theme/green_thumb_extension.dart';
+import '../../../services/api_service.dart';
+import '../../../shared/widgets/api_image.dart';
+import '../../scan/widgets/short_scan_card.dart' show DashedBorderPainter;
+import '../models/my_plant.dart';
+
+/// One plant in the My Plants grid: a 4:3 photo with the watering badge,
+/// then the name, the scientific name in italics, and the health dot.
+///
+/// The card's rect ([morphKey]) and the photo's rect ([photoKey]) are what
+/// the card morph to the expanded plant reads; the screen passes
+/// [morphKeyFor] and [photoKeyFor] so the morph can find them by uuid.
+class PlantTile extends StatelessWidget {
+  const PlantTile({
+    super.key,
+    required this.plant,
+    required this.onOpen,
+    this.morphKey,
+    this.photoKey,
+    this.now,
+  });
+
+  final MyPlant plant;
+  final VoidCallback onOpen;
+  final GlobalKey? morphKey;
+  final GlobalKey? photoKey;
+
+  /// The clock for the watering badge; defaults to [DateTime.now].
+  final DateTime Function()? now;
+
+  static final _morphKeys = <String, GlobalKey>{};
+  static final _photoKeys = <String, GlobalKey>{};
+
+  /// The card key of the tile of plant [uuid] (one per uuid, kept for the
+  /// app's life).
+  static GlobalKey morphKeyFor(String uuid) =>
+      _morphKeys.putIfAbsent(uuid, () => GlobalKey(debugLabel: 'tile $uuid'));
+
+  /// The photo key of the tile of plant [uuid].
+  static GlobalKey photoKeyFor(String uuid) =>
+      _photoKeys.putIfAbsent(uuid, () => GlobalKey(debugLabel: 'photo $uuid'));
+
+  static const _radius = AppSpacing.rLg - 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = context.canopy;
+    final cs = Theme.of(context).colorScheme;
+    final water = plant.nextTaskOf('watering');
+    final at = (now ?? DateTime.now)();
+    final badge = water == null ? null : dueLabel(water.scheduledDate, at);
+    final late = water != null && daysUntil(water.scheduledDate, at) < 0;
+    final latin = plant.scientificName.trim();
+    final name = plant.commonName.trim().isEmpty
+        ? (latin.isEmpty ? 'Unnamed plant' : latin)
+        : plant.commonName.trim();
+    final showLatin =
+        latin.isNotEmpty && latin.toLowerCase() != name.toLowerCase();
+    final radius = BorderRadius.circular(_radius);
+
+    return Semantics(
+      button: true,
+      label: [
+        name,
+        if (showLatin) latin,
+        if (plant.health.label.isNotEmpty) plant.health.label,
+        if (badge != null) 'Water: $badge',
+      ].join(', '),
+      excludeSemantics: true,
+      child: DecoratedBox(
+        key: morphKey,
+        decoration: BoxDecoration(borderRadius: radius, boxShadow: ext.shadow1),
+        child: Material(
+          color: ext.surface2,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(color: ext.line),
+          ),
+          child: InkWell(
+            onTap: onOpen,
+            splashColor: ext.leaf.withValues(alpha: 0.10),
+            highlightColor: ext.leaf.withValues(alpha: 0.08),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AspectRatio(
+                  key: photoKey,
+                  aspectRatio: 4 / 3,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      PlantPhoto(plant: plant, iconScale: 0.46),
+                      if (badge != null)
+                        Positioned(
+                          left: 8,
+                          top: 8,
+                          right: 8,
+                          child: Align(
+                            alignment: Alignment.topLeft,
+                            child: _WaterBadge(label: badge, late: late),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(11, 9, 11, 11),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.h3.copyWith(
+                          fontSize: 15,
+                          height: 1.2,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      if (showLatin) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          latin,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.meta.copyWith(
+                            fontSize: 12,
+                            height: 1.25,
+                            fontStyle: FontStyle.italic,
+                            color: ext.ink3,
+                          ),
+                        ),
+                      ],
+                      if (plant.health.label.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        HealthDotLabel(
+                          status: plant.health.status,
+                          label: plant.health.label,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "● Needs attention": the health status as a coloured dot and its label.
+class HealthDotLabel extends StatelessWidget {
+  const HealthDotLabel({super.key, required this.status, required this.label});
+
+  final String status;
+  final String label;
+
+  /// Thriving and healthy are well, fair wants a look, struggling is bad.
+  static Color colorOf(String status, GreenThumbExtension ext) =>
+      switch (status) {
+        'thriving' || 'healthy' => ext.statusOk,
+        'fair' => ext.statusWarn,
+        'struggling' => ext.berry,
+        _ => ext.ink3,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = context.canopy;
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: colorOf(status, ext),
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.meta.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: ext.ink2,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The watering badge on a tile's photo: "Today", "1 day late", "In 3 days".
+class _WaterBadge extends StatelessWidget {
+  const _WaterBadge({required this.label, required this.late});
+
+  final String label;
+  final bool late;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = context.canopy;
+    final color = late ? ext.berry : Theme.of(context).colorScheme.primary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: ext.surface2.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(LucideIcons.droplet, size: 12, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.meta.copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A plant's photo, or a coloured placeholder with a leaf when it has none
+/// (or it fails to load). The placeholder's tone comes from a stable hash
+/// of the uuid, so a plant keeps its colour across launches and devices.
+class PlantPhoto extends ConsumerWidget {
+  const PlantPhoto({super.key, required this.plant, this.iconScale = 0.5});
+
+  final MyPlant plant;
+
+  /// The leaf's size as a share of the photo's width and height.
+  final double iconScale;
+
+  /// The placeholder tone of plant [uuid].
+  static CanopyTileTone toneOf(String uuid) {
+    // FNV-1a over the code units: String.hashCode is not guaranteed stable.
+    var h = 0x811c9dc5;
+    for (final c in uuid.codeUnits) {
+      h = ((h ^ c) * 0x01000193) & 0xffffffff;
+    }
+    return CanopyTileTone.values[h % CanopyTileTone.values.length];
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final url = resolvePlantPhotoUrl(
+      plant.photoUrl,
+      ref.watch(apiServiceProvider).baseUrl,
+    );
+    if (url == null) return _placeholder();
+    return ApiImage(
+      url: url,
+      fit: BoxFit.cover,
+      placeholder: (_, _) => _placeholder(),
+      errorWidget: (_, _, _) => _placeholder(),
+    );
+  }
+
+  Widget _placeholder() => DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: toneOf(plant.uuid).colors,
+      ),
+    ),
+    // FittedBox, not a LayoutBuilder: the grid row measures intrinsic
+    // heights, which a LayoutBuilder cannot report.
+    child: Center(
+      child: FractionallySizedBox(
+        widthFactor: iconScale,
+        heightFactor: iconScale,
+        child: FittedBox(
+          child: Icon(
+            LucideIcons.leaf,
+            color: CanopyRamp.forest.withValues(alpha: 0.85),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The last grid slot: a dashed tile that opens the camera.
+class ScanNewPlantTile extends StatelessWidget {
+  const ScanNewPlantTile({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = context.canopy;
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(PlantTile._radius);
+    return Semantics(
+      button: true,
+      label: 'Scan a new plant',
+      excludeSemantics: true,
+      child: CustomPaint(
+        foregroundPainter: DashedBorderPainter(
+          color: ext.line2,
+          radius: PlantTile._radius,
+          stroke: 1.5,
+        ),
+        child: Material(
+          color: ext.surface2.withValues(alpha: 0.45),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            splashColor: ext.leaf.withValues(alpha: 0.10),
+            highlightColor: ext.leaf.withValues(alpha: 0.08),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 150),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: cs.surface,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        LucideIcons.scanLine,
+                        size: 20,
+                        color: cs.primary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      'Scan a new plant',
+                      textAlign: TextAlign.center,
+                      style: AppTypography.body.copyWith(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: cs.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

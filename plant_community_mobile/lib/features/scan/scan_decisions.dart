@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/plant.dart';
 import '../../services/api_service.dart';
 import '../../services/auth_service.dart';
-import '../../services/firestore_service.dart';
 import '../../shared/widgets/api_image.dart';
+import '../my_plants/data/my_plants_outbox.dart';
+import '../my_plants/data/pending_actions.dart';
 import 'scan_job_api.dart';
 
 /// One scan job, fetched fresh by id (the tracker's copy is gone after a
@@ -25,9 +25,9 @@ final undecidedScansProvider = FutureProvider.autoDispose<List<ScanJob>>((
   return ref.watch(scanJobApiProvider).undecided();
 });
 
-/// Keep, dismiss and remove: the server decision comes first and Firestore
-/// follows, so a failed call (offline, refused) changes nothing on the phone.
-/// An [ApiException] from the server step propagates for the UI to show.
+/// Keep and dismiss through the scan API. An [ApiException] from the server
+/// step propagates for the UI to show, except an offline keep, which is
+/// queued instead.
 class ScanDecisions {
   ScanDecisions(this._ref);
 
@@ -39,32 +39,27 @@ class ScanDecisions {
     return uid;
   }
 
-  /// Keeps [job]: the server marks it kept, then the plant is saved to
-  /// Firestore (the one place a scan becomes a saved plant).
+  /// Keeps [job]. The server marks it kept and adds it to My Plants (a new
+  /// plant, or the plant a re-scan belongs to); the mirror then shows it.
+  /// Nothing is written to `identified_plants` any more.
+  ///
+  /// Offline ([ApiException.connectivity]) the keep is queued as a
+  /// `keep_scan` outbox action, which the server applies when the phone is
+  /// back, and this returns normally.
   Future<void> keep(ScanJob job) async {
-    final result = job.result;
-    if (result == null) {
+    if (job.result == null) {
       throw StateError('Cannot keep a scan that has no result.');
     }
-    final uid = _requireUid();
-    await _refreshIfRefused(
-      job.id,
-      () => _ref.read(scanJobApiProvider).keep(job.id),
-    );
-    await _ref
-        .read(firestoreServiceProvider.notifier)
-        .savePlant(
-          uid,
-          Plant(
-            id: job.id,
-            name: result.plantName,
-            scientificName: result.scientificName,
-            description: result.description,
-            care: const [],
-            imageUrl: job.coverPhoto,
-            timestamp: job.createdAt,
-          ),
-        );
+    _requireUid();
+    try {
+      await _refreshIfRefused(
+        job.id,
+        () => _ref.read(scanJobApiProvider).keep(job.id),
+      );
+    } on ApiException catch (e) {
+      if (!e.connectivity) rethrow;
+      _ref.read(myPlantsOutboxProvider).send(KeepScan(scan: job.id));
+    }
     _ref.invalidate(undecidedScansProvider);
   }
 
@@ -104,25 +99,6 @@ class ScanDecisions {
     } catch (e) {
       debugPrint('[SCAN_JOB] Photo eviction failed: ${e.runtimeType}');
     }
-  }
-
-  /// Removes a saved plant. A scan plant (its image is one of our scan photo
-  /// URLs) is removed on the server first; a legacy plant only loses its doc.
-  Future<void> removePlant(Plant plant) async {
-    final uid = _requireUid();
-    final jobId = ScanJobApi.jobIdFromPhotoUrl(plant.imageUrl);
-    if (jobId != null) {
-      try {
-        await _ref.read(scanJobApiProvider).remove(jobId);
-      } on ApiException catch (e) {
-        // 404: the server already forgot it; finish the local delete.
-        if (e.statusCode != 404) rethrow;
-      }
-    }
-    await _ref
-        .read(firestoreServiceProvider.notifier)
-        .deletePlant(uid, plant.id);
-    if (jobId != null) await _evictPhotos(jobId);
   }
 }
 

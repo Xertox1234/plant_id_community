@@ -13,7 +13,7 @@ import 'package:plant_community_mobile/features/blog/screens/blog_post_screen.da
 import 'package:plant_community_mobile/features/blog/services/blog_api.dart';
 import 'package:plant_community_mobile/features/auth/register_screen.dart';
 import 'package:plant_community_mobile/features/scan/scan_screen.dart';
-import 'package:plant_community_mobile/features/collection/collection_screen.dart';
+import 'package:plant_community_mobile/features/my_plants/screens/my_plants_screen.dart';
 import 'package:plant_community_mobile/features/forum/forum_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
@@ -156,7 +156,7 @@ void main() {
 
       await tapTab(tester, LucideIcons.leaf);
       expect(h.path, AppRoutes.collection);
-      expect(find.byType(CollectionScreen), findsOneWidget);
+      expect(find.byType(MyPlantsScreen), findsOneWidget);
 
       await tapTab(tester, LucideIcons.messagesSquare);
       expect(h.path, AppRoutes.forum);

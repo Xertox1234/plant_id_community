@@ -41,6 +41,10 @@ const int myPlantsMirrorSchema = 1;
 /// The flush endpoint. `ApiService.baseUrl` already ends in `/api/v1`.
 const String myPlantsFlushPath = '/calendar/api/my-plants/actions/flush/';
 
+/// How long a one-tap care log ("Watered", "Fed") can be undone before it
+/// is written to the outbox.
+const Duration myPlantsUndoWindow = Duration(seconds: 4);
+
 /// Calls to `flush()` within this window share one POST.
 const Duration myPlantsFlushCoalesce = Duration(seconds: 2);
 

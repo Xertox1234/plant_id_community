@@ -120,4 +120,22 @@ void main() {
       );
     });
   });
+
+  test('resolvePlantPhotoUrl keeps absolute URLs and resolves bare paths', () {
+    const base = 'http://10.0.2.2:8000/api/v1';
+    expect(
+      resolvePlantPhotoUrl('https://cdn.test/a.jpg', base),
+      'https://cdn.test/a.jpg',
+    );
+    expect(
+      resolvePlantPhotoUrl(
+        '/api/v1/plant-identification/scans/x/photos/whole/',
+        base,
+      ),
+      'http://10.0.2.2:8000/api/v1/plant-identification/scans/x/photos/whole/',
+    );
+    expect(resolvePlantPhotoUrl(null, base), isNull);
+    expect(resolvePlantPhotoUrl('', base), isNull);
+    expect(resolvePlantPhotoUrl('relative.jpg', base), isNull);
+  });
 }
