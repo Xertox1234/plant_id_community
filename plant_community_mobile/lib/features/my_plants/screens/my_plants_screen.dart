@@ -708,7 +708,7 @@ class _PlantGrid extends StatelessWidget {
           now: now,
           morphKey: PlantTile.morphKeyFor(p.uuid),
           photoKey: PlantTile.photoKeyFor(p.uuid),
-          onOpen: () => context.push(myPlantPath(p.uuid)),
+          onOpen: () => PlantTile.open(context, p.uuid),
         ),
       if (showScanTile)
         ScanNewPlantTile(onTap: () => context.push(AppRoutes.camera)),

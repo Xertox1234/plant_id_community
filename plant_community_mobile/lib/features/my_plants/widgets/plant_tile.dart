@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_spacing.dart';
+import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/canopy_palette.dart';
 import '../../../core/theme/green_thumb_extension.dart';
@@ -10,6 +14,7 @@ import '../../../services/api_service.dart';
 import '../../../shared/widgets/api_image.dart';
 import '../../scan/widgets/short_scan_card.dart' show DashedBorderPainter;
 import '../models/my_plant.dart';
+import 'card_morph_page.dart';
 
 /// One plant in the My Plants grid: a 4:3 photo with the watering badge,
 /// then the name, the scientific name in italics, and the health dot.
@@ -17,7 +22,9 @@ import '../models/my_plant.dart';
 /// The card's rect ([morphKey]) and the photo's rect ([photoKey]) are what
 /// the card morph to the expanded plant reads; the screen passes
 /// [morphKeyFor] and [photoKeyFor] so the morph can find them by uuid.
-class PlantTile extends StatelessWidget {
+/// While its plant's card is in flight ([morphInFlightProvider]) the tile
+/// keeps its slot but paints nothing.
+class PlantTile extends ConsumerWidget {
   const PlantTile({
     super.key,
     required this.plant,
@@ -47,10 +54,35 @@ class PlantTile extends StatelessWidget {
   static GlobalKey photoKeyFor(String uuid) =>
       _photoKeys.putIfAbsent(uuid, () => GlobalKey(debugLabel: 'photo $uuid'));
 
-  static const _radius = AppSpacing.rLg - 2;
+  /// The tile's corner radius.
+  static const radius = AppSpacing.rLg - 2;
+
+  /// Opens plant [uuid]'s expanded card, morphing from its tile when the
+  /// tile is laid out.
+  static void open(BuildContext context, String uuid) {
+    Rect? rectOf(GlobalKey key) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+      return box.localToGlobal(Offset.zero) & box.size;
+    }
+
+    final card = rectOf(morphKeyFor(uuid));
+    final photo = rectOf(photoKeyFor(uuid));
+    unawaited(
+      context.push(
+        myPlantPath(uuid),
+        extra: card == null || photo == null
+            ? null
+            : MorphOrigin(card: card, photo: photo, uuid: uuid),
+      ),
+    );
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final flying = ref.watch(
+      morphInFlightProvider.select((id) => id == plant.uuid),
+    );
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
     final water = plant.nextTaskOf('watering');
@@ -63,95 +95,101 @@ class PlantTile extends StatelessWidget {
         : plant.commonName.trim();
     final showLatin =
         latin.isNotEmpty && latin.toLowerCase() != name.toLowerCase();
-    final radius = BorderRadius.circular(_radius);
+    final corners = BorderRadius.circular(radius);
 
-    return Semantics(
-      button: true,
-      label: [
-        name,
-        if (showLatin) latin,
-        if (plant.health.label.isNotEmpty) plant.health.label,
-        if (badge != null) 'Water: $badge',
-      ].join(', '),
-      onTap: onOpen,
-      excludeSemantics: true,
-      child: DecoratedBox(
-        key: morphKey,
-        decoration: BoxDecoration(borderRadius: radius, boxShadow: ext.shadow1),
-        child: Material(
-          color: ext.surface2,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: radius,
-            side: BorderSide(color: ext.line),
+    return Visibility.maintain(
+      visible: !flying,
+      child: Semantics(
+        button: true,
+        label: [
+          name,
+          if (showLatin) latin,
+          if (plant.health.label.isNotEmpty) plant.health.label,
+          if (badge != null) 'Water: $badge',
+        ].join(', '),
+        onTap: onOpen,
+        excludeSemantics: true,
+        child: DecoratedBox(
+          key: morphKey,
+          decoration: BoxDecoration(
+            borderRadius: corners,
+            boxShadow: ext.shadow1,
           ),
-          child: InkWell(
-            onTap: onOpen,
-            splashColor: ext.leaf.withValues(alpha: 0.10),
-            highlightColor: ext.leaf.withValues(alpha: 0.08),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AspectRatio(
-                  key: photoKey,
-                  aspectRatio: 4 / 3,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      PlantPhoto(plant: plant, iconScale: 0.46),
-                      if (badge != null)
-                        Positioned(
-                          left: 8,
-                          top: 8,
-                          right: 8,
-                          child: Align(
-                            alignment: Alignment.topLeft,
-                            child: _WaterBadge(label: badge, late: late),
+          child: Material(
+            color: ext.surface2,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: corners,
+              side: BorderSide(color: ext.line),
+            ),
+            child: InkWell(
+              onTap: onOpen,
+              splashColor: ext.leaf.withValues(alpha: 0.10),
+              highlightColor: ext.leaf.withValues(alpha: 0.08),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AspectRatio(
+                    key: photoKey,
+                    aspectRatio: 4 / 3,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        PlantPhoto(plant: plant, iconScale: 0.46),
+                        if (badge != null)
+                          Positioned(
+                            left: 8,
+                            top: 8,
+                            right: 8,
+                            child: Align(
+                              alignment: Alignment.topLeft,
+                              child: _WaterBadge(label: badge, late: late),
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(11, 9, 11, 11),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.h3.copyWith(
-                          fontSize: 15,
-                          height: 1.2,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                      if (showLatin) ...[
-                        const SizedBox(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(11, 9, 11, 11),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          latin,
-                          maxLines: 2,
+                          name,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTypography.meta.copyWith(
-                            fontSize: 12,
-                            height: 1.25,
-                            fontStyle: FontStyle.italic,
-                            color: ext.ink3,
+                          style: AppTypography.h3.copyWith(
+                            fontSize: 15,
+                            height: 1.2,
+                            color: cs.onSurface,
                           ),
                         ),
+                        if (showLatin) ...[
+                          const SizedBox(height: 1),
+                          Text(
+                            latin,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.meta.copyWith(
+                              fontSize: 12,
+                              height: 1.25,
+                              fontStyle: FontStyle.italic,
+                              color: ext.ink3,
+                            ),
+                          ),
+                        ],
+                        if (plant.health.label.isNotEmpty) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          HealthDotLabel(
+                            status: plant.health.status,
+                            label: plant.health.label,
+                          ),
+                        ],
                       ],
-                      if (plant.health.label.isNotEmpty) ...[
-                        const SizedBox(height: AppSpacing.sm),
-                        HealthDotLabel(
-                          status: plant.health.status,
-                          label: plant.health.label,
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -319,7 +357,7 @@ class ScanNewPlantTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(PlantTile._radius);
+    final radius = BorderRadius.circular(PlantTile.radius);
     return Semantics(
       button: true,
       label: 'Scan a new plant',
@@ -328,7 +366,7 @@ class ScanNewPlantTile extends StatelessWidget {
       child: CustomPaint(
         foregroundPainter: DashedBorderPainter(
           color: ext.line2,
-          radius: PlantTile._radius,
+          radius: PlantTile.radius,
           stroke: 1.5,
         ),
         child: Material(

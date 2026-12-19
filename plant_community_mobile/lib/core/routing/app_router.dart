@@ -33,6 +33,7 @@ import '../../features/forum/screens/forum_notifications_screen.dart';
 import '../../features/forum/screens/forum_search_screen.dart';
 import '../../features/forum/screens/forum_user_profile_screen.dart';
 import '../../features/my_plants/screens/my_plants_screen.dart';
+import '../../features/my_plants/widgets/card_morph_page.dart';
 import '../../features/my_plants/screens/plant_screen.dart';
 import '../../features/my_plants/screens/route_placeholders.dart';
 import '../../features/garden/garden_screen.dart';
@@ -496,10 +497,11 @@ GoRouter appRouter(Ref ref) {
         path: AppRoutes.myPlant,
         name: 'myPlant',
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => _buildPageWithTransition(
-          context: context,
-          state: state,
-          child: PlantScreen(uuid: state.pathParameters['uuid']!),
+        // Morphs out of the tapped tile (its `extra`); fades otherwise.
+        pageBuilder: (context, state) => CardMorphPage.forRoute(
+          context,
+          state,
+          PlantScreen(uuid: state.pathParameters['uuid']!),
         ),
       ),
       // Top-level on the root navigator, like the camera: the result of a

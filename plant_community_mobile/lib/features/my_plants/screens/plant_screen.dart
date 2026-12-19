@@ -17,6 +17,7 @@ import '../data/my_plants_view.dart';
 import '../data/pending_actions.dart';
 import '../models/my_plant.dart';
 import '../my_plants_constants.dart';
+import '../widgets/card_morph_page.dart';
 import '../widgets/health_chip.dart';
 import '../widgets/health_history_strip.dart';
 import '../widgets/health_sheet.dart';
@@ -44,6 +45,30 @@ class PlantScreen extends ConsumerStatefulWidget {
   /// The clock for due labels; defaults to [myPlantsClockProvider].
   final DateTime Function()? now;
 
+  /// The height of the Back / "···" bar.
+  static const topBarHeight = 52.0;
+
+  /// The photo's inset from the safe area below the top bar.
+  static const _photoInset = EdgeInsets.fromLTRB(14, 6, 14, 0);
+  static const _photoAspect = 4 / 3.3;
+  static const photoRadius = 26.0;
+
+  /// The page's photo.
+  static const photoKey = ValueKey('plant-photo');
+
+  /// Where the photo sits, scrolled to the top, on a [screen] with
+  /// [padding] (the safe-area insets): where the card morph's photo lands.
+  static Rect photoRectFor(Size screen, EdgeInsets padding) {
+    final left = padding.left + _photoInset.left;
+    final width = screen.width - padding.horizontal - _photoInset.horizontal;
+    return Rect.fromLTWH(
+      left,
+      padding.top + topBarHeight + _photoInset.top,
+      width,
+      width / _photoAspect,
+    );
+  }
+
   @override
   ConsumerState<PlantScreen> createState() => _PlantScreenState();
 }
@@ -52,6 +77,11 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
     with RejectionSnackBars {
   late final MyPlantsOutbox _outbox;
   late final AppLifecycleListener _lifecycle;
+
+  /// At the top, a drag down pulls the card to close it (on a morph card).
+  late final _scroll = SwipeDownScrollController(
+    target: () => mounted ? SwipeDownScope.find(context) : null,
+  );
 
   /// The last plant shown, so the page keeps it while it leaves after
   /// Remove (the overlay drops the plant at once).
@@ -94,6 +124,7 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
   @override
   void dispose() {
     _lifecycle.dispose();
+    _scroll.dispose();
     if (_debounce?.isActive ?? false) {
       _debounce!.cancel();
       // After the frame's tree work: providers can't change during dispose.
@@ -271,16 +302,27 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
       );
     }
     return Scaffold(
+      // On a morph card, the card paints the background.
+      backgroundColor: MorphProgress.isPresent(context)
+          ? Colors.transparent
+          : null,
       body: SafeArea(
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _TopBar(
-              onBack: _close,
-              onRemove: plant == null || _removing
-                  ? null
-                  : () => _remove(plant),
+            MorphReveal(
+              begin: 0.2,
+              end: 0.5,
+              child: SizedBox(
+                height: PlantScreen.topBarHeight,
+                child: _TopBar(
+                  onBack: _close,
+                  onRemove: plant == null || _removing
+                      ? null
+                      : () => _remove(plant),
+                ),
+              ),
             ),
             Expanded(child: body),
           ],
@@ -302,22 +344,26 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
     final pad = ext.padScreen;
 
     return ListView(
+      controller: _scroll,
       padding: EdgeInsets.only(
         bottom: MediaQuery.paddingOf(context).bottom + AppSpacing.xl,
       ),
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(26),
-              boxShadow: ext.shadow1,
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(26),
-              child: AspectRatio(
-                aspectRatio: 4 / 3.3,
-                child: PlantPhoto(plant: plant, iconScale: 0.3),
+          padding: PlantScreen._photoInset,
+          child: MorphHidden(
+            child: DecoratedBox(
+              key: PlantScreen.photoKey,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(PlantScreen.photoRadius),
+                boxShadow: ext.shadow1,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(PlantScreen.photoRadius),
+                child: AspectRatio(
+                  aspectRatio: PlantScreen._photoAspect,
+                  child: PlantPhoto(plant: plant, iconScale: 0.3),
+                ),
               ),
             ),
           ),
@@ -327,106 +373,128 @@ class _PlantScreenState extends ConsumerState<PlantScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  name,
-                  style: AppTypography.h1.copyWith(color: cs.onSurface),
-                ),
-              ),
-              if (showLatin) ...[
-                const SizedBox(height: 2),
-                Text(
-                  latin,
-                  style: AppTypography.body.copyWith(
-                    fontSize: 14,
-                    fontStyle: FontStyle.italic,
-                    color: ext.ink3,
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.sm),
-              HealthChip(
-                key: const ValueKey('health-chip'),
-                health: plant.health,
-                onTap: () => _setHealth(plant),
-              ),
-              if (summary.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  summary,
-                  style: AppTypography.body.copyWith(
-                    fontSize: 13.5,
-                    color: ext.ink2,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 18),
-              _Actions(
-                onLog: () => _logWatering(plant),
-                onRescan: () => context.push(
-                  '${AppRoutes.camera}?mode=diagnose&plant=${plant.uuid}',
-                ),
-              ),
-              _Section(
-                title: 'Next care',
-                child: _NextCare(plant: plant, now: now),
-              ),
-              if (conditions != null)
-                _Section(
-                  title: 'Likes',
-                  note: 'Suggested for this species',
-                  child: _Likes(conditions: conditions),
-                ),
-              if (plant.healthHistory.isNotEmpty ||
-                  plant.pendingRescans.isNotEmpty)
-                _Section(
-                  title: 'Health over time',
-                  note: 'newest first',
-                  child: HealthHistoryStrip(
-                    pending: plant.pendingRescans,
-                    history: plant.healthHistory,
-                    now: now,
-                    onOpenScan: (id) => context.push(scanFullResultPath(id)),
-                  ),
-                ),
-              _Section(title: 'Schedule', child: _schedule(plant)),
-              _Section(
-                title: 'About',
-                child: _Card(
+              MorphReveal(
+                begin: 0.2,
+                end: 0.5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _EditRow(
-                      key: const ValueKey('about-name'),
-                      label: 'Name',
-                      value: plant.commonName.trim().isEmpty
-                          ? null
-                          : plant.commonName,
-                      placeholder: 'Add a name',
-                      onTap: () => _editName(plant),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        name,
+                        style: AppTypography.h1.copyWith(color: cs.onSurface),
+                      ),
                     ),
-                    _EditRow(
-                      key: const ValueKey('about-notes'),
-                      label: 'Notes',
-                      value: plant.notes.trim().isEmpty ? null : plant.notes,
-                      placeholder: 'Add a note',
-                      onTap: () => _editNotes(plant),
+                    if (showLatin) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        latin,
+                        style: AppTypography.body.copyWith(
+                          fontSize: 14,
+                          fontStyle: FontStyle.italic,
+                          color: ext.ink3,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.sm),
+                    HealthChip(
+                      key: const ValueKey('health-chip'),
+                      health: plant.health,
+                      onTap: () => _setHealth(plant),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpacing.sm),
-              Center(
-                child: TextButton(
-                  onPressed: _removing ? null : () => _remove(plant),
-                  style: TextButton.styleFrom(
-                    foregroundColor: ext.berry,
-                    minimumSize: const Size(44, 48),
-                    textStyle: AppTypography.body.copyWith(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+              MorphReveal(
+                begin: 0.4,
+                end: 1,
+                slide: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (summary.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        summary,
+                        style: AppTypography.body.copyWith(
+                          fontSize: 13.5,
+                          color: ext.ink2,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 18),
+                    _Actions(
+                      onLog: () => _logWatering(plant),
+                      onRescan: () => context.push(
+                        '${AppRoutes.camera}?mode=diagnose&plant=${plant.uuid}',
+                      ),
                     ),
-                  ),
-                  child: const Text('Remove plant'),
+                    _Section(
+                      title: 'Next care',
+                      child: _NextCare(plant: plant, now: now),
+                    ),
+                    if (conditions != null)
+                      _Section(
+                        title: 'Likes',
+                        note: 'Suggested for this species',
+                        child: _Likes(conditions: conditions),
+                      ),
+                    if (plant.healthHistory.isNotEmpty ||
+                        plant.pendingRescans.isNotEmpty)
+                      _Section(
+                        title: 'Health over time',
+                        note: 'newest first',
+                        child: HealthHistoryStrip(
+                          pending: plant.pendingRescans,
+                          history: plant.healthHistory,
+                          now: now,
+                          onOpenScan: (id) =>
+                              context.push(scanFullResultPath(id)),
+                        ),
+                      ),
+                    _Section(title: 'Schedule', child: _schedule(plant)),
+                    _Section(
+                      title: 'About',
+                      child: _Card(
+                        children: [
+                          _EditRow(
+                            key: const ValueKey('about-name'),
+                            label: 'Name',
+                            value: plant.commonName.trim().isEmpty
+                                ? null
+                                : plant.commonName,
+                            placeholder: 'Add a name',
+                            onTap: () => _editName(plant),
+                          ),
+                          _EditRow(
+                            key: const ValueKey('about-notes'),
+                            label: 'Notes',
+                            value: plant.notes.trim().isEmpty
+                                ? null
+                                : plant.notes,
+                            placeholder: 'Add a note',
+                            onTap: () => _editNotes(plant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Center(
+                      child: TextButton(
+                        onPressed: _removing ? null : () => _remove(plant),
+                        style: TextButton.styleFrom(
+                          foregroundColor: ext.berry,
+                          minimumSize: const Size(44, 48),
+                          textStyle: AppTypography.body.copyWith(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        child: const Text('Remove plant'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
