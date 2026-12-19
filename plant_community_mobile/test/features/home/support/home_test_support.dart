@@ -1,3 +1,15 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:plant_community_mobile/core/theme/app_theme.dart';
+import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
+import 'package:plant_community_mobile/features/blog/models/blog_post.dart';
+import 'package:plant_community_mobile/features/forum/models/forum_home.dart';
+import 'package:plant_community_mobile/features/home/home_providers.dart';
+import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
+import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
+import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
 import 'package:plant_community_mobile/features/my_plants/models/my_plant.dart';
 
@@ -76,3 +88,106 @@ MyPlantsView viewOf(
     error: error,
   );
 }
+
+/// The view Home's tests show; `set` swaps it mid-test.
+class TestView extends Notifier<MyPlantsView> {
+  TestView(this._initial);
+  final MyPlantsView _initial;
+
+  @override
+  MyPlantsView build() => _initial;
+
+  void set(MyPlantsView view) => state = view;
+}
+
+final testViewProvider = NotifierProvider<TestView, MyPlantsView>(
+  () => TestView(const MyPlantsView()),
+);
+
+/// A router that shows [child] at `/home` and records every other location
+/// opened, with its `extra`.
+class HomeNav {
+  HomeNav();
+
+  final visits = <(String, Object?)>[];
+  late final GoRouter router;
+
+  /// The last location opened, or `/home`.
+  String get location => visits.isEmpty ? '/home' : visits.last.$1;
+  Object? get extra => visits.isEmpty ? null : visits.last.$2;
+
+  GoRoute _stub(String path, {String? name}) => GoRoute(
+    path: path,
+    name: name,
+    builder: (_, state) {
+      visits.add((state.uri.toString(), state.extra));
+      return Scaffold(body: Text('at ${state.uri}'));
+    },
+  );
+
+  void build(Widget child) {
+    router = GoRouter(
+      initialLocation: '/home',
+      routes: [
+        GoRoute(
+          path: '/home',
+          builder: (_, _) => Scaffold(body: child),
+        ),
+        _stub('/profile'),
+        _stub('/my-plants'),
+        _stub('/my-plants/care'),
+        _stub('/my-plants/:uuid'),
+        _stub('/camera'),
+        _stub('/care'),
+        _stub('/blog'),
+        _stub('/login'),
+        _stub('/blog/:slug', name: 'blogPost'),
+        _stub('/forum/topics/:id', name: 'forumTopic'),
+      ],
+    );
+  }
+}
+
+/// [child] at `/home` under Home's providers. [bare] leaves the route
+/// without a Scaffold, for a child that brings its own.
+Widget wrapHome(
+  Widget child, {
+  String? uid = 'u1',
+  MyPlantsView? view,
+  String? displayName,
+  BlogPostSummary? post,
+  ForumRecentTopic? thread,
+  ScanAllowance? allowance,
+  DateTime Function()? now,
+  Brightness brightness = Brightness.light,
+  HomeNav? nav,
+  List<Object> overrides = const [],
+}) {
+  final n = nav ?? HomeNav();
+  n.build(child);
+  return ProviderScope(
+    overrides: [
+      currentUserIdProvider.overrideWithValue(uid),
+      testViewProvider.overrideWith(
+        () => TestView(view ?? const MyPlantsView()),
+      ),
+      myPlantsViewProvider.overrideWith((ref) => ref.watch(testViewProvider)),
+      homeDisplayNameProvider.overrideWithValue(displayName),
+      homeLatestPostProvider.overrideWith((ref) async => post),
+      homeThreadProvider.overrideWith((ref) async => thread),
+      scanAllowanceProvider.overrideWith((ref) async => allowance),
+      myPlantsClockProvider.overrideWithValue(
+        now ?? () => DateTime(2026, 12, 19, 10),
+      ),
+      ...overrides.cast(),
+    ],
+    child: MaterialApp.router(
+      theme: AppTheme.build(brightness, AppDensity.cozy),
+      routerConfig: n.router,
+    ),
+  );
+}
+
+/// The [ProviderContainer] above [finder]'s widget.
+ProviderContainer containerOf(WidgetTester tester, Finder finder) =>
+    ProviderScope.containerOf(tester.element(finder));
