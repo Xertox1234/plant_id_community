@@ -64,7 +64,7 @@ class MyPlantsRepository {
     return _col(uid, 'my_plants').snapshots(includeMetadataChanges: true).map((
       snap,
     ) {
-      final plants = snap.docs.map((d) => MyPlant.fromMirror(d.data())).toList()
+      final plants = snap.docs.map(_plantFrom).toList()
         ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
       return MirrorSnapshot(
         plants: plants,
@@ -73,9 +73,35 @@ class MyPlantsRepository {
     });
   }
 
-  Stream<List<ActionDoc>> watchActions(String uid) {
+  /// The doc id IS the plant uuid; it stands in when the data lacks one.
+  static MyPlant _plantFrom(QueryDocumentSnapshot<Map<String, dynamic>> d) {
+    final data = d.data();
+    final uuid = data['uuid'];
+    return MyPlant.fromMirror(
+      uuid is String && uuid.isNotEmpty ? data : {...data, 'uuid': d.id},
+    );
+  }
+
+  Stream<List<ActionDoc>> watchActions(String uid) =>
+      watchActionsSnapshot(uid).map((s) => s.actions);
+
+  /// The outbox with its cache state: a snapshot that is no longer
+  /// [ActionsSnapshot.fromCache] is the phone's "back online" signal.
+  Stream<ActionsSnapshot> watchActionsSnapshot(String uid) {
     return _col(uid, 'my_plants_actions')
         .snapshots(includeMetadataChanges: true)
-        .map((snap) => snap.docs.map(ActionDoc.fromSnapshot).toList());
+        .map(
+          (snap) => ActionsSnapshot(
+            actions: snap.docs.map(ActionDoc.fromSnapshot).toList(),
+            fromCache: snap.metadata.isFromCache,
+          ),
+        );
   }
+}
+
+class ActionsSnapshot {
+  const ActionsSnapshot({required this.actions, required this.fromCache});
+
+  final List<ActionDoc> actions;
+  final bool fromCache;
 }

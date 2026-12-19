@@ -23,6 +23,25 @@ void main() {
     expect(snap.fromCache, isFalse);
   });
 
+  test('watchPlants_uses_doc_id_when_uuid_missing', () async {
+    final db = FakeFirebaseFirestore();
+    await db
+        .collection('users')
+        .doc('u1')
+        .collection('my_plants')
+        .doc('doc-uuid')
+        .set({'common_name': 'NoUuid'});
+    final snap = await MyPlantsRepository(db).watchPlants('u1').first;
+    expect(snap.plants.single.uuid, 'doc-uuid');
+  });
+
+  test('watchActionsSnapshot_reports_from_cache', () async {
+    final db = FakeFirebaseFirestore();
+    final snap = await MyPlantsRepository(db).watchActionsSnapshot('u1').first;
+    expect(snap.actions, isEmpty);
+    expect(snap.fromCache, isFalse);
+  });
+
   test('watchPlants is scoped to the uid', () async {
     final db = FakeFirebaseFirestore();
     await db

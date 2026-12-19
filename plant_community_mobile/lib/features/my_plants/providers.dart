@@ -1,0 +1,125 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../services/api_service.dart';
+import '../../services/auth_service.dart';
+import '../../services/firestore_service.dart';
+import 'data/my_plants_outbox.dart';
+import 'data/my_plants_repository.dart';
+import 'data/pending_overlay.dart';
+import 'models/my_plant.dart';
+
+export 'data/my_plants_outbox.dart' show MyPlantsOutbox, RejectionNotice;
+export 'data/pending_overlay.dart' show DueItem, pendingKeptScans;
+
+/// The overlaid plants, whether the mirror came from the cache only, and
+/// whether any action is still waiting for the server.
+typedef MyPlantsView = (List<MyPlant>, {bool fromCache, bool hasPending});
+
+final myPlantsRepositoryProvider = Provider<MyPlantsRepository>(
+  (ref) => MyPlantsRepository(ref.watch(firebaseFirestoreProvider)),
+);
+
+/// The server's mirror; empty while signed out.
+final myPlantsMirrorProvider = StreamProvider<MirrorSnapshot>((ref) {
+  final uid = ref.watch(currentUserIdProvider);
+  if (uid == null) {
+    return Stream.value(const MirrorSnapshot(plants: [], fromCache: false));
+  }
+  return ref.watch(myPlantsRepositoryProvider).watchPlants(uid);
+});
+
+/// The outbox, processed actions included; empty while signed out.
+final myPlantsActionsProvider = StreamProvider<ActionsSnapshot>((ref) {
+  final uid = ref.watch(currentUserIdProvider);
+  if (uid == null) {
+    return Stream.value(const ActionsSnapshot(actions: [], fromCache: false));
+  }
+  return ref.watch(myPlantsRepositoryProvider).watchActionsSnapshot(uid);
+});
+
+final myPlantsOutboxProvider = Provider<MyPlantsOutbox>(
+  (ref) => MyPlantsOutbox(
+    db: ref.watch(firebaseFirestoreProvider),
+    api: ref.watch(apiServiceProvider),
+    uid: ref.watch(currentUserIdProvider),
+  ),
+);
+
+/// Flushes on app resume and whenever the outbox snapshot stops being
+/// cache-only (the reconnect signal, and the first server answer at start).
+/// The write-side trigger lives in [MyPlantsOutbox] itself. Kept alive by
+/// [myPlantsProvider], so it runs whenever a screen shows My Plants.
+final myPlantsFlushTriggersProvider = Provider<void>((ref) {
+  final outbox = ref.watch(myPlantsOutboxProvider);
+  final lifecycle = AppLifecycleListener(
+    onResume: () => unawaited(outbox.flush()),
+  );
+  ref.onDispose(lifecycle.dispose);
+  ref.listen<AsyncValue<ActionsSnapshot>>(myPlantsActionsProvider, (
+    previous,
+    next,
+  ) {
+    final wasCacheOnly = previous?.value?.fromCache ?? true;
+    final now = next.value;
+    if (now != null && !now.fromCache && wasCacheOnly) {
+      unawaited(outbox.flush());
+    }
+  });
+});
+
+final myPlantsProvider = Provider<AsyncValue<MyPlantsView>>((ref) {
+  ref.watch(myPlantsFlushTriggersProvider);
+  final mirror = ref.watch(myPlantsMirrorProvider);
+  final actions = ref.watch(myPlantsActionsProvider);
+  final m = mirror.value;
+  if (m == null) {
+    return mirror.hasError
+        ? AsyncError(mirror.error!, mirror.stackTrace ?? StackTrace.empty)
+        : const AsyncLoading();
+  }
+  // Wait for the outbox too, so a pending change never flickers in after
+  // the mirror. An unreadable outbox shows the bare mirror.
+  if (!actions.hasValue && !actions.hasError) return const AsyncLoading();
+  final list = actions.value?.actions ?? const <ActionDoc>[];
+  return AsyncData((
+    applyPending(m.plants, list),
+    fromCache: m.fromCache,
+    hasPending: list.any((a) => a.status == null),
+  ));
+});
+
+final myPlantProvider = Provider.family<MyPlant?, String>((ref, uuid) {
+  final plants = ref.watch(myPlantsProvider).value?.$1 ?? const <MyPlant>[];
+  return plants.where((p) => p.uuid == uuid).firstOrNull;
+});
+
+/// Care due today or earlier on the overlaid plants, most late first.
+final dueCareProvider = Provider<List<DueItem>>((ref) {
+  final plants = ref.watch(myPlantsProvider).value?.$1 ?? const <MyPlant>[];
+  return dueCareFor(plants, DateTime.now());
+});
+
+/// Scans kept on this phone that the server has not applied yet.
+final pendingKeptScansProvider = Provider<Set<String>>(
+  (ref) => pendingKeptScans(
+    ref.watch(myPlantsActionsProvider).value?.actions ?? const [],
+  ),
+);
+
+/// Injectable so tests can use an in-memory store.
+final seenRejectionsStoreProvider = Provider<SeenRejectionsStore>(
+  (ref) => const SecureSeenRejectionsStore(),
+);
+
+/// Each rejected action once, ever (across restarts). The list screen
+/// `ref.listen`s this and shows [RejectionNotice.message] in a SnackBar.
+final rejectionNoticesProvider = StreamProvider<RejectionNotice>((ref) {
+  final uid = ref.watch(currentUserIdProvider);
+  if (uid == null) return const Stream.empty();
+  return RejectionNotices(
+    ref.watch(seenRejectionsStoreProvider),
+  ).watch(ref.watch(myPlantsRepositoryProvider).watchActions(uid));
+});
