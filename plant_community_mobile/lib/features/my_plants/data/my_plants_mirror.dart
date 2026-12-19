@@ -53,7 +53,9 @@ MyPlant? _parse(String id, Map<String, dynamic> data) {
   try {
     return MyPlant.fromMirror(id, data);
   } catch (e) {
-    debugPrint('[MY_PLANTS] Skipping unreadable mirror doc $id: $e');
+    if (kDebugMode) {
+      debugPrint('[MY_PLANTS] Skipping unreadable mirror doc $id: $e');
+    }
     return null;
   }
 }

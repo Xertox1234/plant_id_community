@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -64,10 +65,15 @@ class MyPlantsOutbox {
   /// Queues [a] and returns its action id. With a zero [undoWindow] it is
   /// written now; otherwise it is held in memory (and shown) until the
   /// window ends, the app goes to the background, or [undo].
+  ///
+  /// Signed out, or after this outbox was disposed (a screen's dispose can
+  /// send after a sign-out), nothing is queued: the id is returned and
+  /// [undo] of it is a no-op.
   String send(PlantAction a, {Duration undoWindow = Duration.zero}) {
-    final uid = _ref.read(currentUserIdProvider);
-    if (uid == null) throw StateError('My Plants needs a signed-in user');
     final id = const Uuid().v4();
+    if (_disposed) return id;
+    final uid = _ref.read(currentUserIdProvider);
+    if (uid == null) return id;
     final clientTs = _now();
     if (undoWindow <= Duration.zero) {
       _write(uid, id, a, clientTs);
@@ -91,7 +97,9 @@ class MyPlantsOutbox {
   /// `MyPlantsView.rejections`. (It is never produced again either way.)
   void dismissRejection(String actionId) => _pending.dismissRejection(actionId);
 
-  /// Writes every held action now (the app is going to the background).
+  /// Writes every held action now: the app is going to the background, or
+  /// the account is signing out (`AuthService` calls it before the Firebase
+  /// sign-out, while the write queue is still this user's).
   Future<void> commitHeld() async {
     for (final id in List.of(_held.keys)) {
       _commit(id);
@@ -122,7 +130,9 @@ class MyPlantsOutbox {
               unawaited(flush());
             },
             onError: (Object e) {
-              debugPrint('[MY_PLANTS] Action $id (${a.type}) not saved: $e');
+              if (kDebugMode) {
+                debugPrint('[MY_PLANTS] Action $id (${a.type}) not saved: $e');
+              }
               if (!_disposed) _pending.failed(id, a.type);
             },
           ),
@@ -165,33 +175,24 @@ class MyPlantsOutbox {
     try {
       await _ref.read(apiServiceProvider).post(myPlantsFlushPath);
     } on ApiException catch (e) {
-      if (!e.connectivity && e.statusCode != 503) {
+      if (kDebugMode && !e.connectivity && e.statusCode != 503) {
         debugPrint('[MY_PLANTS] Flush failed: $e');
       }
     } catch (e) {
-      debugPrint('[MY_PLANTS] Flush failed: $e');
+      if (kDebugMode) debugPrint('[MY_PLANTS] Flush failed: $e');
     }
   }
 
-  void _dispose(ActionDocWriter writer) {
+  void _dispose() {
     _disposed = true;
     _flushTimer?.cancel();
     final window = _window;
     if (window != null && !window.isCompleted) window.complete();
-    // The signed-in user changed: write what was held for the old one, best
-    // effort, so a tap in its undo window is not lost.
-    for (final entry in _held.entries) {
-      final h = entry.value;
+    // The signed-in user changed. A sign-out has already committed what was
+    // held ([commitHeld]); after a direct switch to another account it is
+    // dropped, never written under the new account's auth.
+    for (final h in _held.values) {
       h.timer.cancel();
-      unawaited(
-        writer(h.uid, entry.key, {
-          'type': h.action.type,
-          'payload': h.action.payload(),
-          'client_ts': Timestamp.fromDate(h.clientTs),
-        }).catchError((Object e) {
-          debugPrint('[MY_PLANTS] Held action ${entry.key} not saved: $e');
-        }),
-      );
     }
     _held.clear();
   }
@@ -204,7 +205,6 @@ class MyPlantsOutbox {
 MyPlantsOutbox myPlantsOutbox(Ref ref) {
   final uid = ref.watch(currentUserIdProvider);
   final outbox = MyPlantsOutbox(ref);
-  final writer = ref.read(myPlantsActionWriterProvider);
   // Held actions are written at the first sign of leaving: iOS may suspend
   // the app right after `inactive`/`hidden`, before `paused` ever arrives.
   // commitHeld is idempotent (a second call finds nothing held).
@@ -216,7 +216,7 @@ MyPlantsOutbox myPlantsOutbox(Ref ref) {
   );
   ref.onDispose(() {
     lifecycle.dispose();
-    outbox._dispose(writer);
+    outbox._dispose();
   });
   if (uid != null) {
     ref.listen(myPlantsMirrorProvider(uid), (previous, next) {

@@ -541,4 +541,82 @@ void _providerTests() {
 
     expect(registration.reports.last, isEmpty);
   });
+  ProviderContainer containerFor(
+    _FakeNotifier notifier,
+    _Registration registration,
+  ) => ProviderContainer(
+    overrides: [
+      localNotifierProvider.overrideWithValue(notifier),
+      pushRegistrationServiceProvider.overrideWithValue(registration),
+      currentUserIdProvider.overrideWith((ref) => ref.watch(_session).$1),
+      myPlantsViewProvider.overrideWith((ref) => ref.watch(_session).$2),
+      myPlantsClockProvider.overrideWithValue(() => _now),
+    ],
+  );
+
+  testWidgets('a switch to another account cancels every reminder and '
+      'reports no claims before its plants load', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final notifier = _FakeNotifier();
+    final registration = _Registration();
+    final container = containerFor(notifier, registration);
+    addTearDown(container.dispose);
+    container.listen(careReminderSyncProvider, (_, _) {});
+
+    container
+        .read(_session.notifier)
+        .set(
+          'user-1',
+          MyPlantsView(
+            loaded: true,
+            plants: [
+              _plant(_monstera, 'Monstera', water: DateTime(2026, 12, 21, 17)),
+            ],
+          ),
+        );
+    await tester.pump(const Duration(seconds: 2));
+    await _drain(tester);
+    expect(notifier.pending, hasLength(1));
+
+    // Straight to another account; its mirror has not loaded yet.
+    container.read(_session.notifier).set('user-2', const MyPlantsView());
+    await _drain(tester);
+
+    expect(notifier.pending, isEmpty);
+    expect(registration.reports.last, isEmpty);
+  });
+
+  testWidgets('a cold start with no account cancels reminders left behind', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await tester.runAsync(SharedPreferences.getInstance);
+    final notifier = _FakeNotifier();
+    await tester.runAsync(
+      () => CareReminderScheduler(notifier, prefs!).sync([
+        _plant(_monstera, 'Monstera', water: DateTime(2026, 12, 21, 17)),
+      ], _now),
+    );
+    expect(notifier.pending, hasLength(1));
+
+    final container = containerFor(notifier, _Registration());
+    addTearDown(container.dispose);
+    container.listen(careReminderSyncProvider, (_, _) {});
+    await _drain(tester);
+
+    expect(notifier.pending, isEmpty);
+  });
+
+  testWidgets('a cold start with no account and nothing left touches no '
+      'reminder', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final notifier = _FakeNotifier();
+    final container = containerFor(notifier, _Registration());
+    addTearDown(container.dispose);
+    container.listen(careReminderSyncProvider, (_, _) {});
+    await _drain(tester);
+
+    expect(notifier.cancelled, isEmpty);
+    expect(notifier.asks, 0);
+  });
 }

@@ -165,10 +165,10 @@ class CareReminderScheduler {
     await _prefs.remove(_legacyIdsKey);
   });
 
-  /// Whether a previous sync left reminders recorded on this phone.
-  bool get hasRecords =>
-      (_prefs.getStringList(careReminderRecordsKey) ?? const []).isNotEmpty ||
-      (_prefs.getStringList(_legacyIdsKey) ?? const []).isNotEmpty;
+  /// Whether a previous sync left reminders recorded in [prefs].
+  static bool hasRecordsIn(SharedPreferences prefs) =>
+      (prefs.getStringList(careReminderRecordsKey) ?? const []).isNotEmpty ||
+      (prefs.getStringList(_legacyIdsKey) ?? const []).isNotEmpty;
 
   Future<void> _serial(Future<void> Function() body) {
     final next = _tail.then((_) => body());
@@ -403,13 +403,16 @@ final localNotifierProvider = Provider<LocalNotifier>(
 );
 
 /// Keeps the reminders in step with My Plants for the app's lifetime:
-/// resyncs [careReminderDebounce] after the view settles, cancels
-/// everything on sign-out, and hands the claims to push registration.
-/// Watched from `MyApp`.
+/// resyncs [careReminderDebounce] after the view settles, and hands the
+/// claims to push registration. When the account changes (a sign-out, or a
+/// direct switch to another account) every reminder is cancelled and no
+/// claims are reported, before the next account's plants load; a cold start
+/// with no account cancels any reminders a previous run left. Watched from
+/// `MyApp`.
 final careReminderSyncProvider = Provider<void>((ref) {
   Timer? debounce;
   CareReminderScheduler? scheduler;
-  var hadUser = false;
+  String? lastUid;
 
   Future<CareReminderScheduler> schedulerOf() async =>
       scheduler ??= CareReminderScheduler(
@@ -426,7 +429,7 @@ final careReminderSyncProvider = Provider<void>((ref) {
       s = await schedulerOf();
       await body(s);
     } catch (e) {
-      if (kDebugMode) debugPrint('[REMINDERS] Sync failed: $e');
+      if (kDebugMode) debugPrint('[REMINDERS] Sync failed: ${e.runtimeType}');
     } finally {
       // Also after a failure: the claims are empty then, and the server must
       // not keep counting on reminders the phone may no longer have.
@@ -434,23 +437,55 @@ final careReminderSyncProvider = Provider<void>((ref) {
     }
   }
 
-  ref.listen<MyPlantsView>(myPlantsViewProvider, (_, view) {
-    debounce?.cancel();
-    final signedIn = ref.read(currentUserIdProvider) != null;
-    if (!signedIn) {
-      // Signed out (not merely never signed in): nothing may fire for the
-      // account that left.
-      if (hadUser) unawaited(run((s) => s.cancelAll()));
-      hadUser = false;
-      return;
+  /// A cold start signed out: touches the plugin only when a previous run
+  /// left reminders behind.
+  Future<void> cancelLeftovers() async {
+    try {
+      final prefs = await ref.read(myPlantsPrefsProvider);
+      if (!CareReminderScheduler.hasRecordsIn(prefs)) return;
+    } catch (_) {
+      return; // No prefs (a plain widget test): nothing was left.
     }
-    hadUser = true;
+    if (lastUid != null) return; // Signed in meanwhile: its sync cancels.
+    await run((s) => s.cancelAll());
+  }
+
+  void onView(MyPlantsView view) {
+    debounce?.cancel();
+    final uid = ref.read(currentUserIdProvider);
+    // The account listener below handles a change first.
+    if (uid == null || uid != lastUid) return;
     if (!view.loaded || view.error != null) return;
     debounce = Timer(careReminderDebounce, () {
+      if (ref.read(currentUserIdProvider) != uid) return;
       final now = ref.read(myPlantsClockProvider)();
       unawaited(run((s) => s.sync(view.plants, now)));
     });
+  }
+
+  var started = false;
+  ref.listen<String?>(currentUserIdProvider, (_, uid) {
+    if (!started) {
+      started = true;
+      lastUid = uid;
+      if (uid == null) unawaited(cancelLeftovers());
+      return;
+    }
+    if (uid == lastUid) return;
+    final previous = lastUid;
+    lastUid = uid;
+    debounce?.cancel();
+    // Nothing may fire for the account that left, and the server must not
+    // skip a push for the next one on its reminders.
+    if (previous != null) unawaited(run((s) => s.cancelAll()));
+    if (uid != null) onView(ref.read(myPlantsViewProvider));
   }, fireImmediately: true);
+
+  ref.listen<MyPlantsView>(
+    myPlantsViewProvider,
+    (_, view) => onView(view),
+    fireImmediately: true,
+  );
 
   ref.onDispose(() => debounce?.cancel());
 });

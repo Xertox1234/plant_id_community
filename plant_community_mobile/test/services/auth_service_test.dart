@@ -16,6 +16,7 @@ import 'package:plant_community_mobile/features/forum/models/models.dart'
     show ForumSyncCursor, ForumTopicStub;
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_unlock_store.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
 import 'package:plant_community_mobile/models/user_profile.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
@@ -870,6 +871,30 @@ void main() {
       expect(
         harness.events,
         containsAllInOrder(<String>['clearOnLogout', 'firebase.signOut']),
+      );
+    });
+
+    test('My Plants actions in their undo window are written BEFORE Firebase '
+        'sign-out', () async {
+      // The Firestore write queue is per user: written after the sign-out,
+      // a just-tapped "Watered" would be lost or land under the next user.
+      late _Harness harness;
+      harness = _Harness(
+        currentUser: _FakeUser(uid: 'ada'),
+        overrides: [
+          myPlantsOutboxProvider.overrideWith(
+            (ref) => _RecordingOutbox(ref, () => harness.events),
+          ),
+        ],
+      );
+      addTearDown(harness.dispose);
+      harness.container.read(myPlantsOutboxProvider);
+
+      await harness.container.read(authServiceProvider.notifier).signOut();
+
+      expect(
+        harness.events,
+        containsAllInOrder(<String>['outbox.commitHeld', 'firebase.signOut']),
       );
     });
   });
@@ -2833,6 +2858,16 @@ class _Harness {
     // controller open outlives the test.
     messaging?.tokenRefreshController.close();
   }
+}
+
+/// Records when sign-out commits the held My Plants actions.
+class _RecordingOutbox extends MyPlantsOutbox {
+  _RecordingOutbox(super.ref, this._events);
+
+  final List<String> Function() _events;
+
+  @override
+  Future<void> commitHeld() async => _events().add('outbox.commitHeld');
 }
 
 /// Injects the fake FirebaseAuth through the production `@visibleForTesting`

@@ -12,6 +12,8 @@ import '../features/forum/services/forum_sync_store.dart'
     show forumSyncStoreProvider;
 import '../features/forum/services/forum_unlock_store.dart'
     show forumUnlockStoreProvider;
+import '../features/my_plants/data/my_plants_outbox.dart'
+    show myPlantsOutboxProvider;
 import 'api_service.dart';
 import 'firestore_service.dart'
     show
@@ -1833,12 +1835,27 @@ class AuthService extends _$AuthService {
   /// cache in place. Never throws.
   Future<void> _flushPendingWrites() async {
     _offlineCacheSafeToClear = false;
+    // My Plants changes still in their undo window go into this user's
+    // write queue first, so the wait below covers them too.
+    await _commitHeldMyPlantsActions();
     try {
       final flush = ref.read(firestorePendingWritesFlusherProvider);
       await flush().timeout(pendingWritesFlushTimeout);
       _offlineCacheSafeToClear = true;
     } catch (e) {
       if (kDebugMode) debugPrint('[AUTH] Pending writes not flushed: $e');
+    }
+  }
+
+  /// Writes the My Plants actions still in their undo window, while the
+  /// Firestore write queue is still this user's. Only when the outbox
+  /// exists: nothing can be held otherwise. Never throws.
+  Future<void> _commitHeldMyPlantsActions() async {
+    try {
+      if (!ref.read(myPlantsOutboxProvider.exists)) return;
+      await ref.read(myPlantsOutboxProvider).commitHeld();
+    } catch (e) {
+      if (kDebugMode) debugPrint('[AUTH] Held My Plants actions: $e');
     }
   }
 

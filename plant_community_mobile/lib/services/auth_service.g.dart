@@ -107,7 +107,7 @@ final class AuthServiceProvider
   }
 }
 
-String _$authServiceHash() => r'f1d33acccd237cabf7905ac3cd5ca9ec71eac941';
+String _$authServiceHash() => r'f0ba7170668f2f5a47a5c6232c0e654d14a46119';
 
 /// Authentication service that handles Firebase Auth + Django JWT
 ///

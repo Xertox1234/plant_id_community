@@ -663,7 +663,9 @@ class MyPlantsPending extends _$MyPlantsPending {
       _prefs = prefs;
       _seen = prefs.getStringList(seenRejectionsKey) ?? <String>[];
     } catch (e) {
-      debugPrint('[MY_PLANTS] Seen rejections not loaded: $e');
+      if (kDebugMode) {
+        debugPrint('[MY_PLANTS] Seen rejections not loaded: ${e.runtimeType}');
+      }
       _seen = <String>[];
     }
     _noticeRejections();

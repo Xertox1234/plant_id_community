@@ -31,7 +31,7 @@ class MyPlant {
   /// `schema` other than [myPlantsMirrorSchema] is logged and parsed anyway.
   factory MyPlant.fromMirror(String id, Map<String, dynamic> data) {
     final schema = data['schema'];
-    if (schema != myPlantsMirrorSchema) {
+    if (kDebugMode && schema != myPlantsMirrorSchema) {
       debugPrint('[MY_PLANTS] Mirror doc $id has schema $schema; parsing it');
     }
     return MyPlant(

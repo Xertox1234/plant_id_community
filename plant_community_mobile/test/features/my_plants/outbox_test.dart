@@ -325,4 +325,88 @@ void main() {
     expect(h.view.rejections.single.reason, writeRefusedReason);
     h.container.dispose();
   });
+  group('account changes', () {
+    late _Uid uidState;
+    late FakeFirebaseFirestore firestore;
+    late ProviderContainer container;
+
+    setUp(() {
+      firestore = FakeFirebaseFirestore();
+      container = ProviderContainer(
+        overrides: [
+          firebaseFirestoreProvider.overrideWithValue(firestore),
+          currentUserIdProvider.overrideWith((ref) => ref.watch(_uidProvider)),
+          apiServiceProvider.overrideWithValue(FlushApi()),
+          myPlantsClockProvider.overrideWithValue(
+            () => DateTime.utc(2026, 12, 18, 16),
+          ),
+        ],
+      );
+      container.listen(myPlantsOutboxProvider, (_, _) {});
+      uidState = container.read(_uidProvider.notifier);
+    });
+
+    tearDown(() => container.dispose());
+
+    CollectionReference<Map<String, dynamic>> actionsOf(String u) =>
+        firestore.collection('users').doc(u).collection('my_plants_actions');
+
+    testWidgets('a direct switch to another account drops the held actions', (
+      tester,
+    ) async {
+      uidState.set(uid);
+      final outbox = container.read(myPlantsOutboxProvider);
+      outbox.send(_water, undoWindow: const Duration(seconds: 4));
+
+      uidState.set('someone-else');
+      container.read(myPlantsOutboxProvider);
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+
+      expect((await actionsOf(uid).get()).docs, isEmpty);
+      expect((await actionsOf('someone-else').get()).docs, isEmpty);
+    });
+
+    testWidgets('commitHeld writes the held actions under their account', (
+      tester,
+    ) async {
+      uidState.set(uid);
+      final outbox = container.read(myPlantsOutboxProvider);
+      final id = outbox.send(_water, undoWindow: const Duration(seconds: 4));
+
+      await outbox.commitHeld();
+      uidState.set(null);
+      container.read(myPlantsOutboxProvider);
+      await settle(tester);
+
+      expect((await actionsOf(uid).doc(id).get()).exists, isTrue);
+    });
+
+    testWidgets('a send after sign-out does not throw and writes nothing', (
+      tester,
+    ) async {
+      uidState.set(uid);
+      // The plant screen holds its outbox and may send from dispose.
+      final stale = container.read(myPlantsOutboxProvider);
+      uidState.set(null);
+      final current = container.read(myPlantsOutboxProvider);
+      await settle(tester);
+
+      expect(() => stale.send(_water), returnsNormally);
+      expect(() => current.send(_water), returnsNormally);
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+
+      expect((await actionsOf(uid).get()).docs, isEmpty);
+    });
+  });
 }
+
+class _Uid extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? value) => state = value;
+}
+
+final _uidProvider = NotifierProvider<_Uid, String?>(_Uid.new);
