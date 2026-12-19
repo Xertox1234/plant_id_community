@@ -283,6 +283,34 @@ def plant_from_kept_scan(job: ScanJob) -> Plant:
         return plant
 
 
+def create_plant(user, common_name: str, scientific_name: str = "") -> Plant:
+    """Create a My Plants record by hand (the web "Add a plant" form).
+
+    The species is looked up by ``scientific_name`` (case-insensitive) and
+    linked when found. Unlike ``plant_from_kept_scan`` this never creates a
+    ``PlantSpecies`` and never queues a care profile: a typed name is not a
+    verified species. The name stays on the plant as its label either way.
+    The schedule is seeded from the species profile when one exists, else
+    watering every ``DEFAULT_WATERING_DAYS``.
+    """
+    scientific = (scientific_name or "").strip()[:200]
+    species = None
+    if scientific:
+        species = PlantSpecies.objects.filter(
+            scientific_name__iexact=scientific
+        ).first()
+    with transaction.atomic():
+        plant = Plant.objects.create(
+            owner=user,
+            common_name=common_name.strip()[:200],
+            scientific_name=scientific,
+            plant_species=species,
+            planted_date=timezone.localdate(),
+        )
+        seed_schedule(plant)
+    return plant
+
+
 def _queue_care_profile(species_id: int) -> None:
     """Queue the species' care profile. Best effort: a broker failure is
     logged and swallowed, never failing the keep that already committed."""
