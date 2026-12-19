@@ -46,6 +46,7 @@ class ShortScanCard extends StatefulWidget {
     required this.onDismiss,
     this.onTryAgain,
     this.now,
+    this.rescanLabel,
   });
 
   final ScanJob job;
@@ -61,6 +62,11 @@ class ShortScanCard extends StatefulWidget {
   /// The clock for the countdown; defaults to [DateTime.now].
   final DateTime Function()? now;
 
+  /// "Re-scan of {plant name}" when the scan belongs to a My Plants plant
+  /// (see `rescanLabelFor`); shown above the result's own name.
+  final String? rescanLabel;
+
+  static const rescanLabelKey = Key('short-scan-rescan-label');
   static const viewKey = Key('short-scan-view');
   static const dismissKey = Key('short-scan-dismiss');
   static const tryAgainKey = Key('short-scan-try-again');
@@ -112,6 +118,16 @@ class _ShortScanCardState extends State<ShortScanCard> {
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (widget.rescanLabel != null) ...[
+          Text(
+            widget.rescanLabel!,
+            key: ShortScanCard.rescanLabelKey,
+            style: theme.textTheme.labelMedium?.copyWith(color: ext.ink2),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+        ],
         Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,

@@ -71,7 +71,7 @@ final class ScanJobTrackerProvider
   }
 }
 
-String _$scanJobTrackerHash() => r'73a02f231dd91ed4ddb090b8ed23d3fc95d5825a';
+String _$scanJobTrackerHash() => r'9d1afd4f0f709a9befe0ea8c26074764efb04147';
 
 /// The one background scan job of this device: uploads it, polls it every
 /// [scanJobPollInterval]. It never writes a finished scan to My Collection:

@@ -112,6 +112,7 @@ class ScanJob {
     required this.createdAt,
     this.decision = ScanDecision.kept,
     this.decideBy,
+    this.plantUuid,
   });
 
   final String id;
@@ -133,6 +134,10 @@ class ScanJob {
 
   /// When an undecided scan expires; null once decided.
   final DateTime? decideBy;
+
+  /// The My Plants plant this scan re-scans (the camera was opened from
+  /// that plant); null for a new-plant scan.
+  final String? plantUuid;
 
   factory ScanJob.fromJson(Map<String, dynamic> json) {
     final result = json['result'];
@@ -161,6 +166,7 @@ class ScanJob {
       decideBy: json['decide_by'] is String
           ? DateTime.parse(json['decide_by'] as String)
           : null,
+      plantUuid: json['plant'] is String ? json['plant'] as String : null,
     );
   }
 }
@@ -267,6 +273,7 @@ class ScanJobApi {
   Future<ScanJob> create(
     CaptureResult r, {
     String? retryOf,
+    String? plantUuid,
     void Function(double)? onProgress,
   }) async {
     final form = FormData();
@@ -279,6 +286,7 @@ class ScanJobApi {
         ),
       );
     if (retryOf != null) form.fields.add(MapEntry('retry_of', retryOf));
+    if (plantUuid != null) form.fields.add(MapEntry('plant', plantUuid));
     for (final e in r.shots.entries) {
       form.files.add(
         MapEntry(

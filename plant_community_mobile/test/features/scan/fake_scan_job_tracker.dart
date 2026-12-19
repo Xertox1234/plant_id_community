@@ -35,6 +35,7 @@ class FakeScanJobTracker extends ScanJobTracker {
 
   /// The `retryOf` each [submit] received, in order.
   final retryOfs = <String?>[];
+  final plantUuids = <String?>[];
   final calls = <String>[];
 
   /// Thrown by [submit] after recording, when set.
@@ -50,8 +51,13 @@ class FakeScanJobTracker extends ScanJobTracker {
   void emit(ScanTrackerState s) => state = s;
 
   @override
-  Future<void> submit(CaptureResult r, {String? retryOf}) async {
+  Future<void> submit(
+    CaptureResult r, {
+    String? retryOf,
+    String? plantUuid,
+  }) async {
     submitted.add(r);
+    plantUuids.add(plantUuid);
     retryOfs.add(retryOf);
     calls.add('submit');
     final error = submitError;

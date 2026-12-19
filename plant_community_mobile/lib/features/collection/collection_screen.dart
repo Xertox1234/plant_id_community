@@ -22,6 +22,8 @@ import '../scan/scan_card_actions.dart';
 import '../scan/scan_decisions.dart';
 import '../scan/scan_job_api.dart';
 import '../scan/scan_job_tracker.dart';
+import '../my_plants/providers.dart';
+import '../my_plants/rescan_label.dart';
 import '../scan/widgets/short_scan_card.dart';
 import 'package:plant_community_mobile/core/routing/main_shell.dart';
 
@@ -456,9 +458,18 @@ class _UndecidedCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final canRetry = watchCanRetryScan(ref, job.id);
+    // Only a re-scan reads the plants, so a new-plant card never waits on
+    // (or rebuilds with) the mirror.
+    final rescanLabel = job.plantUuid == null
+        ? null
+        : rescanLabelFor(
+            job,
+            ref.watch(myPlantsProvider).value?.$1 ?? const [],
+          );
     return ShortScanCard(
       job: job,
       now: now,
+      rescanLabel: rescanLabel,
       onView: () => context.push(scanFullResultPath(job.id)),
       onDismiss: () => _dismiss(context, ref),
       onTryAgain: canRetry ? () => _tryAgain(context, ref) : null,
@@ -840,7 +851,8 @@ Future<void> _showPlantActions(BuildContext context, Plant plant) async {
     listen: false,
   ).read(scanDecisionsProvider);
   try {
-    await decisions.removePlant(plant);
+    // ignore: deprecated_member_use_from_same_package
+    await decisions.removeLegacyPlant(plant);
   } catch (e) {
     debugPrint('[COLLECTION] Remove failed: ${e.runtimeType}');
     messenger?.showSnackBar(

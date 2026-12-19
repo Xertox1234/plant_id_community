@@ -15,10 +15,8 @@ import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_tracker.dart';
 import 'package:plant_community_mobile/features/scan/scan_result_screen.dart';
 import 'package:plant_community_mobile/features/scan/widgets/short_scan_card.dart';
-import 'package:plant_community_mobile/models/plant.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
-import 'package:plant_community_mobile/services/firestore_service.dart';
 import 'package:plant_community_mobile/shared/widgets/clay_button.dart';
 
 import 'fake_scan_job_tracker.dart';
@@ -90,32 +88,15 @@ Object? _decisionError;
 /// Holds a keep open while set.
 Completer<void>? _keepGate;
 
-/// The signed-in user's saved plants, as the plants stream reports them.
-/// Holds the scan by default, so a kept scan reads as in the collection.
-var _collection = <Plant>[];
-
-Plant _savedPlant(String id) => Plant(
-  id: id,
-  name: 'Monstera',
-  scientificName: 'Monstera deliciosa',
-  description: '',
-  care: const [],
-  timestamp: DateTime.utc(2026, 11, 2),
-);
-
 void _resetDecisions() {
   _decisionCalls = <String>[];
   _decisionError = null;
   _keepGate = null;
-  _collection = [_savedPlant('job-9')];
 }
 
-/// Signed in as `user-1`, with [_collection] as the saved plants.
+/// Signed in as `user-1`.
 List<Override> get _userOverrides => [
   currentUserIdProvider.overrideWithValue('user-1'),
-  plantsStreamProvider(
-    'user-1',
-  ).overrideWith((ref) => Stream.value(PlantsSnapshot(plants: _collection))),
 ];
 
 ScanJob _job(
@@ -123,6 +104,7 @@ ScanJob _job(
   ScanJobResult? result,
   ScanDecision decision = ScanDecision.kept,
   DateTime? decideBy,
+  String? plantUuid,
 }) => ScanJob(
   id: 'job-9',
   mode: ScanMode.diagnose,
@@ -134,11 +116,13 @@ ScanJob _job(
   createdAt: DateTime.utc(2026, 11, 2, 9, 30),
   decision: decision,
   decideBy: decideBy,
+  plantUuid: plantUuid,
 );
 
 /// An undecided job with most of a day left to decide.
-ScanJob _undecided(ScanJobStatus status) => _job(
+ScanJob _undecided(ScanJobStatus status, {String? plantUuid}) => _job(
   status,
+  plantUuid: plantUuid,
   result: _result,
   decision: ScanDecision.undecided,
   decideBy: DateTime.now().add(const Duration(hours: 18, minutes: 30)),
@@ -199,6 +183,16 @@ Future<GoRouter> _pumpPushed(
       GoRoute(
         path: '/collection',
         builder: (_, _) => const Text('my-plants-page'),
+      ),
+      GoRoute(
+        path: '/my-plants',
+        builder: (_, _) => const Text('my-plants-list'),
+        routes: [
+          GoRoute(
+            path: ':id',
+            builder: (_, s) => Text('my-plant-${s.pathParameters['id']}'),
+          ),
+        ],
       ),
       GoRoute(
         path: '/scans/:id',
@@ -441,9 +435,22 @@ void main() {
 
       _keepGate!.complete();
       await _settle(tester);
-      expect(find.text('In My Collection'), findsOneWidget);
+      // Keep queued in the outbox: on to the My Plants list.
+      expect(find.text('my-plants-list'), findsOneWidget);
       expect(find.text('Add to My Collection'), findsNothing);
-      expect(find.byKey(ScanDecisionBar.dismissKey), findsNothing);
+    });
+
+    testWidgets('Add on a re-scan goes to that plant', (tester) async {
+      await _pumpPushed(
+        tester,
+        _undecided(ScanJobStatus.done, plantUuid: 'plant-7'),
+        tracker: const ScanTrackerState(),
+      );
+      await tester.tap(find.text('View'));
+      await _settle(tester);
+      await tester.tap(find.text('Add to My Collection'));
+      await _settle(tester);
+      expect(find.text('my-plant-plant-7'), findsOneWidget);
     });
 
     testWidgets('a failed Add shows the error and offers Add again', (
@@ -566,26 +573,6 @@ void main() {
       expect(find.text('Try again'), findsNothing);
     });
 
-    testWidgets('kept job missing from collection offers Add again', (
-      tester,
-    ) async {
-      await _pump(tester, _job(ScanJobStatus.done, result: _result));
-      _collection = [_savedPlant('another-plant')];
-      await tester.pump();
-      await tester.pump();
-      expect(find.byType(ResultsScreen), findsOneWidget);
-      expect(find.text('In My Collection'), findsNothing);
-      expect(find.text('Add to My Collection'), findsOneWidget);
-      // A kept scan cannot be dismissed, only written again.
-      expect(find.byKey(ScanDecisionBar.dismissKey), findsNothing);
-
-      await tester.tap(find.text('Add to My Collection'));
-      await tester.pump();
-      await tester.pump();
-      expect(_decisionCalls, ['keep:job-9']);
-      expect(find.text('In My Collection'), findsOneWidget);
-    });
-
     testWidgets('dismissing a half-result clears the tracker pill', (
       tester,
     ) async {
@@ -679,27 +666,7 @@ void main() {
       await _settle(tester);
       expect(api.gets, 2, reason: 'Add refetches the job, which fails');
       expect(find.byType(ErrorScreen), findsNothing);
-      expect(find.byType(ResultsScreen), findsOneWidget);
-      expect(find.text('In My Collection'), findsOneWidget);
-    });
-
-    testWidgets('a failed refetch after re-Add keeps /scans/:id on screen', (
-      tester,
-    ) async {
-      final kept = _job(ScanJobStatus.done, result: _result);
-      final api = _SequenceApi([kept, Exception('offline')]);
-      await _pump(tester, kept, sequence: api);
-      _collection = [_savedPlant('another-plant')];
-      await tester.pump();
-      await tester.pump();
-      await tester.tap(find.text('Add to My Collection'));
-      await tester.pump();
-      await tester.pump();
-      await tester.pump();
-      expect(api.gets, 2, reason: 'Add refetches the job, which fails');
-      expect(find.byType(ErrorScreen), findsNothing);
-      expect(find.byType(ResultsScreen), findsOneWidget);
-      expect(find.text('In My Collection'), findsOneWidget);
+      expect(find.text('my-plants-list'), findsOneWidget);
     });
 
     testWidgets('Add from the full result clears the tracker pill', (

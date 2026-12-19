@@ -48,6 +48,7 @@ void main() {
     ScanTrackerState state = const ScanTrackerState(),
     ScanAllowance? allowance,
     ScanMode initialMode = ScanMode.diagnose,
+    String? plantUuid,
   }) async {
     tracker = FakeScanJobTracker(state);
     // The camera is pushed over a page, so closing it has somewhere to go.
@@ -60,7 +61,8 @@ void main() {
           routes: [
             GoRoute(
               path: 'camera',
-              builder: (_, _) => ScanScreen(initialMode: initialMode),
+              builder: (_, _) =>
+                  ScanScreen(initialMode: initialMode, plantUuid: plantUuid),
             ),
           ],
         ),
@@ -115,6 +117,15 @@ void main() {
 
   LinearProgressIndicator bar(WidgetTester tester) =>
       tester.widget(find.byKey(const Key('scan-submit-progress')));
+
+  testWidgets('a re-scan submits the capture against its plant', (
+    tester,
+  ) async {
+    await pump(tester, plantUuid: 'plant-1');
+    await shootAndDone(tester);
+    await tester.pump();
+    expect(tracker.plantUuids, ['plant-1']);
+  });
 
   testWidgets('locks portrait on mount and restores on unmount', (
     tester,

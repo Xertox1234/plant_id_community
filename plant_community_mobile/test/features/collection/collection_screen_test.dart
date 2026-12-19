@@ -48,7 +48,7 @@ class _FakeDecisions extends ScanDecisions {
   _FakeDecisions(super.ref);
 
   @override
-  Future<void> removePlant(Plant plant) async {
+  Future<void> removeLegacyPlant(Plant plant) async {
     _calls.add('remove:${plant.id}');
     if (_decisionError != null) throw _decisionError!;
   }

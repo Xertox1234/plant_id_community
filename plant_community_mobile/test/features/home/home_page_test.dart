@@ -69,6 +69,7 @@ class _ScanServer extends ScanJobApi {
   Future<ScanJob> create(
     CaptureResult r, {
     String? retryOf,
+    String? plantUuid,
     void Function(double)? onProgress,
   }) async {
     remaining = 0;

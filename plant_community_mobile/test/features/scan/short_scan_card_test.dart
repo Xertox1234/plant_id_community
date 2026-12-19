@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
+import 'package:plant_community_mobile/features/my_plants/models/my_plant.dart';
+import 'package:plant_community_mobile/features/my_plants/rescan_label.dart';
 import 'package:plant_community_mobile/features/scan/capture_steps.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
 import 'package:plant_community_mobile/features/scan/widgets/short_scan_card.dart';
@@ -42,6 +44,7 @@ Future<List<String>> _pump(
   WidgetTester tester,
   ScanJob job, {
   bool withTryAgain = false,
+  String? rescanLabel,
   Brightness brightness = Brightness.light,
 }) async {
   final calls = <String>[];
@@ -56,6 +59,7 @@ Future<List<String>> _pump(
             onView: () => calls.add('view'),
             onDismiss: () async => calls.add('dismiss'),
             onTryAgain: withTryAgain ? () => calls.add('retry') : null,
+            rescanLabel: rescanLabel,
           ),
         ),
       ),
@@ -65,6 +69,43 @@ Future<List<String>> _pump(
 }
 
 void main() {
+  testWidgets('undecided_rescan_labelled_with_plant_name', (tester) async {
+    final job = ScanJob(
+      id: 'job-9',
+      mode: ScanMode.diagnose,
+      status: ScanJobStatus.done,
+      chargedAs: 'diagnose',
+      result: null,
+      photos: const {},
+      coverPhoto: null,
+      createdAt: DateTime.utc(2026, 11, 6, 10),
+      decision: ScanDecision.undecided,
+      plantUuid: 'plant-1',
+    );
+    final plants = [
+      MyPlant(
+        uuid: 'plant-1',
+        commonName: 'Kitchen fig',
+        scientificName: 'Ficus lyrata',
+        health: const PlantHealth(
+          status: 'healthy',
+          label: 'Healthy',
+          source: 'scan',
+          summary: '',
+        ),
+        addedAt: DateTime.utc(2026, 11, 1),
+      ),
+    ];
+    expect(rescanLabelFor(job, plants), 'Re-scan of Kitchen fig');
+    expect(rescanLabelFor(job, const []), isNull, reason: 'no mirror match');
+    expect(rescanLabelFor(_job(), plants), isNull, reason: 'not a re-scan');
+
+    await _pump(tester, job, rescanLabel: rescanLabelFor(job, plants));
+    expect(find.text('Re-scan of Kitchen fig'), findsOneWidget);
+    await _pump(tester, _job());
+    expect(find.byKey(ShortScanCard.rescanLabelKey), findsNothing);
+  });
+
   testWidgets(
     'short card shows name, 92%, diagnosis line and Deletes in 18 h',
     (tester) async {

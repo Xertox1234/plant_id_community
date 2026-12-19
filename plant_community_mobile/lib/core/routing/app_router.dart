@@ -48,11 +48,27 @@ String scanResultPath(String id) => '${AppRoutes.scanResult}/$id';
 /// `/scans/<id>/full`.
 String scanFullResultPath(String id) => '${scanResultPath(id)}/full';
 
+final _uuidPattern = RegExp(
+  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+);
+
+/// The camera route's `?plant=` value when it is a UUID, else null: anything
+/// else (a deep link or push payload is untrusted) is ignored.
+String? cameraPlantParam(String? raw) =>
+    raw != null && _uuidPattern.hasMatch(raw) ? raw.toLowerCase() : null;
+
+/// The camera opened to re-scan one My Plants plant.
+String cameraRescanPath(String plantUuid) =>
+    '${AppRoutes.camera}?plant=$plantUuid';
+
 /// App route paths
 abstract class AppRoutes {
   static const splash = '/';
   static const home = '/home';
   static const camera = '/camera';
+  // The My Plants list and one plant's page (`/my-plants/<uuid>`); the
+  // screens arrive in later slice-3 tasks.
+  static const myPlants = '/my-plants';
   // A finished background scan, opened by job id: `/scans/<id>` (use
   // [scanResultPath]). Auth-only: the job and its photos are the caller's own.
   static const scanResult = '/scans';
@@ -459,6 +475,7 @@ GoRouter appRouter(Ref ref) {
             initialMode: state.uri.queryParameters['mode'] == 'identify'
                 ? ScanMode.identify
                 : ScanMode.diagnose,
+            plantUuid: cameraPlantParam(state.uri.queryParameters['plant']),
           ),
         ),
       ),

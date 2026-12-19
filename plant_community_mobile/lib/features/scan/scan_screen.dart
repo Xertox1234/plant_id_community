@@ -45,11 +45,16 @@ class ScanScreen extends ConsumerStatefulWidget {
     super.key,
     this.onDone,
     this.initialMode = ScanMode.diagnose,
+    this.plantUuid,
   });
 
   /// The mode the camera opens in. Diagnose is the default; the Home
   /// "Just identify a plant" link opens identify.
   final ScanMode initialMode;
+
+  /// The My Plants plant being re-scanned (the camera route's `?plant=`);
+  /// the job is created against it.
+  final String? plantUuid;
 
   /// Receives the finished capture. Null submits it as a background job.
   final ValueChanged<CaptureResult>? onDone;
@@ -324,7 +329,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     final hadCamera = _camera != null || _starting;
     _teardownCamera();
     try {
-      await ref.read(scanJobTrackerProvider.notifier).submit(result);
+      await ref
+          .read(scanJobTrackerProvider.notifier)
+          .submit(result, plantUuid: widget.plantUuid);
       if (!mounted) return;
       // The job runs on; the app-wide pill follows it from here.
       _leaving = true;

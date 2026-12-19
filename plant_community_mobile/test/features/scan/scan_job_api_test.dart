@@ -203,6 +203,30 @@ void main() {
     expect(api.calls.single.options!.headers!['X-Scan-Decisions'], '1');
   });
 
+  test('create_sends_plant_when_given', () async {
+    api.body = _jobJson(status: 'pending', chargedAs: '', result: null);
+    CaptureResult capture() => CaptureResult(
+      mode: ScanMode.diagnose,
+      shots: {CaptureRole.problem: shot('p')},
+    );
+    await client.create(capture(), plantUuid: _jobId);
+    await client.create(capture());
+    final withPlant = {
+      for (final f in (api.calls[0].data as FormData).fields) f.key: f.value,
+    };
+    final without = {
+      for (final f in (api.calls[1].data as FormData).fields) f.key: f.value,
+    };
+    expect(withPlant['plant'], _jobId);
+    expect(without.containsKey('plant'), isFalse);
+  });
+
+  test('fromJson reads the plant a re-scan belongs to', () {
+    expect(ScanJob.fromJson(_jobJson()).plantUuid, isNull);
+    final json = _jobJson()..['plant'] = _jobId;
+    expect(ScanJob.fromJson(json).plantUuid, _jobId);
+  });
+
   test('fromJson maps decision and decide_by', () {
     final job = ScanJob.fromJson(_jobJson());
     expect(job.decision, ScanDecision.undecided);

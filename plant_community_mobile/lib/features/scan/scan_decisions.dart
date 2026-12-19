@@ -6,6 +6,8 @@ import '../../services/api_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/firestore_service.dart';
 import '../../shared/widgets/api_image.dart';
+import '../my_plants/models/my_plant.dart';
+import '../my_plants/providers.dart';
 import 'scan_job_api.dart';
 
 /// One scan job, fetched fresh by id (the tracker's copy is gone after a
@@ -25,46 +27,23 @@ final undecidedScansProvider = FutureProvider.autoDispose<List<ScanJob>>((
   return ref.watch(scanJobApiProvider).undecided();
 });
 
-/// Keep, dismiss and remove: the server decision comes first and Firestore
-/// follows, so a failed call (offline, refused) changes nothing on the phone.
-/// An [ApiException] from the server step propagates for the UI to show.
+/// Keep and remove go through the My Plants outbox (queued locally, applied
+/// by the server); dismiss is an API call, online only, so a failed call
+/// changes nothing on the phone. An [ApiException] from it propagates for
+/// the UI to show.
 class ScanDecisions {
   ScanDecisions(this._ref);
 
   final Ref _ref;
 
-  String _requireUid() {
-    final uid = _ref.read(currentUserIdProvider);
-    if (uid == null) throw StateError('Sign in to keep or remove a scan.');
-    return uid;
-  }
-
-  /// Keeps [job]: the server marks it kept, then the plant is saved to
-  /// Firestore (the one place a scan becomes a saved plant).
+  /// Keeps [job] through the My Plants outbox: the write is queued locally
+  /// (never awaited to the server) and the server turns the scan into a
+  /// plant. Nothing is written to the legacy `identified_plants` collection.
   Future<void> keep(ScanJob job) async {
-    final result = job.result;
-    if (result == null) {
+    if (job.result == null) {
       throw StateError('Cannot keep a scan that has no result.');
     }
-    final uid = _requireUid();
-    await _refreshIfRefused(
-      job.id,
-      () => _ref.read(scanJobApiProvider).keep(job.id),
-    );
-    await _ref
-        .read(firestoreServiceProvider.notifier)
-        .savePlant(
-          uid,
-          Plant(
-            id: job.id,
-            name: result.plantName,
-            scientificName: result.scientificName,
-            description: result.description,
-            care: const [],
-            imageUrl: job.coverPhoto,
-            timestamp: job.createdAt,
-          ),
-        );
+    await _ref.read(myPlantsOutboxProvider).keepScan(job.id);
     _ref.invalidate(undecidedScansProvider);
   }
 
@@ -106,10 +85,28 @@ class ScanDecisions {
     }
   }
 
-  /// Removes a saved plant. A scan plant (its image is one of our scan photo
-  /// URLs) is removed on the server first; a legacy plant only loses its doc.
-  Future<void> removePlant(Plant plant) async {
-    final uid = _requireUid();
+  /// Removes [plant] through the outbox, then drops the cached photos of
+  /// every scan it holds (health history and re-scans still waiting).
+  Future<void> removePlant(MyPlant plant) async {
+    await _ref.read(myPlantsOutboxProvider).remove(plant.uuid);
+    final scans = <String>{
+      for (final h in plant.healthHistory)
+        if (h.scanUuid != null) h.scanUuid!,
+      for (final r in plant.pendingRescans) r.scanUuid,
+    };
+    for (final id in scans) {
+      await _evictPhotos(id);
+    }
+  }
+
+  /// Removes a plant of the legacy `identified_plants` collection, which the
+  /// old collection screen still lists. A scan plant (its image is one of our
+  /// scan photo URLs) is removed on the server first; a legacy plant only
+  /// loses its doc.
+  @Deprecated('Removed with collection_screen in Task 5')
+  Future<void> removeLegacyPlant(Plant plant) async {
+    final uid = _ref.read(currentUserIdProvider);
+    if (uid == null) throw StateError('Sign in to keep or remove a scan.');
     final jobId = ScanJobApi.jobIdFromPhotoUrl(plant.imageUrl);
     if (jobId != null) {
       try {
