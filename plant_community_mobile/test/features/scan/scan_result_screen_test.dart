@@ -105,6 +105,7 @@ ScanJob _job(
   ScanDecision decision = ScanDecision.kept,
   DateTime? decideBy,
   String? plantUuid,
+  bool plantActive = true,
 }) => ScanJob(
   id: 'job-9',
   mode: ScanMode.diagnose,
@@ -118,13 +119,18 @@ ScanJob _job(
   decideBy: decideBy,
   plant: plantUuid == null
       ? null
-      : ScanPlantRef(uuid: plantUuid, isActive: true),
+      : ScanPlantRef(uuid: plantUuid, isActive: plantActive),
 );
 
 /// An undecided job with most of a day left to decide.
-ScanJob _undecided(ScanJobStatus status, {String? plantUuid}) => _job(
+ScanJob _undecided(
+  ScanJobStatus status, {
+  String? plantUuid,
+  bool plantActive = true,
+}) => _job(
   status,
   plantUuid: plantUuid,
+  plantActive: plantActive,
   result: _result,
   decision: ScanDecision.undecided,
   decideBy: DateTime.now().add(const Duration(hours: 18, minutes: 30)),
@@ -452,6 +458,44 @@ void main() {
       router.pop();
       await _settle(tester);
       expect(find.text('my-plants-page'), findsOneWidget);
+    });
+
+    testWidgets('keep on a re-scan of a removed plant goes to the tab', (
+      tester,
+    ) async {
+      await _pumpPushed(
+        tester,
+        _undecided(
+          ScanJobStatus.done,
+          plantUuid: 'plant-1',
+          plantActive: false,
+        ),
+        tracker: const ScanTrackerState(),
+      );
+      await tester.tap(find.text('View'));
+      await _settle(tester);
+      await tester.tap(find.text('Add to My Plants'));
+      await _settle(tester);
+      expect(find.text('my-plants-page'), findsOneWidget);
+      expect(find.textContaining('plant-page'), findsNothing);
+    });
+
+    testWidgets('dismiss on a re-scan of a removed plant goes to the tab', (
+      tester,
+    ) async {
+      await _pumpPushed(
+        tester,
+        _undecided(
+          ScanJobStatus.done,
+          plantUuid: 'plant-1',
+          plantActive: false,
+        ),
+        tracker: const ScanTrackerState(),
+      );
+      await tester.tap(find.byKey(ShortScanCard.dismissKey));
+      await _settle(tester);
+      expect(find.text('my-plants-page'), findsOneWidget);
+      expect(find.textContaining('plant-page'), findsNothing);
     });
 
     testWidgets('dismiss on a re-scan returns to the plant', (tester) async {

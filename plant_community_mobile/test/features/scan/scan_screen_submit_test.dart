@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
+import 'package:plant_community_mobile/features/my_plants/models/my_plant.dart';
 import 'package:plant_community_mobile/features/scan/capture_steps.dart';
 import 'package:plant_community_mobile/features/scan/scan_camera.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
@@ -50,6 +52,7 @@ void main() {
     ScanAllowance? allowance,
     ScanMode initialMode = ScanMode.diagnose,
     String? plantUuid,
+    List<MyPlant> plants = const [],
   }) async {
     tracker = FakeScanJobTracker(state);
     // The camera is pushed over a page, so closing it has somewhere to go.
@@ -82,6 +85,7 @@ void main() {
           scanAllowanceProvider.overrideWith((ref) async => allowance),
           // Signed out: the My Plants view is empty, so no Firebase.
           currentUserIdProvider.overrideWithValue(null),
+          myPlantsViewProvider.overrideWithValue(MyPlantsView(plants: plants)),
         ],
         child: MaterialApp.router(
           theme: AppTheme.build(Brightness.light, AppDensity.cozy),
@@ -214,16 +218,28 @@ void main() {
     expect(find.byType(ScanScreen), findsNothing);
   });
 
-  testWidgets('a re-scan names no plant the view lacks and links the scan', (
-    tester,
-  ) async {
-    await pump(tester, plantUuid: 'plant-1');
-    expect(find.text('Re-scanning a plant'), findsOneWidget);
-    await shoot(tester);
-    await shoot(tester);
-    await tester.tap(find.byKey(ScanScreen.doneKey));
-    await tester.pumpAndSettle();
-    expect(tracker.plantUuids, ['plant-1']);
+  testWidgets(
+    'a re-scan of a plant not in the view reads "a plant" and links',
+    (tester) async {
+      await pump(tester, plantUuid: 'plant-1');
+      expect(find.text('Re-scanning a plant'), findsOneWidget);
+      await shoot(tester);
+      await shoot(tester);
+      await tester.tap(find.byKey(ScanScreen.doneKey));
+      await tester.pumpAndSettle();
+      expect(tracker.plantUuids, ['plant-1']);
+    },
+  );
+
+  testWidgets('a re-scan header names the plant from the view', (tester) async {
+    await pump(
+      tester,
+      plantUuid: 'plant-1',
+      plants: [
+        MyPlant.fromMirror('plant-1', {'common_name': 'Fern'}),
+      ],
+    );
+    expect(find.text('Re-scanning Fern'), findsOneWidget);
   });
 
   testWidgets('a scan without a plant sends no plant and no header', (

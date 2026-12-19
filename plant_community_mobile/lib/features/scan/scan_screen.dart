@@ -12,8 +12,8 @@ import '../../core/constants/app_spacing.dart';
 import '../../core/routing/app_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
-import '../my_plants/data/my_plants_view.dart';
 import '../../services/api_service.dart';
+import '../my_plants/data/my_plants_view.dart';
 import 'capture_session.dart';
 import 'capture_steps.dart';
 import 'frame_quality.dart';
@@ -563,15 +563,19 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
         AppSpacing.lg,
         AppSpacing.xs,
       ),
-      child: Text(
-        name == null || name.isEmpty
-            ? 'Re-scanning a plant'
-            : 'Re-scanning $name',
-        key: ScanScreen.rescanHeaderKey,
-        textAlign: TextAlign.center,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: AppTypography.body.copyWith(color: cs.onSurfaceVariant),
+      // Clamped like the title below, so 200 % text keeps the viewfinder.
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.5,
+        child: Text(
+          name == null || name.isEmpty
+              ? 'Re-scanning a plant'
+              : 'Re-scanning $name',
+          key: ScanScreen.rescanHeaderKey,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.body.copyWith(color: cs.onSurfaceVariant),
+        ),
       ),
     );
   }

@@ -154,9 +154,10 @@ void _closeResult(BuildContext context) {
 /// After Keep or Dismiss on a re-scan: the plant it belongs to, with the My
 /// Plants tab left under it so Back returns there. `go` to the tab, then
 /// `push` the plant, with no morph origin (the card has no tile to fly from).
-void _openPlant(GoRouter router, String plantUuid) {
+/// A plant removed from My Plants has no card: stay on the tab.
+void _openPlant(GoRouter router, ScanPlantRef plant) {
   router.go(AppRoutes.collection);
-  unawaited(router.push<void>(myPlantPath(plantUuid)));
+  if (plant.isActive) unawaited(router.push<void>(myPlantPath(plant.uuid)));
 }
 
 class _NoResult extends StatelessWidget {
@@ -238,10 +239,10 @@ class _ShortCardPage extends ConsumerWidget {
     }
     clearTrackedScanPill(container, job.id);
     if (!context.mounted) return;
-    final plantUuid = job.plant?.uuid;
+    final plant = job.plant;
     final router = GoRouter.maybeOf(context);
-    if (plantUuid != null && router != null) {
-      _openPlant(router, plantUuid);
+    if (plant != null && router != null) {
+      _openPlant(router, plant);
     } else {
       _closeResult(context);
     }
@@ -324,10 +325,10 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       if (!mounted) return;
       unawaited(HapticFeedback.lightImpact());
       // A re-scan belongs to a plant: show it there, not a "kept" bar.
-      final plantUuid = widget.job.plant?.uuid;
+      final plant = widget.job.plant;
       final router = GoRouter.maybeOf(context);
-      if (plantUuid != null && router != null) {
-        _openPlant(router, plantUuid);
+      if (plant != null && router != null) {
+        _openPlant(router, plant);
         return;
       }
       setState(() => _kept = true);
@@ -362,9 +363,9 @@ class _ScanDecisionBarState extends ConsumerState<ScanDecisionBar> {
       return;
     }
     clearTrackedScanPill(container, widget.job.id);
-    final plantUuid = widget.job.plant?.uuid;
-    if (plantUuid != null && router != null) {
-      _openPlant(router, plantUuid);
+    final plant = widget.job.plant;
+    if (plant != null && router != null) {
+      _openPlant(router, plant);
       return;
     }
     // A tab root: `go`, never `push` (docs/rules/flutter.md).
