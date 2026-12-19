@@ -6,8 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/routing/app_router.dart';
-import '../features/garden/providers/garden_focus_provider.dart';
-import '../features/garden/providers/garden_provider.dart';
+import '../features/my_plants/reminders/care_reminder_scheduler.dart';
 import 'auth_service.dart';
 
 /// Registered via `FirebaseMessaging.onBackgroundMessage` in `main.dart`,
@@ -34,8 +33,8 @@ Future<void> pushBackgroundMessageHandler(RemoteMessage message) async {
 /// Routes a tapped push notification: a forum push to its topic (and
 /// highlights the post, when the payload carries one) — todo 311; a care
 /// reminder (`event: care_task_due`, sent by `garden_calendar`'s reminder
-/// sweep, todo 410) to the garden — todo 386 — focused on the task it names,
-/// or on the due list when it covers several (todo 621).
+/// sweep, todo 410) to the plant it names (`/my-plants/<plant_uuid>`), or to the My Plants
+/// list when it names none.
 ///
 /// A sibling to `PushRegistrationService`, not an extension of it: token
 /// registration is scoped to login/logout, tap-routing is scoped to the
@@ -72,11 +71,7 @@ Future<void> pushBackgroundMessageHandler(RemoteMessage message) async {
 /// in the app, and forcing a detour through home would discard whatever
 /// screen they were on.
 class PushMessageRouterService {
-  PushMessageRouterService(
-    this.routerAccessor, {
-    this.awaitAuthRestore,
-    this.onCareFocus,
-  }) {
+  PushMessageRouterService(this.routerAccessor, {this.awaitAuthRestore}) {
     _openedAppSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
       (message) => _route(message, isColdStart: false),
     );
@@ -91,16 +86,11 @@ class PushMessageRouterService {
 
   /// Completes once the launch-time session restore has settled (see
   /// [waitForAuthRestore]). A cold-start care tap awaits it before pushing
-  /// the protected `/garden`: until the launch JWT exchange finishes,
+  /// the protected My Plants route: until the launch JWT exchange finishes,
   /// `isAuthenticated` is false, and the router's redirect would send a
   /// signed-in user to `/login` (then on to `/profile`) instead of the
-  /// garden. Null — no wait — for callers with no auth to restore.
+  /// plant. Null — no wait — for callers with no auth to restore.
   final Future<void> Function()? awaitAuthRestore;
-
-  /// Hands a care tap's target to the garden ([gardenFocusProvider]): the
-  /// garden highlights the task, or says it is no longer due. Null — no
-  /// focus, the plain garden — for callers that do not wire it.
-  final void Function(GardenFocus? focus)? onCareFocus;
 
   /// Test seam, mirroring `PushRegistrationService.messaging`: a lazy
   /// getter so constructing this service in a unit test never touches
@@ -155,7 +145,10 @@ class PushMessageRouterService {
     // discards it as unroutable.
     if (message.data['event'] == careTaskDueEvent) {
       unawaited(
-        _routeCareReminder(careFocusOf(message.data), isColdStart: isColdStart),
+        _routeCareReminder(
+          careRouteForPlant(message.data['plant_uuid']),
+          isColdStart: isColdStart,
+        ),
       );
       return;
     }
@@ -215,7 +208,7 @@ class PushMessageRouterService {
   }
 
   Future<void> _routeCareReminder(
-    GardenFocus? focus, {
+    String route, {
     required bool isColdStart,
   }) async {
     // Warm resume: the session was restored long ago (or the user is
@@ -232,16 +225,11 @@ class PushMessageRouterService {
       }
       if (epoch != _epoch) return;
     }
-    // Before navigating, so a garden that is already open (or about to
-    // build) sees it. A signed-out tap still sets it: the login redirect
-    // applies, and the garden is not built until someone signs in; the
-    // focus is cleared on any account change (gardenFocusProvider).
-    onCareFocus?.call(focus);
-    // Until slice 3 Task 9 opens the plant the reminder names, a care tap
-    // opens the My Plants tab. A tab root is `go`, never `push`: `/garden`
-    // now redirects there, and pushing it stacked a second list on a
-    // repeat tap. `go` also replaces the splash on a cold start.
-    routerAccessor().go(AppRoutes.myPlants);
+    // The plant the reminder names, else the list. A tab-branch route is
+    // `go`, never `push`: a push stacked a second copy on a repeat tap,
+    // and `go` also replaces the splash on a cold start. A signed-out tap
+    // meets the login redirect, as before (My Plants is self-gated).
+    routerAccessor().go(route);
   }
 
   /// Stops listening. Called on provider disposal — this service is scoped
@@ -260,20 +248,6 @@ const String careTaskDueEvent = 'care_task_due';
 /// The `event` of a finished scan job push (`SCAN_JOB_FINISHED_EVENT` in the
 /// backend scans app); its data also carries `job_id` and `status`.
 const String scanJobFinishedEvent = 'scan_job_finished';
-
-/// The garden target of a care-reminder payload (todo 621): the due list
-/// when it covers several tasks, the task when it names one well-formed
-/// uuid, otherwise null (the plain garden). The uuid is only a hint: the
-/// garden shows it only if it is one of the signed-in user's pending tasks.
-GardenFocus? careFocusOf(Map<String, dynamic> data) {
-  final count = int.tryParse('${data['count'] ?? ''}');
-  if (count != null && count > 1) return const GardenFocus.dueList();
-  final raw = data['care_task_uuid'];
-  if (raw is String && _uuidPattern.hasMatch(raw)) {
-    return GardenFocus.task(raw.toLowerCase());
-  }
-  return null;
-}
 
 final RegExp _uuidPattern = RegExp(
   r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
@@ -298,12 +272,6 @@ final pushMessageRouterServiceProvider = Provider<PushMessageRouterService>((
   final service = PushMessageRouterService(
     () => ref.read(appRouterProvider),
     awaitAuthRestore: ref.read(authRestoreWaiterProvider),
-    onCareFocus: (focus) {
-      ref.read(gardenFocusProvider.notifier).set(focus);
-      // The tap says something is due: show the server's current list,
-      // not one cached from before the task fell due.
-      ref.invalidate(gardenProvider);
-    },
   );
   ref.onDispose(service.detach);
   return service;

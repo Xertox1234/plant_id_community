@@ -551,7 +551,6 @@ void main() {
       'the corner belongs to screens with their own action or a composer',
       () {
         for (final path in <String>[
-          AppRoutes.garden,
           '/forum/boards/general',
           '/forum/topics/42',
           '/forum/compose',

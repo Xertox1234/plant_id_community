@@ -374,6 +374,14 @@ String careReminderRoute(String? payload) {
   return _myPlantsRoute;
 }
 
+/// The route a care reminder opens for [plantUuid]: `/my-plants/<uuid>` when
+/// it is a well-formed UUID (lower-cased), otherwise the My Plants list. The
+/// local notification payload and the FCM care push share it.
+String careRouteForPlant(Object? plantUuid) =>
+    plantUuid is String && _uuidPattern.hasMatch(plantUuid)
+    ? '$careReminderRoutePrefix${plantUuid.toLowerCase()}'
+    : _myPlantsRoute;
+
 /// Routes a care reminder tap. A cold-start tap first waits for the
 /// session restore, or the router's login redirect (and the splash's own
 /// `go(home)`) would take it over, as `PushMessageRouterService` does for

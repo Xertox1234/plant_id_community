@@ -83,7 +83,6 @@ class MainShell extends StatelessWidget {
   /// screen's own FAB is conditionally absent (signed out, locked thread) the
   /// camera stays hidden too; it is one tab away.
   static final List<RegExp> _ownPrimaryActionRoutes = <RegExp>[
-    RegExp('^${AppRoutes.garden}\$'), // garden_screen.dart: "Add plant"
     RegExp(r'^/forum/boards/[^/]+$'), // forum_topics_screen.dart: "New topic"
     RegExp(r'^/forum/topics/[^/]+$'), // forum_thread_screen.dart: "Reply"
     RegExp(r'^/forum/compose$'),

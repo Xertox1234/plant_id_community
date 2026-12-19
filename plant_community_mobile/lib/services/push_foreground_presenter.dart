@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/forum/providers/forum_providers.dart';
-import '../features/garden/providers/garden_provider.dart';
 import '../features/scan/scan_job_api.dart';
 import '../features/scan/scan_job_tracker.dart';
 import '../shared/root_scaffold_messenger.dart';
@@ -38,7 +37,7 @@ class ForegroundBanner {
 /// does not ([configureForegroundPresentation]); Android never draws one
 /// for a foreground FCM message. So the banner here is the only alert.
 ///
-/// - Every message refreshes its data (the bell count, the garden), even
+/// - Every message refreshes its data (the bell count), even
 ///   a silent one.
 /// - A routine event ([silentEvents], e.g. a moderation decision on the
 ///   user's own trust-autopublished post) and a data-only message never show
@@ -217,7 +216,7 @@ final pushForegroundPresenterProvider = Provider<PushForegroundPresenter>((
 });
 
 /// Refreshes what a push is about: the scan tracker and allowance for a
-/// finished scan job, the garden for a care reminder, the
+/// finished scan job, nothing for a care reminder (My Plants is live), the
 /// notification bell and feed for a forum event.
 void refreshForPush(Ref ref, String? event, Map<String, dynamic> data) {
   if (event == scanJobFinishedEvent) {
@@ -228,10 +227,9 @@ void refreshForPush(Ref ref, String? event, Map<String, dynamic> data) {
     ref.invalidate(scanAllowanceProvider);
     return;
   }
-  if (event == careTaskDueEvent) {
-    ref.invalidate(gardenProvider);
-    return;
-  }
+  // A care reminder refreshes nothing: My Plants reads a live Firestore
+  // mirror, so the due list is already current.
+  if (event == careTaskDueEvent) return;
   ref.invalidate(unreadNotificationCountProvider);
   ref.invalidate(notificationsFeedProvider);
 }
