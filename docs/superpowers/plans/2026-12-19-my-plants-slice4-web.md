@@ -22,6 +22,8 @@
    - Left alone, a plant saved on the web would appear nowhere, which is the spec's anti-goal.
    - The ruling:
      - Task 1 adds `POST my-plants/` (name plus scientific name), and the Identify save calls it.
+     - The scientific name is typed by the browser, so the server only **looks it up** among known species. It never creates a species or queues an AI care profile from it (the web identify endpoint stores no result the server could check). An unknown species gets the default 7-day watering and no "Likes" section.
+     - A web-added plant has no photo and no scan history, so its card shows the accent placeholder until the phone re-scans it (slice 4b brings web re-scans).
      - The `plant-identification/plants/` route is removed.
      - The `UserPlant` rows stay in the database; the migration already copied them.
 2. **Starting a re-scan from the web is NOT in this slice; it is slice 4b.**
@@ -32,8 +34,9 @@
 4. **Undo on the web:** a log is held for 5 s with an Undo, then sent.
    - If the tab closes or the page changes during those 5 s, it is sent at once, so it is never lost.
    - There is no un-log endpoint, so an Undo after sending is not offered.
-5. **Narrow screens (< 768 px):** the panel fills the screen as a sheet instead of a centered panel over the grid.
-6. **Fonts and colours:** use the current Canopy tokens (Atkinson Hyperlegible Next since #1506), not the mockup's Geist.
+5. **Other care tasks** (pruning, repotting; your migrated Garden plants may have some): shown with their name in the strip, the Care page and the panel, but with no check box, because the API logs only watering and feeding. As on the phone, they open the plant.
+6. **Narrow screens (< 768 px):** the panel fills the screen as a sheet instead of a centered panel over the grid.
+7. **Fonts and colours:** use the current Canopy tokens (Atkinson Hyperlegible Next since #1506), not the mockup's Geist.
 
 ## Global Constraints
 
@@ -77,10 +80,12 @@
 ## Review Focus
 
 1. **Plant removed elsewhere while its panel is open** (phone, second tab): any write gets a 404. The panel then shows "It may have been removed on another device." with Back, and the grid refetches. No blank panel, no crash. → Task 5 test `removed elsewhere shows the gone state`.
-2. **Tab closed or route changed inside the 5 s undo window:** the log is still sent. → Task 5 test `pending log flushes on pagehide and on unmount`.
+2. **Tab closed inside the 5 s undo window:** the log is still sent. → Task 5 test `pending log flushes on pagehide`.
 3. **Double click on Log watering or on a Care check box:** one request. The control is disabled while its log is pending; the server's 60 s dedup is only the backstop. → Task 5 test `a second click while pending sends nothing`.
 4. **Local-day boundary:** a task due at 23:30 local is under Today, and one due at 00:30 tomorrow is not, whatever the browser's offset. → Task 2 test `dueLabel uses local days` and Task 6 test `buckets by local day`.
-5. **A plant photo that fails to load** (session expired, scan erased): the card falls back to the accent placeholder, never a broken-image icon. → Task 3 test `photo error falls back to the placeholder`.
+5. **A write that fails for another reason** (429, 500, offline) on health, schedule or name: an inline error, the previous value restored, and no stale reload overwriting a stepper the owner is still clicking. → Task 5 test `failed schedule write restores and says so`.
+6. **Back to the grid inside the 5 s window:** the grid must not show the plant as still due once the log lands. → Task 5 test `in-app unmount sends through the shared queue and the list reloads when it settles`.
+7. **A plant photo that fails to load** (session expired, scan erased): the card falls back to the accent placeholder, never a broken-image icon. → Task 3 test `photo error falls back to the placeholder`.
 
 ---
 
@@ -95,7 +100,8 @@
 | `web/src/services/myPlantsService.ts` | every My Plants and scan-decision call |
 | `web/src/utils/myPlantsDates.ts` | `dueLabel`, `daysUntil`, local-day buckets |
 | `web/src/hooks/useMyPlants.ts` | list and detail loading with `reload()` |
-| `web/src/hooks/useLogCare.ts` | the 5 s deferred log with Undo and the unload flush |
+| `web/src/services/careLogQueue.ts`, `web/src/hooks/useLogCare.ts` | the 5 s deferred log with Undo, in a module store that outlives pages; the unload flush |
+| `backend/apps/garden_calendar/management/commands/seed_my_plants_demo.py` | DEBUG-only local seed for the visual and e2e checks |
 | `web/src/pages/myPlants/MyPlantsPage.tsx` | grid, search, due strip, New scans strip, `<Outlet>` |
 | `web/src/pages/myPlants/PlantPanel.tsx` | panel shell, morph target, close, gone state |
 | `web/src/components/myPlants/*` | `PlantCard`, `HealthChip`, `HealthPicker`, `IntervalStepper`, `HealthHistory`, `PendingScanTile`, `DueStrip` |
@@ -107,13 +113,14 @@
 
 ---
 
-### Task 1: Backend: create a plant, and `done_recent` on the list
+### Task 1: Backend: create a plant, `done_recent` on the list, and a local seed
 
 **Files:**
 
 - Modify: `backend/apps/garden_calendar/services/my_plants.py` (around `plant_from_kept_scan`, line ~234)
 - Modify: `backend/apps/garden_calendar/api/my_plants_views.py`, `backend/apps/garden_calendar/api/my_plants_serializers.py`
-- Test: `backend/apps/garden_calendar/tests/test_my_plants_api.py` (add to the existing file; create `test_my_plants_web.py` if that file does not exist)
+- Create: `backend/apps/garden_calendar/management/commands/seed_my_plants_demo.py`
+- Test: `backend/apps/garden_calendar/tests/test_my_plants_api.py` (add to the existing file; create `test_my_plants_web.py` if that file does not exist), `backend/apps/garden_calendar/tests/test_seed_my_plants_demo.py`
 
 **Interfaces:**
 
@@ -127,7 +134,13 @@
     - Only the requesting user's active My Plants.
 - Produces (Python):
   - `create_plant(user, common_name: str, scientific_name: str = "") -> Plant`
-  - `_species_for(scientific_name: str, common_name: str) -> PlantSpecies | None`, the species lookup-or-create lifted out of `plant_from_kept_scan`, which now calls it.
+  - `create_plant` looks the species up by `scientific_name__iexact` only. It never creates a `PlantSpecies` and never queues a care profile for a species that has none; `plant_from_kept_scan` is not changed.
+- Produces (command): `python manage.py seed_my_plants_demo --email <address> [--reset]`:
+  - Refuses with an error unless `settings.DEBUG` is true.
+  - Creates for that user: Monstera (watering due today), Peace lily (watering 1 day late; fertilizing every 30 days), Epipremnum aureum ‘Marble Queen’ (watering in 3 days), Snake plant (watering in 10 days, plus a `repotting` task in 5 days).
+  - Gives Monstera a kept diagnose scan (health "fair", summary "Leaf yellowing") and one undecided linked re-scan, each with a 640×480 JPEG made with PIL and saved as the `whole` photo, so scan-backed photos render locally.
+  - Adds a watering log 2 days ago on Snake plant, for the Done tab.
+  - `--reset` first removes that user's My Plants through `remove_plant`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -140,7 +153,15 @@ def test_create_plant_seeds_watering_and_starts_healthy(api_client, user):
     assert r.data["care"]["watering_days"] == 7          # DEFAULT_WATERING_DAYS until a profile lands
     assert [t["task_type"] for t in r.data["next_tasks"]] == ["watering"]
 
-def test_create_reuses_species_case_insensitively(api_client, user):  # an existing "spathiphyllum WALLISII" row is reused, no second species
+def test_create_reuses_species_case_insensitively(api_client, user):  # an existing "spathiphyllum WALLISII" row is linked
+
+def test_create_unknown_species_creates_no_species_and_queues_no_profile(api_client, user, mocker):
+    queue = mocker.patch("apps.garden_calendar.services.my_plants._queue_care_profile")
+    r = api_client.post(URL, {"common_name": "Mystery fern", "scientific_name": "Fakeus inventus"}, format="json")
+    assert r.status_code == 201
+    assert not PlantSpecies.objects.filter(scientific_name__iexact="Fakeus inventus").exists()
+    queue.assert_not_called()
+    assert r.data["scientific_name"] == "Fakeus inventus"   # kept as the plant's label
 
 def test_create_without_scientific_name_has_no_species(api_client, user)  # plant_species is None, still seeded
 
@@ -154,6 +175,10 @@ def test_list_done_recent_is_last_7_days_own_plants_only(api_client, user, other
     # a watering 8 days ago, a "pruning" log, another user's log and a removed plant's log are not
     assert [d["activity_type"] for d in r.data["done_recent"]] == ["watering", "fertilizing"]
 
+def test_seed_refuses_without_debug(settings)  # settings.DEBUG = False -> CommandError, nothing created
+def test_seed_creates_the_four_plants_due_today_late_and_a_pending_rescan(settings, user)
+def test_list_includes_other_task_types_in_due_today(api_client, user)  # a repotting task due today is listed with task_type "repotting"
+
 def test_list_query_count_unchanged_by_done_recent(api_client, user, django_assert_num_queries)  # 3 plants vs 6 plants: same count
 ```
 
@@ -163,11 +188,9 @@ Run: `cd backend && python -m pytest apps/garden_calendar/tests/test_my_plants_a
 Expected: FAIL (405 on POST; `KeyError: 'done_recent'`).
 
 - [ ] **Step 3: Implement**
-  - Lift `_species_for` out of `plant_from_kept_scan` unchanged in behaviour. It keeps the `IntegrityError` race handling.
   - `create_plant`:
     - Creates the `Plant` for `user` with `is_active=True` and the default health that kept scans get.
-    - Runs `seed_schedule(plant)`.
-    - Queues `_queue_care_profile(species.id)` when the species has no profile, exactly as `plant_from_kept_scan` does.
+    - Links the species found by lookup (or none), then runs `seed_schedule(plant)`, which applies the species profile when one exists.
   - Add `create` to `MyPlantViewSet` with a `PlantCreateSerializer` (`common_name` `CharField(max_length=200)`, which DRF trims and rejects when blank; `scientific_name` optional, `allow_blank`). It returns `self._detail(plant)` with status 201, plus an `@extend_schema` like the other writes.
   - `done_recent` goes in `list`: one `CareLog` query filtered by `plant__in` the already-loaded plant ids, then `.values(...)`. That is +1 query, flat.
   - **Mirror:** read `garden_calendar/mirror_signals.py`.
@@ -182,7 +205,7 @@ Expected: all pass, including the existing `plant_from_kept_scan` tests (the ref
 
 - [ ] **Step 5: Commit**
 
-`git commit -m "feat(my-plants): create a plant from the web, and list recent care for the Done tab"`
+`git commit -m "feat(my-plants): create a plant from the web, recent care for the Done tab, local demo seed"`
 
 ---
 
@@ -231,7 +254,8 @@ Expected: all pass, including the existing `plant_from_kept_scan` tests (the ref
     - `scanPhotoUrl(scanUuid, role): string`
   - Errors:
     - `class MyPlantGone extends Error`, thrown by any call that gets a 404 for a plant.
-    - Every other failure rethrows the axios error.
+    - `class MyPlantsWriteError extends Error` with `kind: 'rate_limited'|'offline'|'server'|'invalid'` for every other failed write (429, no response, 5xx, 400), so panels show one message per kind.
+    - Messages: rate_limited "Too many changes. Try again in a minute."; offline and server "Check your connection and try again."; invalid shows the server's field message.
 - Produces, `myPlantsDates`:
   - `daysUntil(iso: string, now: Date): number` (local calendar days)
   - `dueLabel(iso, now): string`:
@@ -255,7 +279,7 @@ Expected: all pass, including the existing `plant_from_kept_scan` tests (the ref
     - `remove` POSTs `.../<uuid>/remove/`.
     - `keepScan` POSTs `/api/v1/plant-identification/scans/<id>/keep/`.
     - `undecidedScans` GETs `.../scans/?decision=undecided`.
-    - A 404 on `get`/`log` rejects with `MyPlantGone`.
+    - A 404 on `get`/`log` rejects with `MyPlantGone`; a 429 on `setSchedule` rejects with `MyPlantsWriteError` kind `rate_limited`; a network error gives kind `offline`.
     - `logOnUnload` calls `fetch` with `keepalive: true`, method POST and the same URL.
   - **Dates:**
     - `dueLabel uses local days`: with `TZ` set by `vi.setSystemTime` at 2026-12-20T22:00 local, a task at 23:30 local is `'Today'` and one at 00:30 next day is `'Tomorrow'`.
@@ -292,6 +316,7 @@ Expected: FAIL (modules not found).
 - Consumes: `useMyPlantsList`, `myPlantsService.undecidedScans/keepScan/dismissScan` (Task 2).
 - Produces:
   - `PlantCard({plant, open: boolean})`: a `<Link to={/my-plants/${uuid}} viewTransition>`.
+    - The name is set as inline style **and** mirrored in `data-vt-name`, because jsdom may drop `viewTransitionName` from `style`. Tests assert the data attribute; Task 4's manual browser check proves the style.
     - Its photo element carries `viewTransitionName: plant-${uuid}` **only when `open` is false**.
     - This keeps the name on one element at a time (Task 4 puts it on the panel photo).
   - `HealthChip({health, onClick?})`
@@ -301,7 +326,7 @@ Layout follows artboard 4:
 
 - The large title "My Plants", then a search box that filters by `common_name` and `scientific_name`, case-insensitive.
 - "Your plants": a grid of 4:3 photo cards with the name, the scientific name in italics (clamped to 2 lines) and the health chip.
-- "Needs care today": one row per task type, "Water 2 plants" over "Monstera · Peace lily", linking to `/my-plants/care`. Hidden when nothing is due.
+- "Needs care today": from `due_today`, one row per task type, "Water 2 plants" over "Monstera · Peace lily", linking to `/my-plants/care`. Other types use their name ("Repot 1 plant"; label map: `repotting` Repot, `pruning` Prune, else the type with its first letter capitalized). Hidden when nothing is due.
 - "New scans": only when `undecidedScans()` returns any.
   - A tile labelled "Re-scan of {name}" when the scan has a `plant`, else the scan's `result` plant name.
   - Keep / Dismiss on each tile. On success, reload the list and drop the tile.
@@ -379,7 +404,7 @@ Behaviour:
   - The panel grows from the card: shared photo, the name and health in view, the rest fading in 80 ms behind.
   - Only the photo travels. Nothing overshoots.
 
-- [ ] **Step 4: Run the tests again, expect them to pass.** Then run `npm run dev` and open a plant in Chrome to confirm the morph runs both ways and that no "duplicate view-transition-name" error appears in the console.
+- [ ] **Step 4: Run the tests again, expect them to pass.** Then run `python manage.py seed_my_plants_demo --email <local test user>` (Task 1), `npm run dev`, and open a plant in Chrome to confirm the morph runs both ways and that no "duplicate view-transition-name" error appears in the console.
 
 - [ ] **Step 5: Commit** `feat(web): plant panel over the grid with a card morph`
 
@@ -389,19 +414,20 @@ Behaviour:
 
 **Files:**
 
-- Create: `web/src/hooks/useLogCare.ts`, `web/src/components/myPlants/HealthPicker.tsx`, `IntervalStepper.tsx`, `HealthHistory.tsx`
+- Create: `web/src/services/careLogQueue.ts`, `web/src/hooks/useLogCare.ts`, `web/src/components/myPlants/HealthPicker.tsx`, `IntervalStepper.tsx`, `HealthHistory.tsx`
 - Modify: `web/src/pages/myPlants/PlantPanel.tsx`
-- Test: `web/src/hooks/useLogCare.test.tsx`, `web/src/pages/myPlants/PlantPanel.actions.test.tsx`
+- Test: `web/src/services/careLogQueue.test.ts`, `web/src/hooks/useLogCare.test.tsx`, `web/src/pages/myPlants/PlantPanel.actions.test.tsx`
 
 **Interfaces:**
 
 - Consumes: the `myPlantsService` writes, `PendingScanTile`, `HAND_HEALTH`, `dueLabel`/`everyLabel` (Tasks 2–3).
-- Produces: `useLogCare(onSent: () => void): {log(plantUuid, activity, name): void, pending: (plantUuid, activity) => boolean}`. Task 6 uses it too.
-  - `log` shows the toast "Watered {name}" or "Fed {name}" with **Undo** for 5000 ms, then calls `myPlantsService.log`.
-  - Undo cancels the send.
-  - On `pagehide` or unmount, every held log is sent at once through `logOnUnload`.
-  - A held log for the same plant and activity makes `pending()` true and a repeat `log()` does nothing.
-  - On `MyPlantGone` the toast says "It may have been removed on another device."
+- Produces: `careLogQueue`, a module-level store that outlives every page:
+  - `hold(plantUuid, activity, name): boolean`: holds the log for 5000 ms, then sends it with `myPlantsService.log`. It returns false, and holds nothing, when the same plant and activity is already held or sending.
+  - `undo(plantUuid, activity): void`, `isPending(plantUuid, activity): boolean`, `subscribe(listener): unsubscribe`.
+  - `listener` receives `{type: 'held'|'sent'|'undone'|'failed', plantUuid, activity, logUuid?, error?}`. `useMyPlantsList` and `usePlantDetail` reload on `sent`.
+  - Leaving a page does NOT flush: the timer keeps running in the store, the log is sent at 5 s, and the page shown then reloads on `sent`.
+  - On `pagehide`, every held log is sent at once through `logOnUnload` (keepalive) and cleared.
+- Produces: `useLogCare(): {log(plantUuid, activity, name): void, pending(plantUuid, activity): boolean}`, a thin hook over the store. It shows the toast "Watered {name}" or "Fed {name}" with **Undo**, and on `failed` the toast "It may have been removed on another device." (`MyPlantGone`) or the `MyPlantsWriteError` message. Task 6 uses it too.
 
 Contents, top to bottom (artboard 4):
 
@@ -418,16 +444,18 @@ Contents, top to bottom (artboard 4):
     - First, a dashed `PendingScanTile` per `pending_rescans` with Keep / Dismiss.
     - Then each `health_history` entry: date, "scan" or "you", the dot and the label. A scan entry shows `scanPhotoUrl(scan_uuid, role)`, trying `whole`, `leaf`, `problem`, `flower` in that order (`COVER_PHOTO_ORDER`).
   - **Schedule:** "Water every [−] N days [+]" (1–60) and "Fertilize every" (7–180, shown only when set), each with "suggested" when `edited_by_owner` is false; a **Reminders** switch with the hint "Reminders go to your phone."
-    - Each change is a `setSchedule` call, debounced 600 ms with the timer in a `useRef`.
+    - Each change is a `setSchedule` call, debounced 600 ms with the timer in a `useRef`. While a change is waiting or in flight, a reload does not overwrite the stepper's value.
   - **About:** Name and Notes, edited inline (Save / Cancel) through `edit`.
   - **Remove plant:** a `ConfirmDialog` with "Remove {name}?" and "Its photos and scans are erased with it. This can’t be undone." On confirm: `remove`, navigate to `/my-plants`, reload the list.
-- **After any write:** reload both the detail and the list. A `MyPlantGone` from any write shows the gone state (Task 4).
+- **Other care tasks:** under Next care, a line per other pending task ("Repot · In 5 days"), with no button.
+- **After any write:** reload both the detail and the list. A `MyPlantGone` from any write shows the gone state (Task 4). A `MyPlantsWriteError` restores the control's previous value and shows its message inline under that section.
 
 - [ ] **Step 1: Write the failing tests**
-  - **`useLogCare`, with fake timers:**
+  - **`careLogQueue`, with fake timers:**
     - `sends after 5 s`, `undo cancels`.
     - `a second click while pending sends nothing`.
-    - `pending log flushes on pagehide and on unmount`: dispatch `pagehide`, expect `logOnUnload` called once and `log` not called later.
+    - `pending log flushes on pagehide`: dispatch `pagehide`, expect `logOnUnload` called once and `log` not called later.
+    - `in-app unmount sends through the shared queue and the list reloads when it settles`: hold a log, unmount the panel, mount the grid, advance 5 s; `log` is called once and the list hook refetches after `sent`.
   - **Panel:**
     - `health picker sets status`: POST body `{status:'fair'}`.
     - `stepper clamps to 1–60 and sends one PATCH after 600 ms`.
@@ -436,6 +464,8 @@ Contents, top to bottom (artboard 4):
     - `pending re-scan keep reloads detail`.
     - `removed elsewhere shows the gone state`: `setHealth` rejects with `MyPlantGone`.
     - `edit name saves`.
+    - `failed schedule write restores and says so`: `setSchedule` rejects with kind `rate_limited`; the stepper shows the old value and "Too many changes. Try again in a minute."
+    - `other task types show without a button`.
 
 - [ ] **Step 2: Run them, expect failures.**
 
@@ -456,18 +486,18 @@ Contents, top to bottom (artboard 4):
 
 **Interfaces:**
 
-- Consumes: `useMyPlantsList` (`due_today`, `done_recent`, `results[].next_tasks`), `useLogCare`, `bucket`, `dueLabel`, `everyLabel`.
+- Consumes: `useMyPlantsList` (`due_today`, `done_recent`, `results[].next_tasks` for Upcoming), `useLogCare`, `bucket`, `dueLabel`, `everyLabel`.
 
 The page (artboard 3; on the web, a page with a back link to My Plants):
 
 - The title "Care" and three tabs: **Today · N**, **Upcoming**, **Done**. They use `role="tablist"` with arrow-key movement.
-- **Today:** rows from `next_tasks` in bucket `late` (under "Late") and `today` (under "Today").
-  - Each row: thumbnail, name, "Water · was due yesterday" or "Water · every 7 days", and a check box.
+- **Today:** rows from `due_today` (the same source as the grid's strip, so the counts agree), grouped by bucket `late` (under "Late") and `today` (under "Today").
+  - Each row: thumbnail, name, "Water · was due yesterday" or "Water · every 7 days", and a check box. Rows of other task types ("Repot · due today") have no check box.
   - The check box calls `useLogCare.log`. The row slides toward Done and appears there.
   - Empty state: "Nothing due today" / "What comes next is under Upcoming."
 - **Upcoming:** buckets `week` ("This week") and `later` ("Later"), rows read "Water · Sun, Dec 21". Empty: "Nothing due in the next two weeks".
 - **Done:**
-  - `done_recent` plus logs held or sent in this session, newest first: "Watered" or "Fed" and the date.
+  - `done_recent` plus logs held or sent in this session, newest first: "Watered" or "Fed" and the date. A sent log that `done_recent` already lists (same `log_uuid`) appears once.
   - Empty: "Nothing logged this week" / "Tick a plant under Today and it shows here."
 - Tapping a row's name or thumbnail opens `/my-plants/<uuid>`.
 - The day buckets are recomputed when the date changes. Check on `focus` and every 60 s with a `useRef` interval.
@@ -505,7 +535,8 @@ The page (artboard 3; on the web, a page with a back link to My Plants):
 
 - Consumes: `myPlantsService.create` (Task 2).
 - **Identify save:**
-  - The button reads **Add to My Plants**. It calls `create({common_name, scientific_name})` from the top suggestion.
+  - The button reads **Add to My Plants**. It calls `create({common_name: common_names[0] ?? plant_name, scientific_name: plant_name})` from the top suggestion, and is disabled while the request is pending.
+  - Signed out, the button reads "Sign in to add to My Plants" and links to `/login` with a return path to `/identify`.
   - On success the button becomes "Added · Open" and links to `/my-plants/<uuid>`.
   - On failure it shows the same error line as today.
 
@@ -531,7 +562,7 @@ The page (artboard 3; on the web, a page with a back link to My Plants):
 **Files:**
 
 - Create: `web/e2e/my-plants.spec.ts`
-- Seed: a local dev account with four made-up plants (Monstera, Peace lily, Epipremnum aureum ‘Marble Queen’, Snake plant). Give them one watering due today, one late, a feeding schedule on one plant, and one pending re-scan if a scan fixture exists; otherwise say it was not covered.
+- Seed: `python manage.py seed_my_plants_demo --email <e2e test user> --reset` (Task 1), run from the spec's `test.beforeAll` the way `auth.setup.js` runs `reset_ratelimits`.
 
 - [ ] **Step 1: Write the Playwright golden path**
   1. Sign in and open `/my-plants`: four cards and "Needs care today".
