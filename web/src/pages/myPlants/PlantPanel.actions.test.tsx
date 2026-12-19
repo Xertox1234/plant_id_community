@@ -329,6 +329,25 @@ describe('PlantPanel actions', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-plants$/));
   });
 
+  it('Escape in the editor never reaches the document, whatever the effect timing', async () => {
+    // In a real browser a microtask checkpoint between listeners can commit
+    // the closed field (and drop its layer) before the panel's document
+    // listener runs; jsdom never does. So the field must stop the event.
+    const user = userEvent;
+    const dialog = await openPanel();
+    await user.click(within(dialog).getByRole('button', { name: 'Edit notes' }));
+    const seen: string[] = [];
+    const spy = (e: KeyboardEvent) => seen.push(e.key);
+    document.addEventListener('keydown', spy);
+    try {
+      await user.keyboard('{Escape}');
+    } finally {
+      document.removeEventListener('keydown', spy);
+    }
+    expect(within(dialog).queryByRole('textbox', { name: 'Notes' })).toBeNull();
+    expect(seen).not.toContain('Escape');
+  });
+
   it('failed schedule write restores and says so', async () => {
     svc.setSchedule.mockRejectedValue(
       new MyPlantsWriteError('rate_limited', 'Too many changes. Try again in a minute.')

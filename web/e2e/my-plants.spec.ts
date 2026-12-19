@@ -111,6 +111,27 @@ test.describe('My Plants golden path', () => {
       await expect(plantCard(page, 'Monstera')).toContainText('Struggling');
     });
 
+    // A real browser runs a microtask checkpoint between keydown listeners,
+    // which jsdom does not (final review I2): only here can Escape in the
+    // editor be seen to leave the panel open.
+    await test.step('Escape in the Notes editor cancels it; a second Escape closes the panel', async () => {
+      await plantCard(page, 'Monstera').click();
+      await expect(page).toHaveURL(UUID_PATH);
+      await dialog.getByRole('button', { name: 'Edit notes' }).click();
+      const notes = dialog.getByRole('textbox', { name: 'Notes' });
+      await notes.fill('by the east window');
+
+      await page.keyboard.press('Escape');
+      await expect(notes).toBeHidden();
+      await expect(dialog).toBeVisible();
+      await expect(page).toHaveURL(UUID_PATH);
+      await expect(dialog.getByRole('button', { name: 'Edit notes' })).toBeFocused();
+
+      await page.keyboard.press('Escape');
+      await expect(page).toHaveURL(/\/my-plants$/);
+      await expect(dialog).toBeHidden();
+    });
+
     await test.step('Care → Done lists the watering', async () => {
       await page.goto('/my-plants/care');
       await page.getByRole('tab', { name: 'Done' }).click();

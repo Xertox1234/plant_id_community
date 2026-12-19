@@ -88,9 +88,15 @@ function EditableField({
       {editing ? (
         <form
           onKeyDown={(e) => {
-            // Runs before the panel's document listener, which then sees the
-            // layer still open and leaves the panel be.
-            if (e.key === 'Escape') setEditing(false);
+            // Escape is Cancel here, and only here. Stop it at React's root
+            // listener so the panel's `document` listener never sees it: in a
+            // browser the closed field's layer can be gone before that
+            // listener runs, and it would close the panel too.
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setEditing(false);
+            }
           }}
           onSubmit={(e) => {
             e.preventDefault();
