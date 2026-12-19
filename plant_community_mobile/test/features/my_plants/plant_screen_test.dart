@@ -855,6 +855,28 @@ void main() {
     expect(find.text('every 7 days · last Dec 11'), findsOneWidget);
   });
 
+  testWidgets('Undo after the app went inactive says it is already saved', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(plants: [_monstera()]);
+
+    await tester.tap(find.text('Log watering'));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 400)); // snackbar in
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 750));
+
+    expect(find.text('Already saved'), findsOneWidget);
+    expect((await rig.actionDocs()).single['type'], 'log_care');
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+  });
+
   testWidgets('text scale 2.0 no overflow', (tester) async {
     final rig = _Rig(tester);
     final doc = _monstera();
