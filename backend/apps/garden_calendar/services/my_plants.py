@@ -8,7 +8,7 @@ obey it, so a keep, a removal and an edit of the same plant cannot deadlock.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 from apps.plant_identification.constants import (
@@ -420,7 +420,10 @@ def set_schedule(
 
 
 def log_care(
-    plant: Plant, user, activity: Literal["watering", "fertilizing"]
+    plant: Plant,
+    user,
+    activity: Literal["watering", "fertilizing"],
+    logged_at: datetime | None = None,
 ) -> CareLog:
     """Record a watering or feeding and complete its pending task.
 
@@ -443,13 +446,23 @@ def log_care(
     A task resolved (``AlreadyResolved``) or deleted (``DoesNotExist``)
     elsewhere between the read and the completion is not a double tap: the
     watering still happened, so it is still logged.
+
+    ``logged_at`` (default now) is when the care happened: the log's date,
+    the completion time the next occurrence is counted from, and the centre
+    of the double-tap window. The outbox passes the phone's tap time, so a
+    watering queued offline keeps its time (clamped by the caller).
     """
+    when = logged_at or timezone.now()
+    window = timedelta(seconds=MY_PLANTS_LOG_DEDUP_SECONDS)
     with transaction.atomic():
         plant = _lock_active(plant)
-        since = timezone.now() - timedelta(seconds=MY_PLANTS_LOG_DEDUP_SECONDS)
+        since = when - window
         recent = (
             CareLog.objects.filter(
-                plant=plant, activity_type=activity, log_date__gte=since
+                plant=plant,
+                activity_type=activity,
+                log_date__gte=since,
+                log_date__lte=when + window,
             )
             .order_by("-log_date")
             .first()
@@ -460,7 +473,11 @@ def log_care(
         # right after it is the same watering: record it, but do not
         # complete the next occurrence that Done just created.
         just_done = CareTask.objects.filter(
-            plant=plant, task_type=activity, completed=True, completed_at__gte=since
+            plant=plant,
+            task_type=activity,
+            completed=True,
+            completed_at__gte=since,
+            completed_at__lte=when + window,
         ).exists()
         task = (
             None
@@ -469,12 +486,17 @@ def log_care(
         )
         if task is not None:
             try:
-                task.mark_complete(user)
+                task.mark_complete(user, completed_at=when)
             except (CareTask.AlreadyResolved, CareTask.DoesNotExist):
                 # Completed, skipped or deleted elsewhere (the calendar's
                 # Done, a schedule edit): there is nothing left to complete.
                 pass
-        return CareLog.objects.create(plant=plant, user=user, activity_type=activity)
+        log = CareLog.objects.create(plant=plant, user=user, activity_type=activity)
+        if logged_at is not None:
+            # log_date is auto_now_add, which ignores a value given to create.
+            CareLog.objects.filter(pk=log.pk).update(log_date=when)
+            log.log_date = when
+        return log
 
 
 def edit_plant(plant: Plant, **fields) -> Plant:

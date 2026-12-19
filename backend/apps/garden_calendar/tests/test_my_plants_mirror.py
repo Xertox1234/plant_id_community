@@ -1,10 +1,15 @@
 """The My Plants Firestore mirror: document shape and per-user rebuild."""
 
 import json
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
-from apps.garden_calendar.models import GardenBed, Plant
+from apps.garden_calendar.constants import (
+    MIRROR_APPLIED_ACTIONS_LIMIT,
+    MIRROR_APPLIED_ACTIONS_WINDOW,
+)
+from apps.garden_calendar.models import GardenBed, MyPlantsAction, Plant
 from apps.garden_calendar.services.my_plants import plant_from_kept_scan, remove_plant
 from apps.garden_calendar.services.my_plants_mirror import (
     MirrorUnavailable,
@@ -243,3 +248,71 @@ def test_scan_photo_url_without_request(user, settings, api_url):
     )
     url = scan_photo_url(None, job, "whole")
     assert url.startswith(api_url) and f"/{job.uuid}/" in url and url.endswith("whole/")
+
+
+# ------------------------------------------------------------ applied_actions
+
+
+def _action_row(user, action_id, *, status="applied", age=timedelta(0)):
+    row = MyPlantsAction.objects.create(
+        user=user,
+        action_id=action_id,
+        action_type="log_care",
+        client_ts=timezone.now(),
+        status=status,
+        reason="" if status == "applied" else "plant_gone",
+    )
+    if age:
+        MyPlantsAction.objects.filter(pk=row.pk).update(applied_at=timezone.now() - age)
+    return row
+
+
+def _written_docs(client):
+    return [c.args[1] for c in client.batch.return_value.set.call_args_list]
+
+
+def test_mirror_document_defaults_applied_actions_to_empty(user):
+    assert mirror_document(_plant(user))["applied_actions"] == []
+
+
+def test_rebuild_writes_recent_applied_action_ids_on_every_doc(user):
+    _plant(user, "A")
+    _plant(user, "B")
+    _action_row(user, "old", age=timedelta(minutes=2))
+    _action_row(user, "new")
+    _action_row(user, "refused", status="rejected")
+    _action_row(user, "stale", age=MIRROR_APPLIED_ACTIONS_WINDOW + timedelta(seconds=5))
+    other = get_user_model().objects.create_user(
+        username="someone-else", email="else@example.com", password="x" * 16
+    )
+    _action_row(other, "not-mine")
+    client = _client()
+    with patch(CLIENT_PATH, return_value=client):
+        rebuild_user_mirror(user)
+    docs = _written_docs(client)
+    assert len(docs) == 2
+    for doc in docs:
+        assert doc["applied_actions"] == ["new", "old"]
+
+
+def test_applied_action_ids_capped_to_the_newest(user):
+    _plant(user)
+    for i in range(MIRROR_APPLIED_ACTIONS_LIMIT + 5):
+        _action_row(user, f"a-{i:03d}", age=timedelta(seconds=300 - i))
+    client = _client()
+    with patch(CLIENT_PATH, return_value=client):
+        rebuild_user_mirror(user)
+    ids = _written_docs(client)[0]["applied_actions"]
+    assert len(ids) == MIRROR_APPLIED_ACTIONS_LIMIT
+    assert ids[0] == f"a-{MIRROR_APPLIED_ACTIONS_LIMIT + 4:03d}"
+    assert "a-000" not in ids
+
+
+def test_rebuild_query_count_constant_with_applied_actions(user):
+    _action_row(user, "x-1")
+    _action_row(user, "x-2")
+    _plant(user, "One")
+    one = _rebuild_query_count(user)
+    for i in range(4):
+        _plant(user, f"More{i}")
+    assert _rebuild_query_count(user) == one

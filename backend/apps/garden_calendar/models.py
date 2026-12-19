@@ -1209,15 +1209,15 @@ class CareTask(models.Model):
         view builds its 400 from it.
         """
 
-    def mark_complete(self, user):
-        """Mark task as completed.
+    def mark_complete(self, user, completed_at=None):
+        """Mark task as completed, at ``completed_at`` (default now).
 
         Returns whether a next occurrence was scheduled (recurring tasks).
         Raises ``CareTask.AlreadyResolved`` if the task is no longer pending.
         """
         return self._resolve(
             completed=True,
-            completed_at=timezone.now(),
+            completed_at=completed_at or timezone.now(),
             completed_by=user,
         )
 

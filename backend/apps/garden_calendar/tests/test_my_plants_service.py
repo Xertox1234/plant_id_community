@@ -475,9 +475,9 @@ def test_log_care_when_done_elsewhere_lands_first_still_logs(user):
     old = _old_watering_log(plant, user)
     original = CareTask.mark_complete
 
-    def done_elsewhere_first(task, by):
+    def done_elsewhere_first(task, by, completed_at=None):
         original(CareTask.objects.get(pk=task.pk), by)
-        return original(task, by)
+        return original(task, by, completed_at=completed_at)
 
     with patch.object(
         CareTask, "mark_complete", autospec=True, side_effect=done_elsewhere_first
@@ -494,9 +494,9 @@ def test_log_care_when_the_task_is_deleted_meanwhile_still_logs(user):
     plant = _plant(user)
     original = CareTask.mark_complete
 
-    def deleted_first(task, by):
+    def deleted_first(task, by, completed_at=None):
         CareTask.objects.filter(pk=task.pk).delete()
-        return original(task, by)
+        return original(task, by, completed_at=completed_at)
 
     with patch.object(
         CareTask, "mark_complete", autospec=True, side_effect=deleted_first

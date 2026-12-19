@@ -222,7 +222,7 @@ def test_rejection_after_partial_work_rolls_the_work_back(user):
     and the action is still recorded as rejected."""
     plant = _plant(user)
 
-    def writes_then_gone(target, who, activity):
+    def writes_then_gone(target, who, activity, logged_at=None):
         CareLog.objects.create(plant=target, user=who, activity_type=activity)
         raise my_plants.PlantGone(target.pk)
 
@@ -439,3 +439,67 @@ def test_concurrent_apply_of_one_id_runs_the_service_once():
     assert spy.call_count == 1
     assert MyPlantsAction.objects.filter(action_id="race").count() == 1
     assert CareLog.objects.filter(plant=plant, activity_type="observation").count() == 1
+
+
+# ------------------------------------------------- log_care keeps its tap time
+
+
+def _water_at(user, plant, action_id, client_ts):
+    payload = {"plant": str(plant.uuid), "activity": "watering"}
+    return apply_action(user, action_id, "log_care", payload, client_ts)
+
+
+def _pending_watering(plant):
+    return CareTask.objects.get(
+        plant=plant, task_type="watering", completed=False, skipped=False
+    )
+
+
+def test_log_care_action_logs_at_client_ts_and_schedules_from_it(user):
+    plant = _plant(user)
+    due = _pending_watering(plant)
+    # Late: due a day ago, watered (offline) 3 hours ago, applied now.
+    CareTask.objects.filter(pk=due.pk).update(
+        scheduled_date=timezone.now() - timedelta(days=1)
+    )
+    tapped = timezone.now() - timedelta(hours=3)
+    assert _water_at(user, plant, "t-1", tapped).status == "applied"
+    log = CareLog.objects.get(plant=plant, activity_type="watering")
+    assert abs(log.log_date - tapped) < timedelta(seconds=1)
+    done = CareTask.objects.get(pk=due.pk)
+    assert abs(done.completed_at - tapped) < timedelta(seconds=1)
+    interval = done.recurrence_interval_days
+    nxt = _pending_watering(plant)
+    assert abs(nxt.scheduled_date - (tapped + timedelta(days=interval))) < timedelta(
+        seconds=1
+    )
+
+
+def test_log_care_action_older_than_seven_days_is_clamped(user):
+    plant = _plant(user)
+    before = timezone.now()
+    _water_at(user, plant, "t-2", before - timedelta(days=30))
+    log = CareLog.objects.get(plant=plant, activity_type="watering")
+    assert abs(log.log_date - (before - timedelta(days=7))) < timedelta(seconds=5)
+
+
+def test_log_care_action_from_the_future_is_clamped_to_now(user):
+    plant = _plant(user)
+    _water_at(user, plant, "t-3", timezone.now() + timedelta(days=2))
+    log = CareLog.objects.get(plant=plant, activity_type="watering")
+    assert abs(log.log_date - timezone.now()) < timedelta(seconds=5)
+
+
+def test_backdated_double_tap_logs_once(user):
+    plant = _plant(user)
+    tapped = timezone.now() - timedelta(hours=3)
+    _water_at(user, plant, "t-4", tapped)
+    _water_at(user, plant, "t-5", tapped + timedelta(seconds=5))
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 1
+
+
+def test_backdated_log_is_not_a_double_tap_of_a_log_now(user):
+    plant = _plant(user)
+    _water_at(user, plant, "t-6", timezone.now())
+    _water_at(user, plant, "t-7", timezone.now() - timedelta(hours=5))
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 2
