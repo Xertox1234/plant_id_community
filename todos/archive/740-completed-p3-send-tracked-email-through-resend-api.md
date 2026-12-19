@@ -1,5 +1,5 @@
 ---
-status: pending
+status: completed
 priority: p3
 issue_id: "740"
 tags: [notifications, email, observability, backend]
@@ -82,7 +82,7 @@ Option 1. Settle the API key question with the owner before writing code.
   (test)
 - [x] `RESEND_API_KEY` is set on Railway (owner) and declared `preserve()` in
   `.railway/railway.ts`
-- [ ] Todo 733's prod check then passes
+- [x] Todo 733's prod check then passes
 
 ## Work Log
 
@@ -142,3 +142,15 @@ Option 1. Settle the API key question with the owner before writing code.
 - CodeQL alerts 178-180 (clear-text logging, high) on the three new log lines
   were dismissed as false positives with the owner's approval: the taint
   source is the `EmailType.PASSWORD_RESET` label, as for #150-#156.
+
+### 2026-12-18 - Live and verified; completed
+
+- PR #1502 merged (b1b853ad) and deployed 01:56 UTC 2026-12-19. The first key
+  set was not the Resend API key: 4 attempts failed with
+  `resend_api status=401 name=validation_error`, classed transient, so the
+  outbox kept retrying. The owner set the right key (live from 02:40 UTC) and
+  the reply was delivered.
+- Todo 733's read (owner-approved, counts only) since the deploy: 2 rows sent
+  through the API, both with Resend's email id, both `delivered`, their
+  `email.delivered` events linked; `delivered_at − sent_at` 0.82 s and
+  0.92 s. Recorded in `docs/operations/notification-baseline.md`.

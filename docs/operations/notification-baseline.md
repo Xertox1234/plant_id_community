@@ -53,10 +53,9 @@ else, and tracked mail while the key is unset, stays on SMTP.
   id is not stored yet. An event recorded before either could match is linked
   when the send stores the id (`email_feedback.link_recorded_events`). Mail sent outside `EmailService.send_email` (the digests, the
   newsletter, lockout and other account mail) has no `EmailNotification` row; for
-  that mail, only address-level suppression applies. **Not working in
-  production:** the 2026-11-21 read found no event linked to its row (see
-  "Delivery outcomes (2026-11-21)"; todo 726 stores what Resend sends back,
-  and the fix follows the prod read in todo 733).
+  that mail, only address-level suppression applies. Linking works in
+  production through the API since 2026-12-18 (see "Event linkage through the
+  API (2026-12-18)"); over SMTP it never did.
 - **Stored data.** Event type, times, Resend's email id, the event's
   `data.message_id` as reported (since todo 726, on every recorded event,
   `email.sent` included; `redacted:recipient` in its place when it quotes a
@@ -247,8 +246,9 @@ What the numbers can't show:
   webhook's `delivered_at`. Both were re-pointed to todo 692. The Resend-side
   figure (`email.sent` → `email.delivered`) is now recorded below under
   "Delivery outcomes (2026-11-21)". `delivered_at − sent_at` on
-  `EmailNotification` still cannot be computed, because no provider event links
-  to its row, so `delivered_at` is never set: [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
+  `EmailNotification` could not be computed until events linked to their row;
+  the first figures are under "Event linkage through the API (2026-12-18)"
+  ([todo 733](../../todos/archive/733-completed-p3-observe-resend-event-linkage-in-prod.md)).
 - **Reminder lateness.** A care task stores only `notification_sent`, not when
   it was sent. The beat sweep runs every 15 minutes, which bounds the lateness;
   nothing records it.
@@ -299,10 +299,10 @@ What the numbers can't show:
   `email.sent` and `email.delivered` events is Amazon SES's
   (`<…@email.amazonses.com>`), and the SMTP path never learns Resend's email
   id. Until tracked mail is sent through Resend's API
-  ([todo 740](../../todos/740-pending-p3-send-tracked-email-through-resend-api.md)), outcomes are recorded per event and
+  ([todo 740](../../todos/archive/740-completed-p3-send-tracked-email-through-resend-api.md)), outcomes are recorded per event and
   address-level suppression works, but no `EmailNotification` gets a
   delivered, bounced or complained status. The re-read after 740 is
-  [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
+  [todo 733](../../todos/archive/733-completed-p3-observe-resend-event-linkage-in-prod.md).
 - **Rates.** Four emails is far too few for a bounce or complaint rate; these
   are counts, not rates to set thresholds on.
 - **`suppression.added`.** Prod recorded one, but the code acts only on
@@ -311,6 +311,32 @@ What the numbers can't show:
   no `email.suppressed` event ever; Resend has sent only `suppression.added`.
 - **Latency.** n = 3 and Resend-side only: it measures Resend accepting the
   message to the receiving server accepting it, not our send call to delivery.
+
+## Event linkage through the API (2026-12-18)
+
+Read-only, counts-only read on production (owner-approved, todo 733), after
+PR #1502 (todo 740) deployed at 01:56 UTC on 2026-12-19 and `RESEND_API_KEY`
+was set, then corrected, on Railway (live from 02:40 UTC). The owner sent one
+forum reply; it reached the inbox.
+
+| Measure | Since the deploy |
+|---|---|
+| `EmailNotification` rows | 6: 2 `delivered`, 4 `failed` |
+| `failed` rows | 4, all `resend_api status=401 name=validation_error`: attempts made with a wrong key before it was corrected, each outbox retry its own row |
+| Rows with Resend's email id | 2 (both delivered) |
+| Provider events | 4: 2 `email.sent`, 2 `email.delivered` |
+| Events linked to a row | 2 (both `email.delivered`; `email.sent` is recorded and ignored by design) |
+| `delivered_at − sent_at` | n = 2: 0.82 s and 0.92 s (p50 ≈ 0.87 s; n is too small for a p90) |
+
+- **Linkage.** Works: the delivered events matched by Resend's email id, stored
+  from the API response. The Message-ID Resend reports is still Amazon SES's,
+  so that path stays unused.
+- **Latency.** `sent_at` is stamped when the API call returns, so this is
+  Resend accepting the message to the receiving server accepting it, measured
+  on our own rows. The earlier Resend-side figure (n = 3) is the same span.
+- **Wrong key.** A 401 is classed transient, so the outbox kept retrying, and
+  the reply went out once the key was corrected. Each failed attempt leaves a
+  `failed` row, so a count of `failed` rows overstates lost mail.
 
 ## Still open
 
@@ -322,14 +348,14 @@ These need the owner. None of them can be settled from the repository.
 2. Done 2026-11-03 (todo 692): Resend's own open and click tracking was never set
    up for `houseplant-md.com` (no tracking subdomain), so there is nothing to
    turn off.
-3. **Events do not link to their email.** The 2026-11-21 read found the one
+3. Done 2026-12-18 (todos 740, 733): events link to their email. The 2026-11-21 read found the one
    eligible event (the forum email's `email.delivered`, n = 1) not linked to its
    `EmailNotification`. The 2026-12-18 read (todo 733) verified why: Resend over
    SMTP does not echo our client-set Message-ID (it reports Amazon SES's).
-   Address-level suppression works either way. Sending through Resend's API is
-   built ([todo 740](../../todos/740-pending-p3-send-tracked-email-through-resend-api.md))
-   and `RESEND_API_KEY` is set on Railway (2026-12-18), so it takes effect when
-   that change deploys; then the re-read in [todo 733](../../todos/733-pending-p3-observe-resend-event-linkage-in-prod.md).
+   Address-level suppression works either way. Tracked email now goes through
+   Resend's API ([todo 740](../../todos/archive/740-completed-p3-send-tracked-email-through-resend-api.md)),
+   and the re-read ([todo 733](../../todos/archive/733-completed-p3-observe-resend-event-linkage-in-prod.md)) found both new
+   emails linked and delivered (see "Event linkage through the API (2026-12-18)").
 4. The initial baseline (todo 638) and the delivery outcomes (todo 692) are
    recorded above.
 5. **Sentry alert rules** (todo 623). The code sends Cron Monitor check-ins for
