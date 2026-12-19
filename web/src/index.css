@@ -619,6 +619,36 @@
   }
 }
 
+/* My Plants care log: the toast slides up 8 px while it fades in, and its
+   check fills (scale 0.6 → 1, no overshoot) 60 ms behind it. Reduced motion
+   keeps both as a plain fade: the state change, not the travel. */
+@keyframes care-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes care-check-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .care-toast-in {
+    animation: care-toast-in 0.2s cubic-bezier(0.2, 0, 0, 1) both;
+  }
+  .care-check-in {
+    animation: care-check-in 0.18s cubic-bezier(0.2, 0, 0, 1) 0.06s both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .care-toast-in,
+  .care-check-in {
+    animation: plant-vt-fade-in 0.15s linear both;
+  }
+}
+
 .forum-editor-toolbar {
   scrollbar-color: var(--gt-line-2) transparent;
   scrollbar-width: thin;

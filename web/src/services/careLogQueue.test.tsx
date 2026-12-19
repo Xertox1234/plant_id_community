@@ -1,0 +1,162 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render } from '@testing-library/react';
+import { careLogQueue, resetCareLogQueueForTests, type CareLogEvent } from './careLogQueue';
+import { myPlantsService } from './myPlantsService';
+import { useLogCare } from '../hooks/useLogCare';
+import { useMyPlantsList } from '../hooks/useMyPlants';
+import type { MyPlantList } from '../types/myPlants';
+
+vi.mock('./myPlantsService', async (orig) => {
+  const actual = await orig<typeof import('./myPlantsService')>();
+  return {
+    ...actual,
+    myPlantsService: { log: vi.fn(), logOnUnload: vi.fn(), list: vi.fn(), get: vi.fn() },
+  };
+});
+
+const LIST: MyPlantList = { due_today: [], done_recent: [], results: [] };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  resetCareLogQueueForTests();
+  vi.mocked(myPlantsService.log)
+    .mockReset()
+    .mockResolvedValue({ log_uuid: 'log-1', next_scheduled_date: null });
+  vi.mocked(myPlantsService.logOnUnload).mockReset();
+  vi.mocked(myPlantsService.list).mockReset().mockResolvedValue(LIST);
+});
+
+afterEach(() => {
+  resetCareLogQueueForTests();
+  vi.useRealTimers();
+});
+
+describe('careLogQueue', () => {
+  it('sends after 5 s', async () => {
+    const events: CareLogEvent[] = [];
+    careLogQueue.subscribe((e) => events.push(e));
+
+    expect(careLogQueue.hold('p-1', 'watering', 'Monstera')).toBe(true);
+    expect(careLogQueue.isPending('p-1', 'watering')).toBe(true);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(myPlantsService.log).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(myPlantsService.log).toHaveBeenCalledWith('p-1', 'watering');
+    expect(careLogQueue.isPending('p-1', 'watering')).toBe(false);
+    expect(events.map((e) => e.type)).toEqual(['held', 'sent']);
+    expect(events[1]).toMatchObject({ plantUuid: 'p-1', logUuid: 'log-1', name: 'Monstera' });
+  });
+
+  it('undo cancels', async () => {
+    const events: CareLogEvent[] = [];
+    careLogQueue.subscribe((e) => events.push(e));
+
+    careLogQueue.hold('p-1', 'watering', 'Monstera');
+    await vi.advanceTimersByTimeAsync(3000);
+    careLogQueue.undo('p-1', 'watering');
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(myPlantsService.log).not.toHaveBeenCalled();
+    expect(careLogQueue.isPending('p-1', 'watering')).toBe(false);
+    expect(events.map((e) => e.type)).toEqual(['held', 'undone']);
+  });
+
+  it('a second click while pending sends nothing', async () => {
+    let finish: (v: { log_uuid: string; next_scheduled_date: null }) => void = () => undefined;
+    vi.mocked(myPlantsService.log).mockImplementation(
+      () => new Promise((resolve) => (finish = resolve))
+    );
+
+    expect(careLogQueue.hold('p-1', 'watering', 'Monstera')).toBe(true);
+    expect(careLogQueue.hold('p-1', 'watering', 'Monstera')).toBe(false); // held
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(careLogQueue.hold('p-1', 'watering', 'Monstera')).toBe(false); // sending
+    careLogQueue.undo('p-1', 'watering'); // too late: already on the wire
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(myPlantsService.log).toHaveBeenCalledTimes(1);
+
+    finish({ log_uuid: 'log-1', next_scheduled_date: null });
+    await vi.advanceTimersByTimeAsync(0);
+    // Another plant, or the same one once settled, holds again.
+    expect(careLogQueue.hold('p-2', 'watering', 'Peace lily')).toBe(true);
+    expect(careLogQueue.hold('p-1', 'watering', 'Monstera')).toBe(true);
+  });
+
+  it('a failed send reports the error and frees the slot', async () => {
+    const boom = new Error('nope');
+    vi.mocked(myPlantsService.log).mockRejectedValue(boom);
+    const events: CareLogEvent[] = [];
+    careLogQueue.subscribe((e) => events.push(e));
+
+    careLogQueue.hold('p-1', 'fertilizing', 'Monstera');
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(events[1]).toMatchObject({ type: 'failed', activity: 'fertilizing', error: boom });
+    expect(careLogQueue.isPending('p-1', 'fertilizing')).toBe(false);
+  });
+
+  it('pending log flushes on pagehide', async () => {
+    careLogQueue.hold('p-1', 'watering', 'Monstera');
+    await vi.advanceTimersByTimeAsync(1000);
+
+    window.dispatchEvent(new Event('pagehide'));
+    expect(myPlantsService.logOnUnload).toHaveBeenCalledTimes(1);
+    expect(myPlantsService.logOnUnload).toHaveBeenCalledWith('p-1', 'watering');
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(myPlantsService.log).not.toHaveBeenCalled();
+    expect(careLogQueue.isPending('p-1', 'watering')).toBe(false);
+  });
+
+  it('in-app unmount sends through the shared queue and the list reloads when it settles', async () => {
+    function PanelHarness() {
+      const { log } = useLogCare();
+      return (
+        <button type="button" onClick={() => log('p-1', 'watering', 'Monstera')}>
+          Log watering
+        </button>
+      );
+    }
+    function GridHarness() {
+      const { data } = useMyPlantsList();
+      return <p>{data ? 'loaded' : 'loading'}</p>;
+    }
+
+    const panel = render(<PanelHarness />);
+    act(() => panel.getByRole('button', { name: 'Log watering' }).click());
+    panel.unmount(); // closing the panel neither flushes nor drops the log
+
+    render(<GridHarness />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(myPlantsService.list).toHaveBeenCalledTimes(1);
+    expect(myPlantsService.log).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(myPlantsService.log).toHaveBeenCalledTimes(1);
+    expect(myPlantsService.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('the list hook stops listening once unmounted', async () => {
+    function GridHarness() {
+      useMyPlantsList();
+      return null;
+    }
+    const grid = render(<GridHarness />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    grid.unmount();
+
+    careLogQueue.hold('p-1', 'watering', 'Monstera');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(myPlantsService.log).toHaveBeenCalledTimes(1);
+    expect(myPlantsService.list).toHaveBeenCalledTimes(1);
+  });
+});

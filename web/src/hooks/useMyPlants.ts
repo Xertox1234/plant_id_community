@@ -1,10 +1,12 @@
 /**
- * Data hooks for My Plants. Each loads on mount, re-loads on `reload()` and on
+ * Data hooks for My Plants. Each loads on mount, re-loads on `reload()`, on
  * window focus (care logged on the phone shows up when the tab regains
- * focus), and never sets state after unmount.
+ * focus) and when a held care log settles (`careLogQueue`: the log may land
+ * after the page that held it has gone), and never sets state after unmount.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MyPlantGone, myPlantsService } from '../services/myPlantsService';
+import { careLogQueue, type CareLogEvent } from '../services/careLogQueue';
 import type { MyPlantDetail, MyPlantList } from '../types/myPlants';
 
 interface Loaded<T> {
@@ -30,7 +32,11 @@ interface Settled<T> {
  * plant uuid) the old plant's data, `gone` and error vanish at once and
  * `loading` is true until the new one settles.
  */
-function useLoader<T>(fetcher: () => Promise<T>): Loaded<T> {
+function useLoader<T>(
+  fetcher: () => Promise<T>,
+  /** Which settled care logs call for a reload. */
+  reloadsOn: (event: CareLogEvent) => boolean
+): Loaded<T> {
   const [settled, setSettled] = useState<Settled<T> | null>(null);
   const latestRef = useRef(0);
 
@@ -58,12 +64,21 @@ function useLoader<T>(fetcher: () => Promise<T>): Loaded<T> {
     setSettled(next);
   }, [fetcher]);
 
+  const reloadsOnRef = useRef(reloadsOn);
+  useEffect(() => {
+    reloadsOnRef.current = reloadsOn;
+  }, [reloadsOn]);
+
   useEffect(() => {
     void reload();
     const onFocus = () => void reload();
     window.addEventListener('focus', onFocus);
+    const stopListening = careLogQueue.subscribe((event) => {
+      if (reloadsOnRef.current(event)) void reload();
+    });
     return () => {
       window.removeEventListener('focus', onFocus);
+      stopListening();
       latestRef.current += 1; // unmount (or a new fetcher): ignore anything in flight
     };
   }, [reload]);
@@ -80,12 +95,20 @@ function useLoader<T>(fetcher: () => Promise<T>): Loaded<T> {
 
 const fetchList = () => myPlantsService.list();
 
+/** A log that landed, or that failed because its plant is gone (the list drops it). */
+const listReloadsOn = (event: CareLogEvent) =>
+  event.type === 'sent' || (event.type === 'failed' && event.error instanceof MyPlantGone);
+
 export function useMyPlantsList() {
-  const { data, error, loading, reload } = useLoader<MyPlantList>(fetchList);
+  const { data, error, loading, reload } = useLoader<MyPlantList>(fetchList, listReloadsOn);
   return { data, error, loading, reload };
 }
 
 export function usePlantDetail(uuid: string) {
   const fetcher = useCallback(() => myPlantsService.get(uuid), [uuid]);
-  return useLoader<MyPlantDetail>(fetcher);
+  const reloadsOn = useCallback(
+    (event: CareLogEvent) => event.plantUuid === uuid && listReloadsOn(event),
+    [uuid]
+  );
+  return useLoader<MyPlantDetail>(fetcher, reloadsOn);
 }
