@@ -141,6 +141,7 @@ def _claim_due_tasks(now: datetime) -> list[dict]:
                 "uuid",
                 "title",
                 "scheduled_date",
+                "created_at",
                 "task_type",
                 "plant_id",
                 "plant__common_name",

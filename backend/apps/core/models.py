@@ -256,6 +256,10 @@ class PushDevice(models.Model):
     # every such task due up to this time, so the care sweep skips it for
     # them (My Plants slice 3). Null: no local reminders.
     local_care_until = models.DateTimeField(null=True, blank=True)
+    # When the device last reported ``local_care_until`` (a value or null).
+    # The phone has seen only the tasks created by then, so a task created
+    # later is pushed whatever the horizon says. Null: never skipped.
+    local_care_synced_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

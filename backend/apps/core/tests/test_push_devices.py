@@ -263,6 +263,30 @@ class PushDeviceApiTest(TestCase):
             PushDevice.objects.get(token="fake-token-1").local_care_until, until
         )
 
+    def test_register_with_field_records_when_the_device_reported(self):
+        self.client.force_authenticate(self.alice)
+        self.client.post(REGISTER, {"token": "fake-token-1"}, format="json")
+        self.assertIsNone(
+            PushDevice.objects.get(token="fake-token-1").local_care_synced_at
+        )
+
+        before = timezone.now()
+        self.client.post(
+            REGISTER,
+            {"token": "fake-token-1", "local_care_until": None},
+            format="json",
+        )
+        synced_at = PushDevice.objects.get(token="fake-token-1").local_care_synced_at
+        self.assertIsNotNone(synced_at)
+        self.assertGreaterEqual(synced_at, before)
+
+        # Omitted: both fields stay as they are.
+        self.client.post(REGISTER, {"token": "fake-token-1"}, format="json")
+        self.assertEqual(
+            PushDevice.objects.get(token="fake-token-1").local_care_synced_at,
+            synced_at,
+        )
+
     def test_register_null_clears(self):
         self.client.force_authenticate(self.alice)
         until = timezone.now() + timedelta(days=14)

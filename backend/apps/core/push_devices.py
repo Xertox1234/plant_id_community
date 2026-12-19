@@ -23,6 +23,7 @@ from typing import Any
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,8 @@ def register_device(
     device being registered (todo 650).
 
     ``local_care_until`` is set when given (``None`` clears it) and left
-    alone when omitted; the legacy mirror never passes it.
+    alone when omitted; the legacy mirror never passes it. When it is given,
+    ``local_care_synced_at`` is set to now: the tasks the phone has seen.
 
     Raises ``IntegrityError`` only when it lost the race to concurrent
     registrations of the same token or installation every time; callers
@@ -78,6 +80,7 @@ def register_device(
     from .models import PushDevice
 
     installation_id = installation_id or None
+    synced_at = timezone.now()
     for attempt in range(_REGISTER_ATTEMPTS):
         try:
             with transaction.atomic():
@@ -115,6 +118,7 @@ def register_device(
                         defaults["installation_id"] = installation_id
                     if local_care_until is not UNSET:
                         defaults["local_care_until"] = local_care_until
+                        defaults["local_care_synced_at"] = synced_at
                 device, _created = PushDevice.objects.update_or_create(
                     token=token,
                     defaults=defaults,
@@ -126,6 +130,9 @@ def register_device(
                             None
                             if legacy or local_care_until is UNSET
                             else local_care_until
+                        ),
+                        "local_care_synced_at": (
+                            None if legacy or local_care_until is UNSET else synced_at
                         ),
                     },
                 )
@@ -268,9 +275,13 @@ def care_tokens_for_users(
 
     A device is left out when ``tasks_by_owner[user_id]`` is non-empty and
     every task is a watering or fertilizing one scheduled at or before the
-    device's ``local_care_until``. A task of another type, or one past that
-    time, keeps the device, so nothing is dropped that the phone will not
-    remind about. The legacy ``ForumProfile.fcm_token`` goes too when it
+    device's ``local_care_until`` and created at or before its
+    ``local_care_synced_at`` (the phone has seen it). A task of another
+    type, one past that time, or one created after the device last reported
+    keeps the device, and a device with no ``local_care_synced_at`` is never
+    left out, so nothing is dropped that the phone will not remind about.
+    Each task dict needs ``task_type``, ``scheduled_date`` and
+    ``created_at``. The legacy ``ForumProfile.fcm_token`` goes too when it
     equals a left-out device's token. An owner left with no token is absent,
     as one with no device is. Forum pushes keep using
     ``device_tokens_for_users``.
@@ -279,22 +290,25 @@ def care_tokens_for_users(
     from .models import PushDevice
 
     tokens = device_tokens_for_users(user_ids)
-    local: dict[int, dict[str, datetime]] = {}
-    for user_id, token, until in PushDevice.objects.filter(
-        user_id__in=list(tokens), local_care_until__isnull=False
-    ).values_list("user_id", "token", "local_care_until"):
-        if until is not None:
-            local.setdefault(user_id, {})[token] = until
+    local: dict[int, dict[str, tuple[datetime, datetime]]] = {}
+    for user_id, token, until, synced_at in PushDevice.objects.filter(
+        user_id__in=list(tokens),
+        local_care_until__isnull=False,
+        local_care_synced_at__isnull=False,
+    ).values_list("user_id", "token", "local_care_until", "local_care_synced_at"):
+        if until is not None and synced_at is not None:
+            local.setdefault(user_id, {})[token] = (until, synced_at)
     result: dict[int, list[str]] = {}
     for user_id, user_tokens in tokens.items():
         tasks = tasks_by_owner.get(user_id) or []
         covered = {
             token
-            for token, until in local.get(user_id, {}).items()
+            for token, (until, synced_at) in local.get(user_id, {}).items()
             if tasks
             and all(
                 t["task_type"] in PUSH_LOCAL_CARE_TASK_TYPES
                 and t["scheduled_date"] <= until
+                and t["created_at"] <= synced_at
                 for t in tasks
             )
         }

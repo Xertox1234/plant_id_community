@@ -26,8 +26,13 @@ from ..tasks import _push_to_owners, send_due_care_task_reminders
 User = get_user_model()
 
 
-def _task_dict(task_type, scheduled_date):
-    return {"task_type": task_type, "scheduled_date": scheduled_date}
+def _task_dict(task_type, scheduled_date, created_at=None):
+    return {
+        "task_type": task_type,
+        "scheduled_date": scheduled_date,
+        # Before the device's last report unless a test says otherwise.
+        "created_at": created_at or timezone.now() - timedelta(days=1),
+    }
 
 
 class CareTokensTest(TestCase):
@@ -35,9 +40,12 @@ class CareTokensTest(TestCase):
         self.alice = User.objects.create_user(username="alice", email="a@x.com")
         self.now = timezone.now()
         self.until = self.now + timedelta(days=14)
-        register_device(self.alice, "local-phone", "install-phone", "ios")
-        PushDevice.objects.filter(token="local-phone").update(
-            local_care_until=self.until
+        register_device(
+            self.alice,
+            "local-phone",
+            "install-phone",
+            "ios",
+            local_care_until=self.until,
         )
         register_device(self.alice, "plain-tablet", "install-tablet", "android")
 
@@ -96,6 +104,35 @@ class CareTokensTest(TestCase):
 
         self.assertEqual(sorted(tokens), ["legacy-only", "plain-tablet"])
 
+    def test_care_tokens_keep_device_for_task_created_after_its_report(self):
+        synced_at = PushDevice.objects.get(token="local-phone").local_care_synced_at
+
+        tokens = self._care(
+            [
+                _task_dict(
+                    "watering",
+                    self.now,
+                    created_at=synced_at + timedelta(seconds=1),
+                )
+            ]
+        )
+
+        self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
+
+    def test_care_tokens_skip_device_for_task_created_before_its_report(self):
+        synced_at = PushDevice.objects.get(token="local-phone").local_care_synced_at
+
+        tokens = self._care([_task_dict("watering", self.now, created_at=synced_at)])
+
+        self.assertEqual(tokens, ["plain-tablet"])
+
+    def test_care_tokens_never_skip_a_device_without_synced_at(self):
+        PushDevice.objects.filter(token="local-phone").update(local_care_synced_at=None)
+
+        tokens = self._care([_task_dict("watering", self.now)])
+
+        self.assertEqual(sorted(tokens), ["local-phone", "plain-tablet"])
+
     def test_forum_tokens_unchanged(self):
         tokens = device_tokens_for_users([self.alice.pk])
 
@@ -115,8 +152,10 @@ class CareSweepLocalDeviceTest(TestCase):
         )
         self.now = timezone.now()
         register_device(self.alice, "local-phone", "install-phone", "ios")
+        # The phone reported after every task in these tests was created.
         PushDevice.objects.filter(token="local-phone").update(
-            local_care_until=self.now + timedelta(days=14)
+            local_care_until=self.now + timedelta(days=14),
+            local_care_synced_at=self.now + timedelta(hours=1),
         )
 
     def _task(self, task_type="watering"):
@@ -156,6 +195,7 @@ class CareSweepLocalDeviceTest(TestCase):
                     "uuid": task.uuid,
                     "title": task.title,
                     "scheduled_date": task.scheduled_date,
+                    "created_at": task.created_at,
                     "plant_id": self.plant.pk,
                     "plant__common_name": "Monstera",
                     "plant__owner_id": self.alice.pk,
