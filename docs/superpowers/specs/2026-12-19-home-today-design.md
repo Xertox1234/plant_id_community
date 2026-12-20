@@ -127,10 +127,9 @@ as in `MyPlantsScreen`.
      `dueLabel` text in lower case), then the name, scientific name, "Water
      every 14 days", and one quiet button "Water early" / "Feed early"
      (not the filled style: nothing is due), which logs the care early through `logDueCare`. Tapping the card opens the plant.
-   - A next-up plant with no photo leads with its name on a band that shows the
-     bundled example photo washed almost to the surface colour (a mock
-     image, owner-allowed 2026-12-20: it marks where a photo goes and must
-     not pass for this plant), then
+   - A next-up plant with no photo leads with its name on a tinted band with a
+     drawn leaf (never a photograph: a washed-out example photo was tried and
+     read as that plant's own picture), then
      a tappable row "Add its photo with a health check" with the line "Uses
      one of today's checks." The button opens
      `/camera?mode=diagnose&plant=<uuid>`. It is worded as a check because it

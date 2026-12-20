@@ -64,7 +64,7 @@ class NextUpCard extends ConsumerWidget {
                     fit: StackFit.expand,
                     children: [
                       ExcludeSemantics(child: PlantPhoto(plant: plant)),
-                      Positioned(left: 14, top: 14, child: chip),
+                      Positioned(left: 18, top: 14, child: chip),
                     ],
                   ),
                 ),
@@ -117,7 +117,7 @@ class NextUpCard extends ConsumerWidget {
                           ],
                         ),
                       )
-                    : _GhostBand(
+                    : _LeafBand(
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
                           child: Column(
@@ -207,50 +207,39 @@ class NextUpCard extends ConsumerWidget {
   }
 }
 
-/// The band a photo-less plant's name sits on: the bundled example photo,
-/// washed almost to the surface colour. It gives the card a picture's
-/// weight and shows where a photo goes without passing for this plant.
-class _GhostBand extends StatelessWidget {
-  const _GhostBand({required this.child});
+/// The band a photo-less plant's name sits on: a tinted field with drawn
+/// leaf, never a photograph, because any photo here would read as this
+/// plant's own. The leaf sits wholly inside the band, on the right, clear
+/// of the name and of the chip at large text.
+class _LeafBand extends StatelessWidget {
+  const _LeafBand({required this.child});
 
   final Widget child;
-
-  /// The same bundled photo the new-user card shows.
-  static const _example = 'assets/images/home_example_plant.jpg';
 
   @override
   Widget build(BuildContext context) {
     final ext = context.canopy;
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: ExcludeSemantics(
-            child: Image.asset(
-              _example,
-              fit: BoxFit.cover,
-              alignment: Alignment.centerRight,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-            ),
+    final cs = Theme.of(context).colorScheme;
+    Widget leaf(double size, double turns, double alpha) => RotationTransition(
+      turns: AlwaysStoppedAnimation(turns),
+      child: Icon(
+        LucideIcons.leaf,
+        size: size,
+        color: cs.primary.withValues(alpha: alpha),
+      ),
+    );
+    return ColoredBox(
+      color: ext.surface3,
+      child: Stack(
+        children: [
+          Positioned(
+            right: 20,
+            top: 18,
+            child: ExcludeSemantics(child: leaf(92, -0.03, 0.2)),
           ),
-        ),
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [
-                  ext.surface3,
-                  ext.surface3.withValues(alpha: 0.9),
-                  ext.surface3.withValues(alpha: 0.55),
-                ],
-                stops: const [0, 0.45, 1],
-              ),
-            ),
-          ),
-        ),
-        child,
-      ],
+          child,
+        ],
+      ),
     );
   }
 }

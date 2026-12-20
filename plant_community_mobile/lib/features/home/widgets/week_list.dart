@@ -117,7 +117,7 @@ class _WeekRow extends ConsumerWidget {
                 key: ValueKey('week-log-$id'),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(44, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   shape: const StadiumBorder(),
                   side: BorderSide(color: cs.primary.withValues(alpha: 0.45)),
                   textStyle: AppTypography.buttonSm,
@@ -127,6 +127,8 @@ class _WeekRow extends ConsumerWidget {
                   watering ? LucideIcons.droplet : LucideIcons.sprout,
                   size: 16,
                 ),
+                // Short on purpose: "Water early" overflows at 375 pt with 1.5x
+                // text.
                 label: Text(watering ? 'Water' : 'Feed'),
               ),
             ),

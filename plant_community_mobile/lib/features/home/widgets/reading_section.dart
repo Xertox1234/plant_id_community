@@ -70,6 +70,7 @@ class ReadingSection extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _LinkRow(
+                  inset: 16,
                   key: careListKey,
                   icon: LucideIcons.calendarCheck,
                   label: 'Care list',
@@ -83,6 +84,7 @@ class ReadingSection extends ConsumerWidget {
                   color: ext.line,
                 ),
                 _LinkRow(
+                  inset: 16,
                   key: careKey,
                   icon: LucideIcons.bookOpen,
                   label: 'Look up care for any plant',
@@ -110,61 +112,64 @@ class _PostCard extends StatelessWidget {
     final thumb = post.thumbnail;
     final minutes = post.readingTime;
     const blank = _CoverBlank();
-    return Material(
-      key: ReadingSection.postKey,
-      color: ext.surface2,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(homeRadiusLg),
-        side: BorderSide(color: ext.line),
-      ),
-      child: InkWell(
-        onTap: () => context.pushNamed(
-          'blogPost',
-          pathParameters: {'slug': post.slug},
-          extra: post.title,
+    return HomeRaised(
+      radius: homeRadiusLg,
+      child: Material(
+        key: ReadingSection.postKey,
+        color: ext.surface2,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(homeRadiusLg),
+          side: BorderSide(color: ext.line),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // A post with no cover is a text card: an empty box in the
-            // cover's place says nothing.
-            if (thumb != null)
-              AspectRatio(
-                aspectRatio: 16 / 10,
-                // Decorative: the title under it names the post.
-                child: ExcludeSemantics(
-                  child: CachedNetworkImage(
-                    imageUrl: mediaUrl(thumb.url),
-                    fit: BoxFit.cover,
-                    placeholder: (_, _) => blank,
-                    errorWidget: (_, _, _) => blank,
+        child: InkWell(
+          onTap: () => context.pushNamed(
+            'blogPost',
+            pathParameters: {'slug': post.slug},
+            extra: post.title,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // A post with no cover is a text card: an empty box in the
+              // cover's place says nothing.
+              if (thumb != null)
+                AspectRatio(
+                  aspectRatio: 16 / 10,
+                  // Decorative: the title under it names the post.
+                  child: ExcludeSemantics(
+                    child: CachedNetworkImage(
+                      imageUrl: mediaUrl(thumb.url),
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) => blank,
+                      errorWidget: (_, _, _) => blank,
+                    ),
                   ),
                 ),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    post.title,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.h3.copyWith(color: cs.onSurface),
-                  ),
-                  if (minutes != null && minutes > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        '$minutes min read',
-                        style: AppTypography.meta.copyWith(color: ext.ink2),
-                      ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      post.title,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.h3.copyWith(color: cs.onSurface),
                     ),
-                ],
+                    if (minutes != null && minutes > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          '$minutes min read',
+                          style: AppTypography.meta.copyWith(color: ext.ink2),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -198,80 +203,83 @@ class _ThreadCard extends StatelessWidget {
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
     final replies = topic.replyCount;
-    return Material(
-      key: ReadingSection.threadKey,
-      color: ext.surface2,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(homeRadiusLg),
-        side: BorderSide(color: ext.line),
-      ),
-      child: InkWell(
-        onTap: () => context.pushNamed(
-          'forumTopic',
-          pathParameters: {'id': '${topic.id}'},
-          extra: topic.title,
+    return HomeRaised(
+      radius: homeRadiusLg,
+      child: Material(
+        key: ReadingSection.threadKey,
+        color: ext.surface2,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(homeRadiusLg),
+          side: BorderSide(color: ext.line),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                topic.board.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.meta.copyWith(color: ext.ink2),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                topic.title,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.h3.copyWith(color: cs.onSurface),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 12,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        LucideIcons.messageCircle,
-                        size: 14,
-                        color: ext.ink2,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        replies == 1 ? '1 reply' : '$replies replies',
-                        style: AppTypography.meta.copyWith(color: ext.ink2),
-                      ),
-                    ],
-                  ),
-                  if (topic.isSolved)
+        child: InkWell(
+          onTap: () => context.pushNamed(
+            'forumTopic',
+            pathParameters: {'id': '${topic.id}'},
+            extra: topic.title,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  topic.board.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.meta.copyWith(color: ext.ink2),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  topic.title,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.h3.copyWith(color: cs.onSurface),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          LucideIcons.circleCheck,
+                          LucideIcons.messageCircle,
                           size: 14,
-                          color: ext.statusOk,
+                          color: ext.ink2,
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Solved',
-                          style: AppTypography.meta.copyWith(
-                            color: cs.onSurface,
-                          ),
+                          replies == 1 ? '1 reply' : '$replies replies',
+                          style: AppTypography.meta.copyWith(color: ext.ink2),
                         ),
                       ],
                     ),
-                ],
-              ),
-            ],
+                    if (topic.isSolved)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.circleCheck,
+                            size: 14,
+                            color: ext.statusOk,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Solved',
+                            style: AppTypography.meta.copyWith(
+                              color: cs.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -285,18 +293,23 @@ class _LinkRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.inset = 0,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
 
+  /// Side padding, for a row that sits on a card.
+  final double inset;
+
   @override
   Widget build(BuildContext context) {
     final ext = context.canopy;
     return InkWell(
       onTap: onTap,
-      child: ConstrainedBox(
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: inset),
         constraints: const BoxConstraints(minHeight: 48),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
