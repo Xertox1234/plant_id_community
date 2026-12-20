@@ -186,7 +186,7 @@ class NextUpCard extends ConsumerWidget {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       mainAxisAlignment:
-                                          MainAxisAlignment.center,
+                                          MainAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         if (latin.isNotEmpty && latin != name)
@@ -444,7 +444,7 @@ class _PhotoPrompt extends StatelessWidget {
                     ),
                     if (!running)
                       Text(
-                        'A health check. Uses one of today\'s checks.',
+                        'Costs one of today\'s health checks.',
                         style: AppTypography.bodySm.copyWith(color: ext.ink2),
                       ),
                   ],

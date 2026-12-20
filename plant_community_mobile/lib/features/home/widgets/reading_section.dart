@@ -39,13 +39,20 @@ class ReadingSection extends ConsumerWidget {
         HomeSectionHeading(
           'Worth reading',
           trailing: TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(44, 44),
+              padding: EdgeInsets.zero,
+              textStyle: AppTypography.buttonSm.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
+            ),
             onPressed: () => context.push(AppRoutes.blog),
             child: const Text('All posts'),
           ),
         ),
         if (post != null) ...[
-          SizedBox(height: ext.gapY),
+          // Half: the heading's "All posts" button is already 44 tall.
+          SizedBox(height: ext.gapY / 2),
           _PostCard(
             post: post,
             // Read only when a cover has to be resolved.

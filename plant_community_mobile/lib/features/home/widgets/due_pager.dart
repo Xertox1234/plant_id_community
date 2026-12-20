@@ -283,8 +283,14 @@ class _Chip extends StatelessWidget {
     // Late is berry. "Today" is the same pollen chip as the quiet day's
     // "Next up", in both themes.
     final today = homeChip(context);
-    final fill = late ? ext.berry : today.fill;
-    final ink = late ? ext.onClay : today.ink;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // Dark theme: both chips are a deep fill with pale text.
+    final fill = late
+        ? (dark ? const Color(0xFF5C2A20) : ext.berry)
+        : today.fill;
+    final ink = late
+        ? (dark ? const Color(0xFFF8CABC) : ext.onClay)
+        : today.ink;
     return DecoratedBox(
       key: DuePager.chipKey,
       decoration: BoxDecoration(

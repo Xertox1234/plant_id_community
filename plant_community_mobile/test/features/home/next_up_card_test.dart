@@ -115,10 +115,7 @@ void main() {
     final nav = HomeNav();
     await tester.pumpWidget(_card(_next(), nav: nav));
     expect(find.text('Add its photo'), findsOneWidget);
-    expect(
-      find.text("A health check. Uses one of today's checks."),
-      findsOneWidget,
-    );
+    expect(find.text("Costs one of today's health checks."), findsOneWidget);
     final button = find.byKey(NextUpCard.takePhotoKey);
     expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
     await tester.tap(button);

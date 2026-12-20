@@ -363,3 +363,16 @@ top left, alone on the header line), after "Why is there no logo?".
   with pale text in dark, where the bright fill out-shone the photos.
 - **Status.** "Needs a look" shows the health label in a chip tinted with
   the status colour instead of a bare dot.
+
+## Round 16 (critics, 2026-12-20)
+
+- **Hero pager peek.** The quiet-day pager is unclipped and each card stops
+  12 short of its page, so the next card's edge shows in the page margin as
+  the cue to swipe, and no card's shadow is cut into a block.
+- **Dark chips.** "2 days late" in dark is a deep berry with pale text, the
+  same pattern as the dark "Today" chip.
+- **Needs a look.** The summary always runs full width under the photo row.
+  The status chip's tint is stronger (24%).
+- **Small.** The lone cadence line sits right under the name. "All posts"
+  is 14 medium. The photo prompt reads "Add its photo / Costs one of
+  today's health checks."

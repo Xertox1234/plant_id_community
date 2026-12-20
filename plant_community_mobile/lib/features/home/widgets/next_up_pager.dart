@@ -84,27 +84,28 @@ class _NextUpPagerState extends State<NextUpPager> {
               controller: _controller,
               scrollDirection: Axis.horizontal,
               physics: const PageScrollPhysics(),
+              // Unclipped: a clip cut each card's shadow into a grey block,
+              // and it lets the next card show in the page's margin as
+              // the cue to swipe.
+              clipBehavior: Clip.none,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (var i = 0; i < cards.length; i++)
                     SizedBox(
                       width: box.maxWidth,
-                      // Room for the card's whole shadow inside the clip:
-                      // cut short, it shows as a grey block under the card.
+                      // A page is the viewport wide; its card stops short,
+                      // so there is a gap before the next card's edge.
                       child: Padding(
-                        padding: const EdgeInsets.only(bottom: 24),
+                        padding: const EdgeInsets.only(right: 12),
                         child: card(i),
                       ),
                     ),
                 ],
               ),
             ),
-            // Back up into the shadow's room.
-            Transform.translate(
-              offset: const Offset(0, -10),
-              child: _Dots(count: cards.length, active: _page),
-            ),
+            const SizedBox(height: 12),
+            _Dots(count: cards.length, active: _page),
           ],
         );
       },
