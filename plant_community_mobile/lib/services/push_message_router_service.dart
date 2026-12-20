@@ -64,10 +64,14 @@ Future<void> pushBackgroundMessageHandler(RemoteMessage message) async {
 /// guard (not the periodic timer's separate `if (!mounted) { timer.cancel();
 /// return; }` guard, which only ever gates the timer's tick loop) makes the
 /// call a no-op — or is a harmless no-op here if splash's `go(home)` already
-/// ran first. Splash also stays mounted briefly after its own `go(home)`
-/// runs (exit transition), so a residual race window remains: a
-/// pathologically slow cold-start resolution could still lose to it. That's
-/// a known, accepted risk, not something this fix eliminates. This step is
+/// ran first. Splash stays mounted through its exit transition after this
+/// `go(home)` removes its route, so `mounted` alone did not close the race:
+/// a restore that settled ~1.5–1.8 s after launch (the normal case for a
+/// signed-in user) let splash's delayed redirect wipe the pushed page (owner
+/// report 2026-12-20). Splash therefore redirects only while its route is
+/// still current (`ModalRoute.isCurrent`), which this `go(home)` ends; the
+/// restore-settle-time sweeps in `push_message_router_service_test.dart`
+/// cover the window for the local, FCM and scan cold starts. This step is
 /// deliberately **not** applied on warm resume — the user could be anywhere
 /// in the app, and forcing a detour through home would discard whatever
 /// screen they were on.
