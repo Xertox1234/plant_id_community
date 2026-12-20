@@ -5,6 +5,23 @@ import { MemoryRouter, Route, Routes, useOutletContext, useParams } from 'react-
 import MyPlantsPage from './MyPlantsPage';
 import type { MyPlantCard, MyPlantList, PendingScan } from '../../types/myPlants';
 
+const tr = vi.hoisted(() => {
+  const finish = new Set<(job: unknown) => void>();
+  return {
+    emitFinish: (job: unknown) => finish.forEach((l) => l(job)),
+    forget: vi.fn(),
+    onFinish: (l: (job: unknown) => void) => {
+      finish.add(l);
+      return () => {
+        finish.delete(l);
+      };
+    },
+  };
+});
+vi.mock('../../services/rescanTracker', () => ({
+  rescanTracker: { forget: tr.forget, onFinish: tr.onFinish },
+}));
+
 const svc = vi.hoisted(() => ({
   list: vi.fn(),
   undecidedScans: vi.fn(),
@@ -253,5 +270,24 @@ describe('MyPlantsPage', () => {
     await screen.findByRole('list', { name: 'Your plants' });
     expect(container.querySelector('[data-vt-name="plant-p-2"]')).toBeNull();
     expect(container.querySelector('[data-vt-name="plant-p-1"]')).not.toBeNull();
+  });
+
+  it('list reloads when the tracked scan finishes', async () => {
+    renderPage();
+    await screen.findByRole('list', { name: 'Your plants' });
+    const lists = svc.list.mock.calls.length;
+    const scansLoaded = svc.undecidedScans.mock.calls.length;
+    act(() => tr.emitFinish({ id: 's-1' }));
+    await waitFor(() => expect(svc.list.mock.calls.length).toBe(lists + 1));
+    await waitFor(() => expect(svc.undecidedScans.mock.calls.length).toBe(scansLoaded + 1));
+  });
+
+  it('deciding the tracked scan on a tile forgets it', async () => {
+    svc.undecidedScans.mockResolvedValue([scan('s-1')]);
+    renderPage();
+    const tile = await screen.findByRole('group', { name: 'Fiddle-leaf fig' });
+    await userEvent.click(within(tile).getByRole('button', { name: 'Keep' }));
+    await waitFor(() => expect(tr.forget).toHaveBeenCalledWith('s-1'));
+    expect(svc.keepScan).toHaveBeenCalledWith('s-1');
   });
 });

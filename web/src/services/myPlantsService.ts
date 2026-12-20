@@ -36,32 +36,50 @@ const CONNECTION_MESSAGE = 'Check your connection and try again.';
 
 export class MyPlantsWriteError extends Error {
   readonly kind: WriteErrorKind;
+  /** The HTTP status when the server answered (absent offline). */
+  readonly status?: number;
 
-  constructor(kind: WriteErrorKind, message: string) {
+  constructor(kind: WriteErrorKind, message: string, status?: number) {
     super(message);
     this.name = 'MyPlantsWriteError';
     this.kind = kind;
+    this.status = status;
   }
 }
 
 /** `plantScoped`: a 404 means this plant is gone. Elsewhere (scans, create) it is just a failed request. */
-function translate(error: unknown, plantScoped: boolean): unknown {
+export function translateWriteError(error: unknown, plantScoped: boolean): unknown {
   if (!axios.isAxiosError(error) || axios.isCancel(error)) return error;
   const response = error.response;
   if (!response) return new MyPlantsWriteError('offline', CONNECTION_MESSAGE);
   if (response.status === 404 && plantScoped) return new MyPlantGone();
   if (response.status === 429) {
-    return new MyPlantsWriteError('rate_limited', 'Too many changes. Try again in a minute.');
+    return new MyPlantsWriteError('rate_limited', 'Too many changes. Try again in a minute.', 429);
   }
-  if (response.status >= 500) return new MyPlantsWriteError('server', CONNECTION_MESSAGE);
-  return new MyPlantsWriteError('invalid', httpErrorMessage(response.data, response.status));
+  if (response.status >= 500)
+    return new MyPlantsWriteError('server', CONNECTION_MESSAGE, response.status);
+  return new MyPlantsWriteError(
+    'invalid',
+    httpErrorMessage(response.data, response.status),
+    response.status
+  );
 }
+
+/**
+ * A definitive answer from a scan read: the scan itself is gone (404, or 410).
+ * A 401/403 is the session or CSRF, not the scan's state, so it stays
+ * retryable with offline, 5xx and 429.
+ */
+export const isDefinitiveAnswer = (error: unknown): boolean =>
+  error instanceof MyPlantsWriteError &&
+  error.kind === 'invalid' &&
+  (error.status === 404 || error.status === 410);
 
 async function call<T>(request: Promise<{ data: T }>, plantScoped = true): Promise<T> {
   try {
     return (await request).data;
   } catch (error) {
-    throw translate(error, plantScoped);
+    throw translateWriteError(error, plantScoped);
   }
 }
 

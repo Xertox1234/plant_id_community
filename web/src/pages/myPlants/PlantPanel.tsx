@@ -23,6 +23,7 @@ import HealthChip from '../../components/myPlants/HealthChip';
 import PlantPhoto from '../../components/myPlants/PlantPhoto';
 import PlantActions from '../../components/myPlants/PlantActions';
 import PlantDetails from '../../components/myPlants/PlantDetails';
+import RescanSheet from '../../components/myPlants/rescan/RescanSheet';
 import CareLogToast from '../../components/myPlants/CareLogToast';
 import type { RunWrite, WriteOutcome } from '../../components/myPlants/plantWrite';
 import { SkeletonBlock } from '../../components/forum/ForumSkeleton';
@@ -31,6 +32,7 @@ import { useModalFocus } from '../../hooks/useModalFocus';
 import { useMorphNavigate } from '../../hooks/useMorphNavigate';
 import { usePlantDetail } from '../../hooks/useMyPlants';
 import { careLogQueue } from '../../services/careLogQueue';
+import { rescanTracker } from '../../services/rescanTracker';
 import { MyPlantGone, MyPlantsWriteError, myPlantsService } from '../../services/myPlantsService';
 import type { MyPlantsOutletContext } from '../../types/myPlants';
 
@@ -56,6 +58,7 @@ export default function PlantPanel() {
   const gone = loadGone || goneUuid === plantUuid;
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const goneTitleRef = useRef<HTMLHeadingElement>(null);
   // Layers open over the panel (health picker, Remove question): Escape is theirs.
   const layersRef = useRef(new Set<string>());
 
@@ -83,6 +86,15 @@ export default function PlantPanel() {
   useEffect(() => {
     if (gone) void reloadList();
   }, [gone, reloadList]);
+
+  // The gone state replaces the panel's content, including the Re-scan button a
+  // closing sheet returns focus to. When focus is left outside the dialog,
+  // park it on the gone heading.
+  useEffect(() => {
+    if (!gone) return;
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.contains(document.activeElement)) goneTitleRef.current?.focus();
+  }, [gone]);
 
   const failure = useCallback(
     (e: unknown): WriteOutcome => {
@@ -122,11 +134,48 @@ export default function PlantPanel() {
     return { ok: true, message: '' };
   }, [plantUuid, failure, reloadList, navigate]);
 
+  // The Re-scan sheet is a layer over the panel: its Escape is its own.
+  // Keyed by plant: the panel stays mounted across :plantUuid, and a sheet
+  // opened on one plant must not stay open (with its photos) on the next.
+  const [rescanFor, setRescanFor] = useState<string | null>(null);
+  // Leaving the plant forgets the open sheet, so coming back doesn't reopen it.
+  const [rescanPlant, setRescanPlant] = useState(plantUuid);
+  if (rescanPlant !== plantUuid) {
+    setRescanPlant(plantUuid);
+    setRescanFor(null);
+  }
+  const rescanOpen = rescanFor === plantUuid;
+  useEffect(() => {
+    onLayer('rescan', rescanOpen);
+    return () => onLayer('rescan', false);
+  }, [onLayer, rescanOpen]);
+  const openRescan = useCallback(() => setRescanFor(plantUuid), [plantUuid]);
+  const closeRescan = useCallback(() => setRescanFor(null), []);
+
+  // A re-scan of this plant ended (done, degraded or failed; a cancel fires
+  // nothing): its health and pending tile may have changed.
+  useEffect(
+    () =>
+      rescanTracker.onFinish((job) => {
+        if (job.plant?.uuid === plantUuid) void reload();
+      }),
+    [plantUuid, reload]
+  );
+
   const onScanDecided = useCallback(() => {
     void reload();
     void reloadList();
     void reloadScans(); // the page's New scans strip lists the same scan
   }, [reload, reloadList, reloadScans]);
+
+  const onRescanDecided = useCallback(() => {
+    setRescanFor(null);
+    onScanDecided();
+  }, [onScanDecided]);
+  const onRescanGone = useCallback(() => {
+    setRescanFor(null);
+    setGoneUuid(plantUuid);
+  }, [plantUuid]);
 
   const plant = gone ? null : (data ?? plants.find((p) => p.uuid === plantUuid) ?? null);
   const vtName = plant ? `plant-${plant.uuid}` : undefined;
@@ -137,7 +186,12 @@ export default function PlantPanel() {
   if (gone) {
     right = (
       <div className="flex flex-col items-start gap-4 pr-12">
-        <h2 id={titleId} className="gt-h2 text-ink">
+        <h2
+          id={titleId}
+          ref={goneTitleRef}
+          tabIndex={-1}
+          className="gt-h2 text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+        >
           Plant not found
         </h2>
         <p className="text-body text-ink-2">{GONE_COPY}</p>
@@ -163,6 +217,7 @@ export default function PlantPanel() {
               plant={plant}
               care={data && data.uuid === plant.uuid ? data.care : null}
               name={name}
+              onRescan={openRescan}
             />
           )}
         </div>
@@ -261,6 +316,16 @@ export default function PlantPanel() {
         </button>
         {/* Inside the dialog, so Undo is within its focus trap. */}
         <CareLogToast placement="dialog" />
+        {rescanOpen && plant && (
+          <RescanSheet
+            key={plant.uuid}
+            plantUuid={plant.uuid}
+            plantName={name}
+            onClose={closeRescan}
+            onDecided={onRescanDecided}
+            onGone={onRescanGone}
+          />
+        )}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Button from '../ui/Button';
 import PlantPhoto from './PlantPhoto';
 import { myPlantsService } from '../../services/myPlantsService';
+import { rescanTracker } from '../../services/rescanTracker';
 import type { PendingScan } from '../../types/myPlants';
 
 export type ScanDecision = 'kept' | 'dismissed';
@@ -30,6 +31,8 @@ export default function PendingScanTile({ scan, title, onDecided }: PendingScanT
     try {
       if (decision === 'kept') await myPlantsService.keepScan(scan.id);
       else await myPlantsService.dismissScan(scan.id);
+      // The web re-scan tracker may be holding this very scan (ruling 9).
+      rescanTracker.forget(scan.id);
       onDecided(scan.id, decision);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong.');

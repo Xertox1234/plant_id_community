@@ -70,6 +70,7 @@ export const ALLOWLIST = new Map([
   // panel's view-transition and care-log motion classes in index.css).
   ['plant-identification', 'forum board slug in utils/forumTones.ts, not a class'],
   ['care-problems', 'forum board slug in utils/forumTones.ts, not a class'],
+  ['from-image', 'createImageBitmap imageOrientation value in utils/scanPhoto.ts, not a class'],
 ]);
 
 // One CSS escape: a hex code point with an optional trailing space, or any

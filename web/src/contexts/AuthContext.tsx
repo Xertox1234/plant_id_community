@@ -15,6 +15,7 @@ import { releaseBrowserPushOnLogout } from '../services/pushService';
 import { logger } from '../utils/logger';
 import { rotateRequestId } from '../utils/requestId';
 import { clearAllDrafts } from '../utils/forumDrafts';
+import { rescanTracker } from '../services/rescanTracker';
 import { AuthErrorCode } from '../types/auth';
 import type { User, LoginCredentials, SignupData, AuthError } from '../types/auth';
 
@@ -430,6 +431,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     });
     sessionStorage.removeItem('user');
     clearAllDrafts();
+    rescanTracker.forget();
     setUser(null);
     setError(null);
   };

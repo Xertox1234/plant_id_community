@@ -19,6 +19,7 @@ import PendingScanTile, { type ScanDecision } from '../../components/myPlants/Pe
 import { useMyPlantsList } from '../../hooks/useMyPlants';
 import { useMorphCommitSignal } from '../../hooks/useMorphNavigate';
 import { myPlantsService } from '../../services/myPlantsService';
+import { rescanTracker } from '../../services/rescanTracker';
 import type { MyPlantCard, MyPlantsOutletContext, PendingScan } from '../../types/myPlants';
 
 const SKELETON_CARDS = 8;
@@ -100,6 +101,17 @@ export default function MyPlantsPage() {
       scansLoadRef.current += 1;
     };
   }, [reloadScans]);
+
+  // A re-scan ended (the sheet may be closed): its plant's health and the
+  // dashed tile under it changed, and so may the New scans strip.
+  useEffect(
+    () =>
+      rescanTracker.onFinish(() => {
+        void reload();
+        void reloadScans();
+      }),
+    [reload, reloadScans]
+  );
 
   const onDecided = useCallback(
     (scanId: string, decision: ScanDecision) => {
