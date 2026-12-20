@@ -50,5 +50,6 @@ describe('prepareScanPhoto', () => {
     await expect(prepareScanPhoto(file, { decode, encode })).rejects.toBeInstanceOf(
       ScanPhotoUnreadable
     );
+    expect(bmp.close).toHaveBeenCalledTimes(1);
   });
 });
