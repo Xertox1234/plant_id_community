@@ -19,6 +19,7 @@ from apps.garden_calendar.models import CareLog
 from apps.garden_calendar.services.my_plants import create_plant
 from apps.users.constants import LEGAL_POLICY_VERSION
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -26,6 +27,9 @@ pytestmark = pytest.mark.django_db
 
 BASE = "/api/v1/calendar/api/my-plants/"
 FORM = "application/x-www-form-urlencoded"
+# The web app's origin in production is not the API's: the browser sends it
+# in ``Origin`` with the cross-origin keepalive POST.
+WEB_ORIGIN = "https://web.example.test"
 
 
 @pytest.fixture
@@ -71,6 +75,42 @@ def test_form_encoded_log_without_the_token_is_refused(cookie_client, user):
 
     response = cookie_client.post(
         f"{BASE}{plant.uuid}/log/", data="activity=watering", content_type=FORM
+    )
+
+    assert response.status_code == 403
+    assert not CareLog.objects.filter(plant=plant).exists()
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[WEB_ORIGIN])
+def test_cross_origin_log_from_the_trusted_web_origin_is_accepted(cookie_client, user):
+    plant = create_plant(user, "Monstera")
+    token = _csrf_token(cookie_client)
+
+    response = cookie_client.post(
+        f"{BASE}{plant.uuid}/log/",
+        data=f"activity=watering&csrfmiddlewaretoken={token}",
+        content_type=FORM,
+        secure=True,
+        HTTP_ORIGIN=WEB_ORIGIN,
+    )
+
+    assert response.status_code == 201, response.content
+    assert CareLog.objects.filter(plant=plant, activity_type="watering").count() == 1
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[WEB_ORIGIN])
+def test_cross_origin_log_from_an_untrusted_origin_is_refused_even_with_the_token(
+    cookie_client, user
+):
+    plant = create_plant(user, "Monstera")
+    token = _csrf_token(cookie_client)
+
+    response = cookie_client.post(
+        f"{BASE}{plant.uuid}/log/",
+        data=f"activity=watering&csrfmiddlewaretoken={token}",
+        content_type=FORM,
+        secure=True,
+        HTTP_ORIGIN="https://untrusted.example.test",
     )
 
     assert response.status_code == 403

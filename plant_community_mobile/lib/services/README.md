@@ -45,12 +45,9 @@ class MyWidget extends ConsumerWidget {
 
 ```dart
 try {
-  final response = await apiService.get(
-    '/plant-identification/plants/',
-    queryParameters: {'page': 1, 'limit': 20},
-  );
+  final response = await apiService.get('/calendar/api/my-plants/');
 
-  final plants = response.data as List;
+  final plants = response.data['results'] as List;
   print('Found ${plants.length} plants');
 } on ApiException catch (e) {
   print('Error: ${e.message}');

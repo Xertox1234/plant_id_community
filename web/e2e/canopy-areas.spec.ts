@@ -7,17 +7,19 @@ import { test, expect } from '@playwright/test';
  */
 
 test.describe('Home', () => {
-  test('renders the hero and feature-card links', async ({ page }) => {
+  test('renders the hero and its two calls to action', async ({ page }) => {
     await page.goto('/');
 
     await expect(
-      page.getByRole('heading', { level: 2, name: /discover the world of plants/i })
+      page.getByRole('heading', { level: 1, name: /bring your plant to the clinic/i })
     ).toBeVisible();
 
-    const getStarted = page.getByRole('link', { name: /get started/i });
-    await expect(getStarted).toHaveAttribute('href', '/identify');
-
-    await expect(page.getByRole('link', { name: /discussion forum/i })).toHaveAttribute(
+    const hero = page.locator('.home-hero');
+    await expect(hero.getByRole('link', { name: /identify a plant/i })).toHaveAttribute(
+      'href',
+      '/identify'
+    );
+    await expect(hero.getByRole('link', { name: /ask the forum/i })).toHaveAttribute(
       'href',
       '/forum'
     );

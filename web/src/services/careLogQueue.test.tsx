@@ -6,6 +6,7 @@ import CareLogToast from '../components/myPlants/CareLogToast';
 import { useLogCare } from '../hooks/useLogCare';
 import { useMyPlantsList } from '../hooks/useMyPlants';
 import type { MyPlantList } from '../types/myPlants';
+import { clearCsrfToken } from '../utils/csrf';
 
 vi.mock('./myPlantsService', async (orig) => {
   const actual = await orig<typeof import('./myPlantsService')>();
@@ -26,6 +27,13 @@ const LIST: MyPlantList = { due_today: [], done_recent: [], results: [] };
 beforeEach(() => {
   vi.useFakeTimers();
   resetCareLogQueueForTests();
+  // The token `hold` warms is in hand by the time the tab hides (the cold
+  // case is careLogQueue.unload.test.ts).
+  clearCsrfToken();
+  const meta = document.createElement('meta');
+  meta.name = 'csrf-token';
+  meta.content = 'test-token';
+  document.head.appendChild(meta);
   vi.mocked(myPlantsService.log)
     .mockReset()
     .mockResolvedValue({ log_uuid: 'log-1', next_scheduled_date: null });
@@ -36,6 +44,8 @@ beforeEach(() => {
 afterEach(() => {
   resetCareLogQueueForTests();
   setVisibility('visible');
+  document.head.querySelector('meta[name="csrf-token"]')?.remove();
+  clearCsrfToken();
   vi.useRealTimers();
 });
 

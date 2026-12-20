@@ -97,10 +97,11 @@ export const myPlantsService = {
 
   /**
    * Fill the CSRF cache now, while a log is held, so `logOnUnload` has the
-   * token in hand at `pagehide` (nothing warms it at boot).
+   * token in hand at `pagehide` (nothing warms it at boot). Resolves when the
+   * token is known (null if it could not be read).
    */
-  warmUnload(): void {
-    void getCsrfToken();
+  warmUnload(): Promise<string | null> {
+    return getCsrfToken();
   },
 
   /**

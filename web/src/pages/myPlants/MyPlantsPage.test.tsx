@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useOutletContext, useParams } from 'react-router-dom';
 import MyPlantsPage from './MyPlantsPage';
@@ -219,6 +219,25 @@ describe('MyPlantsPage', () => {
     fireEvent.focus(window);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'New scans' })).toBeNull());
     expect(svc.undecidedScans.mock.calls.length).toBe(before + 1);
+  });
+
+  it('a reload already in flight when a tile is decided does not bring the tile back', async () => {
+    svc.undecidedScans.mockResolvedValue([scan('s-2')]);
+    renderPage();
+    const tile = await screen.findByRole('group', { name: 'Fiddle-leaf fig' });
+
+    // A focus reload starts, and its answer (read before the decision) is slow.
+    let answer: (scans: PendingScan[]) => void = () => undefined;
+    svc.undecidedScans.mockImplementationOnce(
+      () => new Promise<PendingScan[]>((resolve) => (answer = resolve))
+    );
+    fireEvent.focus(window);
+
+    await userEvent.click(within(tile).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'New scans' })).toBeNull());
+
+    await act(async () => answer([scan('s-2')]));
+    expect(screen.queryByRole('region', { name: 'New scans' })).toBeNull();
   });
 
   it('a failed undecided-scans load hides the strip and keeps the grid', async () => {
