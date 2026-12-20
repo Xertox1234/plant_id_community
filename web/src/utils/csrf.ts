@@ -32,6 +32,13 @@ import { API_ORIGIN } from '@/config/api';
 
 // In-memory cache for CSRF token (single source of truth)
 let csrfToken: string | null = null;
+/** The `/api/csrf/` GET in flight, shared so callers on a cold cache make one request. */
+let inflight: Promise<string | null> | null = null;
+/**
+ * Bumped by every refresh and clear: a GET started before one may still
+ * answer, and only a GET of the current generation may fill the cache.
+ */
+let generation = 0;
 
 /**
  * Get CSRF token using Django standard meta tag pattern
@@ -74,7 +81,31 @@ export async function getCsrfToken(): Promise<string | null> {
   return fetchTokenFromApi();
 }
 
-async function fetchTokenFromApi(): Promise<string | null> {
+/**
+ * The token, synchronously, or null when it is not known yet: the cache, then
+ * the meta tag. Never fetches. For a page being torn down (`pagehide`), which
+ * cannot wait for `getCsrfToken()`; warm the cache with it beforehand.
+ */
+export function peekCsrfToken(): string | null {
+  if (csrfToken) return csrfToken;
+  const content = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+  if (content) csrfToken = content;
+  return csrfToken;
+}
+
+function fetchTokenFromApi(): Promise<string | null> {
+  if (!inflight) {
+    const request = requestToken(generation);
+    inflight = request;
+    // Settled: the next caller reads the cache, or asks again after a failure.
+    void request.finally(() => {
+      if (inflight === request) inflight = null;
+    });
+  }
+  return inflight;
+}
+
+async function requestToken(startedIn: number): Promise<string | null> {
   try {
     const response = await fetch(`${API_ORIGIN}/api/csrf/`, {
       method: 'GET',
@@ -87,7 +118,10 @@ async function fetchTokenFromApi(): Promise<string | null> {
     }
 
     const data = await response.json();
-    csrfToken = data.csrfToken || null;
+    const token: string | null = data.csrfToken || null;
+    // Superseded by a refresh or a clear: answer this caller, keep the cache.
+    if (startedIn !== generation) return token;
+    csrfToken = token;
 
     logger.debug('[CSRF] Token loaded from API endpoint');
     return csrfToken;
@@ -106,6 +140,9 @@ async function fetchTokenFromApi(): Promise<string | null> {
  */
 export async function refreshCsrfToken(): Promise<string | null> {
   csrfToken = null;
+  // A GET already in flight may answer with the token being replaced.
+  inflight = null;
+  generation += 1;
   return fetchTokenFromApi();
 }
 
@@ -129,10 +166,13 @@ export async function refreshCsrfToken(): Promise<string | null> {
  */
 export function clearCsrfToken(): void {
   csrfToken = null;
+  inflight = null;
+  generation += 1;
 }
 
 export default {
   getCsrfToken,
+  peekCsrfToken,
   clearCsrfToken,
   refreshCsrfToken,
 };

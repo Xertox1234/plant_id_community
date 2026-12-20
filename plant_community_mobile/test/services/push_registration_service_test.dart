@@ -400,6 +400,58 @@ void main() {
       'scheduled_date': '2027-01-16T17:00:00.123456Z',
     };
 
+    group('on Android', () {
+      // Confirmed 2026-12-19 on a Samsung: a force-stop clears every
+      // scheduled alarm while the server kept honouring the claims, so the
+      // reminder arrived neither way. Android claims nothing; the server
+      // pushes to it as before.
+      late _TestablePushRegistrationService android;
+      setUp(() {
+        android = _TestablePushRegistrationService(
+          fakeApi,
+          fakeMessaging,
+          platform: 'android',
+        );
+      });
+
+      test('registration sends an empty claim list', () async {
+        fakeMessaging.token = 'device-token-1';
+        android.setLocalCareClaims([a, b]);
+
+        await android.syncAfterLogin();
+
+        expect(fakeApi.calls.single.data!['local_care_claims'], isEmpty);
+      });
+
+      test(
+        'a cold start sends an empty list, never the stored claims',
+        () async {
+          fakeMessaging.token = 'device-token-1';
+          android.setColdStartClaimsLoader(() async => [a]);
+
+          await android.syncAfterLogin();
+
+          expect(fakeApi.calls.single.data!['local_care_claims'], isEmpty);
+        },
+      );
+
+      testWidgets('claim changes send nothing more', (tester) async {
+        fakeMessaging.token = 'device-token-1';
+        await android.syncAfterLogin();
+        final sent = fakeApi.calls.length;
+
+        android.setLocalCareClaims([a]);
+        await tester.pump(
+          PushRegistrationService.claimsCoalesceWindow +
+              const Duration(seconds: 1),
+        );
+        android.flushPendingClaims();
+        await tester.pump();
+
+        expect(fakeApi.calls.length, sent);
+      });
+    });
+
     test('registration sends the claims, dates as ISO UTC', () async {
       fakeMessaging.token = 'device-token-1';
       service.setLocalCareClaims([
@@ -1023,9 +1075,10 @@ class _TestablePushRegistrationService extends PushRegistrationService {
     this._messaging, {
     Future<String?> Function()? installationId,
     super.retryDelays,
+    String platform = 'ios',
   }) : super(
          installationId: installationId ?? () async => 'install-1',
-         platform: 'ios',
+         platform: platform,
        );
 
   final FirebaseMessaging _messaging;

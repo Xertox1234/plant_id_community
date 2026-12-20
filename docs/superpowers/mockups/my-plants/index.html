@@ -168,6 +168,81 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stro
 .panel .left .hero{margin:0;aspect-ratio:auto;height:330px}
 .panel .right{padding:26px 28px;overflow:hidden;border-left:1px solid var(--line)}
 .legend{max-width:1700px;margin:0 auto;color:var(--ink2);font-size:13px}
+
+/* ===== 5 · Re-scan (web) — Atkinson body, as the shipped web ===== */
+@font-face{font-family:"Atkinson";src:url(../../../../web/public/fonts/atkinson-hyperlegible-next-latin.woff2) format("woff2");font-weight:200 800}
+.r5{font-family:Atkinson,system-ui,sans-serif}
+.r5 button{font-family:Atkinson,system-ui,sans-serif;cursor:pointer}
+.sheet{width:560px;background:var(--s2);border-radius:24px;box-shadow:var(--sh3);border:1px solid var(--line);overflow:hidden;color:var(--ink)}
+.sh-head{display:flex;align-items:flex-start;justify-content:space-between;padding:22px 24px 0}
+.sh-t{font:600 22px/1.15 Bricolage;letter-spacing:-.015em}
+.x{width:36px;height:36px;border-radius:50%;border:1px solid var(--line2);background:var(--s2);display:grid;place-items:center;color:var(--ink2);flex:none}
+.x svg{width:16px;height:16px}
+.sh-body{padding:18px 24px 22px}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.slot .tile{aspect-ratio:3/4;border-radius:16px;overflow:hidden;position:relative}
+.slot .tile img{width:100%;height:100%;object-fit:cover;display:block}
+.slot .tile.empty{border:1.5px dashed var(--line2);background:rgba(242,250,244,.6);display:grid;place-items:center;color:var(--primary)}
+.slot .tile.empty .c{width:40px;height:40px;border-radius:50%;background:var(--surface);display:grid;place-items:center}
+.slot .rm{position:absolute;right:6px;top:6px;width:26px;height:26px;border-radius:50%;background:rgba(242,250,244,.92);display:grid;place-items:center;color:var(--ink)}
+.slot .rm svg{width:13px;height:13px;stroke-width:2.2}
+.slot .nm{font-weight:700;font-size:13.5px;margin-top:8px;display:flex;gap:6px;align-items:baseline}
+.slot .req{font-weight:600;font-size:11.5px;color:var(--clay)}
+.slot .pr{font-size:12.5px;line-height:1.3;color:var(--ink3);margin-top:1px}
+.slots.locked .tile{opacity:.55}
+.sh-foot{display:flex;align-items:center;gap:14px;padding:14px 24px;border-top:1px solid var(--line);background:var(--s3)}
+.allow{font-size:13.5px;color:var(--ink2);display:flex;gap:7px;align-items:center}
+.allow svg{width:16px;height:16px;color:var(--ok)}
+.cta{margin-left:auto;height:44px;padding:0 22px;border-radius:999px;background:var(--primary);color:var(--onPrimary);font-weight:700;font-size:15px;border:0;display:inline-flex;align-items:center;gap:8px;box-shadow:var(--sh1)}
+.cta svg{width:18px;height:18px}
+.cta[aria-disabled=true]{background:#A9C9B3;color:#4C695C;box-shadow:none}
+.ghost{height:44px;padding:0 20px;border-radius:999px;background:transparent;color:var(--ink);font-weight:700;font-size:15px;border:1px solid var(--line2)}
+.prog{flex:1;display:flex;flex-direction:column;gap:8px}
+.prog .row1{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14.5px}
+.bar{height:6px;border-radius:3px;background:rgba(142,182,155,.35);overflow:hidden}
+.bar i{display:block;height:100%;width:62%;background:var(--primary);border-radius:3px}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(35,83,71,.22);border-top-color:var(--primary);flex:none}
+.status-blk{display:flex;flex-direction:column;align-items:center;text-align:center;padding:26px 8px 10px}
+.thumbs{display:flex;gap:8px;margin-bottom:18px}
+.thumbs .t{width:64px;height:84px;border-radius:12px;overflow:hidden;box-shadow:var(--sh1)}
+.thumbs .t img{width:100%;height:100%;object-fit:cover;display:block}
+.st-l{display:flex;gap:10px;align-items:center;font:600 18px/1.3 Atkinson}
+.slow{margin-top:20px;width:100%;background:var(--s3);border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;align-items:center;gap:14px;text-align:left}
+.slow p{font-size:14px;color:var(--ink2);flex:1;line-height:1.35}
+.slow .b{display:flex;gap:8px}
+.slow .b button{height:40px;padding:0 16px;border-radius:999px;font-weight:700;font-size:14px}
+.verdict{display:flex;gap:18px;align-items:center;padding:6px 0 4px}
+.verdict .ph{width:120px;height:150px;border-radius:16px;overflow:hidden;flex:none;box-shadow:var(--sh1);aspect-ratio:auto}
+.verdict .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.v-l{font-size:13px;color:var(--ink3);font-weight:600}
+.v-n{font:600 28px/1.1 Bricolage;letter-spacing:-.02em;margin-top:6px;display:flex;align-items:center;gap:10px}
+.v-n svg{width:22px;height:22px;color:var(--clay);stroke-width:2}
+.v-s{font-size:13.5px;color:var(--ink3);margin-top:8px}
+.refuse{flex:1;display:flex;gap:9px;align-items:center;font-size:14px;font-weight:600;color:#6E4C0C;background:#F6E7C7;border:1px solid rgba(138,96,17,.25);border-radius:12px;padding:9px 12px}
+.refuse svg{width:17px;height:17px;flex:none}
+.refuse a{color:#6E4C0C;text-decoration:underline;text-underline-offset:3px}
+.paneldim{position:absolute;inset:0;background:rgba(5,31,32,.34);border-radius:28px}
+.in-panel{position:absolute;top:150px;left:50%;transform:translateX(-50%)}
+.states{display:flex;flex-wrap:wrap;gap:36px 40px;max-width:1700px;margin:0 auto 56px}
+.states .cap{margin-bottom:10px}
+.stage{padding:28px;border-radius:20px;background:rgba(5,31,32,.36)}
+/* 390 full-screen */
+.m390{width:390px;height:844px;background:var(--s2);border-radius:40px;box-shadow:var(--sh3);overflow:hidden;position:relative;border:1px solid rgba(11,43,38,.12);display:flex;flex-direction:column}
+.m390 .status{font-family:Atkinson}
+.m-head{display:flex;align-items:center;gap:12px;padding:6px 18px 0}
+.m-head .sh-t{font-size:21px;flex:1}
+.m-allow{padding:4px 18px 0;font-size:13.5px;color:var(--ink2)}
+.m-body{flex:1;padding:16px 18px;overflow:hidden}
+.m390 .slots{grid-template-columns:1fr 1fr;gap:12px 12px}
+.m390 .slot .tile{aspect-ratio:4/3.4}
+.m-foot{padding:14px 18px 34px;border-top:1px solid var(--line);background:var(--s3);display:flex;flex-direction:column;gap:12px}
+.m-foot .cta,.m-foot .ghost{width:100%;justify-content:center;margin:0;height:50px;font-size:16px}
+.m-foot .two{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
+.m390 .status-blk{padding-top:70px}
+.m390 .slow{flex-direction:column;align-items:stretch;text-align:left}
+.m390 .slow .b{display:grid;grid-template-columns:1fr 1fr}
+.m390 .verdict{flex-direction:column;align-items:flex-start;gap:16px}
+.m390 .verdict .ph{width:100%;height:300px}
 </style>
 </head>
 <body>
@@ -192,6 +267,8 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stro
   <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
   <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
   <symbol id="alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="checkc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
  </defs>
 </svg>
 
@@ -380,6 +457,60 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stro
  </div>
 </div>
 <p class="note" style="max-width:none">Web gets the same pieces: the grid and "Needs care today" on the page, and the open plant as a panel over the dimmed grid (photo and actions on the left, details on the right). Closing it sends the card back to its place. My Plants becomes a main nav item.</p>
+</div>
+
+<!-- ============ ROW 3: re-scan (web) ============ -->
+<div class="row r5" style="flex-direction:column;gap:0">
+<div class="cap"><b>5 · Re-scan (web), 1280 wide</b> — Re-scan in the open panel raises this sheet over it; Escape or ✕ closes the sheet first, then the panel</div>
+<div class="web r5">
+ <div class="wnav"><span class="logo">Houseplant MD</span><span>Identify</span><span class="on">My Plants</span><span>Forum</span><span>Blog</span><span style="margin-left:auto">Profile</span></div>
+ <div class="wmain">
+  <div>
+   <div class="big">My Plants</div>
+   <div class="wgrid">
+    <div class="card"><div class="ph"><img src="../../../../web/public/home/case-monstera.webp"></div><div class="cb"><div class="cn">Monstera</div><div class="cs">Monstera deliciosa</div><div class="chip"><span class="dot warn"></span>Needs attention</div></div></div>
+    <div class="card"><div class="ph"><div class="ph0 a-sage"><svg class="i"><use href="#leaf"/></svg></div></div><div class="cb"><div class="cn">Peace lily</div><div class="cs">Spathiphyllum wallisii</div><div class="chip"><span class="dot"></span>Healthy</div></div></div>
+    <div class="card"><div class="ph"><div class="ph0 a-pollen"><svg class="i"><use href="#leaf"/></svg></div></div><div class="cb"><div class="cn">Epipremnum aureum ‘Marble Queen’</div><div class="cs">Epipremnum aureum</div><div class="chip"><span class="dot"></span>Healthy</div></div></div>
+    <div class="card"><div class="ph"><div class="ph0 a-orchid"><svg class="i"><use href="#leaf"/></svg></div></div><div class="cb"><div class="cn">Snake plant</div><div class="cs">Dracaena trifasciata ‘Laurentii’</div><div class="chip"><span class="dot"></span>Healthy</div></div></div>
+   </div>
+  </div>
+  <div><div class="h2" style="margin-top:8px">Needs care today</div><div class="due"><div class="ic"><svg class="i"><use href="#drop"/></svg></div><div><div class="t">Water 2 plants</div><div class="s">Monstera · Peace lily</div></div></div></div>
+ </div>
+ <div class="dim"></div>
+ <div class="panel">
+  <div class="left">
+   <div class="hero"><img src="../../../../web/public/home/case-monstera.webp"></div>
+   <div class="acts2" style="margin:0"><button class="btn-p"><svg class="i"><use href="#drop"/></svg>Log watering</button><button class="btn-g" style="display:flex"><svg class="i"><use href="#scan"/></svg>Re-scan</button></div>
+   <div class="next"><div class="nx"><div class="l"><svg class="i" style="width:15px;height:15px"><use href="#drop"/></svg>Water</div><div class="v">Today</div><div class="m">every 7 days</div></div><div class="nx"><div class="l"><svg class="i" style="width:15px;height:15px"><use href="#leaf"/></svg>Fertilize</div><div class="v">In 12 days</div><div class="m">every 30 days</div></div></div>
+  </div>
+  <div class="right">
+   <div style="display:flex;justify-content:space-between"><div><div class="xn">Monstera</div><div class="xs">Monstera deliciosa</div></div><div class="round">✕</div></div>
+   <div class="hchip"><svg class="i"><use href="#alert"/></svg>Needs attention <span class="sub">· scan Dec 3</span></div>
+   <div class="diag">Last scan found <b>leaf yellowing</b>, likely from overwatering.</div>
+   <div class="sect"><h3>Likes</h3><div class="conds"><div class="cd"><div class="l"><svg class="i"><use href="#sun"/></svg>Light</div><div class="v">Bright, indirect</div></div><div class="cd"><div class="l"><svg class="i"><use href="#therm"/></svg>Temp</div><div class="v">18–27 °C</div></div><div class="cd"><div class="l"><svg class="i"><use href="#hum"/></svg>Humidity</div><div class="v">60–80 %</div></div></div></div>
+   <div class="sect"><h3>Health over time</h3><div class="hist"><div class="hi pending"><div class="p"><img src="../../../../web/public/home/case-monstera.webp"></div><div class="b"><div class="d">Today · new scan</div><div class="s" style="color:var(--clay)">Keep or dismiss</div></div></div><div class="hi"><div class="p"><img src="../../../../web/public/home/case-monstera.webp"></div><div class="b"><div class="d">Dec 3 · scan</div><div class="s"><span class="dot warn"></span>Needs attention</div></div></div><div class="hi"><div class="p a-sage ph0"><svg class="i"><use href="#check"/></svg></div><div class="b"><div class="d">Nov 20 · you</div><div class="s"><span class="dot"></span>Healthy</div></div></div></div></div>
+   <div class="sect"><h3>Schedule</h3><div class="set"><div class="sr"><svg class="i"><use href="#drop"/></svg><div class="lab">Water every</div><div class="step"><span>−</span><b>7 days</b><span>+</span></div></div><div class="sr"><svg class="i"><use href="#bell"/></svg><div class="lab">Reminders</div><div class="tog"></div></div></div></div>
+  </div>
+ <div class="paneldim"></div><div class="in-panel"><div class="sheet " role="dialog" aria-label="Re-scanning Monstera"><div class="sh-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="sh-body"><div class="slots"><div class="slot"><div class="tile"><img src="../../../../web/public/home/case-monstera.webp" alt=""><span class="rm"><svg class="i"><use href="#x"/></svg></span></div><div class="nm">Problem <span class="req">Required</span></div><div class="pr">Point at the problem</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Leaf</div><div class="pr">Now the whole leaf</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Whole</div><div class="pr">Whole plant</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Flower</div><div class="pr">A flower, if it has one</div></div></div></div><div class="sh-foot"><span class="allow"><svg class="i"><use href="#checkc"/></svg>1 check left today</span><button class="cta"><svg class="i"><use href="#scan"/></svg>Check</button></div></div></div></div>
+</div>
+
+<p class="note" style="max-width:none">The sheet is a layer of the panel, not a new page. A re-scan is always a health check. Photos are shrunk in the browser before upload (JPEG, at most 1080 wide). On the phone this sheet takes the whole screen (row below).</p>
+</div>
+<div class="states r5">
+<div><div class="cap"><b>5a · Uploading</b></div><div class="stage"><div class="sheet " role="dialog" aria-label="Re-scanning Monstera"><div class="sh-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="sh-body"><div class="slots locked"><div class="slot"><div class="tile"><img src="../../../../web/public/home/case-monstera.webp" alt=""></div><div class="nm">Problem <span class="req">Required</span></div><div class="pr">Point at the problem</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Leaf</div><div class="pr">Now the whole leaf</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Whole</div><div class="pr">Whole plant</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Flower</div><div class="pr">A flower, if it has one</div></div></div></div><div class="sh-foot"><div class="prog"><div class="row1"><span class="spin"></span>Uploading…</div><div class="bar"><i></i></div></div></div></div></div><p class="note" style="max-width:616px">Photos lock; the bar follows the real upload progress.</p></div>
+<div><div class="cap"><b>5b · Checking</b></div><div class="stage"><div class="sheet " role="dialog" aria-label="Re-scanning Monstera"><div class="sh-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="sh-body"><div class="status-blk"><div class="thumbs"><div class="t"><img src="../../../../web/public/home/case-monstera.webp" alt=""></div></div><div class="st-l"><span class="spin"></span>Checking your plant…</div></div></div></div></div><p class="note" style="max-width:616px">The sheet can close; the panel then shows “Checking your plant…” under Re-scan.</p></div>
+<div><div class="cap"><b>5c · Slow</b></div><div class="stage"><div class="sheet " role="dialog" aria-label="Re-scanning Monstera"><div class="sh-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="sh-body"><div class="status-blk"><div class="thumbs"><div class="t"><img src="../../../../web/public/home/case-monstera.webp" alt=""></div></div><div class="st-l"><span class="spin"></span>Checking your plant…</div><div class="slow"><p>This scan is taking a little longer than usual.</p><div class="b"><button class="cta" style="height:40px;margin:0">Wait</button><button class="ghost" style="height:40px">Cancel</button></div></div></div></div></div></div><p class="note" style="max-width:616px">After 45 s (the server’s slow_after_seconds). Wait hides this; Cancel stops the check, which costs nothing.</p></div>
+<div><div class="cap"><b>5d · Result</b></div><div class="stage"><div class="sheet " role="dialog" aria-label="Re-scanning Monstera"><div class="sh-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="sh-body"><div class="verdict"><div class="ph"><img src="../../../../web/public/home/case-monstera.webp" alt=""></div><div><div class="v-l">Health check</div><div class="v-n"><svg class="i"><use href="#alert"/></svg>Leaf spot</div><div class="v-s">Keep adds it to Monstera’s health over time.</div></div></div></div><div class="sh-foot"><button class="ghost" style="margin-left:auto">Dismiss</button><button class="cta" style="margin-left:0"><svg class="i"><use href="#check"/></svg>Keep</button></div></div></div><p class="note" style="max-width:616px">The verdict comes before the choice. Closing without choosing leaves the dashed tile in Health over time.</p></div>
+<div><div class="cap"><b>5e · Refused</b></div><div class="stage"><div class="sheet " role="dialog" aria-label="Re-scanning Monstera"><div class="sh-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="sh-body"><div class="slots"><div class="slot"><div class="tile"><img src="../../../../web/public/home/case-monstera.webp" alt=""><span class="rm"><svg class="i"><use href="#x"/></svg></span></div><div class="nm">Problem <span class="req">Required</span></div><div class="pr">Point at the problem</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Leaf</div><div class="pr">Now the whole leaf</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Whole</div><div class="pr">Whole plant</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Flower</div><div class="pr">A flower, if it has one</div></div></div></div><div class="sh-foot"><div class="refuse"><svg class="i"><use href="#alert"/></svg><span>No checks left today · <a href="#">Go premium for 3</a></span></div><button class="cta" aria-disabled="true"><svg class="i"><use href="#scan"/></svg>Check</button></div></div></div><p class="note" style="max-width:616px">Read when the sheet opens. Photos can still be chosen; Check stays off.</p></div>
+</div>
+<div class="row r5" style="flex-direction:column;gap:0"><div class="cap"><b>5 · Re-scan (web), 390 wide</b> — the same sheet full-screen on a phone browser</div></div>
+<div class="states r5">
+<div><div class="cap"><b>Photos chosen</b></div><div class="m390"><div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="m-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="m-allow">1 check left today</div><div class="m-body"><div class="slots"><div class="slot"><div class="tile"><img src="../../../../web/public/home/case-monstera.webp" alt=""><span class="rm"><svg class="i"><use href="#x"/></svg></span></div><div class="nm">Problem <span class="req">Required</span></div><div class="pr">Point at the problem</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Leaf</div><div class="pr">Now the whole leaf</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Whole</div><div class="pr">Whole plant</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Flower</div><div class="pr">A flower, if it has one</div></div></div></div><div class="m-foot"><button class="cta"><svg class="i"><use href="#scan"/></svg>Check</button></div></div></div>
+<div><div class="cap"><b>Uploading</b></div><div class="m390"><div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="m-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="m-body"><div class="slots locked"><div class="slot"><div class="tile"><img src="../../../../web/public/home/case-monstera.webp" alt=""></div><div class="nm">Problem <span class="req">Required</span></div><div class="pr">Point at the problem</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Leaf</div><div class="pr">Now the whole leaf</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Whole</div><div class="pr">Whole plant</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Flower</div><div class="pr">A flower, if it has one</div></div></div></div><div class="m-foot"><div class="prog"><div class="row1"><span class="spin"></span>Uploading…</div><div class="bar"><i></i></div></div></div></div></div>
+<div><div class="cap"><b>Checking</b></div><div class="m390"><div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="m-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="m-body"><div class="status-blk"><div class="thumbs"><div class="t"><img src="../../../../web/public/home/case-monstera.webp" alt=""></div></div><div class="st-l"><span class="spin"></span>Checking your plant…</div></div></div></div></div>
+<div><div class="cap"><b>Slow</b></div><div class="m390"><div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="m-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="m-body"><div class="status-blk"><div class="thumbs"><div class="t"><img src="../../../../web/public/home/case-monstera.webp" alt=""></div></div><div class="st-l"><span class="spin"></span>Checking your plant…</div><div class="slow"><p>This scan is taking a little longer than usual.</p><div class="b"><button class="cta" style="height:40px;margin:0">Wait</button><button class="ghost" style="height:40px">Cancel</button></div></div></div></div></div></div>
+<div><div class="cap"><b>Result</b></div><div class="m390"><div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="m-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="m-body"><div class="verdict"><div class="ph"><img src="../../../../web/public/home/case-monstera.webp" alt=""></div><div><div class="v-l">Health check</div><div class="v-n"><svg class="i"><use href="#alert"/></svg>Leaf spot</div><div class="v-s">Keep adds it to Monstera’s health over time.</div></div></div></div><div class="m-foot"><div class="two"><button class="ghost">Dismiss</button><button class="cta"><svg class="i"><use href="#check"/></svg>Keep</button></div></div></div></div>
+<div><div class="cap"><b>Refused</b></div><div class="m390"><div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="m-head"><div class="sh-t">Re-scanning Monstera</div><span class="x"><svg class="i"><use href="#x"/></svg></span></div><div class="m-body"><div class="slots"><div class="slot"><div class="tile"><img src="../../../../web/public/home/case-monstera.webp" alt=""><span class="rm"><svg class="i"><use href="#x"/></svg></span></div><div class="nm">Problem <span class="req">Required</span></div><div class="pr">Point at the problem</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Leaf</div><div class="pr">Now the whole leaf</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Whole</div><div class="pr">Whole plant</div></div><div class="slot"><div class="tile empty"><div class="c"><svg class="i"><use href="#cam"/></svg></div></div><div class="nm">Flower</div><div class="pr">A flower, if it has one</div></div></div></div><div class="m-foot"><div class="refuse"><svg class="i"><use href="#alert"/></svg><span>No checks left today · <a href="#">Go premium for 3</a></span></div><button class="cta" aria-disabled="true"><svg class="i"><use href="#scan"/></svg>Check</button></div></div></div>
 </div>
 
 </body>

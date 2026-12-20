@@ -74,6 +74,22 @@ Future<void> _drainSplashTimer(WidgetTester tester) async {
   }
 }
 
+/// Restore-settle times (ms after launch) around SplashScreen's own
+/// `go(home)`: its progress timer reaches 100 at ~1.5 s and the redirect
+/// fires 300 ms later, so 1.5–1.8 s is the window where the service's
+/// `go(home)` removes the splash route while it is still mounted (exit
+/// transition) and its delayed redirect used to wipe the pushed page.
+const _restoreSettleTimesMs = [
+  600, 1200, 1500, 1650, 1750, 1800, 1850, 1950, 2100, 2400, //
+];
+
+/// Advances the fake clock in splash-tick-sized steps to [ms].
+Future<void> _pumpUntil(WidgetTester tester, int ms) async {
+  for (var t = 0; t < ms; t += 30) {
+    await tester.pump(const Duration(milliseconds: 30));
+  }
+}
+
 const _plantUuid = '6f1c2d3e-0000-4000-8000-000000000002';
 
 /// The care-reminder shape from `garden_calendar.tasks` (todo 410): no
@@ -491,6 +507,31 @@ void main() {
       },
     );
 
+    for (final ms in _restoreSettleTimesMs) {
+      testWidgets('a cold-start scan push opens the result when the session '
+          'restore settles at $ms ms', (tester) async {
+        final container = _restoringCareContainer(
+          extra: [scanApi, noAllowance],
+        );
+        addTearDown(container.dispose);
+        final router = await _pumpRouter(tester, container);
+        final service = _TestablePushMessageRouterService(
+          () => router,
+          _FakeMessaging(initialMessage: _scanPushPayload),
+          awaitAuthRestore: container.read(authRestoreWaiterProvider),
+        );
+        addTearDown(service.detach);
+
+        await _pumpUntil(tester, ms);
+        (container.read(authServiceProvider.notifier) as _RestoringAuthService)
+            .finishRestore();
+        await _settleTap(tester);
+        await _drainSplashTimer(tester);
+
+        expect(find.byType(ScanResultScreen), findsOneWidget);
+      });
+    }
+
     testWidgets('missing job_id does nothing', (tester) async {
       final container = _careContainer(extra: [scanApi, noAllowance]);
       addTearDown(container.dispose);
@@ -719,6 +760,51 @@ void main() {
 
       expect(_path(router), myPlantPath(_plantUuid));
     });
+
+    for (final ms in _restoreSettleTimesMs) {
+      testWidgets('a local launch tap opens the plant when the session '
+          'restore settles at $ms ms', (tester) async {
+        final container = _restoringCareContainer(extra: _myPlantsOverrides());
+        addTearDown(container.dispose);
+        final router = await _pumpRouter(tester, container);
+        final service = _TestablePushMessageRouterService(
+          () => router,
+          _FakeMessaging(),
+          awaitAuthRestore: container.read(authRestoreWaiterProvider),
+          localLaunchPayload: 'my-plants/$_plantUuid',
+        );
+        addTearDown(service.detach);
+
+        await _pumpUntil(tester, ms);
+        (container.read(authServiceProvider.notifier) as _RestoringAuthService)
+            .finishRestore();
+        await _settleTap(tester);
+        await _drainSplashTimer(tester);
+
+        expect(_path(router), myPlantPath(_plantUuid));
+      });
+
+      testWidgets('a cold-start care push opens the plant when the session '
+          'restore settles at $ms ms', (tester) async {
+        final container = _restoringCareContainer(extra: _myPlantsOverrides());
+        addTearDown(container.dispose);
+        final router = await _pumpRouter(tester, container);
+        final service = _TestablePushMessageRouterService(
+          () => router,
+          _FakeMessaging(initialMessage: _carePush(count: '1')),
+          awaitAuthRestore: container.read(authRestoreWaiterProvider),
+        );
+        addTearDown(service.detach);
+
+        await _pumpUntil(tester, ms);
+        (container.read(authServiceProvider.notifier) as _RestoringAuthService)
+            .finishRestore();
+        await _settleTap(tester);
+        await _drainSplashTimer(tester);
+
+        expect(_path(router), myPlantPath(_plantUuid));
+      });
+    }
 
     testWidgets('a malformed local payload goes nowhere', (tester) async {
       final taps = StreamController<String?>.broadcast();

@@ -8,6 +8,8 @@ import LoadingSpinner from './components/ui/LoadingSpinner';
 import HomePage from './pages/HomePage';
 import LoginPage from './pages/auth/LoginPage';
 import SignupPage from './pages/auth/SignupPage';
+// Eager: the panel must not wait on a chunk inside the card → panel View Transition.
+import PlantPanel from './pages/myPlants/PlantPanel';
 
 // Lazy load non-critical routes for better initial load performance
 const IdentifyPage = lazy(() => import('./pages/IdentifyPage'));
@@ -24,7 +26,8 @@ const UserProfilePage = lazy(() => import('./pages/forum/UserProfilePage'));
 const MessagesPage = lazy(() => import('./pages/forum/MessagesPage'));
 const ConversationPage = lazy(() => import('./pages/forum/ConversationPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
-const MyPlantsPage = lazy(() => import('./pages/MyPlantsPage'));
+const MyPlantsPage = lazy(() => import('./pages/myPlants/MyPlantsPage'));
+const CarePage = lazy(() => import('./pages/myPlants/CarePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const DiseaseDiagnosePage = lazy(() => import('./pages/diagnosis/DiseaseDiagnosePage'));
 const GoogleCallbackPage = lazy(() => import('./pages/auth/GoogleCallbackPage'));
@@ -122,7 +125,13 @@ function App() {
             <Route path="/messages/group/:id" element={<ConversationPage />} />
             <Route path="/messages/:username" element={<ConversationPage />} />
             <Route path="/diagnose" element={<DiseaseDiagnosePage />} />
-            <Route path="/my-plants" element={<MyPlantsPage />} />
+            {/* The open plant is a child route, so the grid stays mounted under its
+                panel. /my-plants/care is a sibling: a static segment outranks
+                :plantUuid, so it never opens as a plant called "care". */}
+            <Route path="/my-plants" element={<MyPlantsPage />}>
+              <Route path=":plantUuid" element={<PlantPanel />} />
+            </Route>
+            <Route path="/my-plants/care" element={<CarePage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>

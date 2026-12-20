@@ -10,14 +10,13 @@ import { test, expect } from '@playwright/test';
  * Identify UI — see the beforeAll below. Left-behind data across runs is an
  * accepted tradeoff, same as forum-authenticated.spec.js — the nickname is
  * timestamped (mirrors forum-authenticated's `stamp` pattern) so repeated
- * local runs don't collide, and the Garden assertions are scoped to the one
- * matching card so an unstamped field (the 90% confidence pill, shared by
- * every leftover fixture row) can't turn into a strict-mode multi-match.
+ * local runs don't collide, and the Garden assertion looks for the stamped
+ * name only.
  *
  * One deviation from a literal reading of the frontend services this spec
  * exercises, confirmed against real source before writing this file:
  *
- * 1. Both POSTs below carry an explicit `X-CSRFToken` header. Cookie-based
+ * 1. The POST below carries an explicit `X-CSRFToken` header. Cookie-based
  *    auth enforces CSRF on mutations (CookieJWTAuthentication.enforce_csrf,
  *    apps/users/authentication.py) — the app's own fetch layer adds this
  *    header automatically (utils/csrf.ts), but Playwright's bare `request`
@@ -33,37 +32,12 @@ test.describe('Garden', () => {
     const csrfToken = state.cookies.find((c) => c.name === 'csrftoken')?.value;
     const csrfHeaders = csrfToken ? { 'X-CSRFToken': csrfToken } : {};
 
-    // Ensure a UserPlantCollection exists (plantIdService.saveToCollection's
-    // real prerequisite) before seeding a plant into it.
-    const collections = await request.get('/api/v1/auth/me/collections/');
-    const existing = await collections.json();
-    let collectionId = existing[0]?.id;
-
-    if (!collectionId) {
-      const created = await request.post('/api/v1/auth/me/collections/', {
-        headers: csrfHeaders,
-        data: { name: 'My Plants' },
-      });
-      expect(created.ok()).toBeTruthy();
-      const collection = await created.json();
-      collectionId = collection.id;
-    }
-
     fixtureNickname = `E2E fixture rose ${Date.now()}`;
 
-    const plantCreated = await request.post('/api/v1/plant-identification/plants/', {
+    // My Plants (slice 4): seeded through the server API the page reads.
+    const plantCreated = await request.post('/api/v1/calendar/api/my-plants/', {
       headers: csrfHeaders,
-      data: {
-        collection: collectionId,
-        nickname: fixtureNickname,
-        notes: 'Seeded by canopy-areas-authenticated.spec.js',
-        care_instructions_json: {
-          confidence: 0.9,
-          common_names: ['Fixture Rose'],
-          watering: 'Water weekly',
-          source: 'plant_id',
-        },
-      },
+      data: { common_name: fixtureNickname, scientific_name: 'Rosa damascena' },
     });
     expect(plantCreated.ok()).toBeTruthy();
   });
@@ -71,11 +45,8 @@ test.describe('Garden', () => {
   test('populated grid renders a saved plant', async ({ page }) => {
     await page.goto('/my-plants');
 
-    // Scoped to the one card matching this run's stamped nickname — the 90%
-    // confidence pill alone isn't unique once earlier runs' fixtures pile up.
-    const card = page.locator('.canopy-card').filter({ hasText: fixtureNickname });
-    await expect(card).toBeVisible();
-    await expect(card.getByText('90%')).toBeVisible();
+    // The card is found by this run's stamped name; earlier runs' fixtures pile up.
+    await expect(page.getByText(fixtureNickname).first()).toBeVisible();
   });
 });
 

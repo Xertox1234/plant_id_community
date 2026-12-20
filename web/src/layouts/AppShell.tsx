@@ -47,7 +47,7 @@ const NAV = [
   { to: '/identify', label: 'Identify', icon: ScanSearch, end: false },
   { to: '/forum', label: 'Forum', icon: MessagesSquare, end: false },
   { to: '/blog', label: 'Blog', icon: BookOpen, end: false },
-  { to: '/my-plants', label: 'My garden', icon: Sprout, end: false },
+  { to: '/my-plants', label: 'My Plants', icon: Sprout, end: false },
   { to: '/diagnose', label: 'Diagnose', icon: Activity, end: false },
 ];
 

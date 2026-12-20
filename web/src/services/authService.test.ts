@@ -30,10 +30,12 @@ import {
 import { clearCsrfToken } from '../utils/csrf';
 import { clearAllDrafts } from '../utils/forumDrafts';
 import { releaseBrowserPushOnLogout } from './pushService';
+import { rescanTracker } from './rescanTracker';
 import type { User, LoginCredentials, SignupData, AuthResponse } from '../types/auth';
 
 // Mock logger to prevent console noise in tests
 vi.mock('../utils/forumDrafts', () => ({ clearAllDrafts: vi.fn() }));
+vi.mock('./rescanTracker', () => ({ rescanTracker: { forget: vi.fn() } }));
 vi.mock('./pushService', () => ({ releaseBrowserPushOnLogout: vi.fn(async () => undefined) }));
 vi.mock('../utils/logger', () => ({
   logger: {
@@ -654,6 +656,18 @@ describe('authService', () => {
 
       // Assert
       expect(sessionStorageMock.removeItem).toHaveBeenCalledWith('user');
+    });
+
+    it('forgets the tracked re-scan, its held photos and stored job (success and failure)', async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) });
+      await logout();
+      expect(rescanTracker.forget).toHaveBeenCalledTimes(1);
+      expect(rescanTracker.forget).toHaveBeenCalledWith();
+
+      vi.mocked(rescanTracker.forget).mockClear();
+      fetchMock.mockRejectedValueOnce(new Error('network'));
+      await expect(logout()).rejects.toThrow();
+      expect(rescanTracker.forget).toHaveBeenCalledTimes(1);
     });
 
     it('drops every composer draft so the next account in this tab never sees them (audit L4)', async () => {

@@ -65,6 +65,12 @@ export const ALLOWLIST = new Map([
   ['gt-live-intro-shown', 'localStorage key in utils/liveUpdatesStore.ts, not a class'],
   ['gt-live-missing-out-at', 'localStorage key in utils/liveUpdatesStore.ts, not a class'],
   ['gt-live-missing-out-session', 'sessionStorage key in utils/liveUpdatesStore.ts, not a class'],
+  // Forum board slugs in utils/forumTones.ts. They read as utilities once the
+  // build defines classes starting `plant-` and `care-` (the My Plants
+  // panel's view-transition and care-log motion classes in index.css).
+  ['plant-identification', 'forum board slug in utils/forumTones.ts, not a class'],
+  ['care-problems', 'forum board slug in utils/forumTones.ts, not a class'],
+  ['from-image', 'createImageBitmap imageOrientation value in utils/scanPhoto.ts, not a class'],
 ]);
 
 // One CSS escape: a hex code point with an optional trailing space, or any

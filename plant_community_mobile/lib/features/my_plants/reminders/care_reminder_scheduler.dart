@@ -18,7 +18,8 @@ import '../models/my_plant.dart';
 /// Local care reminders (My Plants slice 3): the phone reminds about each
 /// plant's next watering and fertilizing itself, and tells the server which
 /// reminders it holds (`local_care_claims`: task uuid and scheduled date) so
-/// the server skips exactly the pushes that would duplicate them.
+/// the server skips exactly the pushes that would duplicate them. iOS only:
+/// Android gets the server's push ([localCareRemindersOnProvider]).
 
 /// Reminders fire at this local hour on the due date.
 const int careReminderHour = 9;
@@ -434,6 +435,15 @@ final localNotificationTapsProvider = Provider<Stream<String?>>(
 /// overrides it.
 final localNotificationLaunchPayloadProvider = Provider<String?>((ref) => null);
 
+/// Whether this phone schedules its own care reminders. Not on Android: a
+/// force-stop there clears every scheduled alarm (confirmed on a Samsung,
+/// 2026-12-19), so Android relies on the server's care push instead, and a
+/// sync cancels any reminders an earlier build scheduled. Push registration
+/// reports no claims on Android either.
+final localCareRemindersOnProvider = Provider<bool>(
+  (ref) => defaultTargetPlatform != TargetPlatform.android,
+);
+
 final localNotifierProvider = Provider<LocalNotifier>(
   (ref) => PluginLocalNotifier(FlutterLocalNotificationsPlugin()),
 );
@@ -485,16 +495,19 @@ final careReminderSyncProvider = Provider<void>((ref) {
     }
   }
 
-  /// A cold start signed out: touches the plugin only when a previous run
-  /// left reminders behind.
-  Future<void> cancelLeftovers() async {
+  /// A cold start signed out, or any start on a phone without local
+  /// reminders (Android): touches the plugin only when a previous run left
+  /// reminders behind. On Android this does not wait for the plants to load,
+  /// since the server pushes again as soon as registration sends no claims.
+  Future<void> cancelLeftovers({bool signedInToo = false}) async {
     try {
       final prefs = await ref.read(myPlantsPrefsProvider);
       if (!CareReminderScheduler.hasRecordsIn(prefs)) return;
     } catch (_) {
       return; // No prefs (a plain widget test): nothing was left.
     }
-    if (lastUid != null) return; // Signed in meanwhile: its sync cancels.
+    // Signed in meanwhile: its sync cancels.
+    if (lastUid != null && !signedInToo) return;
     await run((s) => s.cancelAll());
   }
 
@@ -507,7 +520,10 @@ final careReminderSyncProvider = Provider<void>((ref) {
     debounce = Timer(careReminderDebounce, () {
       if (ref.read(currentUserIdProvider) != uid) return;
       final now = ref.read(myPlantsClockProvider)();
-      unawaited(run((s) => s.sync(view.plants, now)));
+      final plants = ref.read(localCareRemindersOnProvider)
+          ? view.plants
+          : const <MyPlant>[];
+      unawaited(run((s) => s.sync(plants, now)));
     });
   }
 
@@ -516,7 +532,12 @@ final careReminderSyncProvider = Provider<void>((ref) {
     if (!started) {
       started = true;
       lastUid = uid;
-      if (uid == null) unawaited(cancelLeftovers());
+      // Android also when the account restores while this runs: a cold
+      // start usually sees no account first.
+      final localOn = ref.read(localCareRemindersOnProvider);
+      if (uid == null || !localOn) {
+        unawaited(cancelLeftovers(signedInToo: !localOn));
+      }
       return;
     }
     if (uid == lastUid) return;

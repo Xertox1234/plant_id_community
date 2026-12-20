@@ -637,7 +637,7 @@ class ApiService {
   ///
   /// Example:
   /// ```dart
-  /// final response = await apiService.get('/plant-identification/plants/');
+  /// final response = await apiService.get('/calendar/api/my-plants/');
   /// ```
   Future<Response> get(
     String path, {

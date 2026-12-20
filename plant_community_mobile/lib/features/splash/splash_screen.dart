@@ -51,7 +51,13 @@ class _SplashScreenState extends State<SplashScreen>
       if (_progress >= 100) {
         timer.cancel();
         Future.delayed(const Duration(milliseconds: 300), () {
-          if (mounted) context.go(AppRoutes.home);
+          // A cold-start notification tap may already have navigated away
+          // (go(home) + push). The splash stays mounted through its exit
+          // transition, so `mounted` alone would let this redirect wipe the
+          // page the tap opened: only redirect while splash is on top.
+          if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+            context.go(AppRoutes.home);
+          }
         });
       } else {
         setState(() => _progress += 2);
