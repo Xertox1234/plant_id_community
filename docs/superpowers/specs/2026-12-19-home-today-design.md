@@ -125,11 +125,11 @@ as in `MyPlantsScreen`.
      2026-12-20) for the soonest upcoming task, so a quiet day still opens
      on a plant. Photo on top with a chip "Next up · tomorrow" (the
      `dueLabel` text in lower case), then the name, scientific name, "Water
-     every 14 days", and one button "Water early" / "Feed early",
-     which logs the care early through `logDueCare`. Tapping the card opens the plant.
-   - A next-up plant with no photo shows, in the photo's place, a tinted tappable row
-     "Check it with a photo" with the line "No photo yet. A check you keep
-     adds one." The button opens
+     every 14 days", and one quiet button "Water early" / "Feed early"
+     (not the filled style: nothing is due), which logs the care early through `logDueCare`. Tapping the card opens the plant.
+   - A next-up plant with no photo leads with its name on a tinted band, then
+     a tappable row "Add its photo with a health check" with the line "Uses
+     one of today's checks." The button opens
      `/camera?mode=diagnose&plant=<uuid>`. It is worded as a check because it
      is one: there is no plain photo upload, a plant's picture is the best
      photo of its newest kept scan, and the scan spends a daily check. While
@@ -152,7 +152,7 @@ as in `MyPlantsScreen`.
 6. **This week.** Heading "This week". Up to four rows from `view.upcoming` that fall
    within seven days, grouped on one card: thumbnail, name, task, and the day
    in the label style ("TUE 22"). A row opens the plant's screen. Each row
-   ends in an empty ring, like an unticked item (at
+   ends in an outlined "Done" button (at
    least 44 pt, labelled "Log watering for Snake plant") that logs that care
    early through `logDueCare`, with the same Undo. The task the next-up card
    shows is left out. Hidden when empty.
@@ -266,6 +266,8 @@ Decided by the builder's call unless marked "owner".
 
 ## Owner decisions
 
+- 2026-12-20 (cook session): Home cards carry Canopy's first shadow level,
+  because the light theme's cards sat too close to the page.
 - 2026-12-20 (cook session; asked for "a hero of some sort", "prompt to add
   photos" and "log care from This week"): the next-up card, the photo
   prompt on it, and the log button on This week rows. Not yet approved on

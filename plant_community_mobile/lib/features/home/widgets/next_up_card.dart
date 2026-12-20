@@ -41,117 +41,177 @@ class NextUpCard extends ConsumerWidget {
     void open() => context.push(myPlantPath(plant.uuid));
 
     final chip = _Chip(label: 'Next up · ${when.toLowerCase()}');
-    return Material(
+    return HomeRaised(
       key: ValueKey('next-${plant.uuid}-${next.task.taskType}'),
-      color: ext.surface2,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(homeRadiusXl),
-        side: BorderSide(color: ext.line),
-      ),
-      child: InkWell(
-        onTap: open,
-        excludeFromSemantics: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (hasPhoto)
-              AspectRatio(
-                aspectRatio: 16 / 10,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ExcludeSemantics(child: PlantPhoto(plant: plant)),
-                    Positioned(left: 14, top: 14, child: chip),
-                  ],
+      radius: homeRadiusXl,
+      child: Material(
+        color: ext.surface2,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(homeRadiusXl),
+          side: BorderSide(color: ext.line),
+        ),
+        child: InkWell(
+          onTap: open,
+          excludeFromSemantics: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hasPhoto)
+                AspectRatio(
+                  aspectRatio: 16 / 10,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ExcludeSemantics(child: PlantPhoto(plant: plant)),
+                      Positioned(left: 14, top: 14, child: chip),
+                    ],
+                  ),
                 ),
-              )
-            else
-              _NoPhotoPanel(
-                chip: chip,
-                onCheck: plant.pendingRescans.isNotEmpty
-                    ? null
-                    : () => context.push(
-                        '${AppRoutes.camera}?mode=diagnose'
-                        '&plant=${plant.uuid}',
-                      ),
-              ),
-            Semantics(
-              button: true,
-              label:
-                  '$name, ${watering ? 'watering' : 'feeding'} '
-                  '${when.toLowerCase()}',
-              onTap: open,
-              excludeSemantics: true,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.h2.copyWith(color: cs.onSurface),
-                    ),
-                    if (latin.isNotEmpty && latin != name)
-                      Text(
-                        latin,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.bodySm.copyWith(
-                          color: ext.ink2,
-                          fontStyle: FontStyle.italic,
+              // With no photo the name leads, on a tinted band where the
+              // photo would be.
+              Semantics(
+                button: true,
+                label:
+                    '$name, ${watering ? 'watering' : 'feeding'} '
+                    '${when.toLowerCase()}',
+                onTap: open,
+                excludeSemantics: true,
+                child: hasPhoto
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.h2.copyWith(
+                                color: cs.onSurface,
+                              ),
+                            ),
+                            if (latin.isNotEmpty && latin != name)
+                              Text(
+                                latin,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.bodySm.copyWith(
+                                  color: ext.ink2,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
+                            if (days != null && days > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  '${watering ? 'Water' : 'Feed'} '
+                                  '${days == 1 ? 'every day' : 'every $days days'}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.meta.copyWith(
+                                    color: ext.ink2,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      )
+                    : ColoredBox(
+                        color: ext.surface3,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              chip,
+                              const SizedBox(height: 22),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.h2.copyWith(
+                                      color: cs.onSurface,
+                                    ),
+                                  ),
+                                  if (latin.isNotEmpty && latin != name)
+                                    Text(
+                                      latin,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.bodySm.copyWith(
+                                        color: ext.ink2,
+                                        fontStyle: FontStyle.italic,
+                                      ),
+                                    ),
+                                  if (days != null && days > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        '${watering ? 'Water' : 'Feed'} '
+                                        '${days == 1 ? 'every day' : 'every $days days'}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.meta.copyWith(
+                                          color: ext.ink2,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    if (days != null && days > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          '${watering ? 'Water' : 'Feed'} '
-                          '${days == 1 ? 'every day' : 'every $days days'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.meta.copyWith(color: ext.ink3),
+              ),
+              if (!hasPhoto)
+                _PhotoPrompt(
+                  onCheck: plant.pendingRescans.isNotEmpty
+                      ? null
+                      : () => context.push(
+                          '${AppRoutes.camera}?mode=diagnose'
+                          '&plant=${plant.uuid}',
                         ),
-                      ),
-                  ],
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+                // Tonal, not filled: nothing is due, this is the early option.
+                // The due cards keep the filled button.
+                child: FilledButton.tonalIcon(
+                  key: logKey,
+                  // The theme draws every FilledButton in primary, tonal
+                  // included, so the quiet colours are set here.
+                  style: FilledButton.styleFrom(
+                    backgroundColor: ext.surface3,
+                    foregroundColor: cs.onSurface,
+                    side: BorderSide(color: ext.line2),
+                    minimumSize: const Size.fromHeight(48),
+                    shape: const StadiumBorder(),
+                    textStyle: AppTypography.button,
+                  ),
+                  onPressed: () => logDueCare(context, ref, next),
+                  icon: Icon(
+                    watering ? LucideIcons.droplet : LucideIcons.sprout,
+                    size: 18,
+                  ),
+                  label: Text(watering ? 'Water early' : 'Feed early'),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-              // Tonal, not filled: nothing is due, this is the early option.
-              // The due cards keep the filled button.
-              child: FilledButton.tonalIcon(
-                key: logKey,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  shape: const StadiumBorder(),
-                  textStyle: AppTypography.button,
-                ),
-                onPressed: () => logDueCare(context, ref, next),
-                icon: Icon(
-                  watering ? LucideIcons.droplet : LucideIcons.sprout,
-                  size: 18,
-                ),
-                label: Text(watering ? 'Water early' : 'Feed early'),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Where the photo would be: the whole panel is the way to get one. It is
-/// a tinted surface, not a filled button, so the card keeps one button. Its
-/// height follows its contents, so large text grows it instead of clipping.
-class _NoPhotoPanel extends StatelessWidget {
-  const _NoPhotoPanel({required this.chip, required this.onCheck});
-
-  final Widget chip;
+/// Under a photo-less plant's name: the way to give it a photo, which is a
+/// health check. One row, so the card keeps a single button.
+class _PhotoPrompt extends StatelessWidget {
+  const _PhotoPrompt({required this.onCheck});
 
   /// Null while a check of this plant is already running.
   final VoidCallback? onCheck;
@@ -161,64 +221,45 @@ class _NoPhotoPanel extends StatelessWidget {
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
     final running = onCheck == null;
-    return Material(
-      color: ext.surface3,
-      child: InkWell(
-        key: running ? null : NextUpCard.takePhotoKey,
-        onTap: onCheck,
+    return InkWell(
+      key: running ? null : NextUpCard.takePhotoKey,
+      onTap: onCheck,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(18, 10, 14, 4),
+          child: Row(
             children: [
-              chip,
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: cs.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: ext.line2),
-                    ),
-                    child: SizedBox.square(
-                      dimension: 48,
-                      child: Icon(
-                        running ? LucideIcons.loader : LucideIcons.camera,
-                        size: 22,
-                        color: cs.primary,
+              Icon(
+                running ? LucideIcons.loader : LucideIcons.camera,
+                size: 20,
+                color: cs.primary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      running
+                          ? 'Health check in progress'
+                          : 'Add its photo with a health check',
+                      style: AppTypography.uiLabel.copyWith(
+                        color: cs.onSurface,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          running
-                              ? 'Health check in progress'
-                              : 'Check it with a photo',
-                          style: AppTypography.uiLabel.copyWith(
-                            color: cs.onSurface,
-                          ),
-                        ),
-                        if (!running)
-                          Text(
-                            'No photo yet. A check you keep adds one.',
-                            style: AppTypography.bodySm.copyWith(
-                              color: ext.ink2,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (!running) ...[
-                    const SizedBox(width: 8),
-                    Icon(LucideIcons.chevronRight, size: 18, color: ext.ink3),
+                    if (!running)
+                      Text(
+                        'Uses one of today\'s checks.',
+                        style: AppTypography.bodySm.copyWith(color: ext.ink2),
+                      ),
                   ],
-                ],
+                ),
               ),
+              if (!running) ...[
+                const SizedBox(width: 8),
+                Icon(LucideIcons.chevronRight, size: 18, color: ext.ink3),
+              ],
             ],
           ),
         ),

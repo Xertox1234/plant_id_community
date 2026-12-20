@@ -38,6 +38,7 @@ class HealthCard extends StatelessWidget {
             color: ext.surface2,
             borderRadius: BorderRadius.circular(homeRadiusLg),
             border: Border.all(color: ext.line),
+            boxShadow: ext.shadow1,
           ),
           child: Padding(
             padding: const EdgeInsets.all(14),

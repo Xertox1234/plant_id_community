@@ -11,9 +11,9 @@ import '../../scan/scan_job_api.dart';
 import '../home_keys.dart';
 import '../home_motion.dart';
 
-/// "Something look off?": the way into a health check, under Today's
-/// headline, with the identify-only link under it. It stands in for the
-/// shell's floating button, which is hidden on Home.
+/// "Something look off?": the way into a health check, with the
+/// identify-only row under it on the same card. It sits below Today's hero
+/// and stands in for the shell's floating button, which is hidden on Home.
 class CheckRow extends ConsumerWidget {
   const CheckRow({super.key});
 
@@ -59,37 +59,40 @@ class CheckRow extends ConsumerWidget {
         ),
       ),
     );
-    return Material(
-      color: ext.surface2,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(homeRadiusLg),
-        side: BorderSide(color: ext.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          row(
-            key: homeCheckPlantKey,
-            icon: LucideIcons.stethoscope,
-            title: 'Something look off?',
-            under: const AllowanceLine(align: TextAlign.start),
-            onTap: () => context.push(AppRoutes.camera),
-          ),
-          Divider(
-            height: 1,
-            thickness: 1,
-            indent: 16,
-            endIndent: 16,
-            color: ext.line,
-          ),
-          row(
-            key: homeJustIdentifyKey,
-            icon: LucideIcons.search,
-            title: 'Just identify a plant',
-            onTap: () => context.push('${AppRoutes.camera}?mode=identify'),
-          ),
-        ],
+    return HomeRaised(
+      radius: homeRadiusLg,
+      child: Material(
+        color: ext.surface2,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(homeRadiusLg),
+          side: BorderSide(color: ext.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            row(
+              key: homeCheckPlantKey,
+              icon: LucideIcons.stethoscope,
+              title: 'Something look off?',
+              under: const AllowanceLine(align: TextAlign.start),
+              onTap: () => context.push(AppRoutes.camera),
+            ),
+            Divider(
+              height: 1,
+              thickness: 1,
+              indent: 16,
+              endIndent: 16,
+              color: ext.line,
+            ),
+            row(
+              key: homeJustIdentifyKey,
+              icon: LucideIcons.search,
+              title: 'Just identify a plant',
+              onTap: () => context.push('${AppRoutes.camera}?mode=identify'),
+            ),
+          ],
+        ),
       ),
     );
   }

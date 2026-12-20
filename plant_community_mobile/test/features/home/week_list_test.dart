@@ -69,6 +69,7 @@ void main() {
     await tester.pumpWidget(_list(rows, nav: nav, outbox: outbox));
     final button = find.byKey(const ValueKey('week-log-s-fertilizing'));
     expect(tester.getSize(button).width, greaterThanOrEqualTo(44));
+    expect(find.text('Done'), findsNWidgets(rows.length));
     expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
     expect(find.byTooltip('Log feeding for Snake plant'), findsOneWidget);
     expect(find.byTooltip('Log watering for Fiddle-leaf fig'), findsOneWidget);

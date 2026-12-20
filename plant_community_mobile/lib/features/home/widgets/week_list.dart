@@ -29,28 +29,31 @@ class WeekList extends StatelessWidget {
       children: [
         const HomeSectionHeading('This week'),
         SizedBox(height: ext.gapY),
-        Material(
-          color: ext.surface2,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(homeRadiusLg),
-            side: BorderSide(color: ext.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (i, row) in rows.indexed) ...[
-                if (i > 0)
-                  Divider(
-                    height: 1,
-                    thickness: 1,
-                    indent: 14,
-                    endIndent: 14,
-                    color: ext.line,
-                  ),
-                _WeekRow(row: row),
+        HomeRaised(
+          radius: homeRadiusLg,
+          child: Material(
+            color: ext.surface2,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(homeRadiusLg),
+              side: BorderSide(color: ext.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, row) in rows.indexed) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      indent: 14,
+                      endIndent: 14,
+                      color: ext.line,
+                    ),
+                  _WeekRow(row: row),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ],
@@ -122,14 +125,21 @@ class _WeekRow extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 4),
-            // An empty ring, like an unticked item: tapping it is "done".
-            IconButton(
-              key: ValueKey('week-log-$id'),
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-              color: cs.primary,
-              tooltip: '${watering ? 'Log watering' : 'Log feeding'} for $name',
-              onPressed: () => logDueCare(context, ref, row),
-              icon: const Icon(LucideIcons.circle, size: 26),
+            // Says what it does: a bare ring or tick read as a state.
+            Tooltip(
+              message: '${watering ? 'Log watering' : 'Log feeding'} for $name',
+              child: OutlinedButton(
+                key: ValueKey('week-log-$id'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: const StadiumBorder(),
+                  side: BorderSide(color: ext.line2),
+                  textStyle: AppTypography.buttonSm,
+                ),
+                onPressed: () => logDueCare(context, ref, row),
+                child: const Text('Done'),
+              ),
             ),
           ],
         ),
