@@ -25,8 +25,9 @@ vi.mock('./scanJobService', async () => {
 });
 
 import { scanJobService, ScanRefused } from './scanJobService';
-import { MyPlantGone } from './myPlantsService';
+import { MyPlantGone, MyPlantsWriteError } from './myPlantsService';
 import { rescanTracker } from './rescanTracker';
+import { logger } from '../utils/logger';
 
 const create = vi.mocked(scanJobService.createRescan);
 const get = vi.mocked(scanJobService.get);
@@ -368,15 +369,141 @@ describe('rescanTracker', () => {
     expect(rescanTracker.getState()).toMatchObject({ phase: 'checking', slow: true });
   });
 
-  it('adoptStored ignores garbage and survives a failing get', async () => {
+  it('adoptStored ignores garbage in storage', async () => {
     sessionStorage.setItem('myPlants.rescanJob', 'not json');
     rescanTracker.adoptStored();
     expect(rescanTracker.getState().phase).toBe('idle');
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('adoptStored keeps the stored job through a flaky reload and adopts it on retry', async () => {
+    sessionStorage.setItem(
+      'myPlants.rescanJob',
+      JSON.stringify({ jobId: 'j-5', plantUuid: 'p-2' })
+    );
+    get
+      .mockRejectedValueOnce(new Error('net'))
+      .mockRejectedValueOnce(new MyPlantsWriteError('server', 'x'))
+      .mockResolvedValue(job({ id: 'j-5', status: 'processing' }));
+    rescanTracker.adoptStored();
+    await settle();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(rescanTracker.getState().phase).toBe('idle');
+    expect(sessionStorage.getItem('myPlants.rescanJob')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(rescanTracker.getState().phase).toBe('idle');
+    await vi.advanceTimersByTimeAsync(5999);
+    expect(get).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(rescanTracker.getState()).toMatchObject({ phase: 'checking', plantUuid: 'p-2' });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(get).toHaveBeenCalledTimes(4);
+  });
+
+  it('adoptStored with a 404 clears storage, stays idle and stops asking', async () => {
+    sessionStorage.setItem('myPlants.rescanJob', JSON.stringify({ jobId: 'j-5', plantUuid: null }));
+    get.mockRejectedValue(new MyPlantsWriteError('invalid', 'Not found'));
+    rescanTracker.adoptStored();
+    await settle();
+    expect(rescanTracker.getState().phase).toBe('idle');
+    expect(sessionStorage.getItem('myPlants.rescanJob')).toBeNull();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('forget stops the adopt retry loop', async () => {
     sessionStorage.setItem('myPlants.rescanJob', JSON.stringify({ jobId: 'j-5', plantUuid: null }));
     get.mockRejectedValue(new Error('net'));
     rescanTracker.adoptStored();
     await settle();
+    rescanTracker.forget();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 404 while polling fails the scan, clears storage and fires onFinish once', async () => {
+    create.mockResolvedValue(job());
+    const err = new MyPlantsWriteError('invalid', 'Not found');
+    get.mockRejectedValue(err);
+    const onFinish = vi.fn();
+    rescanTracker.onFinish(onFinish);
+    await rescanTracker.start('p-1', photos, 45);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(rescanTracker.getState()).toMatchObject({
+      phase: 'failed',
+      job: { id: 'j-1' },
+      error: err,
+      canRetry: true,
+    });
+    expect(sessionStorage.getItem('myPlants.rescanJob')).toBeNull();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a get that resolves after forget()', async () => {
+    create.mockResolvedValue(job());
+    let resolve!: (j: ScanJob) => void;
+    get.mockReturnValue(new Promise<ScanJob>((r) => (resolve = r)));
+    const onFinish = vi.fn();
+    rescanTracker.onFinish(onFinish);
+    await rescanTracker.start('p-1', photos, 45);
+    await vi.advanceTimersByTimeAsync(3000);
+    rescanTracker.forget();
+    resolve(job({ status: 'done' }));
+    await settle();
     expect(rescanTracker.getState().phase).toBe('idle');
+    expect(onFinish).not.toHaveBeenCalled();
+  });
+
+  it('ignores a cancel answer that resolves after a new start()', async () => {
+    create.mockResolvedValueOnce(job());
+    let resolveCancel!: (j: ScanJob) => void;
+    cancel.mockReturnValue(new Promise<ScanJob>((r) => (resolveCancel = r)));
+    await rescanTracker.start('p-1', photos, 45);
+    const pending = rescanTracker.cancel();
+    rescanTracker.forget();
+    create.mockResolvedValueOnce(job({ id: 'j-2' }));
+    await rescanTracker.start('p-1', photos, 45);
+    resolveCancel(job({ status: 'cancelled' }));
+    await pending;
+    expect(rescanTracker.getState()).toMatchObject({ phase: 'checking', job: { id: 'j-2' } });
+  });
+
+  it('ignores a create that resolves after forget()', async () => {
+    let resolve!: (j: ScanJob) => void;
+    create.mockReturnValue(new Promise<ScanJob>((r) => (resolve = r)));
+    const p = rescanTracker.start('p-1', photos, 45);
+    rescanTracker.forget();
+    resolve(job());
+    await p;
+    expect(rescanTracker.getState().phase).toBe('idle');
+    expect(sessionStorage.getItem('myPlants.rescanJob')).toBeNull();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('one throwing listener does not skip the others or the caller', async () => {
+    const errSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    create.mockResolvedValue(job({ status: 'done' }));
+    const good = vi.fn();
+    const goodFinish = vi.fn();
+    rescanTracker.subscribe(() => {
+      throw new Error('boom');
+    });
+    rescanTracker.subscribe(good);
+    rescanTracker.onFinish(() => {
+      throw new Error('boom');
+    });
+    rescanTracker.onFinish(goodFinish);
+    await rescanTracker.start('p-1', photos, 45);
+    expect(rescanTracker.getState().phase).toBe('finished');
+    expect(good).toHaveBeenCalled();
+    expect(goodFinish).toHaveBeenCalledTimes(1);
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 
   it('finishes after the sheet unsubscribes, firing onFinish once', async () => {

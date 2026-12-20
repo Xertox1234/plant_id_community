@@ -7,7 +7,8 @@
  * change. Nothing polls in idle, refused, gone, finished or failed.
  */
 import { scanJobService, ScanRefused } from './scanJobService';
-import { MyPlantGone } from './myPlantsService';
+import { MyPlantGone, MyPlantsWriteError } from './myPlantsService';
+import { logger } from '../utils/logger';
 import type { ScanJob, ScanRole } from '../types/scans';
 
 export const POLL_INTERVAL_MS = 3000;
@@ -40,8 +41,10 @@ let held: Photos = {};
 let slowAfterSeconds = ADOPTED_SLOW_AFTER_SECONDS;
 let lastPlantUuid: string | null = null;
 let pollDelay = POLL_INTERVAL_MS;
+let adoptDelay = POLL_INTERVAL_MS;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let slowTimer: ReturnType<typeof setTimeout> | null = null;
+let adoptTimer: ReturnType<typeof setTimeout> | null = null;
 /** Bumped whenever the tracked work changes, so a stale async answer is ignored. */
 let runId = 0;
 const listeners = new Set<() => void>();
@@ -53,12 +56,32 @@ const hasPhotos = () => Object.keys(held).length > 0;
 function clearTimers() {
   if (pollTimer) clearTimeout(pollTimer);
   if (slowTimer) clearTimeout(slowTimer);
+  if (adoptTimer) clearTimeout(adoptTimer);
   pollTimer = null;
   slowTimer = null;
+  adoptTimer = null;
+}
+
+/**
+ * A definitive answer from `get`: the server understood and refused (a 404
+ * for a vanished scan, any non-429 4xx). `translateWriteError` turns those
+ * into `MyPlantsWriteError('invalid')`; offline, 5xx and 429 stay retryable.
+ */
+const isDefinitive = (error: unknown) =>
+  error instanceof MyPlantsWriteError && error.kind === 'invalid';
+
+function callListeners(calls: Iterable<() => void>) {
+  for (const call of calls) {
+    try {
+      call();
+    } catch (error) {
+      logger.error('rescanTracker listener threw', { error });
+    }
+  }
 }
 
 function notify() {
-  listeners.forEach((listener) => listener());
+  callListeners([...listeners]);
 }
 
 function storeJob(jobId: string, plantUuid: string | null) {
@@ -109,8 +132,20 @@ async function poll(id: number) {
   let next: ScanJob;
   try {
     next = await scanJobService.get(job.id);
-  } catch {
+  } catch (error) {
     if (id !== runId || state.phase !== 'checking') return;
+    if (isDefinitive(error)) {
+      clearStored();
+      setState({
+        phase: 'failed',
+        plantUuid,
+        job,
+        canRetry: hasPhotos(),
+        error: error as Error,
+      });
+      fireFinish(job);
+      return;
+    }
     pollDelay = Math.min(pollDelay * 2, POLL_BACKOFF_CAP_MS);
     schedulePoll();
     return;
@@ -123,7 +158,7 @@ async function poll(id: number) {
 function fireFinish(job: ScanJob) {
   if (firedFor.has(job.id)) return;
   firedFor.add(job.id);
-  finishListeners.forEach((listener) => listener(job));
+  callListeners([...finishListeners].map((listener) => () => listener(job)));
 }
 
 /** Move the state to wherever a job's status says it is. */
@@ -232,8 +267,17 @@ async function adopt(
         canRetry: hasPhotos(),
         error: error instanceof Error ? error : new Error(String(error)),
       });
-    } else {
+    } else if (isDefinitive(error)) {
       clearStored();
+    } else {
+      // Transient: keep the stored job and try again, staying idle until a get lands.
+      adoptTimer = setTimeout(() => {
+        adoptTimer = null;
+        if (id === runId && state.phase === 'idle') {
+          void adopt(id, jobId, storedPlant, fallbackPlant);
+        }
+      }, adoptDelay);
+      adoptDelay = Math.min(adoptDelay * 2, POLL_BACKOFF_CAP_MS);
     }
     return;
   }
@@ -301,6 +345,7 @@ export const rescanTracker = {
       if (!tracked || tracked.id !== scanId) return;
     }
     runId += 1;
+    clearTimers();
     held = {};
     clearStored();
     if (state.phase === 'idle') return;
@@ -321,6 +366,7 @@ export const rescanTracker = {
     if (!stored || typeof stored.jobId !== 'string') return;
     const plantUuid = typeof stored.plantUuid === 'string' ? stored.plantUuid : null;
     const id = ++runId;
+    adoptDelay = POLL_INTERVAL_MS;
     void adopt(id, stored.jobId, plantUuid);
   },
 
@@ -332,6 +378,7 @@ export const rescanTracker = {
     slowAfterSeconds = ADOPTED_SLOW_AFTER_SECONDS;
     lastPlantUuid = null;
     pollDelay = POLL_INTERVAL_MS;
+    adoptDelay = POLL_INTERVAL_MS;
     listeners.clear();
     finishListeners.clear();
     firedFor.clear();
