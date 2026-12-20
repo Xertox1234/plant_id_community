@@ -127,7 +127,10 @@ as in `MyPlantsScreen`.
      `dueLabel` text in lower case), then the name, scientific name, "Water
      every 14 days", and one quiet button "Water early" / "Feed early"
      (not the filled style: nothing is due), which logs the care early through `logDueCare`. Tapping the card opens the plant.
-   - A next-up plant with no photo leads with its name on a tinted band, then
+   - A next-up plant with no photo leads with its name on a band that shows the
+     bundled example photo washed almost to the surface colour (a mock
+     image, owner-allowed 2026-12-20: it marks where a photo goes and must
+     not pass for this plant), then
      a tappable row "Add its photo with a health check" with the line "Uses
      one of today's checks." The button opens
      `/camera?mode=diagnose&plant=<uuid>`. It is worded as a check because it
@@ -152,7 +155,7 @@ as in `MyPlantsScreen`.
 6. **This week.** Heading "This week". Up to four rows from `view.upcoming` that fall
    within seven days, grouped on one card: thumbnail, name, task, and the day
    in the label style ("TUE 22"). A row opens the plant's screen. Each row
-   ends in an outlined "Done" button (at
+   ends in an outlined button naming the care, "Water" or "Feed" (at
    least 44 pt, labelled "Log watering for Snake plant") that logs that care
    early through `logDueCare`, with the same Undo. The task the next-up card
    shows is left out. Hidden when empty.

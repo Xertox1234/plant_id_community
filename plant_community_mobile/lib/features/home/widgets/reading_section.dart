@@ -56,19 +56,41 @@ class ReadingSection extends ConsumerWidget {
           SizedBox(height: ext.gapY),
           _ThreadCard(topic: thread),
         ],
-        SizedBox(height: ext.gapY / 2),
-        _LinkRow(
-          key: careListKey,
-          icon: LucideIcons.calendarCheck,
-          label: 'Care list',
-          onTap: () => context.push(AppRoutes.careList),
-        ),
-        Divider(height: 1, thickness: 1, color: ext.line),
-        _LinkRow(
-          key: careKey,
-          icon: LucideIcons.bookOpen,
-          label: 'Look up care for any plant',
-          onTap: () => context.push(AppRoutes.care),
+        SizedBox(height: ext.gapY),
+        HomeRaised(
+          radius: homeRadiusLg,
+          child: Material(
+            color: ext.surface2,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(homeRadiusLg),
+              side: BorderSide(color: ext.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _LinkRow(
+                  key: careListKey,
+                  icon: LucideIcons.calendarCheck,
+                  label: 'Care list',
+                  onTap: () => context.push(AppRoutes.careList),
+                ),
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 16,
+                  endIndent: 16,
+                  color: ext.line,
+                ),
+                _LinkRow(
+                  key: careKey,
+                  icon: LucideIcons.bookOpen,
+                  label: 'Look up care for any plant',
+                  onTap: () => context.push(AppRoutes.care),
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );

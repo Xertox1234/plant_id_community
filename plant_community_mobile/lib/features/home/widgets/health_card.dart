@@ -52,7 +52,7 @@ class HealthCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                       child: SizedBox.square(
                         dimension: 84,
-                        child: PlantPhoto(plant: plant),
+                        child: PlantPhoto(plant: plant, quiet: true),
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -87,7 +87,7 @@ class HealthCard extends StatelessWidget {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: AppTypography.uiLabel.copyWith(
-                                        color: ext.ink2,
+                                        color: cs.onSurface,
                                       ),
                                     ),
                                   ),

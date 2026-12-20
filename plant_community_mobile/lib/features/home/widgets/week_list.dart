@@ -85,7 +85,7 @@ class _WeekRow extends ConsumerWidget {
               borderRadius: BorderRadius.circular(14),
               child: SizedBox.square(
                 dimension: 48,
-                child: PlantPhoto(plant: row.plant),
+                child: PlantPhoto(plant: row.plant, quiet: true),
               ),
             ),
             const SizedBox(width: 12),
@@ -100,45 +100,34 @@ class _WeekRow extends ConsumerWidget {
                     style: AppTypography.uiLabel.copyWith(color: cs.onSurface),
                   ),
                   const SizedBox(height: 2),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 6,
-                    children: [
-                      Icon(
-                        watering ? LucideIcons.droplet : LucideIcons.sprout,
-                        size: 14,
-                        color: ext.ink2,
-                      ),
-                      Text(
-                        watering ? 'Water' : 'Feed',
-                        maxLines: 1,
-                        style: AppTypography.bodySm.copyWith(color: ext.ink2),
-                      ),
-                      Text(
-                        DateFormat('EEE d').format(due).toUpperCase(),
-                        maxLines: 1,
-                        style: AppTypography.label.copyWith(color: ext.ink2),
-                      ),
-                    ],
+                  Text(
+                    DateFormat('EEE d').format(due).toUpperCase(),
+                    maxLines: 1,
+                    style: AppTypography.label.copyWith(color: ext.ink2),
                   ),
                 ],
               ),
             ),
             const SizedBox(width: 4),
-            // Says what it does: a bare ring or tick read as a state.
+            // Names the care it logs: a ring, a tick and "Done" each read
+            // as a state, not an action.
             Tooltip(
               message: '${watering ? 'Log watering' : 'Log feeding'} for $name',
-              child: OutlinedButton(
+              child: OutlinedButton.icon(
                 key: ValueKey('week-log-$id'),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(44, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   shape: const StadiumBorder(),
-                  side: BorderSide(color: ext.line2),
+                  side: BorderSide(color: cs.primary.withValues(alpha: 0.45)),
                   textStyle: AppTypography.buttonSm,
                 ),
                 onPressed: () => logDueCare(context, ref, row),
-                child: const Text('Done'),
+                icon: Icon(
+                  watering ? LucideIcons.droplet : LucideIcons.sprout,
+                  size: 16,
+                ),
+                label: Text(watering ? 'Water' : 'Feed'),
               ),
             ),
           ],

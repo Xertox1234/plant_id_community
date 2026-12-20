@@ -117,15 +117,14 @@ class NextUpCard extends ConsumerWidget {
                           ],
                         ),
                       )
-                    : ColoredBox(
-                        color: ext.surface3,
+                    : _GhostBand(
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               chip,
-                              const SizedBox(height: 22),
+                              const SizedBox(height: 64),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -204,6 +203,54 @@ class NextUpCard extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The band a photo-less plant's name sits on: the bundled example photo,
+/// washed almost to the surface colour. It gives the card a picture's
+/// weight and shows where a photo goes without passing for this plant.
+class _GhostBand extends StatelessWidget {
+  const _GhostBand({required this.child});
+
+  final Widget child;
+
+  /// The same bundled photo the new-user card shows.
+  static const _example = 'assets/images/home_example_plant.jpg';
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = context.canopy;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ExcludeSemantics(
+            child: Image.asset(
+              _example,
+              fit: BoxFit.cover,
+              alignment: Alignment.centerRight,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  ext.surface3,
+                  ext.surface3.withValues(alpha: 0.9),
+                  ext.surface3.withValues(alpha: 0.55),
+                ],
+                stops: const [0, 0.45, 1],
+              ),
+            ),
+          ),
+        ),
+        child,
+      ],
     );
   }
 }

@@ -147,7 +147,7 @@ void main() {
   testWidgets('interval line shows when known', (tester) async {
     setPhone(tester);
     await tester.pumpWidget(_pager([_due('m', wateringDays: 9)]));
-    expect(find.text('Every 9 days'), findsOneWidget);
+    expect(find.text('Water every 9 days'), findsOneWidget);
     await tester.pumpWidget(_pager([_due('m')]));
     expect(find.textContaining('Every'), findsNothing);
   });

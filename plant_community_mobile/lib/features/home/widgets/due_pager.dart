@@ -222,7 +222,8 @@ class _DueCard extends ConsumerWidget {
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
                               child: Text(
-                                days == 1 ? 'Every day' : 'Every $days days',
+                                '${watering ? 'Water' : 'Feed'} '
+                                '${days == 1 ? 'every day' : 'every $days days'}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.meta.copyWith(
