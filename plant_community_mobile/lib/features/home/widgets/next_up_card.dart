@@ -36,9 +36,9 @@ class NextUpCard extends ConsumerWidget {
   /// The care was logged from this card: the button says so and is done.
   final bool logged;
 
-  /// Called when the care is logged from this card, and when that log is
-  /// undone.
-  final VoidCallback? onLog;
+  /// Called with the outbox action id when the care is logged from this
+  /// card, and when that log is undone.
+  final ValueChanged<String>? onLog;
   final VoidCallback? onUndo;
 
   static const chipKey = Key('home-next-chip');
@@ -94,8 +94,8 @@ class NextUpCard extends ConsumerWidget {
       onPressed: logged
           ? null
           : () {
-              logDueCare(context, ref, next, onUndo: onUndo);
-              onLog?.call();
+              final action = logDueCare(context, ref, next, onUndo: onUndo);
+              onLog?.call(action);
             },
       icon: Icon(
         logged

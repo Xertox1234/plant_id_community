@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/home/home_today.dart';
 import 'package:plant_community_mobile/features/home/widgets/next_up_card.dart';
 import 'package:plant_community_mobile/features/home/widgets/next_up_pager.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
+import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
 
 import 'support/home_test_support.dart';
 
@@ -91,6 +93,49 @@ void main() {
     await tester.tap(find.text('Watered'));
     await tester.pump();
     expect(outbox.sent, hasLength(1));
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a log the server refuses: the card offers the care again', (
+    tester,
+  ) async {
+    setPhone(tester);
+    final outbox = RecordingOutbox();
+    await tester.pumpWidget(
+      wrapHome(
+        SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: NextUpPager(items: [_care('a', 'Pothos', 1)], now: _now),
+        ),
+        overrides: [myPlantsOutboxProvider.overrideWithValue(outbox)],
+      ),
+    );
+    await tester.tap(find.text('Water early'));
+    await tester.pump();
+    expect(find.text('Watered'), findsOneWidget);
+
+    // RecordingOutbox names its first action 'action-1'.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(NextUpPager)),
+    );
+    container
+        .read(testViewProvider.notifier)
+        .set(
+          const MyPlantsView(
+            rejections: [
+              RejectionNotice(
+                actionId: 'action-1',
+                type: 'log_care',
+                reason: 'plant_not_found',
+              ),
+            ],
+          ),
+        );
+    await tester.pump();
+    expect(find.text('Watered'), findsNothing);
+    expect(find.text('Water early'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();

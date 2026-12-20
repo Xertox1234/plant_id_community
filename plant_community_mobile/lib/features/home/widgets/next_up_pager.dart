@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/green_thumb_extension.dart';
 import '../../my_plants/data/my_plants_view.dart';
@@ -9,8 +10,9 @@ import 'next_up_card.dart';
 /// Home's hero on a day with nothing due: one card per plant with care
 /// coming, soonest first, swiped sideways. A plant whose care was logged
 /// early from here keeps its place and says so ("Watered") until Undo or
-/// until Home is rebuilt, though its next care has moved weeks away.
-class NextUpPager extends StatefulWidget {
+/// until Home is rebuilt, though its next care has moved weeks away. A log
+/// the server refuses lets the card go, so the care is offered again.
+class NextUpPager extends ConsumerStatefulWidget {
   const NextUpPager({super.key, required this.items, required this.now});
 
   /// Each plant's next care, soonest first ([homeUpNext]).
@@ -20,15 +22,17 @@ class NextUpPager extends StatefulWidget {
   static const dotsKey = Key('home-next-dots');
 
   @override
-  State<NextUpPager> createState() => _NextUpPagerState();
+  ConsumerState<NextUpPager> createState() => _NextUpPagerState();
 }
 
-class _NextUpPagerState extends State<NextUpPager> {
+class _NextUpPagerState extends ConsumerState<NextUpPager> {
   final _controller = ScrollController();
   // Plant uuids in the order first shown, so a logged card does not jump.
   final _order = <String>[];
   // The card as it was when its care was logged from here, by plant uuid.
   final _logged = <String, DueCare>{};
+  // The outbox action id of each of those logs, by plant uuid.
+  final _actions = <String, String>{};
   int _page = 0;
   double _pageWidth = 1;
 
@@ -51,6 +55,20 @@ class _NextUpPagerState extends State<NextUpPager> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(myPlantsViewProvider.select((v) => v.rejections), (_, next) {
+      final refused = {for (final n in next) n.actionId};
+      final gone = [
+        for (final e in _actions.entries)
+          if (refused.contains(e.value)) e.key,
+      ];
+      if (gone.isEmpty) return;
+      setState(() {
+        for (final id in gone) {
+          _logged.remove(id);
+          _actions.remove(id);
+        }
+      });
+    });
     final byPlant = {for (final d in widget.items) d.plant.uuid: d, ..._logged};
     for (final id in byPlant.keys) {
       if (!_order.contains(id)) _order.add(id);
@@ -66,9 +84,16 @@ class _NextUpPagerState extends State<NextUpPager> {
         now: widget.now,
         first: i == 0,
         logged: _logged.containsKey(id),
-        onLog: () => setState(() => _logged[id] = d),
+        onLog: (action) => setState(() {
+          _logged[id] = d;
+          _actions[id] = action;
+        }),
         onUndo: () {
-          if (mounted) setState(() => _logged.remove(id));
+          if (!mounted) return;
+          setState(() {
+            _logged.remove(id);
+            _actions.remove(id);
+          });
         },
       );
     }

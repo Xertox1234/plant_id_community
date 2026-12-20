@@ -14,7 +14,8 @@ import 'undo_snack_bar.dart';
 /// undo window (the overlay shows it at once), gives a short buzz, and
 /// offers "Watered Pothos · Undo". [onUndo] runs only when the outbox undo
 /// dropped the log; too late, the snack bar says it is already saved.
-void logDueCare(
+/// Returns the outbox action id of the log.
+String logDueCare(
   BuildContext context,
   WidgetRef ref,
   DueCare due, {
@@ -39,4 +40,5 @@ void logDueCare(
       return true;
     },
   );
+  return id;
 }
