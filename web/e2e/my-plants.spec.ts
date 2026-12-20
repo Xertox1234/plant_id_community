@@ -35,6 +35,12 @@ function plantCard(page: Page, name: string) {
 }
 
 test.describe('My Plants golden path', () => {
+  // One worker, in order: under the config's fullyParallel each test would run
+  // the `--reset` reseed in its own worker at once and the two seeds interleave
+  // into duplicate plants. 'default' (not 'serial') still runs the re-scan test
+  // when the golden path fails.
+  test.describe.configure({ mode: 'default' });
+
   test.beforeAll(() => {
     execSync(
       `source venv/bin/activate && python manage.py seed_my_plants_demo --email ${E2E_TEST_USER.EMAIL} --reset`,
@@ -163,4 +169,104 @@ test.describe('My Plants golden path', () => {
       await expect(plantCard(page, 'Peace lily')).toBeVisible();
     });
   });
+
+  // Slice 4b: every scan endpoint the sheet calls is stubbed, so no Plant.id
+  // quota is spent. The page's own `GET scans/?decision=undecided` still goes
+  // to the seeded server. Peace lily, because the golden path removes Monstera.
+  test('re-scan from the panel: check, verdict, keep', async ({ page }) => {
+    test.setTimeout(60_000);
+    const SCAN_ID = 'e2e-scan';
+    let plantUuid = '';
+    const job = (status: string) => ({
+      id: SCAN_ID,
+      mode: 'diagnose',
+      status,
+      charged_as: 'diagnose',
+      result:
+        status === 'done'
+          ? {
+              plant_name: 'Peace lily',
+              scientific_name: 'Spathiphyllum wallisii',
+              diagnosis: {
+                state: 'found',
+                name: 'Leaf spot',
+                probability: 0.82,
+                description: null,
+              },
+            }
+          : null,
+      cover_photo: null,
+      created_at: new Date().toISOString(),
+      decision: 'undecided',
+      plant: { uuid: plantUuid, is_active: true },
+    });
+
+    await page.route('**/scans/allowance/**', (route) =>
+      route.fulfill({
+        json: {
+          is_premium: false,
+          diagnose: { remaining: 1, limit: 1 },
+          resets_at: new Date(Date.now() + 86_400_000).toISOString(),
+          plant_id_available: true,
+          slow_after_seconds: 45,
+          premium_diagnose_limit: 3,
+        },
+      })
+    );
+    let createBody: Buffer | null = null;
+    let createType = '';
+    await page.route(/\/scans\/(\?.*)?$/, (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      createBody = request.postDataBuffer();
+      createType = request.headers()['content-type'] ?? '';
+      return route.fulfill({ status: 201, json: { ...job('pending'), id: SCAN_ID } });
+    });
+    let polls = 0;
+    await page.route(`**/scans/${SCAN_ID}/`, (route) => {
+      polls += 1;
+      return route.fulfill({ json: job(polls === 1 ? 'processing' : 'done') });
+    });
+    let kept = false;
+    await page.route(`**/scans/${SCAN_ID}/keep/`, (route) => {
+      kept = true;
+      return route.fulfill({ json: { ...job('done'), decision: 'kept' } });
+    });
+
+    await page.goto('/my-plants');
+    await plantCard(page, 'Peace lily').click();
+    await expect(page).toHaveURL(UUID_PATH);
+    plantUuid = new URL(page.url()).pathname.split('/').pop() ?? '';
+    const panel = page.getByRole('dialog', { name: 'Peace lily' });
+    await panel.getByRole('button', { name: 'Re-scan' }).click();
+
+    const sheet = page.getByRole('dialog', { name: 'Re-scanning Peace lily' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toContainText('1 check left today');
+
+    await sheet.getByLabel('Add Problem photo').setInputFiles({
+      name: 'problem.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(PROBLEM_PNG_BASE64, 'base64'),
+    });
+    await expect(sheet.getByLabel('Replace Problem photo')).toBeAttached();
+    await sheet.getByRole('button', { name: 'Check' }).click();
+
+    await expect(sheet.getByText('Checking your plant…')).toBeVisible();
+    await expect(sheet.getByText('Leaf spot')).toBeVisible({ timeout: 15_000 });
+
+    expect(createType).toMatch(/^multipart\/form-data; boundary=/);
+    const body = (createBody as Buffer | null)?.toString('latin1') ?? '';
+    expect(body).toContain('name="plant"');
+    expect(body).toContain('name="problem"; filename="problem.jpg"');
+
+    await sheet.getByRole('button', { name: 'Keep' }).click();
+    await expect(sheet).toBeHidden();
+    expect(kept).toBe(true);
+    await expect(panel).toBeVisible();
+  });
 });
+
+/** A generated 64×64 solid-green PNG: no real plant photo in a public repo. */
+const PROBLEM_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsAvm23SGNoJvYbACS02/FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywJsPeDxetAtYgAAAABJRU5ErkJggg==';

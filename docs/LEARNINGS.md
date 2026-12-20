@@ -7695,3 +7695,22 @@ are testing.
 **Rule.** When a rule fixes HOW to render something about a person, check what it reveals. For an
 exception that Celery delivers as a signal, test the escape from every statement in the loop, not
 just from the call you expect to be slow.
+
+## 2026-12-20 — apiClient's JSON default turns a FormData body into JSON (My Plants slice 4b, web re-scan)
+
+`apiClient` (`web/src/utils/httpClient.ts`) sets `Content-Type: application/json` on the
+instance. axios reads that header before it looks at the body, so a `FormData` passed to
+`apiClient.post` is JSON-stringified and the files are dropped (`axios/lib/defaults/index.js`):
+the request still "succeeds" in a unit test that only checks the URL. Multipart calls must set
+`headers: { 'Content-Type': 'multipart/form-data' }` per call; axios then removes it so the
+browser adds the boundary. Pinned by `scanJobService.test.ts` › `create sends multipart, not JSON`
+and, in a real browser, by `e2e/my-plants.spec.ts` › `re-scan from the panel: check, verdict,
+keep`, which asserts the request's `multipart/form-data; boundary=` header and its
+`name="problem"; filename="problem.jpg"` part (it fails with `application/json` when the per-call
+header is removed). Also: the e2e file's `--reset` reseed lives in `beforeAll`, and the config is
+`fullyParallel`, so a second test in that describe ran the reseed in a second worker at the same
+time and the two seeds interleaved into duplicate plants; the describe now runs in one worker in
+order (`test.describe.configure({ mode: 'default' })`).
+
+**Rule.** Any `FormData` request through `apiClient` sets the multipart `Content-Type` per call,
+and its test asserts the body is multipart, not just that the call was made.
