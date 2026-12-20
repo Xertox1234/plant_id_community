@@ -16,7 +16,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, CircleCheck, Scan, X } from 'lucide-react';
 import Button from '../../ui/Button';
 import PhotoSlots from './PhotoSlots';
-import RescanResult from './RescanResult';
+import RescanResult, { SHEET_BODY, SHEET_FOOT } from './RescanResult';
 import { useRescan } from '../../../hooks/useRescan';
 import { useModalFocus } from '../../../hooks/useModalFocus';
 import { useBodyScrollLock } from '../../../hooks/useBodyScrollLock';
@@ -31,11 +31,6 @@ const BUSY_COPY = "Another scan is still running. Try again when it's done.";
 const CANCEL_FAILED = "Couldn't cancel the check. Try again.";
 const START_FAILED = "Couldn't start the check. Try again.";
 const CHECK_FAILED = "We couldn't check your plant";
-
-const SHEET_BODY =
-  'min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] py-4 md:px-6 md:pb-[22px] md:pt-[18px]';
-const SHEET_FOOT =
-  'flex flex-col gap-3 border-t border-line bg-surface-3 px-[18px] pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 md:flex-row md:items-center md:gap-3.5 md:px-6 md:py-3.5';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
@@ -202,7 +197,13 @@ export default function RescanSheet({
   }, []);
 
   const ours = rescan.phase !== 'idle' && rescan.plantUuid === plantUuid;
-  const busyElsewhere = rescan.phase !== 'idle' && !ours;
+  // Only a scan actually running for another plant (or a phone's first scan)
+  // holds this sheet. Another plant's finished or failed scan does not: Check
+  // replaces it in the tracker, and an undecided one waits on the server as
+  // that plant's dashed tile.
+  const busyElsewhere = !ours && (rescan.phase === 'uploading' || rescan.phase === 'checking');
+  // This plant's photo step is open: nothing tracked, or only another plant's end state.
+  const free = rescan.phase === 'idle' || (!ours && !busyElsewhere);
 
   useEffect(() => {
     if (ours && phase === 'gone') onGoneRef.current();
@@ -259,7 +260,7 @@ export default function RescanSheet({
   let refusal: string | null = null;
   if (ours && rescan.phase === 'refused') {
     refusal = refusalMessage(rescan.refusal, allowance) ?? START_FAILED;
-  } else if (allowance && rescan.phase === 'idle') {
+  } else if (allowance && free) {
     if (allowance.diagnose.remaining <= 0) {
       refusal = refusalMessage(new ScanRefused('allowance_exhausted'), allowance);
     } else if (!allowance.plant_id_available) {
@@ -273,12 +274,19 @@ export default function RescanSheet({
     refusal === null &&
     Boolean(photos.problem) &&
     !isPreparing &&
-    (rescan.phase === 'idle' || rescan.phase === 'failed');
+    (free || (ours && rescan.phase === 'failed'));
 
   const check = () => {
     if (!canCheck) return;
     setSlotErrors({});
     void rescanTracker.start(plantUuid, photos, slowAfter);
+  };
+
+  // Leave a retryable failure for the photo step, keeping the photos it sent.
+  const changePhotos = () => {
+    setPhotos(rescanTracker.heldPhotos());
+    setSlotErrors({});
+    rescanTracker.forget();
   };
 
   const cancel = async () => {
@@ -388,13 +396,15 @@ export default function RescanSheet({
             </p>
           </div>
         </div>
-        <div className={SHEET_FOOT}>
-          <Button
-            onClick={() => void rescanTracker.retry()}
-            className="min-h-11 md:ml-auto md:px-[22px]"
-          >
-            Try again
-          </Button>
+        <div className={`${SHEET_FOOT} md:justify-end`}>
+          <div className="grid grid-cols-2 gap-2.5 md:flex">
+            <Button variant="outline" onClick={changePhotos} className="min-h-11 md:px-5">
+              Change photos
+            </Button>
+            <Button onClick={() => void rescanTracker.retry()} className="min-h-11 md:px-[22px]">
+              Try again
+            </Button>
+          </div>
         </div>
       </>
     );

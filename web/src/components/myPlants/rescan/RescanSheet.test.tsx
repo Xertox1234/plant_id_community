@@ -380,6 +380,24 @@ describe('RescanSheet', () => {
     expect(tr.tracker.retry).toHaveBeenCalled();
   });
 
+  it('Change photos leaves a retryable failure for the photo step, keeping its photos', async () => {
+    const user = userEvent;
+    tr.tracker.heldPhotos.mockReturnValue({ problem: PREPARED });
+    tr.set({
+      phase: 'failed',
+      plantUuid: 'p-1',
+      job: job({ status: 'failed' }),
+      canRetry: true,
+      error: null,
+    });
+    await renderSheet();
+    await user.click(screen.getByRole('button', { name: 'Change photos' }));
+    expect(tr.tracker.forget).toHaveBeenCalled();
+    expect(screen.queryByText("We couldn't check your plant")).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove Problem photo' })).toBeInTheDocument();
+    expect(checkButton()).toHaveAttribute('aria-disabled', 'false');
+  });
+
   it('a failed create shows "Couldn\'t start the check. Try again."', async () => {
     await renderSheet();
     setState({
@@ -454,13 +472,56 @@ describe('RescanSheet', () => {
   });
 
   it("another plant's running scan shows the busy copy and no Keep", async () => {
-    tr.set({ phase: 'finished', plantUuid: 'p-2', job: job(), canRetry: false });
+    tr.set({
+      phase: 'checking',
+      plantUuid: 'p-2',
+      job: job({ status: 'processing', plant: { uuid: 'p-2', is_active: true } }),
+      slow: false,
+    });
     await renderSheet();
     expect(
       screen.getByText("Another scan is still running. Try again when it's done.")
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument();
     expect(checkButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it("another plant's retryable failure does not block this sheet", async () => {
+    const user = userEvent;
+    tr.set({
+      phase: 'failed',
+      plantUuid: 'p-2',
+      job: job({ status: 'failed' }),
+      canRetry: true,
+      error: null,
+    });
+    await renderSheet();
+    expect(
+      screen.queryByText("Another scan is still running. Try again when it's done.")
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("We couldn't check your plant")).not.toBeInTheDocument();
+    expect(screen.getByText('1 check left today')).toBeInTheDocument();
+    await user.upload(screen.getByLabelText('Add Problem photo'), file());
+    await waitFor(() => expect(checkButton()).toHaveAttribute('aria-disabled', 'false'));
+    await user.click(checkButton());
+    expect(tr.tracker.start).toHaveBeenCalledWith('p-1', { problem: PREPARED }, 30);
+  });
+
+  it("another plant's undecided result does not block this sheet", async () => {
+    tr.set({
+      phase: 'finished',
+      plantUuid: 'p-2',
+      job: job({ plant: { uuid: 'p-2', is_active: true } }),
+      canRetry: false,
+    });
+    await renderSheet();
+    expect(
+      screen.queryByText("Another scan is still running. Try again when it's done.")
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument();
+    expect(screen.getByText('1 check left today')).toBeInTheDocument();
+    await userEvent.upload(screen.getByLabelText('Add Problem photo'), file());
+    await waitFor(() => expect(checkButton()).toHaveAttribute('aria-disabled', 'false'));
   });
 
   it("a phone's first scan (no plant) is another scan too, and chosen photos stay", async () => {
@@ -537,9 +598,6 @@ describe('RescanSheet', () => {
     tr.tracker.heldPhotos.mockReturnValue({ problem: PREPARED });
     tr.set({ phase: 'failed', plantUuid: 'p-2', job: job(), canRetry: true, error: null });
     await renderSheet();
-    expect(
-      screen.getByText("Another scan is still running. Try again when it's done.")
-    ).toBeInTheDocument();
     expect(screen.getByLabelText('Add Problem photo')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove Problem photo' })).not.toBeInTheDocument();
   });

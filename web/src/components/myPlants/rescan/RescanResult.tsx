@@ -19,10 +19,10 @@ interface RescanResultProps {
 
 type Decision = 'kept' | 'dismissed';
 
-// The sheet's body and footer bands (RescanSheet draws the same two).
-const SHEET_BODY =
+// The sheet's body and footer bands, shared with RescanSheet.
+export const SHEET_BODY =
   'min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px] py-4 md:px-6 md:pb-[22px] md:pt-[18px]';
-const SHEET_FOOT =
+export const SHEET_FOOT =
   'flex flex-col gap-3 border-t border-line bg-surface-3 px-[18px] pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 md:flex-row md:items-center md:gap-3.5 md:px-6 md:py-3.5';
 
 /**
