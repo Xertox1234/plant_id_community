@@ -92,10 +92,13 @@ function TypeIcon({ type }: { type: string }) {
 /** The logs this tab has held or sent, kept in step with the shared queue. */
 function useSessionLogs(): SessionLog[] {
   const nextIdRef = useRef(1);
-  // A log held on another page moments ago (the panel, then here) counts too.
+  // Logs queued on another page moments ago (the panel, then here) count too,
+  // held or already on the wire; their `sent` settles them like any other.
   const [logs, setLogs] = useState<SessionLog[]>(() => {
-    const held = careLogQueue.latestHeld();
-    return held ? [{ ...held, id: 0, at: new Date().toISOString(), state: 'held' }] : [];
+    const at = new Date().toISOString();
+    return careLogQueue
+      .pending()
+      .map((p, i) => ({ ...p, id: -(i + 1), at, state: 'held' as const }));
   });
 
   useEffect(
@@ -156,10 +159,14 @@ interface HiddenLog {
 }
 
 function useHiddenLogs(list: MyPlantList | null) {
-  const [hidden, setHidden] = useState<ReadonlyMap<string, HiddenLog>>(() => {
-    const held = careLogQueue.latestHeld();
-    return new Map(held ? [[keyOf(held.plantUuid, held.activity), { task: null }]] : []);
-  });
+  const [hidden, setHidden] = useState<ReadonlyMap<string, HiddenLog>>(
+    () =>
+      new Map(
+        careLogQueue
+          .pending()
+          .map((p): [string, HiddenLog] => [keyOf(p.plantUuid, p.activity), { task: null }])
+      )
+  );
   const listRef = useRef(list);
   useEffect(() => {
     listRef.current = list;

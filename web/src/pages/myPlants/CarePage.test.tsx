@@ -389,6 +389,49 @@ describe('CarePage', () => {
     expect(within(today).getByRole('list', { name: 'Today' })).toBeInTheDocument();
   });
 
+  it('every log already in the queue on mount is hidden from Today and shown in Done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    svc.list.mockResolvedValue({
+      due_today: [
+        due('t-1', LILY, inDays(0)),
+        due('t-2', MONSTERA, inDays(0)),
+        due('t-3', SNAKE, inDays(0), 'fertilizing'),
+      ],
+      done_recent: [],
+      results: [MONSTERA, LILY, SNAKE],
+    });
+    let land: (v: { log_uuid: string; next_scheduled_date: null }) => void = () => undefined;
+    svc.log.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          land = resolve;
+        })
+    );
+    // Held on other pages before Care mounts: one already on the wire, two held.
+    careLogQueue.hold('p-2', 'watering', 'Peace lily');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(svc.log).toHaveBeenCalledWith('p-2', 'watering'); // sending, not settled
+    careLogQueue.hold('p-1', 'watering', 'Monstera');
+    careLogQueue.hold('p-3', 'fertilizing', 'Snake plant');
+
+    renderPage();
+    const today = await screen.findByRole('tabpanel', { name: 'Today · 0' });
+    expect(within(today).queryByRole('checkbox')).toBeNull();
+
+    const doneTab = await openTab('Done');
+    expect(within(doneTab).getByText('Peace lily')).toBeInTheDocument();
+    expect(within(doneTab).getByText('Monstera')).toBeInTheDocument();
+    expect(within(doneTab).getByText('Snake plant')).toBeInTheDocument();
+
+    // The one sending lands: it stays in Done (sent, not dropped).
+    await act(async () => {
+      land({ log_uuid: 'l-sent', next_scheduled_date: null });
+    });
+    expect(within(doneTab).getByText('Peace lily')).toBeInTheDocument();
+  });
+
   it('Done lists done_recent newest first', async () => {
     svc.list.mockResolvedValue({
       due_today: [],

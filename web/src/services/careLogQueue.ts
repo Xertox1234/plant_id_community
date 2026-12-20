@@ -138,6 +138,19 @@ export const careLogQueue = {
     return last ? { plantUuid: last.plantUuid, activity: last.activity, name: last.name } : null;
   },
 
+  /**
+   * Every log held or sending, oldest first: a page mounted after they were
+   * queued (Care, after the panel) seeds from this, and their later `sent`,
+   * `undone` or `failed` events then match what it seeded.
+   */
+  pending(): Array<Omit<CareLogEvent, 'type'>> {
+    return Array.from(entries.values()).map((e) => ({
+      plantUuid: e.plantUuid,
+      activity: e.activity,
+      name: e.name,
+    }));
+  },
+
   subscribe(listener: CareLogListener): () => void {
     listeners.add(listener);
     return () => {
