@@ -45,7 +45,7 @@ export class MyPlantsWriteError extends Error {
 }
 
 /** `plantScoped`: a 404 means this plant is gone. Elsewhere (scans, create) it is just a failed request. */
-function translate(error: unknown, plantScoped: boolean): unknown {
+export function translateWriteError(error: unknown, plantScoped: boolean): unknown {
   if (!axios.isAxiosError(error) || axios.isCancel(error)) return error;
   const response = error.response;
   if (!response) return new MyPlantsWriteError('offline', CONNECTION_MESSAGE);
@@ -61,7 +61,7 @@ async function call<T>(request: Promise<{ data: T }>, plantScoped = true): Promi
   try {
     return (await request).data;
   } catch (error) {
-    throw translate(error, plantScoped);
+    throw translateWriteError(error, plantScoped);
   }
 }
 
