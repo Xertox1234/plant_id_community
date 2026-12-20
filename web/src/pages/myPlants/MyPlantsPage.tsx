@@ -4,7 +4,7 @@
  * finished that wait for Keep or Dismiss). The open plant is a nested route
  * rendered through the <Outlet>, so the grid stays mounted under its panel.
  */
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Outlet, useParams } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import PageMeta from '../../components/PageMeta';
@@ -72,21 +72,31 @@ export default function MyPlantsPage() {
   const plantsHeadingId = useId();
   const scansHeadingId = useId();
 
-  // Scans finished elsewhere: a failed load just hides the strip.
-  useEffect(() => {
-    let live = true;
-    myPlantsService
-      .undecidedScans()
-      .then((found) => {
-        if (live) setScans(found);
-      })
-      .catch(() => {
-        if (live) setScans([]);
-      });
-    return () => {
-      live = false;
-    };
+  // Scans finished elsewhere: a failed load just hides the strip. Reloaded on
+  // window focus (like the list) and when the open panel decides a re-scan,
+  // so a tile already decided does not stay (its Keep would answer 409).
+  // Only the newest load lands; an unmount ignores whatever is in flight.
+  const scansLoadRef = useRef(0);
+  const reloadScans = useCallback(async () => {
+    const id = ++scansLoadRef.current;
+    let found: PendingScan[];
+    try {
+      found = await myPlantsService.undecidedScans();
+    } catch {
+      found = [];
+    }
+    if (id === scansLoadRef.current) setScans(found);
   }, []);
+
+  useEffect(() => {
+    void reloadScans();
+    const onFocus = () => void reloadScans();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      scansLoadRef.current += 1;
+    };
+  }, [reloadScans]);
 
   const onDecided = useCallback(
     (scanId: string, decision: ScanDecision) => {
@@ -105,8 +115,8 @@ export default function MyPlantsPage() {
 
   const plants = useMemo(() => data?.results ?? [], [data]);
   const outletContext = useMemo<MyPlantsOutletContext>(
-    () => ({ reloadList: reload, plants }),
-    [reload, plants]
+    () => ({ reloadList: reload, reloadScans, plants }),
+    [reload, reloadScans, plants]
   );
 
   const shown = plants.filter((p) => matches(p, query));

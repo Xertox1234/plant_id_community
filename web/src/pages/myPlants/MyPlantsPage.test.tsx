@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useOutletContext, useParams } from 'react-router-dom';
 import MyPlantsPage from './MyPlantsPage';
@@ -207,6 +207,18 @@ describe('MyPlantsPage', () => {
       await within(tile).findByText('Check your connection and try again.')
     ).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Fiddle-leaf fig' })).toBeInTheDocument();
+  });
+
+  it('New scans reloads on window focus: a scan decided elsewhere leaves the strip', async () => {
+    svc.undecidedScans.mockResolvedValue([scan('s-2')]);
+    renderPage();
+    await screen.findByRole('region', { name: 'New scans' });
+    const before = svc.undecidedScans.mock.calls.length;
+
+    svc.undecidedScans.mockResolvedValue([]);
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'New scans' })).toBeNull());
+    expect(svc.undecidedScans.mock.calls.length).toBe(before + 1);
   });
 
   it('a failed undecided-scans load hides the strip and keeps the grid', async () => {

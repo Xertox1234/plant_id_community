@@ -48,7 +48,7 @@ function cardLink(uuid: string): HTMLElement | undefined {
 export default function PlantPanel() {
   const { plantUuid = '' } = useParams();
   const morphTo = useMorphNavigate();
-  const { reloadList, plants } = useOutletContext<MyPlantsOutletContext>();
+  const { reloadList, reloadScans, plants } = useOutletContext<MyPlantsOutletContext>();
   const navigate = useNavigate();
   const { data, gone: loadGone, error, reload } = usePlantDetail(plantUuid);
   // A write that found the plant gone (the detail itself may still load).
@@ -125,7 +125,8 @@ export default function PlantPanel() {
   const onScanDecided = useCallback(() => {
     void reload();
     void reloadList();
-  }, [reload, reloadList]);
+    void reloadScans(); // the page's New scans strip lists the same scan
+  }, [reload, reloadList, reloadScans]);
 
   const plant = gone ? null : (data ?? plants.find((p) => p.uuid === plantUuid) ?? null);
   const vtName = plant ? `plant-${plant.uuid}` : undefined;

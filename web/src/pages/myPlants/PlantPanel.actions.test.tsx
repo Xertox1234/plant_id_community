@@ -291,6 +291,32 @@ describe('PlantPanel actions', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/my-plants/p-1');
   });
 
+  it("deciding a re-scan in the panel refreshes the page's New scans strip", async () => {
+    const rescan = {
+      id: 's-9',
+      mode: 'identify',
+      status: 'done',
+      created_at: '2026-12-19T09:00:00Z',
+      finished_at: '2026-12-19T09:01:00Z',
+      result: { plant_name: 'Monstera' },
+      cover_photo: null,
+      plant: { uuid: 'p-1', is_active: true },
+    };
+    svc.undecidedScans.mockResolvedValue([rescan]);
+    detail = makeDetail({
+      pending_rescans: [{ scan_uuid: 's-9', created_at: '2026-12-19T09:00:00Z' }],
+    });
+    const dialog = await openPanel();
+    expect(await screen.findByRole('region', { name: 'New scans' })).toBeInTheDocument();
+
+    svc.undecidedScans.mockResolvedValue([]);
+    const tile = within(dialog).getByRole('group', { name: 'Re-scan of Monstera' });
+    await userEvent.click(within(tile).getByRole('button', { name: 'Keep' }));
+    expect(svc.keepScan).toHaveBeenCalledWith('s-9');
+    // The strip's stale tile would answer Keep with 409.
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'New scans' })).toBeNull());
+  });
+
   it('pending re-scan keep reloads detail', async () => {
     detail = makeDetail({
       pending_rescans: [{ scan_uuid: 's-9', created_at: '2026-12-19T09:00:00Z' }],
