@@ -657,6 +657,19 @@ cd web
 Prerequisites (local): `cd backend && python manage.py create_test_user &&
 python manage.py seed_default_forum`.
 
+The My Plants golden path, `e2e/my-plants.spec.ts`, is the one spec that does
+NOT run under `*-authenticated`: it runs in its own `chromium-my-plants`
+project. Its beforeAll reseeds the e2e user with `seed_my_plants_demo --reset`
+(removes all of that user's plants), so its setup project
+`setup-chromium-my-plants` depends on both `*-authenticated` projects and
+starts only after they finish; it logs in again and writes its own state file,
+since `auth.spec.js`'s logout has blacklisted the earlier token by then.
+Selecting it runs both authenticated projects first (Firefox included):
+
+```bash
+./node_modules/.bin/playwright test --project=chromium-my-plants
+```
+
 ### 4.1 Upload a chosen image
 
 **Steps**:

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import IdentifyPage from './IdentifyPage';
 import { plantIdService } from '../services/plantIdService';
+import { myPlantsService } from '../services/myPlantsService';
 import { uploadPostImage } from '../services/forumService';
 import type { PlantIdentificationResult } from '@/types';
 
@@ -22,7 +23,11 @@ vi.mock('../contexts/AuthContext', () => ({
 }));
 
 vi.mock('../services/plantIdService', () => ({
-  plantIdService: { identifyPlant: vi.fn(), saveToCollection: vi.fn() },
+  plantIdService: { identifyPlant: vi.fn() },
+}));
+
+vi.mock('../services/myPlantsService', () => ({
+  myPlantsService: { create: vi.fn() },
 }));
 
 // "Ask the community" uploads the photo through the forum image endpoint.
@@ -193,7 +198,7 @@ describe('IdentifyPage', () => {
   });
 
   /** todo 313: suggestion items only ever carry `probability`, never `confidence`. */
-  describe('Save to collection', () => {
+  describe('Add to My Plants', () => {
     const REAL_SHAPE_RESULTS: PlantIdentificationResult = {
       plant_name: 'Monstera deliciosa',
       confidence: 0.99,
@@ -202,6 +207,7 @@ describe('IdentifyPage', () => {
         {
           plant_name: 'Monstera deliciosa',
           scientific_name: 'Monstera deliciosa',
+          common_names: ['Swiss cheese plant'],
           probability: 0.99,
           source: 'plant_id',
           // Deliberately no `confidence` key — the real API never sends one
@@ -210,50 +216,136 @@ describe('IdentifyPage', () => {
       ],
     };
 
+    const identifyFirst = async () => {
+      const file = new File(['x'], 'plant.jpg', { type: 'image/jpeg' });
+      await userEvent.upload(screen.getByLabelText('upload'), file);
+      await userEvent.click(screen.getByRole('button', { name: /identify plant/i }));
+    };
+
     beforeEach(() => {
       authState.isAuthenticated = true;
       vi.mocked(plantIdService.identifyPlant).mockResolvedValue(REAL_SHAPE_RESULTS);
-      vi.mocked(plantIdService.saveToCollection).mockReset();
+      vi.mocked(myPlantsService.create).mockReset();
     });
 
-    it('sends a numeric confidence, not undefined, for a probability-only suggestion', async () => {
-      vi.mocked(plantIdService.saveToCollection).mockResolvedValue(
-        {} as unknown as Awaited<ReturnType<typeof plantIdService.saveToCollection>>
-      );
+    it('adds to My Plants and links to the plant', async () => {
+      vi.mocked(myPlantsService.create).mockResolvedValue({
+        uuid: 'plant-uuid-1',
+      } as unknown as Awaited<ReturnType<typeof myPlantsService.create>>);
       render(
         <MemoryRouter>
           <IdentifyPage />
         </MemoryRouter>
       );
 
-      const file = new File(['x'], 'plant.jpg', { type: 'image/jpeg' });
-      await userEvent.upload(screen.getByLabelText('upload'), file);
-      await userEvent.click(screen.getByRole('button', { name: /identify plant/i }));
-      await userEvent.click(
-        await screen.findByRole('button', { name: /save monstera deliciosa to collection/i })
-      );
+      await identifyFirst();
+      await userEvent.click(await screen.findByRole('button', { name: /add to my plants/i }));
 
       await waitFor(() =>
-        expect(plantIdService.saveToCollection).toHaveBeenCalledWith(
-          expect.objectContaining({ confidence: 0.99 })
-        )
+        expect(myPlantsService.create).toHaveBeenCalledWith({
+          common_name: 'Swiss cheese plant',
+          scientific_name: 'Monstera deliciosa',
+        })
+      );
+      const link = await screen.findByRole('link', { name: /added · open/i });
+      expect(link).toHaveAttribute('href', '/my-plants/plant-uuid-1');
+    });
+
+    it('falls back to the plant name when there is no common name', async () => {
+      vi.mocked(plantIdService.identifyPlant).mockResolvedValue({
+        ...REAL_SHAPE_RESULTS,
+        suggestions: [{ ...REAL_SHAPE_RESULTS.suggestions![0], common_names: undefined }],
+      });
+      vi.mocked(myPlantsService.create).mockResolvedValue({
+        uuid: 'u2',
+      } as unknown as Awaited<ReturnType<typeof myPlantsService.create>>);
+      render(
+        <MemoryRouter>
+          <IdentifyPage />
+        </MemoryRouter>
+      );
+
+      await identifyFirst();
+      await userEvent.click(await screen.findByRole('button', { name: /add to my plants/i }));
+
+      await waitFor(() =>
+        expect(myPlantsService.create).toHaveBeenCalledWith({
+          common_name: 'Monstera deliciosa',
+          scientific_name: 'Monstera deliciosa',
+        })
       );
     });
 
-    it('surfaces a save failure in the live region', async () => {
-      vi.mocked(plantIdService.saveToCollection).mockRejectedValue(new Error('Save failed'));
+    it('falls back to the plant name when the common name is blank', async () => {
+      vi.mocked(plantIdService.identifyPlant).mockResolvedValue({
+        ...REAL_SHAPE_RESULTS,
+        suggestions: [{ ...REAL_SHAPE_RESULTS.suggestions![0], common_names: ['  '] }],
+      });
+      vi.mocked(myPlantsService.create).mockResolvedValue({
+        uuid: 'u3',
+      } as unknown as Awaited<ReturnType<typeof myPlantsService.create>>);
+      render(
+        <MemoryRouter>
+          <IdentifyPage />
+        </MemoryRouter>
+      );
+
+      await identifyFirst();
+      await userEvent.click(await screen.findByRole('button', { name: /add to my plants/i }));
+
+      await waitFor(() =>
+        expect(myPlantsService.create).toHaveBeenCalledWith({
+          common_name: 'Monstera deliciosa',
+          scientific_name: 'Monstera deliciosa',
+        })
+      );
+    });
+
+    it('sends the binomial for a PlantNet-only suggestion, whose plant_name is a common name', async () => {
+      // combined_identification_service: a PlantNet-only entry is
+      // plant_name = commonNames[0], scientific_name = the binomial.
+      vi.mocked(plantIdService.identifyPlant).mockResolvedValue({
+        ...REAL_SHAPE_RESULTS,
+        suggestions: [
+          {
+            plant_name: 'Snake plant',
+            scientific_name: 'Dracaena trifasciata',
+            common_names: ['Snake plant', "Mother-in-law's tongue"],
+            probability: 0.71,
+            source: 'plantnet',
+          },
+        ],
+      });
+      vi.mocked(myPlantsService.create).mockResolvedValue({
+        uuid: 'u4',
+      } as unknown as Awaited<ReturnType<typeof myPlantsService.create>>);
+      render(
+        <MemoryRouter>
+          <IdentifyPage />
+        </MemoryRouter>
+      );
+
+      await identifyFirst();
+      await userEvent.click(await screen.findByRole('button', { name: /add to my plants/i }));
+
+      await waitFor(() =>
+        expect(myPlantsService.create).toHaveBeenCalledWith({
+          common_name: 'Snake plant',
+          scientific_name: 'Dracaena trifasciata',
+        })
+      );
+    });
+
+    it('surfaces a failure in the live region', async () => {
+      vi.mocked(myPlantsService.create).mockRejectedValue(new Error('Save failed'));
       const { container } = render(
         <MemoryRouter>
           <IdentifyPage />
         </MemoryRouter>
       );
 
-      const file = new File(['x'], 'plant.jpg', { type: 'image/jpeg' });
-      await userEvent.upload(screen.getByLabelText('upload'), file);
-      await userEvent.click(screen.getByRole('button', { name: /identify plant/i }));
-      await userEvent.click(
-        await screen.findByRole('button', { name: /save monstera deliciosa to collection/i })
-      );
+      await identifyFirst();
+      await userEvent.click(await screen.findByRole('button', { name: /add to my plants/i }));
 
       await waitFor(() =>
         expect(container.querySelector('[aria-live="assertive"]')).toHaveTextContent('Save failed')
@@ -268,15 +360,11 @@ describe('IdentifyPage', () => {
         </MemoryRouter>
       );
 
-      const file = new File(['x'], 'plant.jpg', { type: 'image/jpeg' });
-      await userEvent.upload(screen.getByLabelText('upload'), file);
-      await userEvent.click(screen.getByRole('button', { name: /identify plant/i }));
-      await userEvent.click(
-        await screen.findByRole('button', { name: /save monstera deliciosa to collection/i })
-      );
-
-      expect(mockNavigate).toHaveBeenCalledWith('/login', { state: { from: '/identify' } });
-      expect(plantIdService.saveToCollection).not.toHaveBeenCalled();
+      await identifyFirst();
+      const link = await screen.findByRole('link', { name: /sign in to add to my plants/i });
+      expect(link).toHaveAttribute('href', '/login');
+      expect(screen.queryByRole('button', { name: /add to my plants/i })).not.toBeInTheDocument();
+      expect(myPlantsService.create).not.toHaveBeenCalled();
     });
   });
 });

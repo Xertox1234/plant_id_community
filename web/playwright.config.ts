@@ -9,6 +9,7 @@ import { authFileFor } from './e2e/config.js';
  */
 const SETUP_CHROMIUM = 'setup-chromium';
 const SETUP_FIREFOX = 'setup-firefox';
+const SETUP_MY_PLANTS = 'setup-chromium-my-plants';
 
 /**
  * Playwright E2E Testing Configuration
@@ -131,36 +132,46 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
 
     {
       name: 'firefox',
       use: { ...devices['Desktop Firefox'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
 
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
 
     // Mobile viewports (unauthenticated)
     {
       name: 'Mobile Chrome',
       use: { ...devices['Pixel 5'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
     {
       name: 'Mobile Safari',
       use: { ...devices['iPhone 12'] },
-      testIgnore:
+      testIgnore: [
+        /my-plants\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
+      ],
     },
 
     // Authenticated tests (forum, protected routes). Each loads the state file
@@ -187,6 +198,31 @@ export default defineConfig({
       dependencies: [SETUP_FIREFOX],
       testMatch:
         /(forum-authenticated|canopy-areas-authenticated|forum-mention|forum-image-upload|blog-comments|auth)\.spec\.js/,
+    },
+
+    // my-plants.spec.ts reseeds with `--reset`, which removes every plant of the
+    // e2e user, and both authenticated projects above create plants for that same
+    // user (canopy-areas-authenticated.spec.js). So it runs last, as a chain: its
+    // setup project depends on both authenticated projects (a project starts only
+    // after its dependencies finish), and it depends on that setup. The setup logs
+    // in again and writes its own state file (constraint 2): auth.spec.js's logout
+    // in chromium-authenticated has blacklisted the refresh token behind
+    // user-chromium.json by then. The setup resets the rate limit first, so its
+    // login costs 1 of a fresh 5 (constraint 1).
+    {
+      name: SETUP_MY_PLANTS,
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /auth\.setup\.js/,
+      dependencies: ['chromium-authenticated', 'firefox-authenticated'],
+    },
+    {
+      name: 'chromium-my-plants',
+      use: {
+        ...devices['Desktop Chrome'],
+        storageState: authFileFor(SETUP_MY_PLANTS),
+      },
+      dependencies: [SETUP_MY_PLANTS],
+      testMatch: /my-plants\.spec\.ts/,
     },
   ],
 });

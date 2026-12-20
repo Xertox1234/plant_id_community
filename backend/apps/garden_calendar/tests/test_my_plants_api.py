@@ -8,7 +8,7 @@ from apps.garden_calendar.api.my_plants_views import MyPlantViewSet
 from apps.garden_calendar.models import CareLog, CareTask, GardenBed, Plant
 from apps.garden_calendar.services import my_plants as service
 from apps.garden_calendar.services.my_plants import plant_from_kept_scan, set_health
-from apps.plant_identification.models import SpeciesCareProfile
+from apps.plant_identification.models import PlantSpecies, SpeciesCareProfile
 from apps.plant_identification.scan_models import ScanJob, ScanJobImage
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -495,3 +495,168 @@ def test_plant_removed_after_the_write_is_404_not_500(client, user):
         )
 
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------- create (web)
+
+
+def test_create_plant_seeds_watering_and_starts_healthy(client, user):
+    r = client.post(
+        BASE,
+        {"common_name": "Peace lily", "scientific_name": "Spathiphyllum wallisii"},
+        format="json",
+    )
+    assert r.status_code == 201
+    assert r.data["common_name"] == "Peace lily"
+    assert r.data["health"]["status"] == "healthy"
+    assert r.data["care"]["watering_days"] == 7  # default until a profile lands
+    assert [t["task_type"] for t in r.data["next_tasks"]] == ["watering"]
+    assert Plant.objects.get(uuid=r.data["uuid"]).owner == user
+
+
+def test_create_reuses_species_case_insensitively(client, user):
+    species = PlantSpecies.objects.create(scientific_name="spathiphyllum WALLISII")
+    r = client.post(
+        BASE,
+        {"common_name": "Peace lily", "scientific_name": "Spathiphyllum wallisii"},
+        format="json",
+    )
+    assert r.status_code == 201
+    assert Plant.objects.get(uuid=r.data["uuid"]).plant_species == species
+    assert PlantSpecies.objects.count() == 1
+
+
+def test_create_unknown_species_creates_no_species_and_queues_no_profile(client, user):
+    with patch("apps.garden_calendar.services.my_plants._queue_care_profile") as queue:
+        r = client.post(
+            BASE,
+            {"common_name": "Mystery fern", "scientific_name": "Fakeus inventus"},
+            format="json",
+        )
+    assert r.status_code == 201
+    assert not PlantSpecies.objects.filter(
+        scientific_name__iexact="Fakeus inventus"
+    ).exists()
+    queue.assert_not_called()
+    assert r.data["scientific_name"] == "Fakeus inventus"
+
+
+def test_create_without_scientific_name_has_no_species(client, user):
+    r = client.post(BASE, {"common_name": "Cactus"}, format="json")
+    assert r.status_code == 201
+    plant = Plant.objects.get(uuid=r.data["uuid"])
+    assert plant.plant_species is None
+    assert [t["task_type"] for t in r.data["next_tasks"]] == ["watering"]
+
+
+def test_create_schedules_mirror(client, user, django_capture_on_commit_callbacks):
+    # A Plant save already schedules the rebuild for a user with a mirror, so
+    # create_plant adds no call of its own; the phone sees a web-added plant.
+    get_user_model().objects.filter(pk=user.pk).update(firebase_uid="uid-web")
+    with patch(
+        "apps.garden_calendar.tasks.rebuild_my_plants_mirror.apply_async"
+    ) as run:
+        with django_capture_on_commit_callbacks(execute=True):
+            cache.clear()
+            assert (
+                client.post(BASE, {"common_name": "Fern"}, format="json").status_code
+                == 201
+            )
+    assert run.called
+
+
+def test_create_requires_common_name(client, user):
+    assert client.post(BASE, {"common_name": "  "}, format="json").status_code == 400
+    assert client.post(BASE, {}, format="json").status_code == 400
+    assert Plant.objects.count() == 0
+
+
+def test_create_anonymous_is_401():
+    r = APIClient().post(BASE, {"common_name": "Fern"}, format="json")
+    assert r.status_code == 401
+
+
+def test_create_is_rate_limited_like_other_writes(client, user):
+    cache.clear()
+    with freeze_time():
+        statuses = [
+            client.post(BASE, {"common_name": "Fern"}, format="json").status_code
+            for _ in range(60)
+        ]
+        limited = client.post(BASE, {"common_name": "Fern"}, format="json")
+    cache.clear()
+    assert statuses == [201] * 60
+    assert limited.status_code == 429
+
+
+def _care_log(plant, user, activity, days_ago):
+    log = CareLog.objects.create(plant=plant, user=user, activity_type=activity)
+    CareLog.objects.filter(pk=log.pk).update(
+        log_date=timezone.now() - timedelta(days=days_ago)
+    )
+    return log
+
+
+def test_list_done_recent_is_last_7_days_own_plants_only(client, user, other):
+    mine = _plant(user)
+    theirs = _plant(other)
+    removed = _plant(user)
+    Plant.objects.filter(pk=removed.pk).update(is_active=False)
+    water = _care_log(mine, user, "watering", 2)
+    feed = _care_log(mine, user, "fertilizing", 6)
+    _care_log(mine, user, "watering", 8)
+    _care_log(mine, user, "pruning", 1)
+    _care_log(theirs, other, "watering", 1)
+    _care_log(removed, user, "watering", 1)
+
+    r = client.get(BASE)
+
+    assert [d["activity_type"] for d in r.data["done_recent"]] == [
+        "watering",
+        "fertilizing",
+    ]
+    first = r.data["done_recent"][0]
+    assert first["log_uuid"] == str(water.uuid)
+    assert first["plant_uuid"] == str(mine.uuid)
+    assert first["plant_name"] == "Monty"
+    assert r.data["done_recent"][1]["log_uuid"] == str(feed.uuid)
+
+
+def test_list_done_recent_is_capped_at_50(client, user):
+    plant = _plant(user)
+    CareLog.objects.bulk_create(
+        [CareLog(plant=plant, user=user, activity_type="watering") for _ in range(55)]
+    )
+    assert len(client.get(BASE).data["done_recent"]) == 50
+
+
+def test_list_includes_other_task_types_in_due_today(client, user):
+    plant = _plant(user)
+    CareTask.objects.create(
+        plant=plant,
+        created_by=user,
+        task_type="repotting",
+        title="Repot",
+        scheduled_date=timezone.now() - timedelta(hours=1),
+    )
+    types = {row["task_type"] for row in client.get(BASE).data["due_today"]}
+    assert "repotting" in types
+
+
+def test_list_query_count_unchanged_by_done_recent(client, user):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    def count():
+        with CaptureQueriesContext(connection) as ctx:
+            assert client.get(BASE).status_code == 200
+        return len(ctx)
+
+    for _ in range(3):
+        p = _plant(user)
+        _care_log(p, user, "watering", 1)
+    three = count()
+    for _ in range(3):
+        p = _plant(user)
+        _care_log(p, user, "watering", 1)
+    assert count() == three

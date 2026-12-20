@@ -238,8 +238,17 @@ class MyPlantCardSerializer(serializers.ModelSerializer):
         return NextTaskSerializer(list(seen.values()), many=True).data
 
 
+class DoneRecentSerializer(serializers.Serializer):
+    log_uuid = serializers.UUIDField()
+    plant_uuid = serializers.UUIDField()
+    plant_name = serializers.CharField()
+    activity_type = serializers.CharField()
+    log_date = serializers.DateTimeField()
+
+
 class MyPlantListSerializer(serializers.Serializer):
     due_today = DueTodayTaskSerializer(many=True)
+    done_recent = DoneRecentSerializer(many=True)
     results = MyPlantCardSerializer(many=True)
 
 
@@ -463,3 +472,10 @@ class LogResponseSerializer(serializers.Serializer):
 class PlantEditSerializer(serializers.Serializer):
     common_name = serializers.CharField(required=False, max_length=200)
     notes = serializers.CharField(required=False, allow_blank=True, max_length=5000)
+
+
+class PlantCreateSerializer(serializers.Serializer):
+    common_name = serializers.CharField(max_length=200)
+    scientific_name = serializers.CharField(
+        required=False, allow_blank=True, max_length=200
+    )

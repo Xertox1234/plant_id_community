@@ -38,11 +38,12 @@ from ..constants import (
     RATE_LIMIT_MY_PLANTS_FLUSH,
     RATE_LIMIT_MY_PLANTS_WRITE,
 )
-from ..models import CareTask, Plant
+from ..models import CareLog, CareTask, Plant
 from ..services import my_plants as service
 from ..services.my_plants_outbox import OutboxUnavailable, process_user_outbox
 from .audit_actor import AuditActorMixin
 from .my_plants_serializers import (
+    DoneRecentSerializer,
     DueTodayTaskSerializer,
     ErrorEnvelopeSerializer,
     FlushResponseSerializer,
@@ -52,11 +53,14 @@ from .my_plants_serializers import (
     MyPlantCardSerializer,
     MyPlantDetailSerializer,
     MyPlantListSerializer,
+    PlantCreateSerializer,
     PlantEditSerializer,
     ScheduleInputSerializer,
 )
 
 TAG = "My Plants"
+DONE_RECENT_DAYS = 7
+DONE_RECENT_LIMIT = 50
 # Fixed messages for the service's own range checks (the serializers catch the
 # same bounds first); never an exception's text.
 _BAD_STATUS = "Not a health status you can set by hand."
@@ -105,7 +109,7 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
     # Actions under @method_decorator(ratelimit(...)): the OpenAPI hook documents
     # their 429 (plant_community_backend.api_schema).
     _throttled_actions = frozenset(
-        {"partial_update", "health", "schedule", "log", "remove", "flush"}
+        {"create", "partial_update", "health", "schedule", "log", "remove", "flush"}
     )
 
     queryset = Plant.objects.none()
@@ -129,6 +133,8 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
             return LogInputSerializer
         if self.action == "partial_update":
             return PlantEditSerializer
+        if self.action == "create":
+            return PlantCreateSerializer
         return MyPlantDetailSerializer
 
     def get_queryset(self) -> QuerySet[Plant]:
@@ -199,9 +205,29 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
                     )
         due.sort(key=lambda row: row["scheduled_date"])
         cards = MyPlantCardSerializer(plants, many=True, context={"request": request})
+        # Last week's waterings and feedings of these plants, for the Done tab:
+        # one query whatever the plant count.
+        names = {plant.pk: plant.common_name for plant in plants}
+        done = [
+            {
+                "log_uuid": row["uuid"],
+                "plant_uuid": row["plant_id"],
+                "plant_name": names[row["plant_id"]],
+                "activity_type": row["activity_type"],
+                "log_date": row["log_date"],
+            }
+            for row in CareLog.objects.filter(
+                plant_id__in=list(names),
+                activity_type__in=("watering", "fertilizing"),
+                log_date__gte=timezone.now() - timedelta(days=DONE_RECENT_DAYS),
+            )
+            .order_by("-log_date")
+            .values("uuid", "plant_id", "activity_type", "log_date")[:DONE_RECENT_LIMIT]
+        ]
         return Response(
             {
                 "due_today": DueTodayTaskSerializer(due, many=True).data,
+                "done_recent": DoneRecentSerializer(done, many=True).data,
                 "results": cards.data,
             }
         )
@@ -215,6 +241,23 @@ class MyPlantViewSet(AuditActorMixin, viewsets.GenericViewSet):
         return self._detail(self.get_object())
 
     # ----------------------------------------------------------------- writes
+
+    @extend_schema(
+        summary="Add a plant by name",
+        description="Links the species when the scientific name matches a known "
+        "one; never creates a species. Starts healthy with a watering schedule.",
+        tags=[TAG],
+        request=PlantCreateSerializer,
+        responses={201: MyPlantDetailSerializer, 400: _BAD_REQUEST, 429: RATE_LIMITED},
+    )
+    @_write_limit("POST")
+    def create(self, request: Request) -> Response:
+        serializer = PlantCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        plant = service.create_plant(request.user, **serializer.validated_data)
+        response = self._detail(plant)
+        response.status_code = status.HTTP_201_CREATED
+        return response
 
     @extend_schema(
         summary="Edit a plant's name or notes",
