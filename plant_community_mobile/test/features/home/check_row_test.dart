@@ -54,6 +54,17 @@ void main() {
     expect(nav.location, '/camera?mode=identify');
   });
 
+  testWidgets('the row runs the full width of the page', (tester) async {
+    setPhone(tester);
+    await tester.pumpWidget(_row());
+    await tester.pump();
+    final pad = tester.element(find.byType(CheckRow)).canopy.padScreen;
+    final row = tester.getRect(find.byKey(homeCheckPlantKey));
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    expect(row.left, pad);
+    expect(row.right, width - pad);
+  });
+
   testWidgets('one check left', (tester) async {
     setPhone(tester);
     await tester.pumpWidget(_row(allowance: allowanceOf()));
@@ -95,16 +106,6 @@ void main() {
     expect(find.byType(AllowanceLine), findsOneWidget);
     expect(find.textContaining('left today'), findsNothing);
     expect(tester.getSize(find.byType(AllowanceLine)).height, 0);
-  });
-
-  testWidgets('the row stays clear of the floating button', (tester) async {
-    for (final width in [375.0, 393.0]) {
-      setPhone(tester, width: width, height: 812);
-      await tester.pumpWidget(_row(allowance: allowanceOf()));
-      await tester.pump();
-      final right = tester.getRect(find.byKey(homeCheckPlantKey)).right;
-      expect(width - right, greaterThanOrEqualTo(74));
-    }
   });
 
   testWidgets('targets are at least 44 high; holds at text scale 1.5', (

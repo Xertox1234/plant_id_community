@@ -78,8 +78,9 @@ class MainShell extends StatelessWidget {
   static const fabClearance = 56.0 + 16.0;
 
   /// Screens that own the bottom-right corner, where the Identify FAB is
-  /// hidden. Either they have a FAB of their own, or a composer whose send
-  /// button and input sit at the bottom (owner call 2026-10-21). When a
+  /// hidden. They have a FAB of their own, a composer whose send button and
+  /// input sit at the bottom (owner call 2026-10-21), or an in-page action
+  /// that does the FAB's job (Home). When a
   /// screen's own FAB is conditionally absent (signed out, locked thread) the
   /// camera stays hidden too; it is one tab away.
   /// `/garden` is not here: it is on the root navigator, above the shell,
@@ -91,6 +92,10 @@ class MainShell extends StatelessWidget {
     RegExp('^${AppRoutes.forumMessages}/[^/]+\$'), // a DM conversation
     // A group conversation, and the new-group form at /forum/groups/new.
     RegExp('^${AppRoutes.forumGroups}/[^/]+\$'),
+    // Home: its "Something look off?" row, under the headline, is the way to
+    // a check. The floating button covered the cards beside it (owner call
+    // 2026-12-19).
+    RegExp('^${AppRoutes.home}\$'),
   ];
 
   /// Bottom padding a scroll view under this shell adds INSIDE its own

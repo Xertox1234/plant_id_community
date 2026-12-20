@@ -530,11 +530,11 @@ void main() {
         for (final type in [
           HomeHeader,
           HomeHeadline,
+          CheckRow,
           DuePager,
           HealthCard,
           WeekList,
           ReadingSection,
-          CheckRow,
         ])
           tester.getTopLeft(find.byType(type, skipOffstage: false)).dy,
       ];
@@ -584,9 +584,7 @@ void main() {
           tester
               .getTopLeft(find.byType(ReadingSection, skipOffstage: false))
               .dy -
-          tester
-              .getBottomLeft(find.byType(HomeHeadline, skipOffstage: false))
-              .dy;
+          tester.getBottomLeft(find.byType(CheckRow, skipOffstage: false)).dy;
       await tester.pumpWidget(
         wrapHome(
           const HomePage(),

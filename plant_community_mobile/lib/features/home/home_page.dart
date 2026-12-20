@@ -246,11 +246,11 @@ class _Today extends ConsumerWidget {
         ),
         standfirst: homeStandfirst(view, now),
       ),
+      const CheckRow(),
       if (view.dueToday.isNotEmpty) DuePager(due: view.dueToday, now: now),
       if (look != null) HealthCard(plant: look.plant, others: look.others),
       if (week.isNotEmpty) WeekList(rows: week),
       const ReadingSection(),
-      const CheckRow(),
     ];
     return _Sections(sections);
   }
@@ -265,7 +265,7 @@ class _WithoutPlants extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      _Sections([top, const ReadingSection(), const CheckRow()]);
+      _Sections([top, const CheckRow(), const ReadingSection()]);
 }
 
 class _NewUser extends StatelessWidget {
