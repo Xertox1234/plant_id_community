@@ -764,7 +764,11 @@ void main() {
     for (final ms in _restoreSettleTimesMs) {
       testWidgets('a local launch tap opens the plant when the session '
           'restore settles at $ms ms', (tester) async {
-        final container = _restoringCareContainer(extra: _myPlantsOverrides());
+        // _myPlantsOverrides brings its own Firestore.
+        final container = _restoringCareContainer(
+          extra: _myPlantsOverrides(),
+          emptyPlants: false,
+        );
         addTearDown(container.dispose);
         final router = await _pumpRouter(tester, container);
         final service = _TestablePushMessageRouterService(
@@ -786,7 +790,11 @@ void main() {
 
       testWidgets('a cold-start care push opens the plant when the session '
           'restore settles at $ms ms', (tester) async {
-        final container = _restoringCareContainer(extra: _myPlantsOverrides());
+        // _myPlantsOverrides brings its own Firestore.
+        final container = _restoringCareContainer(
+          extra: _myPlantsOverrides(),
+          emptyPlants: false,
+        );
         addTearDown(container.dispose);
         final router = await _pumpRouter(tester, container);
         final service = _TestablePushMessageRouterService(
