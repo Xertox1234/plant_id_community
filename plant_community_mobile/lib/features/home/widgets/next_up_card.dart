@@ -235,7 +235,7 @@ class _LeafBand extends StatelessWidget {
           Positioned(
             right: 20,
             top: 14,
-            child: ExcludeSemantics(child: leaf(84, -0.03, 0.22)),
+            child: ExcludeSemantics(child: leaf(64, -0.03, 0.22)),
           ),
           child,
         ],
