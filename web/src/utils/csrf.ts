@@ -32,6 +32,8 @@ import { API_ORIGIN } from '@/config/api';
 
 // In-memory cache for CSRF token (single source of truth)
 let csrfToken: string | null = null;
+/** The `/api/csrf/` GET in flight, shared so callers on a cold cache make one request. */
+let inflight: Promise<string | null> | null = null;
 
 /**
  * Get CSRF token using Django standard meta tag pattern
@@ -86,7 +88,19 @@ export function peekCsrfToken(): string | null {
   return csrfToken;
 }
 
-async function fetchTokenFromApi(): Promise<string | null> {
+function fetchTokenFromApi(): Promise<string | null> {
+  if (!inflight) {
+    const request = requestToken();
+    inflight = request;
+    // Settled: the next caller reads the cache, or asks again after a failure.
+    void request.finally(() => {
+      if (inflight === request) inflight = null;
+    });
+  }
+  return inflight;
+}
+
+async function requestToken(): Promise<string | null> {
   try {
     const response = await fetch(`${API_ORIGIN}/api/csrf/`, {
       method: 'GET',
@@ -118,6 +132,8 @@ async function fetchTokenFromApi(): Promise<string | null> {
  */
 export async function refreshCsrfToken(): Promise<string | null> {
   csrfToken = null;
+  // A GET already in flight may answer with the token being replaced.
+  inflight = null;
   return fetchTokenFromApi();
 }
 
@@ -141,6 +157,7 @@ export async function refreshCsrfToken(): Promise<string | null> {
  */
 export function clearCsrfToken(): void {
   csrfToken = null;
+  inflight = null;
 }
 
 export default {

@@ -9,11 +9,18 @@
  * token `hold` warmed: a backgrounded tab's timers pause, and mobile Safari
  * may discard it without a `pagehide`. Those logs then settle from the
  * keepalive answer (`sent` or `failed`), so coming back to the tab sends
- * nothing twice. `pagehide` sends whatever is still held the same way and
- * forgets it. Every send emits `sending` first. There is no un-log endpoint,
- * so Undo exists only while a log is held, never once it is sending.
+ * nothing twice. When the tab hides before that token has arrived (the first
+ * log of a session), a tokenless POST would only be refused (403): the log
+ * stays held and goes keepalive as soon as the token arrives, if the tab is
+ * still hidden and the log still held. `pagehide` sends whatever is still
+ * held the same way; a page torn down never reads the answer, and one
+ * restored from the back/forward cache settles from it. Every send emits
+ * `sending` first. There is no un-log endpoint, so Undo exists only while a
+ * log is held, never once it is sending (owner, 2026-12-19: a tab switch
+ * inside the 5 s ends Undo, rather than risk a discarded tab losing the log).
  */
 import { myPlantsService } from './myPlantsService';
+import { peekCsrfToken } from '../utils/csrf';
 import type { CareActivity } from '../types/myPlants';
 
 export const CARE_LOG_HOLD_MS = 5000;
@@ -94,19 +101,23 @@ function send(key: string, keepalive = false): void {
 /** The tab went to the background: send every held log now, keepalive. */
 function flushOnHide(): void {
   if (document.visibilityState !== 'hidden') return;
+  if (!peekCsrfToken()) {
+    // Without the token the server refuses the POST: wait for the warm-up
+    // `hold` started. The timers keep running, so a tab shown again first
+    // sends normally; a token that never comes leaves that path to report it.
+    const waiting = Array.from(entries.keys());
+    void myPlantsService.warmUnload().then((token) => {
+      if (!token || document.visibilityState !== 'hidden') return;
+      waiting.forEach((key) => send(key, true));
+    });
+    return;
+  }
   Array.from(entries.keys()).forEach((key) => send(key, true));
 }
 
-/** The tab is going away: send every held log now, keepalive, and forget it. */
+/** The tab is going away: send every held log now, keepalive. */
 function flushOnUnload(): void {
-  Array.from(entries.entries()).forEach(([key, entry]) => {
-    if (entry.state !== 'held') return; // already on the wire
-    if (entry.timer) clearTimeout(entry.timer);
-    entries.delete(key);
-    // The page is going: nobody is left to show the answer (the service logs a failure).
-    myPlantsService.logOnUnload(entry.plantUuid, entry.activity).catch(() => undefined);
-    emit('sent', entry);
-  });
+  Array.from(entries.keys()).forEach((key) => send(key, true));
 }
 
 function hookUnload(): void {
@@ -126,7 +137,7 @@ export const careLogQueue = {
     if (entries.has(key)) return false;
     hookUnload();
     // pagehide cannot wait for a token fetch: have it cached before then.
-    myPlantsService.warmUnload();
+    void myPlantsService.warmUnload();
     const entry: Entry = { plantUuid, activity, name, state: 'held', timer: null };
     entries.set(key, entry);
     entry.timer = setTimeout(() => send(key), CARE_LOG_HOLD_MS);

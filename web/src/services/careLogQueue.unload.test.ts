@@ -83,4 +83,73 @@ describe('careLogQueue unload flush (cold CSRF cache)', () => {
     expect((posts[0][1]?.body as URLSearchParams).has('csrfmiddlewaretoken')).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('no CSRF token'), expect.anything());
   });
+
+  it('pagehide reports the log as sending before it settles from the answer', async () => {
+    careLogQueue.hold(PLANT, 'watering', 'Monstera');
+    for (let i = 0; i < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    const events: string[] = [];
+    careLogQueue.subscribe((event) => events.push(event.type));
+
+    window.dispatchEvent(new Event('pagehide'));
+    expect(events).toEqual(['sending']);
+
+    for (let i = 0; i < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(events).toEqual(['sending', 'sent']);
+  });
+
+  it('two logs held while the cache is cold share one CSRF GET', () => {
+    careLogQueue.hold(PLANT, 'watering', 'Monstera');
+    careLogQueue.hold(PLANT, 'fertilizing', 'Monstera');
+
+    const gets = (fetchMock.mock.calls as FetchArgs[]).filter(([url]) =>
+      String(url).endsWith('/api/csrf/')
+    );
+    expect(gets).toHaveLength(1);
+  });
+});
+
+describe('careLogQueue hide flush (cold CSRF cache)', () => {
+  let resolveToken: (response: Response) => void;
+
+  beforeEach(() => {
+    fetchMock.mockImplementation((url: RequestInfo | URL) =>
+      String(url).endsWith('/api/csrf/')
+        ? new Promise<Response>((resolve) => {
+            resolveToken = resolve;
+          })
+        : Promise.resolve(new Response('{"log_uuid": "l1"}', { status: 201 }))
+    );
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  it('does not send a tokenless log when the tab hides; sends it keepalive once the token arrives', async () => {
+    careLogQueue.hold(PLANT, 'watering', 'Monstera');
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    expect(logPosts(fetchMock)).toHaveLength(0);
+    expect(careLogQueue.isPending(PLANT, 'watering')).toBe(true);
+
+    resolveToken(new Response(JSON.stringify({ csrfToken: 'late-token' }), { status: 200 }));
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const posts = logPosts(fetchMock);
+    expect(posts).toHaveLength(1);
+    expect(posts[0][1]?.keepalive).toBe(true);
+    expect((posts[0][1]?.body as URLSearchParams).get('csrfmiddlewaretoken')).toBe('late-token');
+  });
+
+  it('a log undone before the late token arrives is not sent', async () => {
+    careLogQueue.hold(PLANT, 'watering', 'Monstera');
+    document.dispatchEvent(new Event('visibilitychange'));
+    careLogQueue.undo(PLANT, 'watering');
+
+    resolveToken(new Response(JSON.stringify({ csrfToken: 'late-token' }), { status: 200 }));
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(logPosts(fetchMock)).toHaveLength(0);
+  });
 });
