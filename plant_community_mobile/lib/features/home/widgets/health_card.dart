@@ -122,11 +122,17 @@ class HealthCard extends StatelessWidget {
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
                       shape: const StadiumBorder(),
+                      side: BorderSide(
+                        color: cs.primary.withValues(alpha: 0.45),
+                      ),
                     ),
                     onPressed: () => context.push(
                       '${AppRoutes.camera}?mode=diagnose&plant=${plant.uuid}',
                     ),
-                    icon: const Icon(LucideIcons.camera, size: 18),
+                    icon: Icon(
+                      LucideIcons.camera,
+                      size: homeIconSize(context, 18),
+                    ),
                     label: const Text('Re-check with a photo'),
                   )
                 else

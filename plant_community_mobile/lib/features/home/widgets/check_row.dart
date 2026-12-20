@@ -36,7 +36,7 @@ class CheckRow extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: cs.primary),
+              Icon(icon, size: homeIconSize(context, 20), color: cs.primary),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

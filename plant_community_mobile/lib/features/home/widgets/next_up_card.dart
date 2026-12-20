@@ -41,8 +41,8 @@ class NextUpCard extends ConsumerWidget {
     final hasPhoto = (plant.photoUrl ?? '').trim().isNotEmpty;
     // A plant with no photo still gets the picture layout when its species
     // has a bundled drawing; the prompt to add its own photo stays.
-    final hasPicture =
-        hasPhoto || speciesArtAsset(plant.scientificName) != null;
+    final art = hasPhoto ? null : speciesArtAsset(plant.scientificName);
+    final hasPicture = hasPhoto || art != null;
     void open() => context.push(myPlantPath(plant.uuid));
 
     final chip = _Chip(label: 'Next up · ${when.toLowerCase()}');
@@ -69,7 +69,9 @@ class NextUpCard extends ConsumerWidget {
                     fit: StackFit.expand,
                     children: [
                       ExcludeSemantics(
-                        child: PlantPhoto(plant: plant, speciesArt: true),
+                        child: art == null
+                            ? PlantPhoto(plant: plant)
+                            : _ArtBand(asset: art),
                       ),
                       Positioned(left: 18, top: 14, child: chip),
                     ],
@@ -201,7 +203,7 @@ class NextUpCard extends ConsumerWidget {
                   onPressed: () => logDueCare(context, ref, next),
                   icon: Icon(
                     watering ? LucideIcons.droplet : LucideIcons.sprout,
-                    size: 18,
+                    size: homeIconSize(context, 18),
                   ),
                   label: Text(watering ? 'Water early' : 'Feed early'),
                 ),
@@ -209,6 +211,71 @@ class NextUpCard extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A species drawing as the hero picture: drawn at four fifths of the band
+/// and sat on its bottom edge, so the chip in the top corner clears the
+/// leaves. The rest of the band is the drawing's own paper, taken from its
+/// empty top-left corner, and the drawing's edges fade into it.
+class _ArtBand extends StatelessWidget {
+  const _ArtBand({required this.asset});
+
+  final String asset;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final surface = context.canopy.surface3;
+    Widget image({
+      required BoxFit fit,
+      Alignment alignment = Alignment.center,
+    }) => Image.asset(
+      asset,
+      fit: fit,
+      alignment: alignment,
+      color: dark ? PlantPhoto.darkArtTint : null,
+      colorBlendMode: dark ? BlendMode.modulate : null,
+      excludeFromSemantics: true,
+      errorBuilder: (context, _, _) => ColoredBox(color: surface),
+    );
+    Shader fade(Rect rect, {required bool across}) => LinearGradient(
+      begin: across ? Alignment.centerLeft : Alignment.topCenter,
+      end: across ? Alignment.centerRight : Alignment.bottomCenter,
+      colors: const [
+        Color(0x00000000),
+        Color(0xFF000000),
+        Color(0xFF000000),
+        Color(0x00000000),
+      ],
+      stops: across ? const [0, 0.14, 0.86, 1] : const [0, 0.16, 1, 1],
+    ).createShader(rect);
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Transform.scale(
+            scale: 8,
+            alignment: Alignment.topLeft,
+            child: image(fit: BoxFit.cover, alignment: Alignment.topLeft),
+          ),
+          FractionallySizedBox(
+            alignment: Alignment.bottomCenter,
+            widthFactor: 0.8,
+            heightFactor: 0.8,
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => fade(rect, across: true),
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => fade(rect, across: false),
+                child: image(fit: BoxFit.cover),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -275,7 +342,7 @@ class _PhotoPrompt extends StatelessWidget {
             children: [
               Icon(
                 running ? LucideIcons.loader : LucideIcons.camera,
-                size: 20,
+                size: homeIconSize(context, 20),
                 color: cs.primary,
               ),
               const SizedBox(width: 12),

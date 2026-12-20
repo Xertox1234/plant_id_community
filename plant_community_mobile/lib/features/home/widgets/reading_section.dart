@@ -16,7 +16,7 @@ import '../home_motion.dart';
 import '../home_providers.dart';
 import 'home_section_heading.dart';
 
-/// "From the blog": the newest post, one forum thread, and two links that
+/// "Worth reading": the newest post, one forum thread, and two links that
 /// are always there. A feed that fails or is empty leaves its card out, with
 /// no error text: this is reading matter, not something to fix.
 class ReadingSection extends ConsumerWidget {
@@ -37,7 +37,7 @@ class ReadingSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         HomeSectionHeading(
-          'From the blog',
+          'Worth reading',
           trailing: TextButton(
             style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
             onPressed: () => context.push(AppRoutes.blog),
@@ -56,7 +56,8 @@ class ReadingSection extends ConsumerWidget {
           SizedBox(height: ext.gapY),
           _ThreadCard(topic: thread),
         ],
-        SizedBox(height: ext.gapY),
+        // A full gap: the links below are tools, not reading.
+        SizedBox(height: ext.gapY * 2),
         HomeRaised(
           radius: homeRadiusLg,
           child: Material(
@@ -315,7 +316,7 @@ class _LinkRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(
             children: [
-              Icon(icon, size: 18, color: ext.ink2),
+              Icon(icon, size: homeIconSize(context, 18), color: ext.ink2),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(

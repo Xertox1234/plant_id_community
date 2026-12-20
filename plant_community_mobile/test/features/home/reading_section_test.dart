@@ -46,7 +46,7 @@ void main() {
     final nav = HomeNav();
     await tester.pumpWidget(_section(post: _post, nav: nav));
     await tester.pump();
-    expect(find.text('From the blog'), findsOneWidget);
+    expect(find.text('Worth reading'), findsOneWidget);
     await tester.tap(find.text('All posts'));
     await tester.pumpAndSettle();
     expect(nav.location, '/blog');
@@ -128,7 +128,7 @@ void main() {
     final nav = HomeNav();
     await tester.pumpWidget(_section(nav: nav));
     await tester.pump();
-    expect(find.text('From the blog'), findsOneWidget);
+    expect(find.text('Worth reading'), findsOneWidget);
     expect(find.text('All posts'), findsOneWidget);
     expect(find.byKey(ReadingSection.postKey), findsNothing);
     expect(find.byKey(ReadingSection.threadKey), findsNothing);

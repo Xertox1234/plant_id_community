@@ -14,6 +14,11 @@ const homeRadiusXl = 28.0;
 /// Lifts a Home card off the page with Canopy's first shadow level. The
 /// light theme's cards are close to the page in colour; the border alone
 /// does not separate them.
+/// An action icon's size: it grows with the text beside it, up to 1.3x, so
+/// a large-text label does not dwarf its icon.
+double homeIconSize(BuildContext context, double base) =>
+    MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3).scale(base);
+
 class HomeRaised extends StatelessWidget {
   const HomeRaised({super.key, required this.radius, required this.child});
 

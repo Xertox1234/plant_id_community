@@ -129,7 +129,7 @@ class _WeekRow extends ConsumerWidget {
                 onPressed: () => logDueCare(context, ref, row),
                 icon: Icon(
                   watering ? LucideIcons.droplet : LucideIcons.sprout,
-                  size: 16,
+                  size: homeIconSize(context, 16),
                 ),
                 // Short on purpose: "Water early" overflows at 375 pt with 1.5x
                 // text.

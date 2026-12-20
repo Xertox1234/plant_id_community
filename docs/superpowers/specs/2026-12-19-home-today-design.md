@@ -164,7 +164,8 @@ as in `MyPlantsScreen`.
    least 44 pt, labelled "Log watering for Snake plant") that logs that care
    early through `logDueCare`, with the same Undo. The task the next-up card
    shows is left out. Hidden when empty.
-7. **Reading.** Heading "From the blog", link "All posts" to
+7. **Reading.** Heading "Worth reading" (it holds a blog post and a forum
+   thread; was "From the blog"), link "All posts" to
    `AppRoutes.blog`. `blogPostsProvider(null)` returns every post, not only
    care guides, so the heading does not say "guide".
    - The newest blog post as a wide cover card with its title and reading
