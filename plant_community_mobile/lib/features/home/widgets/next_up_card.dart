@@ -124,7 +124,7 @@ class NextUpCard extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               chip,
-                              const SizedBox(height: 64),
+                              const SizedBox(height: 44),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -186,7 +186,7 @@ class NextUpCard extends ConsumerWidget {
                   style: FilledButton.styleFrom(
                     backgroundColor: ext.surface3,
                     foregroundColor: cs.onSurface,
-                    side: BorderSide(color: ext.line2),
+                    side: BorderSide(color: cs.primary.withValues(alpha: 0.45)),
                     minimumSize: const Size.fromHeight(48),
                     shape: const StadiumBorder(),
                     textStyle: AppTypography.button,
@@ -234,8 +234,8 @@ class _LeafBand extends StatelessWidget {
         children: [
           Positioned(
             right: 20,
-            top: 18,
-            child: ExcludeSemantics(child: leaf(92, -0.03, 0.2)),
+            top: 14,
+            child: ExcludeSemantics(child: leaf(84, -0.03, 0.22)),
           ),
           child,
         ],
