@@ -241,6 +241,37 @@ describe('PlantPanel actions', () => {
     await waitFor(() => expect(careLogQueue.isPending('p-1', 'watering')).toBe(false));
   });
 
+  it('a log already sending when the plant is removed does not report it as gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let refuse: (e: unknown) => void = () => undefined;
+    svc.log.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        })
+    );
+    const user = userEvent;
+    const dialog = await openPanel();
+    await user.click(within(dialog).getByRole('button', { name: 'Log watering' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(svc.log).toHaveBeenCalledWith('p-1', 'watering'); // on the wire
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove plant' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Remove Monstera?' })).getByRole('button', {
+        name: 'Remove',
+      })
+    );
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-plants$/));
+
+    // The server answers the log after the removal: 404.
+    await act(async () => refuse(new MyPlantGone()));
+    expect(careLogQueue.isPending('p-1', 'watering')).toBe(false);
+    expect(screen.queryByText('It may have been removed on another device.')).toBeNull();
+  });
+
   it('a failed remove keeps the held log', async () => {
     svc.remove.mockRejectedValue(new MyPlantsWriteError('server', 'Could not remove it.'));
     const user = userEvent;

@@ -45,6 +45,12 @@ const listeners = new Set<CareLogListener>();
 /** Bumped on every change, so `useSyncExternalStore` can tell when to re-read. */
 let version = 0;
 let unloadHooked = false;
+/**
+ * Plants removed in this tab. A log already sending when its plant is
+ * removed answers 404; that is the removal the user just made, not a failure
+ * ("removed on another device"), so it settles as `undone` instead.
+ */
+const removedPlants = new Set<string>();
 
 const keyOf = (plantUuid: string, activity: CareActivity) => `${plantUuid}:${activity}`;
 
@@ -79,7 +85,8 @@ function send(key: string, keepalive = false): void {
     },
     (error: unknown) => {
       entries.delete(key);
-      emit('failed', entry, { error });
+      if (removedPlants.has(entry.plantUuid)) emit('undone', entry);
+      else emit('failed', entry, { error });
     }
   );
 }
@@ -137,8 +144,12 @@ export const careLogQueue = {
     emit('undone', entry);
   },
 
-  /** Undo every held log for a plant (it is being removed). */
-  undoPlant(plantUuid: string): void {
+  /**
+   * The plant was removed: undo every held log for it, and settle one already
+   * sending (its answer is a 404) as undone rather than failed.
+   */
+  plantRemoved(plantUuid: string): void {
+    removedPlants.add(plantUuid);
     Array.from(entries.values())
       .filter((e) => e.plantUuid === plantUuid)
       .forEach((e) => careLogQueue.undo(e.plantUuid, e.activity));
@@ -188,6 +199,7 @@ export function resetCareLogQueueForTests(): void {
   });
   entries.clear();
   listeners.clear();
+  removedPlants.clear();
   version = 0;
   if (unloadHooked && typeof window !== 'undefined') {
     window.removeEventListener('pagehide', flushOnUnload);

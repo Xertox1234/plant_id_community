@@ -115,8 +115,8 @@ export default function PlantPanel() {
       // The plant is still there, so a log held for it is still wanted.
       return failure(e);
     }
-    // Only now: a log held for it would fail ("removed on another device") in 5 s.
-    careLogQueue.undoPlant(plantUuid);
+    // Only now: a log held or sending for it would fail ("removed on another device").
+    careLogQueue.plantRemoved(plantUuid);
     void reloadList();
     void navigate('/my-plants');
     return { ok: true, message: '' };
