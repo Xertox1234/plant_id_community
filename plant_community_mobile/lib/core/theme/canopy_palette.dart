@@ -188,7 +188,9 @@ abstract final class CanopyPalette {
   );
 
   static const CanopyColors light = CanopyColors(
-    ground: Color(0xFFCDE9D4),
+    // Warm paper, not mint (owner, 2026-12-20); equal to the web's
+    // `--gt-ground` by canopy_parity_test.
+    ground: Color(0xFFF6F4EE),
     surface: Color(0xFFDAF1DE),
     surface2: Color(0xFFF2FAF4),
     surface3: Color(0xFFE9F5EC),

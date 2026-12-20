@@ -376,3 +376,19 @@ top left, alone on the header line), after "Why is there no logo?".
 - **Small.** The lone cadence line sits right under the name. "All posts"
   is 14 medium. The photo prompt reads "Add its photo / Costs one of
   today's health checks."
+
+## Paper page on every screen and the web (owner, 2026-12-20)
+
+Round 10 made the warm paper page Home-only. The owner then chose "Every
+screen and web", so it is the shared light `ground` now:
+
+- **Token.** Light `--gt-ground` / `CanopyPalette.light.ground` is `#F6F4EE`
+  (was `#CDE9D4`); `design/canopy-tokens.json` regenerated. Dark unchanged.
+  `homeGround` is gone: Home uses the theme's scaffold colour again.
+- **Mobile tab bar.** Light `NavigationBar` is `#FEFDFA`, not mint `surface`.
+- **Web shell.** The shell painted mint `surface` over `ground`. Sidebar,
+  drawer, header, page column, the auth pages and the protected-route
+  loading screen use `.app-page`: `ground` in light, `surface` in dark.
+- **Left alone.** `--gt-surface` (158 web uses, mobile `ColorScheme.surface`),
+  cards (`surface-2`), and the per-forum themes, which set their own green
+  ground (owner decision 2026-10-30).

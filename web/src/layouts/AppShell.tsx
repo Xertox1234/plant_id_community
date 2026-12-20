@@ -235,7 +235,7 @@ export default function AppShell({ children }: AppShellProps) {
         </a>
         <div className="app-shell mx-auto flex min-h-screen w-full max-w-[1500px]">
           {/* Sidebar (desktop) */}
-          <aside className="sticky top-0 hidden h-screen w-[236px] flex-none flex-col gap-6 border-r border-line bg-surface px-3.5 py-5 md:flex">
+          <aside className="sticky top-0 hidden h-screen w-[236px] flex-none flex-col gap-6 border-r border-line app-page px-3.5 py-5 md:flex">
             <Brand />
             <nav aria-label="Main" className="flex flex-col gap-0.5">
               <NavItems />
@@ -256,7 +256,7 @@ export default function AppShell({ children }: AppShellProps) {
                 role="dialog"
                 aria-modal="true"
                 aria-label="Menu"
-                className="absolute inset-y-0 left-0 flex w-[260px] flex-col gap-6 border-r border-line bg-surface px-3.5 py-5"
+                className="absolute inset-y-0 left-0 flex w-[260px] flex-col gap-6 border-r border-line app-page px-3.5 py-5"
               >
                 <div className="flex items-center justify-between">
                   <Brand onNavigate={closeDrawer} />
@@ -293,11 +293,11 @@ export default function AppShell({ children }: AppShellProps) {
           )}
 
           {/* Main column */}
-          <div className="flex min-w-0 flex-1 flex-col bg-surface">
+          <div className="flex min-w-0 flex-1 flex-col app-page">
             {/* Signed in, seven 44px controls have to fit a phone (audit F302):
                 tight gaps and gutters below `sm`, and under 375px the theme
                 toggle moves into the drawer. */}
-            <header className="sticky top-0 z-40 flex items-center gap-1 border-b border-line bg-surface px-2 py-3.5 sm:gap-3 sm:px-4 md:px-7">
+            <header className="sticky top-0 z-40 flex items-center gap-1 border-b border-line app-page px-2 py-3.5 sm:gap-3 sm:px-4 md:px-7">
               <button
                 onClick={() => setDrawerOpen(true)}
                 className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-surface-2 md:hidden"

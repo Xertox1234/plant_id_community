@@ -126,7 +126,10 @@
 
 /* ───────── light mode — derived, not inverted (spec §3.4) ───────── */
 [data-mode='light'] {
-  --gt-ground: #cde9d4;
+  /* Warm paper, not mint: a green page under green cards read as one wash
+   * (owner, 2026-12-20). Mobile's `ground` is held equal by
+   * canopy_parity_test. */
+  --gt-ground: #f6f4ee;
   --gt-surface: var(--canopy-mint);
   --gt-surface-2: #f2faf4;
   --gt-surface-3: #e9f5ec;
@@ -451,6 +454,16 @@
   .app-shell {
     position: relative;
     z-index: 1;
+  }
+  /* The shell's page colour: sidebar, header, drawer and the column behind
+   * every page. Dark keeps `surface`. Light uses the paper `ground`, since
+   * mint `surface` under mint cards read as one green wash (owner,
+   * 2026-12-20). */
+  .app-page {
+    background: var(--gt-surface);
+  }
+  [data-mode='light'] .app-page {
+    background: var(--gt-ground);
   }
   .app-nav-active {
     background: var(--gt-grad-card);

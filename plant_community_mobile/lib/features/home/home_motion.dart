@@ -14,15 +14,6 @@ const homeRadiusXl = 28.0;
 /// Lifts a Home card off the page with Canopy's first shadow level. The
 /// light theme's cards are close to the page in colour; the border alone
 /// does not separate them.
-/// Home's page colour. In light theme it is warm paper, not Canopy's mint
-/// ground: a green page under green cards read as one wash (owner,
-/// 2026-12-20). The shared `ground` token is left alone because
-/// `canopy_parity_test` holds it equal to the web app's.
-Color homeGround(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? Theme.of(context).scaffoldBackgroundColor
-    : const Color(0xFFF6F4EE);
-
 /// A Home card's fill: near-white on the paper page in light theme, so
 /// cards lift off it; Canopy's `surface2` in dark.
 Color homeCard(BuildContext context) =>

@@ -151,7 +151,6 @@ class _HomePageState extends ConsumerState<HomePage>
     final still = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
-      backgroundColor: homeGround(context),
       // CanopyGround wraps the SCROLLER, not the scrolled content: inside a
       // scroll view its glow would be as tall as the content and scroll away.
       body: CanopyGround(
