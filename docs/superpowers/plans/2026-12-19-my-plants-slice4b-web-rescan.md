@@ -39,13 +39,29 @@
    - On a **degraded** scan it resends the held photos with `retry_of`, so the charge is refunded, and with `plant` again (`retry_of` does not carry the link).
    - On a **failed** scan it resends the held photos without `retry_of`.
    - After a page reload the photos are gone, so Try again is not offered and the copy says to start a new re-scan.
-6. **A scan already running** (409 `scan_in_progress` with `job_id`): the tracker adopts that job and polls it.
-   - The sheet then shows "Checking your plant…" for that job, even if a phone started it.
-   - This is also the only way back to a running scan after a page reload: the list endpoint returns finished scans only.
+6. **Finding a running scan again:**
+   - **After a page reload:** on the 201 the tracker stores `{ jobId, plantUuid }` in `sessionStorage` (key `myPlants.rescanJob`), and clears it when the job ends or is decided. At module load it adopts that job and polls it. The list endpoint returns finished scans only, so this is the web's own way back.
+   - **A 409 `scan_in_progress` with `job_id`** (for example, a phone scan is running): the tracker adopts that job and takes `plantUuid` from `job.plant?.uuid`.
+     - When the adopted job is a re-scan **of this plant**, the sheet shows its progress and result as its own.
+     - Otherwise (another plant's re-scan, or a phone's first scan, which has no plant) the sheet shows "Another scan is still running. Try again when it's done." with no Keep/Dismiss. Keeping a first scan under a "Re-scanning Monstera" title would create a new plant. That job is decided where it belongs: the "New scans" strip or its own plant's panel.
+     - The photos the owner just chose stay in the sheet for the next try.
 7. **The allowance is read when the sheet opens.**
    - With no diagnosis left, or Plant.id busy, the sheet shows the phone's refusal copy and the Check button is disabled. Photos can't be added either, so no work is wasted.
+   - An active scan counts against the allowance (`counted_created_at`). On the free tier, a phone scan still running therefore reads as "No checks left today" until it ends. That is accepted: the phone shows its own progress.
    - The server's answer still wins: a 429 or 503 on create shows the same copy.
-8. **Review:** the PR gets `/code-review medium` (P2: it uploads user photos and spends the shared Plant.id quota), two rounds.
+8. **Who holds the photos:**
+   - The sheet owns the chosen photos until Check.
+   - From Check on, the tracker holds the prepared copies, for Try again.
+   - On `cancelled`, the tracker goes back to `idle` with those photos as `heldPhotos`, and the sheet starts its slots from them.
+   - When the scan is decided or forgotten, the tracker drops them.
+9. **Leaving an end state:** `rescanTracker.forget(scanId?)` returns to `idle`. It fires in four cases:
+   - the sheet opens or closes while the tracker is `refused`, `gone`, or `failed` without a retry;
+   - the sheet opens while `finished` and `get(job)` shows the scan is no longer `undecided`;
+   - a pending tile or a "New scans" tile decides the tracked scan (`forget(scanId)`);
+   - the sheet's own Keep/Dismiss succeeds (`decided()` is `forget()`).
+
+   A finished scan left undecided stays in the tracker, so reopening the sheet shows its result again.
+10. **Review:** the PR gets `/code-review medium` (P2: it uploads user photos and spends the shared Plant.id quota), two rounds.
 
 ## Global Constraints
 
@@ -155,7 +171,7 @@
   - `create maps plant_not_found to MyPlantGone` (404 body `{code:'plant_not_found'}`).
   - `create maps allowance_exhausted to ScanRefused` (429 `{code, kind:'diagnose'}`); `plant_id_busy` (503); `scan_in_progress` (409 `{job_id:'j-9'}` gives `jobId === 'j-9'`).
   - `create maps a burst 429 without a code to rate_limited` (`MyPlantsWriteError`, kind `rate_limited`).
-  - `create maps a role-keyed 400 to ScanPhotoRejected` (`{problem: ['Not a readable image.']}` gives `byRole.problem === 'Not a readable image.'`).
+  - `create maps a role-keyed 400 to ScanPhotoRejected`. The fixture is the real envelope from `apps/core/exceptions.py` (validation errors go under `errors`, as `test_scan_api.py:641` asserts): `{code: 'invalid', message: '…', status_code: 400, errors: {problem: ['Not a readable image.']}}` gives `byRole.problem === 'Not a readable image.'`. A 400 whose `errors` has no role key is `MyPlantsWriteError('invalid')`.
   - `get 404 is not MyPlantGone`.
   - `allowance sends utc_offset_minutes`.
 - [ ] **Step 2: Run them; expect them to fail.** Run `cd web && npx vitest run src/services/scanJobService.test.ts`. Expected: FAIL, module not found.
@@ -227,10 +243,13 @@
   - `rescanTracker.getState(): RescanState`, `subscribe(listener: () => void): () => void` (for `useSyncExternalStore`).
   - `start(plantUuid: string, photos: Partial<Record<ScanRole, Blob>>, slowAfterSeconds: number): Promise<void>`. It does nothing while uploading or checking. It holds the photos for a retry.
   - `retry(): Promise<void>`, which resends the held photos (with `retryOf` when the job is degraded).
-  - `cancel(): Promise<void>` (on `cancelled` → `idle`; on failure the state is kept and the method throws).
+  - `cancel(): Promise<void>`. The answer decides the state: `cancelled` → `idle` with `heldPhotos`; `done`/`degraded` (it finished first) → `finished`; `failed` → `failed`. When the request fails, the state is kept and the method throws.
   - `wait()`, which clears `slow` and restarts the slow clock.
   - `decided(): void`, which goes back to `idle` and drops the photos once the sheet's Keep or Dismiss succeeded.
   - `onFinish(listener: (job: ScanJob) => void): () => void`, fired once per job when it reaches `finished` or `failed`.
+  - `forget(scanId?: string): void`: returns to `idle` and drops the held photos and the `sessionStorage` entry. With a `scanId`, only when it is the tracked job. `decided()` is `forget()`.
+  - `heldPhotos(): Partial<Record<ScanRole, Blob>>`.
+  - `adoptStored(): void`, which runs at module load and adopts the job in `sessionStorage['myPlants.rescanJob']`, if any.
   - `__resetForTests()`.
   - `useRescan(): RescanState & { tracker: typeof rescanTracker }`.
 
@@ -239,12 +258,16 @@
   - `slow after slow_after_seconds`: with 45, `slow` is false at 44 s and true at 45 s; `wait()` resets it.
   - `poll failures back off and recover`: three rejected `get`s are spaced 3, 6 and 12 s apart, then success polls at 3 s again; the state stays `checking` throughout.
   - `start while active is ignored`: a second `start` during `uploading` makes no second `createRescan` call.
-  - `409 adopts the running job`: create rejects `ScanRefused('scan_in_progress', jobId 'j-9')`, so the state is `checking` with the `get('j-9')` job and `plantUuid` null.
+  - `409 adopts the running job`: create rejects `ScanRefused('scan_in_progress', jobId 'j-9')`, so the state is `checking` with the `get('j-9')` job and `plantUuid` from its `plant.uuid` (null for a first scan).
   - `refusal is held`: create rejects `allowance_exhausted`, so the phase is `refused`.
   - `gone`: create rejects `MyPlantGone`, so the phase is `gone`.
   - `degraded retry sends retry_of and plant`: `createRescan` is called with `('p-1', samePhotos, {retryOf: 'j-1'})`.
   - `failed retry resends without retry_of`.
-  - `cancelled returns to idle and keeps photos`, so a later `retry` is possible.
+  - `cancelled returns to idle and keeps photos` (`heldPhotos()` returns them).
+  - `cancel answered with done goes to finished`.
+  - `forget(otherId) does nothing; forget(trackedId) returns to idle`.
+  - `stores the job in sessionStorage on 201 and clears it when it ends`.
+  - `adoptStored picks up a stored job after a reload` (seed `sessionStorage`, call `adoptStored()`, and `get` is polled).
   - `finishes after the sheet unsubscribes`: no subscriber, and `onFinish` still fires once.
   - `unknown status reads as failed`.
 - [ ] **Step 2: Run them; expect them to fail.** Run `npx vitest run src/services/rescanTracker.test.ts`. Expected: FAIL.
@@ -278,7 +301,8 @@
     - **finished:** `RescanResult` (the verdict line, the cover photo, Keep/Dismiss, Try again when `canRetry` and the job is degraded).
     - **failed:** the failed copy, with Try again when `canRetry`.
     - **gone:** calls `onGone`.
-  - A state whose `plantUuid` is another plant shows the job read-only, as "Checking your plant…" or its result. Its Keep/Dismiss still work: deciding is per scan, not per plant.
+  - A state whose `plantUuid` is not this plant (null included) shows "Another scan is still running. Try again when it's done." with no Keep/Dismiss (ruling 6). The photo slots stay filled.
+  - On open and on close, the sheet calls `forget()` per ruling 9.
   - `PhotoSlots({ value, onChange, errors, disabled }: { value: Partial<Record<ScanRole, Blob>>; onChange: (role: ScanRole, blob: Blob | null) => void; errors: Partial<Record<ScanRole, string>>; disabled: boolean })`:
     - one labelled `<input type="file" accept="image/*">` per role, with the chip and prompt copy;
     - a preview from `URL.createObjectURL`, revoked on change and unmount;
@@ -297,6 +321,9 @@
   - `a Keep failure keeps the result and shows the message`.
   - `Escape closes the sheet, not the panel` (the panel's `onClose` is not called).
   - `gone calls onGone`.
+  - `another plant's running scan shows the busy copy and no Keep`.
+  - `reopening after closing undecided shows the result again`.
+  - `opening when the finished scan was decided elsewhere starts fresh` (`get` answers `decision: 'kept'`).
 - [ ] **Step 2: Run them; expect them to fail.** Run `npx vitest run src/components/myPlants/rescan`. Expected: FAIL.
 - [ ] **Step 3: Implement** the sheet with `crafting-ui`, to the approved artboard.
 - [ ] **Step 4: Run** the same command. Expected: PASS.
@@ -312,6 +339,7 @@
   - `web/src/pages/myPlants/MyPlantsPage.tsx`: subscribe to `rescanTracker.onFinish` and reload the list and scans.
   - `web/src/pages/myPlants/PlantPanel.tsx`: also reloads its detail on `onFinish` when the finished job's plant is this plant.
   - `PlantActions`: while the tracker checks this plant, a status line under the buttons, "Checking your plant…", which reopens the sheet.
+  - `web/src/components/myPlants/PendingScanTile.tsx`: after a successful decision, call `rescanTracker.forget(scan.id)` before `onDecided`. This covers both the panel's tile and the "New scans" tile.
 - Test:
   - `web/src/pages/myPlants/PlantPanel.actions.test.tsx` (extend)
   - `web/src/pages/myPlants/MyPlantsPage.test.tsx` (extend)
@@ -324,6 +352,7 @@
   - `a decided re-scan reloads detail, list and scans`.
   - `list reloads when the tracked scan finishes` (MyPlantsPage: emit `onFinish`, and `list` plus `undecidedScans` are called again).
   - `the panel shows "Checking your plant…" while this plant is being checked`.
+  - `deciding the tracked scan on a tile forgets it` (PendingScanTile: Keep resolves, then `forget` is called with the scan id).
 - [ ] **Step 2: Run them; expect them to fail.** Run `npx vitest run src/pages/myPlants`. Expected: the new tests FAIL.
 - [ ] **Step 3: Implement** the wiring.
 - [ ] **Step 4: Run the whole web suite and gates.** Run `cd web && npx vitest run && npx tsc --noEmit && npm run lint && npm run check:classes`. Expected: all pass, with the same test count plus the new ones.
@@ -339,7 +368,7 @@
 - [ ] **Step 1: Write the e2e test** `re-scan from the panel: check, verdict, keep`.
   - It uses Playwright `page.route` stubs so no Plant.id quota is spent:
     - `GET **/scans/allowance/**` answers remaining 1 of 1;
-    - `POST **/scans/` answers 201 `{status:'pending', id:'e2e-scan'}`;
+    - `POST **/scans/` answers 201 `{status:'pending', id:'e2e-scan'}`. The handler answers POST only and calls `route.fallback()` for anything else, so the page's `GET scans/?decision=undecided` still reaches the seeded server;
     - `GET **/scans/e2e-scan/` answers `processing` once, then `done` with diagnosis `{state:'found', name:'Leaf spot'}`;
     - `POST **/scans/e2e-scan/keep/` answers 200.
   - It sets the Problem input with a generated 64×64 PNG (`Buffer` from a fixed base64), presses Check and expects "Checking your plant…", then "Leaf spot". It presses Keep and expects the sheet to close.
