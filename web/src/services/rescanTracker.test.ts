@@ -515,6 +515,25 @@ describe('rescanTracker', () => {
     expect(rescanTracker.heldPhotos()).toEqual({});
   });
 
+  it('a 409 whose adopt GET keeps failing gives up after 4 tries with a way out', async () => {
+    create.mockRejectedValue(new ScanRefused('scan_in_progress', { jobId: 'j-9' }));
+    get.mockRejectedValue(new MyPlantsWriteError('invalid', 'Not authenticated', 401));
+    await rescanTracker.start('p-1', photos, 45);
+    await vi.advanceTimersByTimeAsync(3000 + 6000);
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(rescanTracker.getState().phase).toBe('uploading');
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(get).toHaveBeenCalledTimes(4);
+    expect(rescanTracker.getState()).toMatchObject({
+      phase: 'failed',
+      plantUuid: 'p-1',
+      job: null,
+      canRetry: true,
+    });
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(get).toHaveBeenCalledTimes(4);
+  });
+
   it('ignores a get that resolves after forget()', async () => {
     create.mockResolvedValue(job());
     let resolve!: (j: ScanJob) => void;

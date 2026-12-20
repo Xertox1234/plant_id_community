@@ -42,6 +42,8 @@ let slowAfterSeconds = ADOPTED_SLOW_AFTER_SECONDS;
 let lastPlantUuid: string | null = null;
 let pollDelay = POLL_INTERVAL_MS;
 let adoptDelay = POLL_INTERVAL_MS;
+/** Tries at picking up the scan a 409 named, before the sheet gets a way out. */
+const MAX_CONFLICT_ADOPT_TRIES = 4;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let slowTimer: ReturnType<typeof setTimeout> | null = null;
 let adoptTimer: ReturnType<typeof setTimeout> | null = null;
@@ -243,7 +245,8 @@ async function adopt(
   id: number,
   jobId: string,
   storedPlant: string | null,
-  fallbackPlant?: string
+  fallbackPlant?: string,
+  tries = 1
 ) {
   slowAfterSeconds = ADOPTED_SLOW_AFTER_SECONDS;
   pollDelay = POLL_INTERVAL_MS;
@@ -265,14 +268,24 @@ async function adopt(
       } else {
         clearStored();
       }
+    } else if (fallbackPlant && tries >= MAX_CONFLICT_ADOPT_TRIES) {
+      // After a 409, don't hold the owner on "uploading" forever (an expired
+      // session never recovers here): give the sheet its failed state back.
+      setState({
+        phase: 'failed',
+        plantUuid: fallbackPlant,
+        job: null,
+        canRetry: hasPhotos(),
+        error: error instanceof Error ? error : new Error(String(error)),
+      });
     } else {
       // Transient: keep the job and ask again. After a 409 the owner stays on
-      // "uploading" (a re-POST could only 409 again); a reload stays idle.
+      // "uploading" (a re-POST would only 409 again); a reload stays idle.
       const waiting = fallbackPlant ? 'uploading' : 'idle';
       adoptTimer = setTimeout(() => {
         adoptTimer = null;
         if (id === runId && state.phase === waiting) {
-          void adopt(id, jobId, storedPlant, fallbackPlant);
+          void adopt(id, jobId, storedPlant, fallbackPlant, tries + 1);
         }
       }, adoptDelay);
       adoptDelay = Math.min(adoptDelay * 2, POLL_BACKOFF_CAP_MS);

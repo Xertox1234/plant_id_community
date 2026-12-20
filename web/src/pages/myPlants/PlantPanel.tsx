@@ -138,6 +138,12 @@ export default function PlantPanel() {
   // Keyed by plant: the panel stays mounted across :plantUuid, and a sheet
   // opened on one plant must not stay open (with its photos) on the next.
   const [rescanFor, setRescanFor] = useState<string | null>(null);
+  // Leaving the plant forgets the open sheet, so coming back doesn't reopen it.
+  const [rescanPlant, setRescanPlant] = useState(plantUuid);
+  if (rescanPlant !== plantUuid) {
+    setRescanPlant(plantUuid);
+    setRescanFor(null);
+  }
   const rescanOpen = rescanFor === plantUuid;
   useEffect(() => {
     onLayer('rescan', rescanOpen);

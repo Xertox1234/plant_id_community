@@ -628,6 +628,7 @@ describe('PlantPanel actions', () => {
             </Route>
           </Routes>
           <Link to="/my-plants/p-2">to p-2</Link>
+          <Link to="/my-plants/p-1">to p-1</Link>
         </MemoryRouter>
       );
       const dialog = await screen.findByRole('dialog', { name: 'Monstera' });
@@ -640,6 +641,12 @@ describe('PlantPanel actions', () => {
         expect(screen.queryByRole('dialog', { name: 'Re-scanning Monstera' })).toBeNull()
       );
       expect(screen.getByRole('button', { name: 'Re-scan' })).toBeInTheDocument();
+
+      // Coming back to p-1 does not reopen the sheet on its own.
+      await userEvent.click(screen.getByRole('link', { name: 'to p-1' }));
+      const back = await screen.findByRole('dialog', { name: 'Monstera' });
+      await within(back).findByText('Schedule');
+      expect(screen.queryByRole('dialog', { name: 'Re-scanning Monstera' })).toBeNull();
     });
 
     it('Escape with the sheet open closes only the sheet', async () => {
