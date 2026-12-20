@@ -301,6 +301,41 @@ describe('IdentifyPage', () => {
       );
     });
 
+    it('sends the binomial for a PlantNet-only suggestion, whose plant_name is a common name', async () => {
+      // combined_identification_service: a PlantNet-only entry is
+      // plant_name = commonNames[0], scientific_name = the binomial.
+      vi.mocked(plantIdService.identifyPlant).mockResolvedValue({
+        ...REAL_SHAPE_RESULTS,
+        suggestions: [
+          {
+            plant_name: 'Snake plant',
+            scientific_name: 'Dracaena trifasciata',
+            common_names: ['Snake plant', "Mother-in-law's tongue"],
+            probability: 0.71,
+            source: 'plantnet',
+          },
+        ],
+      });
+      vi.mocked(myPlantsService.create).mockResolvedValue({
+        uuid: 'u4',
+      } as unknown as Awaited<ReturnType<typeof myPlantsService.create>>);
+      render(
+        <MemoryRouter>
+          <IdentifyPage />
+        </MemoryRouter>
+      );
+
+      await identifyFirst();
+      await userEvent.click(await screen.findByRole('button', { name: /add to my plants/i }));
+
+      await waitFor(() =>
+        expect(myPlantsService.create).toHaveBeenCalledWith({
+          common_name: 'Snake plant',
+          scientific_name: 'Dracaena trifasciata',
+        })
+      );
+    });
+
     it('surfaces a failure in the live region', async () => {
       vi.mocked(myPlantsService.create).mockRejectedValue(new Error('Save failed'));
       const { container } = render(

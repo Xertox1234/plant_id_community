@@ -154,7 +154,9 @@ export default function IdentifyPage() {
     try {
       const plant = await myPlantsService.create({
         common_name: suggestion.common_names?.[0]?.trim() || suggestion.plant_name,
-        scientific_name: suggestion.plant_name,
+        // A PlantNet-only suggestion's plant_name is its first common name; the
+        // binomial (what the species lookup matches) is scientific_name.
+        scientific_name: suggestion.scientific_name?.trim() || suggestion.plant_name,
       });
 
       // Map.set returns a new Map
