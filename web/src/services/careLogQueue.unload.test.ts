@@ -152,4 +152,21 @@ describe('careLogQueue hide flush (cold CSRF cache)', () => {
 
     expect(logPosts(fetchMock)).toHaveLength(0);
   });
+
+  it('a tab shown again before the late token arrives sends no keepalive; the log stays held', async () => {
+    careLogQueue.hold(PLANT, 'watering', 'Monstera');
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    resolveToken(new Response(JSON.stringify({ csrfToken: 'late-token' }), { status: 200 }));
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(logPosts(fetchMock).filter(([, init]) => init?.keepalive)).toHaveLength(0);
+    // Its 5 s timer sends it the normal way (careLogQueue.test.tsx).
+    expect(careLogQueue.isPending(PLANT, 'watering')).toBe(true);
+  });
 });

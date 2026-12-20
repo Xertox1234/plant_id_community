@@ -142,7 +142,7 @@ async function ensureCsrfToken(): Promise<void> {
 
 ```typescript
 export const myPlantsService = {
-  create: async (plantData: NewPlant) => {
+  create: async (plantData: { common_name: string; scientific_name?: string }) => {
     // ✅ Step 1: Ensure token exists
     await ensureCsrfToken()
     const csrfToken = getCsrfToken()
