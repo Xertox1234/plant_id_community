@@ -70,6 +70,49 @@ class NextUpCard extends ConsumerWidget {
     final hasPicture = hasPhoto || art != null;
     void open() => context.push(myPlantPath(plant.uuid));
 
+    // Beside the name at normal text sizes; under it when text is large.
+    final inline =
+        hasPicture && MediaQuery.textScalerOf(context).scale(1) <= 1.25;
+    // What the lines under the name leave free for the button.
+    final buttonRoom = MediaQuery.textScalerOf(context).scale(150);
+    // Tonal, not filled: nothing is due, this is the early option. The due
+    // cards keep the filled button.
+    final button = FilledButton.tonalIcon(
+      key: logKey,
+      // The theme draws every FilledButton in primary, tonal
+      // included, so the quiet colours are set here.
+      style: FilledButton.styleFrom(
+        backgroundColor: ext.surface3,
+        foregroundColor: cs.onSurface,
+        disabledBackgroundColor: ext.surface3,
+        disabledForegroundColor: cs.onSurface,
+        side: BorderSide(color: cs.primary.withValues(alpha: 0.45)),
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        shape: const StadiumBorder(),
+        textStyle: AppTypography.buttonSm,
+      ),
+      onPressed: logged
+          ? null
+          : () {
+              logDueCare(context, ref, next, onUndo: onUndo);
+              onLog?.call();
+            },
+      icon: Icon(
+        logged
+            ? LucideIcons.check
+            : watering
+            ? LucideIcons.droplet
+            : LucideIcons.sprout,
+        size: homeIconSize(context, 16),
+        color: cs.tertiary,
+      ),
+      label: Text(
+        logged
+            ? (watering ? 'Watered' : 'Fed')
+            : (watering ? 'Water early' : 'Feed early'),
+      ),
+    );
     final chip = _Chip(label: first ? 'Next up · ${when.toLowerCase()}' : when);
     return HomeRaised(
       key: ValueKey('next-${plant.uuid}-${next.task.taskType}'),
@@ -104,101 +147,140 @@ class NextUpCard extends ConsumerWidget {
                 ),
               // With no photo the name leads, on a tinted band where the
               // photo would be.
-              Semantics(
-                button: true,
-                label:
-                    '$name, ${watering ? 'watering' : 'feeding'} '
-                    '${when.toLowerCase()}',
-                onTap: open,
-                excludeSemantics: true,
-                child: hasPicture
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.h2.copyWith(
-                                color: cs.onSurface,
-                              ),
-                            ),
-                            if (latin.isNotEmpty && latin != name)
-                              Text(
-                                latin,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.bodySm.copyWith(
-                                  color: ext.ink2,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              ),
-                            if (days != null && days > 0)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  '${watering ? 'Water' : 'Feed'} '
-                                  '${days == 1 ? 'every day' : 'every $days days'}',
-                                  maxLines: 1,
+              // With a picture the early button sits at the right of the
+              // lines under the name: on a row of its own it left an empty
+              // band across the card. The name keeps the full width.
+              Stack(
+                children: [
+                  Semantics(
+                    button: true,
+                    label:
+                        '$name, ${watering ? 'watering' : 'feeding'} '
+                        '${when.toLowerCase()}',
+                    onTap: open,
+                    excludeSemantics: true,
+                    child: hasPicture
+                        ? Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  name,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.meta.copyWith(
-                                    color: ext.ink2,
+                                  style: AppTypography.h2.copyWith(
+                                    color: cs.onSurface,
                                   ),
                                 ),
+                                // Room for the early button at their right, and
+                                // at least its height, so it never meets the name.
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minHeight: inline ? 52 : 0,
+                                  ),
+                                  child: Padding(
+                                    padding: EdgeInsets.only(
+                                      right: inline ? buttonRoom : 0,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (latin.isNotEmpty && latin != name)
+                                          Text(
+                                            latin,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.bodySm
+                                                .copyWith(
+                                                  color: ext.ink2,
+                                                  fontStyle: FontStyle.italic,
+                                                ),
+                                          ),
+                                        if (days != null && days > 0)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 4,
+                                            ),
+                                            child: Text(
+                                              '${watering ? 'Water' : 'Feed'} '
+                                              '${days == 1 ? 'every day' : 'every $days days'}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.meta
+                                                  .copyWith(color: ext.ink2),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : _LeafBand(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                18,
+                                14,
+                                18,
+                                18,
                               ),
-                          ],
-                        ),
-                      )
-                    : _LeafBand(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              chip,
-                              const SizedBox(height: 44),
-                              Column(
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.h2.copyWith(
-                                      color: cs.onSurface,
-                                    ),
-                                  ),
-                                  if (latin.isNotEmpty && latin != name)
-                                    Text(
-                                      latin,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTypography.bodySm.copyWith(
-                                        color: ext.ink2,
-                                        fontStyle: FontStyle.italic,
-                                      ),
-                                    ),
-                                  if (days != null && days > 0)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 4),
-                                      child: Text(
-                                        '${watering ? 'Water' : 'Feed'} '
-                                        '${days == 1 ? 'every day' : 'every $days days'}',
-                                        maxLines: 1,
+                                  chip,
+                                  const SizedBox(height: 44),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        name,
+                                        maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                        style: AppTypography.meta.copyWith(
-                                          color: ext.ink2,
+                                        style: AppTypography.h2.copyWith(
+                                          color: cs.onSurface,
                                         ),
                                       ),
-                                    ),
+                                      if (latin.isNotEmpty && latin != name)
+                                        Text(
+                                          latin,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.bodySm.copyWith(
+                                            color: ext.ink2,
+                                            fontStyle: FontStyle.italic,
+                                          ),
+                                        ),
+                                      if (days != null && days > 0)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 4,
+                                          ),
+                                          child: Text(
+                                            '${watering ? 'Water' : 'Feed'} '
+                                            '${days == 1 ? 'every day' : 'every $days days'}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.meta.copyWith(
+                                              color: ext.ink2,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ],
                               ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
+                  ),
+                  if (inline) Positioned(right: 18, bottom: 0, child: button),
+                ],
               ),
               if (!hasPhoto)
                 _PhotoPrompt(
@@ -209,54 +291,13 @@ class NextUpCard extends ConsumerWidget {
                           '&plant=${plant.uuid}',
                         ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-                // Tonal, not filled: nothing is due, this is the early option.
-                // The due cards keep the filled button.
-                // Right-aligned and only as wide as its label: it is the
-                // optional action here, not the card's main one.
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.tonalIcon(
-                    key: logKey,
-                    // The theme draws every FilledButton in primary, tonal
-                    // included, so the quiet colours are set here.
-                    style: FilledButton.styleFrom(
-                      backgroundColor: ext.surface3,
-                      foregroundColor: cs.onSurface,
-                      disabledBackgroundColor: ext.surface3,
-                      disabledForegroundColor: cs.onSurface,
-                      side: BorderSide(
-                        color: cs.primary.withValues(alpha: 0.45),
-                      ),
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      shape: const StadiumBorder(),
-                      textStyle: AppTypography.buttonSm,
-                    ),
-                    onPressed: logged
-                        ? null
-                        : () {
-                            logDueCare(context, ref, next, onUndo: onUndo);
-                            onLog?.call();
-                          },
-                    icon: Icon(
-                      logged
-                          ? LucideIcons.check
-                          : watering
-                          ? LucideIcons.droplet
-                          : LucideIcons.sprout,
-                      size: homeIconSize(context, 16),
-                      color: cs.tertiary,
-                    ),
-                    label: Text(
-                      logged
-                          ? (watering ? 'Watered' : 'Fed')
-                          : (watering ? 'Water early' : 'Feed early'),
-                    ),
-                  ),
+              if (inline)
+                const SizedBox(height: 16)
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+                  child: Align(alignment: Alignment.centerRight, child: button),
                 ),
-              ),
             ],
           ),
         ),

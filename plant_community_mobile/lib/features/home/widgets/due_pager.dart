@@ -158,110 +158,113 @@ class _DueCard extends ConsumerWidget {
     final late = daysUntil(due.task.scheduledDate, now) < 0;
     void open() => context.push(myPlantPath(plant.uuid));
 
-    return Material(
+    return HomeRaised(
+      radius: homeRadiusXl,
       key: ValueKey('due-${plant.uuid}-${due.task.taskType}'),
-      color: homeCard(context),
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(homeRadiusXl),
-        side: BorderSide(color: ext.line),
-      ),
-      child: InkWell(
-        onTap: open,
-        excludeFromSemantics: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Semantics(
-                button: true,
-                label:
-                    '$name, ${watering ? 'watering' : 'feeding'} '
-                    '${late ? label : 'due ${label.toLowerCase()}'}',
-                onTap: open,
-                excludeSemantics: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          PlantPhoto(
-                            plant: plant,
-                            iconScale: 0.3,
-                            speciesArt: true,
-                          ),
-                          Positioned(
-                            left: 14,
-                            top: 14,
-                            child: _Chip(label: label, late: late),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.h2.copyWith(
-                              color: cs.onSurface,
+      child: Material(
+        color: homeCard(context),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(homeRadiusXl),
+          side: BorderSide(color: ext.line),
+        ),
+        child: InkWell(
+          onTap: open,
+          excludeFromSemantics: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  label:
+                      '$name, ${watering ? 'watering' : 'feeding'} '
+                      '${late ? label : 'due ${label.toLowerCase()}'}',
+                  onTap: open,
+                  excludeSemantics: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            PlantPhoto(
+                              plant: plant,
+                              iconScale: 0.3,
+                              speciesArt: true,
                             ),
-                          ),
-                          if (latin.isNotEmpty && latin != name)
+                            Positioned(
+                              left: 14,
+                              top: 14,
+                              child: _Chip(label: label, late: late),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              latin,
+                              name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTypography.bodySm.copyWith(
-                                color: ext.ink2,
-                                fontStyle: FontStyle.italic,
+                              style: AppTypography.h2.copyWith(
+                                color: cs.onSurface,
                               ),
                             ),
-                          if (days != null && days > 0)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                '${watering ? 'Water' : 'Feed'} '
-                                '${days == 1 ? 'every day' : 'every $days days'}',
+                            if (latin.isNotEmpty && latin != name)
+                              Text(
+                                latin,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: AppTypography.meta.copyWith(
-                                  color: ext.ink3,
+                                style: AppTypography.bodySm.copyWith(
+                                  color: ext.ink2,
+                                  fontStyle: FontStyle.italic,
                                 ),
                               ),
-                            ),
-                        ],
+                            if (days != null && days > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  '${watering ? 'Water' : 'Feed'} '
+                                  '${days == 1 ? 'every day' : 'every $days days'}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.meta.copyWith(
+                                    color: ext.ink3,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  shape: const StadiumBorder(),
-                  textStyle: AppTypography.button,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    shape: const StadiumBorder(),
+                    textStyle: AppTypography.button,
+                  ),
+                  onPressed: () => logDueCare(context, ref, due),
+                  icon: Icon(
+                    watering ? LucideIcons.droplet : LucideIcons.sprout,
+                    size: 18,
+                  ),
+                  // An action, never "Watered": that word is only for care that
+                  // has been logged (owner, 2026-12-20).
+                  label: Text(watering ? 'Log watering' : 'Log feeding'),
                 ),
-                onPressed: () => logDueCare(context, ref, due),
-                icon: Icon(
-                  watering ? LucideIcons.droplet : LucideIcons.sprout,
-                  size: 18,
-                ),
-                // An action, never "Watered": that word is only for care that
-                // has been logged (owner, 2026-12-20).
-                label: Text(watering ? 'Log watering' : 'Log feeding'),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

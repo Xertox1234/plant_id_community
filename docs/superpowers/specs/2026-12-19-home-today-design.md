@@ -339,3 +339,17 @@ top left, alone on the header line), after "Why is there no logo?".
   stays berry.
 - **Small.** This week rows are inset 14 on both sides; the date is `ink2`;
   the logo tile has a hairline so its edge holds on the dark page.
+
+## Round 14 (critics, 2026-12-20)
+
+- **Early button placement.** With a picture, "Water early" sits at the
+  right of the lines under the name (Latin name, cadence), not on a row of
+  its own; the name keeps the card's full width. Above 1.25x text, and on
+  the no-picture band, it stays under the text, right-aligned.
+- **One shadow.** Due cards use the same `HomeRaised` shadow as every other
+  card.
+- **Small.** Water and Feed pills share a minimum width (88). The blog card
+  has a "From the blog" eyebrow, like the thread card's board. Tool-link
+  icons use the accent. Reading cards are a full gap apart.
+- **Stills.** The stills harness turns `debugDisableShadows` off, so a still
+  shows blurred shadows as the phone does (tests draw them as solid blocks).

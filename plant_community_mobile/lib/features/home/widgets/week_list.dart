@@ -121,7 +121,8 @@ class _WeekRow extends ConsumerWidget {
                 key: ValueKey('week-log-$id'),
                 style: OutlinedButton.styleFrom(
                   // 36 tall to the eye; the padded tap target keeps 48.
-                  minimumSize: const Size(0, 36),
+                  // One width for Water and Feed, so the pills line up.
+                  minimumSize: const Size(88, 36),
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   tapTargetSize: MaterialTapTargetSize.padded,
                   shape: const StadiumBorder(),

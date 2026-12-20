@@ -319,6 +319,9 @@ void main() {
         tester.view.physicalSize = const Size(393 * 3, 852 * 3);
         tester.view.devicePixelRatio = 3;
         addTearDown(tester.view.reset);
+        // Tests draw shadows as solid blocks by default; a still should
+        // show what the phone shows.
+        debugDisableShadows = false;
         FlutterSecureStorage.setMockInitialValues({});
         // Each still decodes its own photos: no half-shared cache.
         imageCache.clear();
@@ -393,6 +396,8 @@ void main() {
             '$_out/${s.name}-${brightness.name}.png',
           ).writeAsBytesSync(bytes!.buffer.asUint8List());
         });
+        // Back before the test ends: the framework checks it.
+        debugDisableShadows = true;
       });
     }
   }

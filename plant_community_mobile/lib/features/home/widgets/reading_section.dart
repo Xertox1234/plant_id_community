@@ -45,7 +45,7 @@ class ReadingSection extends ConsumerWidget {
           ),
         ),
         if (post != null) ...[
-          SizedBox(height: ext.gapY / 2),
+          SizedBox(height: ext.gapY),
           _PostCard(
             post: post,
             // Read only when a cover has to be resolved.
@@ -152,6 +152,15 @@ class _PostCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // The same eyebrow slot the thread card uses for its
+                    // board.
+                    Text(
+                      'From the blog',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.meta.copyWith(color: ext.ink2),
+                    ),
+                    const SizedBox(height: 4),
                     Text(
                       post.title,
                       maxLines: 3,
@@ -322,7 +331,11 @@ class _LinkRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(
             children: [
-              Icon(icon, size: homeIconSize(context, 18), color: ext.ink2),
+              Icon(
+                icon,
+                size: homeIconSize(context, 18),
+                color: Theme.of(context).colorScheme.tertiary,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
