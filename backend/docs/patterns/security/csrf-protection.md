@@ -21,6 +21,7 @@
 ### Pattern: Secure CSRF Cookie Settings
 
 **Correct Configuration**:
+
 ```python
 # backend/settings.py
 
@@ -46,6 +47,7 @@ CORS_ALLOWED_ORIGINS = [
 ```
 
 **Why Each Setting Matters**:
+
 - `CSRF_COOKIE_SECURE = True`: HTTPS-only prevents token interception
 - `CSRF_COOKIE_HTTPONLY = True`: Prevents XSS attacks from stealing tokens
 - `CSRF_COOKIE_SAMESITE = 'Lax'`: CSRF protection while allowing normal navigation
@@ -56,6 +58,7 @@ CORS_ALLOWED_ORIGINS = [
 ### Pattern: CSRF Endpoint for Token Fetching
 
 **Backend Implementation**:
+
 ```python
 # apps/users/views.py
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -92,6 +95,7 @@ urlpatterns = [
 **Location**: `web/src/services/plantIdService.ts`
 
 **Step 1: Cookie Extraction**
+
 ```typescript
 /**
  * Get CSRF token from Django cookies
@@ -104,6 +108,7 @@ function getCsrfToken(): string | null {
 ```
 
 **Step 2: Token Fetching**
+
 ```typescript
 /**
  * Fetch CSRF token from Django backend
@@ -121,6 +126,7 @@ async function fetchCsrfToken(): Promise<void> {
 ```
 
 **Step 3: Ensure Token Exists**
+
 ```typescript
 /**
  * Ensure CSRF token exists before making authenticated requests
@@ -133,16 +139,17 @@ async function ensureCsrfToken(): Promise<void> {
 ```
 
 **Step 4: Use Token in Requests**
+
 ```typescript
-export const plantIdService = {
-  saveToCollection: async (plantData: PlantData) => {
+export const myPlantsService = {
+  create: async (plantData: NewPlant) => {
     // ✅ Step 1: Ensure token exists
     await ensureCsrfToken()
     const csrfToken = getCsrfToken()
 
     try {
       const response = await fetch(
-        `${API_BASE_URL}/api/v1/plant-identification/plants/`,
+        `${API_BASE_URL}/api/v1/calendar/api/my-plants/`,
         {
           method: 'POST',
           credentials: 'include',  // ✅ Send HttpOnly cookies
@@ -173,6 +180,7 @@ export const plantIdService = {
 ### Pattern: Why `credentials: 'include'` Is Required
 
 **Anti-Pattern** ❌:
+
 ```javascript
 // ❌ BAD - Cookies not sent, authentication fails
 fetch('/api/v1/endpoint/', {
@@ -186,6 +194,7 @@ fetch('/api/v1/endpoint/', {
 ```
 
 **Correct Pattern** ✅:
+
 ```javascript
 // ✅ GOOD - HttpOnly cookies sent automatically
 fetch('/api/v1/endpoint/', {
@@ -199,11 +208,13 @@ fetch('/api/v1/endpoint/', {
 ```
 
 **Why This Matters**:
+
 1. **Session Authentication**: Django needs `sessionid` cookie to identify user
 2. **CSRF Protection**: Django needs `csrftoken` cookie to validate against header
 3. **HttpOnly Security**: Cookies marked HttpOnly cannot be accessed via JavaScript (XSS protection)
 
 **The Flow**:
+
 ```
 1. Django sets HttpOnly cookies: sessionid, csrftoken
 2. fetch() with credentials: 'include' sends cookies automatically
@@ -219,6 +230,7 @@ fetch('/api/v1/endpoint/', {
 ### Pattern: Centralized CSRF Service
 
 **File**: `web/src/services/csrfService.ts`
+
 ```typescript
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
@@ -275,6 +287,7 @@ export async function createAuthenticatedFetchOptions(
 ```
 
 **Usage in Services**:
+
 ```typescript
 import { createAuthenticatedFetchOptions } from './csrfService'
 
@@ -306,6 +319,7 @@ export const apiService = {
 ### Pattern: CSRF Token Handling in Tests
 
 **Backend Test**:
+
 ```python
 # apps/users/tests/test_csrf_protection.py
 from django.test import TestCase
@@ -373,6 +387,7 @@ class CSRFProtectionTestCase(TestCase):
 ```
 
 **Frontend Test (Vitest)**:
+
 ```typescript
 // web/src/services/__tests__/csrfService.test.ts
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -440,6 +455,7 @@ describe('CSRF Service', () => {
 ### Pitfall 1: Missing `credentials: 'include'`
 
 **Problem**:
+
 ```javascript
 // ❌ Cookies not sent
 fetch('/api/v1/endpoint/', {
@@ -451,6 +467,7 @@ fetch('/api/v1/endpoint/', {
 ```
 
 **Solution**:
+
 ```javascript
 // ✅ Cookies sent automatically
 fetch('/api/v1/endpoint/', {
@@ -467,6 +484,7 @@ fetch('/api/v1/endpoint/', {
 ### Pitfall 2: Hardcoded CSRF Token
 
 **Problem**:
+
 ```javascript
 // ❌ Stale token, security risk
 const CSRF_TOKEN = 'hardcoded-token-value'
@@ -477,6 +495,7 @@ headers: {
 ```
 
 **Solution**:
+
 ```javascript
 // ✅ Always fetch fresh token
 await ensureCsrfToken()
@@ -492,12 +511,14 @@ headers: {
 ### Pitfall 3: Reading from localStorage
 
 **Problem**:
+
 ```javascript
 // ❌ CSRF tokens are in cookies, not localStorage!
 const token = localStorage.getItem('csrftoken')
 ```
 
 **Solution**:
+
 ```javascript
 // ✅ Read from cookies
 const match = document.cookie.match(/csrftoken=([^;]+)/)
@@ -509,6 +530,7 @@ const token = match ? match[1] : null
 ### Pitfall 4: Missing `@ensure_csrf_cookie` Decorator
 
 **Problem**:
+
 ```python
 # ❌ Cookie not set
 @api_view(['GET'])
@@ -517,6 +539,7 @@ def csrf_token_view(request):
 ```
 
 **Solution**:
+
 ```python
 # ✅ Cookie set automatically
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -532,6 +555,7 @@ def csrf_token_view(request):
 ### Pitfall 5: Sending `undefined` as Header Value
 
 **Problem**:
+
 ```javascript
 // ❌ Sends 'X-CSRFToken: undefined'
 headers: {
@@ -540,6 +564,7 @@ headers: {
 ```
 
 **Solution**:
+
 ```javascript
 // ✅ Only includes header if token exists
 headers: {
@@ -553,6 +578,7 @@ headers: {
 ## Security Checklist
 
 ### Backend Configuration
+
 - [ ] `CSRF_COOKIE_SECURE = True` in production
 - [ ] `CSRF_COOKIE_HTTPONLY = True` (XSS protection)
 - [ ] `CSRF_COOKIE_SAMESITE = 'Lax'` (CSRF protection)
@@ -561,6 +587,7 @@ headers: {
 - [ ] `@ensure_csrf_cookie` decorator on CSRF endpoint
 
 ### Frontend Implementation
+
 - [ ] `getCsrfToken()` reads from cookies (not localStorage)
 - [ ] `fetchCsrfToken()` calls backend CSRF endpoint
 - [ ] `ensureCsrfToken()` called before authenticated requests
@@ -570,6 +597,7 @@ headers: {
 - [ ] Centralized CSRF service for reuse
 
 ### Testing
+
 - [ ] Test POST without CSRF token (should fail with 403)
 - [ ] Test POST with CSRF token (should succeed)
 - [ ] Test CSRF endpoint sets cookie
