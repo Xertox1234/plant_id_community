@@ -41,6 +41,8 @@ import '../features/forum/support/forum_test_support.dart';
 import '../features/scan/fake_scan_job_tracker.dart';
 import '../features/garden/support/garden_test_support.dart';
 
+import '../support/quiet_home.dart';
+
 /// The reply_added/mention/answer_accepted shape from the backend's
 /// `_build_payload` (`backend/apps/forum_host/notifications.py`) — all
 /// values are strings, an FCM requirement.
@@ -169,6 +171,7 @@ ProviderContainer _careContainer({
   List<Override> extra = const [],
 }) => ProviderContainer(
   overrides: [
+    ...quietHomeOverrides,
     ...extra,
     authServiceProvider.overrideWithValue(auth),
     gardenApiProvider.overrideWithValue(garden ?? FakeGardenApi()),
@@ -204,20 +207,31 @@ class _FakeUser extends Fake implements User {
   // Read by the scan tracker, which the result screen now builds.
   @override
   String get uid => 'user-1';
+
+  // Read by the Home tab's header and headline.
+  @override
+  String? get displayName => null;
 }
 
 /// Like [_careContainer], but the session is still being restored.
-ProviderContainer _restoringCareContainer({List<Override> extra = const []}) =>
-    ProviderContainer(
-      overrides: [
-        ...extra,
-        authServiceProvider.overrideWith(_RestoringAuthService.new),
-        gardenApiProvider.overrideWithValue(FakeGardenApi()),
-        forumApiProvider.overrideWithValue(FakeForumApi()),
-        forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
-        onboardingChecklistServiceProvider.overrideWith(_NoChecklist.new),
-      ],
-    );
+ProviderContainer _restoringCareContainer({
+  List<Override> extra = const [],
+  bool emptyPlants = true,
+}) => ProviderContainer(
+  overrides: [
+    ...quietHomeOverrides,
+    // This user has a uid, so Home reads their plants: an empty
+    // Firestore, not the real one (which fails and is retried).
+    if (emptyPlants)
+      firebaseFirestoreProvider.overrideWithValue(FakeFirebaseFirestore()),
+    ...extra,
+    authServiceProvider.overrideWith(_RestoringAuthService.new),
+    gardenApiProvider.overrideWithValue(FakeGardenApi()),
+    forumApiProvider.overrideWithValue(FakeForumApi()),
+    forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
+    onboardingChecklistServiceProvider.overrideWith(_NoChecklist.new),
+  ],
+);
 
 /// No onboarding checklist, without touching the network.
 class _NoChecklist extends OnboardingChecklistService {
@@ -666,7 +680,10 @@ void main() {
       'a cold-start care tap waits for the launch session restore instead '
       'of bouncing to login',
       (tester) async {
-        final container = _restoringCareContainer(extra: _myPlantsOverrides());
+        final container = _restoringCareContainer(
+          extra: _myPlantsOverrides(),
+          emptyPlants: false,
+        );
         addTearDown(container.dispose);
         final router = await _pumpRouter(tester, container);
 
@@ -747,7 +764,11 @@ void main() {
     for (final ms in _restoreSettleTimesMs) {
       testWidgets('a local launch tap opens the plant when the session '
           'restore settles at $ms ms', (tester) async {
-        final container = _restoringCareContainer(extra: _myPlantsOverrides());
+        // _myPlantsOverrides brings its own Firestore.
+        final container = _restoringCareContainer(
+          extra: _myPlantsOverrides(),
+          emptyPlants: false,
+        );
         addTearDown(container.dispose);
         final router = await _pumpRouter(tester, container);
         final service = _TestablePushMessageRouterService(
@@ -769,7 +790,11 @@ void main() {
 
       testWidgets('a cold-start care push opens the plant when the session '
           'restore settles at $ms ms', (tester) async {
-        final container = _restoringCareContainer(extra: _myPlantsOverrides());
+        // _myPlantsOverrides brings its own Firestore.
+        final container = _restoringCareContainer(
+          extra: _myPlantsOverrides(),
+          emptyPlants: false,
+        );
         addTearDown(container.dispose);
         final router = await _pumpRouter(tester, container);
         final service = _TestablePushMessageRouterService(

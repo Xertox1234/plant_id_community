@@ -84,7 +84,10 @@ void main() {
         forumApiProvider.overrideWithValue(FakeForumApi()),
         blogApiProvider.overrideWithValue(
           FakeBlogApi(
+            // Served in order: Home's newest-post card takes the first,
+            // the blog list the second.
             pages: [
+              BlogPostPage(items: [summary(1)], totalCount: 1),
               BlogPostPage(items: [summary(1)], totalCount: 1),
             ],
             posts: {
@@ -239,6 +242,9 @@ void main() {
       tester,
     ) async {
       final h = await pumpShell(tester, loggedIn: true);
+      // Home hides the Identify FAB (its own check row does that job), so
+      // start from a tab that shows it.
+      await tapTab(tester, LucideIcons.messagesSquare);
 
       await tester.tap(find.byKey(MainShell.identifyFabKey));
       await settle(tester);
@@ -254,6 +260,9 @@ void main() {
       tester,
     ) async {
       final h = await pumpShell(tester, loggedIn: false);
+      // Home hides the Identify FAB (its own check row does that job), so
+      // start from a tab that shows it.
+      await tapTab(tester, LucideIcons.messagesSquare);
 
       await tester.tap(find.byKey(MainShell.identifyFabKey));
       await settle(tester);
@@ -372,11 +381,11 @@ void main() {
   });
 
   group('the blog is reachable from Home (todo 385)', () {
-    testWidgets('Home -> Plant Journal -> a post, keeping the nav bar and a '
+    testWidgets('Home -> All posts -> a post, keeping the nav bar and a '
         'way back', (tester) async {
       final h = await pumpShell(tester, loggedIn: false);
 
-      final card = find.text('Plant Journal');
+      final card = find.text('All posts');
       await tester.ensureVisible(card);
       await tester.pump();
       await tester.tap(card);
@@ -401,7 +410,7 @@ void main() {
     testWidgets('Back from a post returns to the list, still under Home '
         '(todo 460)', (tester) async {
       final h = await pumpShell(tester, loggedIn: false);
-      final card = find.text('Plant Journal');
+      final card = find.text('All posts');
       await tester.ensureVisible(card);
       await tester.pump();
       await tester.tap(card);
@@ -417,7 +426,7 @@ void main() {
       expect(find.byType(BlogListScreen), findsOneWidget);
       expect(find.byType(BlogPostScreen), findsNothing);
       expect(find.byType(NavigationBar), findsOneWidget);
-      // The list's own app bar names the blog the way the Home card does.
+      // The list's own app bar names the blog.
       expect(
         find.descendant(
           of: find.byType(AppBar),
@@ -470,6 +479,9 @@ void main() {
   ) async {
     // Signed out: no onboarding fetch retrying behind the Home tab.
     await pumpShell(tester, loggedIn: false);
+    // Home hides the Identify FAB (its own check row does that job), so
+    // start from a tab that shows it.
+    await tapTab(tester, LucideIcons.messagesSquare);
 
     final fab = tester.widget<FloatingActionButton>(
       find.byKey(MainShell.identifyFabKey),
@@ -502,6 +514,9 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
 
         await pumpShell(tester, loggedIn: false);
+        // Home hides the Identify FAB (its own check row does that job), so
+        // start from a tab that shows it.
+        await tapTab(tester, LucideIcons.messagesSquare);
 
         final fab = tester.getRect(find.byKey(MainShell.identifyFabKey));
         final indicators = find.byType(NavigationIndicator);
@@ -525,6 +540,24 @@ void main() {
   });
 
   group('one floating button per screen (owner decision 2026-10-18)', () {
+    testWidgets('Home hides the Identify FAB; the other tabs show it', (
+      tester,
+    ) async {
+      final h = await pumpShell(tester, loggedIn: false);
+      expect(h.path, AppRoutes.home);
+      expect(find.byKey(MainShell.identifyFabKey), findsNothing);
+      // Home's own row is the way to a check.
+      expect(find.byKey(HomePage.checkPlantKey), findsOneWidget);
+
+      await tapTab(tester, LucideIcons.messagesSquare);
+      expect(find.byKey(MainShell.identifyFabKey), findsOneWidget);
+
+      await tapTab(tester, LucideIcons.house);
+      expect(find.byKey(MainShell.identifyFabKey), findsNothing);
+
+      await tester.pump(const Duration(seconds: 4));
+    });
+
     testWidgets('the Identify FAB sits bottom-right', (tester) async {
       tester.view.physicalSize = const Size(375, 812) * 3;
       tester.view.devicePixelRatio = 3.0;
@@ -532,6 +565,9 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       await pumpShell(tester, loggedIn: false);
+      // Home hides the Identify FAB (its own check row does that job), so
+      // start from a tab that shows it.
+      await tapTab(tester, LucideIcons.messagesSquare);
 
       final fab = tester.getRect(find.byKey(MainShell.identifyFabKey));
       expect(fab.center.dx, greaterThan(375 * 0.75));
@@ -553,11 +589,12 @@ void main() {
           '${AppRoutes.forumMessages}/alice',
           AppRoutes.forumNewGroup,
           '${AppRoutes.forumGroups}/7',
+          // Home's own "Something look off?" row is its way to a check.
+          AppRoutes.home,
         ]) {
           expect(MainShell.ownsPrimaryAction(path), isTrue, reason: path);
         }
         for (final path in <String>[
-          AppRoutes.home,
           AppRoutes.collection,
           AppRoutes.forum,
           AppRoutes.profile,
@@ -719,7 +756,11 @@ void main() {
     // The user-reported bug: the FAB hid the last row of every list. Scroll
     // each tab to its end and check no visible text is under the FAB.
     for (final size in <Size>[const Size(320, 640), const Size(375, 812)]) {
-      for (final d in MainShell.destinations) {
+      // Home is left out: it hides the Identify FAB (see 'Home hides the
+      // Identify FAB' below), so nothing there can sit under it.
+      for (final d in MainShell.destinations.where(
+        (d) => d.route != AppRoutes.home,
+      )) {
         final tab = d.icon;
         testWidgets(
           'scrolled to the end, no text on the ${d.label} tab sits under '
@@ -733,7 +774,7 @@ void main() {
             // Signed in only where it changes what renders: Profile's settings.
             // Signed in, Home fetches onboarding progress, which is unfaked.
             await pumpShell(tester, loggedIn: d.route == AppRoutes.profile);
-            if (d.route != AppRoutes.home) await tapTab(tester, tab);
+            await tapTab(tester, tab);
 
             // Offstage branches are skipped by default, so this is the tab on
             // screen.

@@ -94,6 +94,9 @@ Cause analysis below is from the code (`lib/core/routing/main_shell.dart` etc.),
    2026-10-21). Two corrections to the notes above: `heroTag` is KEPT (indexedStack
    still keeps a garden or forum FAB alive in a branch you've left), and the tests live
    in `test/routing/navigation_shell_test.dart`, not `app_router_test.dart`.
+   **HOME (owner call 2026-12-19).** The Home tab hides the Identify FAB too: its
+   "Something look off?" row, right under the headline, does the same job, and the
+   FAB covered the cards beside it. The other three tabs keep the FAB.
 2. **Everything is one teal.** Ground, cards, borders, and text are all low-contrast
    greens. The Canopy accents (pollen/bloom/orchid, and `leaf`/`sky`/`berry`/`clay` on
    `GreenThumbExtension`) are essentially unused, and the web's accent `Tile` icon squares,

@@ -292,7 +292,11 @@ class AppTheme {
 
       // ── navigation ──────────────────────────────────────────────────────
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: colors.surface,
+        // Light: near-white on the paper ground. The mint `surface` under
+        // a paper page read as a green slab (owner, 2026-12-20).
+        backgroundColor: brightness == Brightness.light
+            ? const Color(0xFFFEFDFA)
+            : colors.surface,
         surfaceTintColor: Colors.transparent,
         // Mirrors the web's `.app-nav-active` pill.
         indicatorColor: colors.surface3,

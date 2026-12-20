@@ -76,7 +76,7 @@ export default function FinishSignupPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 bg-surface">
+    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 app-page">
       <div className="w-full max-w-md min-w-[280px]">
         <div className="text-center mb-8 space-y-2">
           <h1 className="text-2xl sm:text-3xl font-bold text-ink">

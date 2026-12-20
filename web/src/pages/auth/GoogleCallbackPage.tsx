@@ -89,7 +89,7 @@ export default function GoogleCallbackPage() {
         {error}
       </div>
       {error ? (
-        <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 bg-surface">
+        <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 app-page">
           <div className="w-full max-w-md min-w-[280px] text-center">
             <div className="bg-surface-2 shadow-sm border border-line rounded-lg p-8 space-y-4">
               <h1 className="text-xl font-bold text-ink">Sign-in failed</h1>
@@ -108,7 +108,7 @@ export default function GoogleCallbackPage() {
       ) : (
         <LoadingSpinner
           label="Signing you in…"
-          className="min-h-[calc(100vh-4rem)] px-4 py-12 bg-surface"
+          className="min-h-[calc(100vh-4rem)] px-4 py-12 app-page"
         />
       )}
     </>

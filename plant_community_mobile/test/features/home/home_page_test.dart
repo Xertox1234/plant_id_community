@@ -3,8 +3,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:plant_community_mobile/features/blog/models/blog_post.dart';
+import 'package:plant_community_mobile/features/blog/services/blog_api.dart';
+import 'package:plant_community_mobile/features/forum/models/forum_home.dart';
+import 'package:plant_community_mobile/features/forum/models/forum_topic.dart';
+import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
+import 'package:plant_community_mobile/features/home/home_keys.dart';
 import 'package:plant_community_mobile/features/home/home_page.dart';
+import 'package:plant_community_mobile/features/home/home_providers.dart';
+import 'package:plant_community_mobile/features/home/widgets/check_row.dart';
+import 'package:plant_community_mobile/features/home/widgets/due_pager.dart';
+import 'package:plant_community_mobile/features/home/widgets/health_card.dart';
+import 'package:plant_community_mobile/features/home/widgets/home_header.dart';
+import 'package:plant_community_mobile/features/home/widgets/home_headline.dart';
+import 'package:plant_community_mobile/features/home/widgets/home_skeleton.dart';
+import 'package:plant_community_mobile/features/home/widgets/new_user_card.dart';
+import 'package:plant_community_mobile/features/home/widgets/next_up_card.dart';
+import 'package:plant_community_mobile/features/home/widgets/reading_section.dart';
+import 'package:plant_community_mobile/features/home/widgets/week_list.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_mirror.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
+import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
+import 'package:plant_community_mobile/features/onboarding/onboarding_checklist_card.dart';
+import 'package:plant_community_mobile/features/onboarding/onboarding_checklist_service.dart';
 import 'package:plant_community_mobile/features/scan/capture_session.dart';
 import 'package:plant_community_mobile/features/scan/capture_steps.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
@@ -12,12 +35,13 @@ import 'package:plant_community_mobile/features/scan/scan_job_tracker.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/services/firestore_service.dart';
-import 'package:plant_community_mobile/shared/widgets/brand_mark.dart';
-import 'package:plant_community_mobile/shared/widgets/canopy_label.dart';
-import 'package:plant_community_mobile/shared/widgets/feature_card.dart';
 import 'package:plant_community_mobile/shared/widgets/canopy_surfaces.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
+
+import '../my_plants/support/my_plants_test_support.dart'
+    show FlushApi, mirrorDoc;
+import 'support/home_test_support.dart';
 
 ScanAllowance _allowance({
   bool isPremium = false,
@@ -33,14 +57,6 @@ ScanAllowance _allowance({
   plantIdAvailable: true,
   slowAfterSeconds: 45,
   premiumDiagnoseLimit: premiumLimit,
-);
-
-Widget _wrap({ScanAllowance? allowance}) => ProviderScope(
-  overrides: [scanAllowanceProvider.overrideWith((ref) async => allowance)],
-  child: MaterialApp(
-    theme: AppTheme.build(Brightness.light, AppDensity.cozy),
-    home: const HomePage(),
-  ),
 );
 
 /// The server side of one scan: the allowance drops when a job is created
@@ -106,6 +122,9 @@ Future<(_ScanServer, ProviderContainer)> _pumpWithTracker(
       ),
       currentUserIdProvider.overrideWithValue('user-1'),
       firebaseFirestoreProvider.overrideWithValue(FakeFirebaseFirestore()),
+      homeDisplayNameProvider.overrideWithValue(null),
+      homeLatestPostProvider.overrideWith((ref) async => null),
+      homeThreadProvider.overrideWith((ref) async => null),
     ],
   );
   addTearDown(container.dispose);
@@ -118,7 +137,10 @@ Future<(_ScanServer, ProviderContainer)> _pumpWithTracker(
       ),
     ),
   );
-  await tester.pump();
+  // The (empty) plants snapshot arrives, then the new-user screen fades in.
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
   return (server, container);
 }
 
@@ -126,6 +148,64 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 1));
   await tester.pump();
+}
+
+const _newUserTitle = "Let's meet your first plant.";
+final _now = DateTime(2026, 12, 19, 10);
+DateTime _inDays(int n) => DateTime(2026, 12, 19 + n, 17);
+
+final _monstera = plant(
+  'm',
+  common: 'Monstera',
+  latin: 'Monstera deliciosa',
+  wateringDays: 9,
+  tasks: [water(_inDays(0))],
+);
+final _queen = plant(
+  'q',
+  common: 'Marble Queen',
+  status: 'diseased',
+  source: 'scan',
+  summary: 'Leaf spot on two leaves',
+);
+final _fig = plant('f', common: 'Fiddle-leaf fig', tasks: [water(_inDays(3))]);
+
+const _post = BlogPostSummary(id: 7, slug: 'winter', title: 'Winter watering');
+const _thread = ForumRecentTopic(
+  id: 31,
+  slug: 'yellow',
+  title: 'Yellow leaves?',
+  board: ForumTopicBoardRef(id: 2, slug: 'help', title: 'Plant help'),
+  replyCount: 3,
+);
+
+class _CountingBlogApi implements BlogApi {
+  int fetches = 0;
+
+  @override
+  Future<BlogPostPage> fetchPosts({String? tag, int offset = 0}) async {
+    fetches++;
+    return const BlogPostPage(items: [_post], totalCount: 1);
+  }
+
+  @override
+  String mediaUrl(String url) => url;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Uid extends Notifier<String?> {
+  @override
+  String? build() => 'u1';
+  void set(String? uid) => state = uid;
+}
+
+final _uid = NotifierProvider<_Uid, String?>(_Uid.new);
+
+class _NoChecklist extends OnboardingChecklistService {
+  @override
+  Future<OnboardingChecklist?> build() async => null;
 }
 
 void main() {
@@ -166,238 +246,644 @@ void main() {
     });
   });
 
-  testWidgets('hero is diagnosis-first: label, headline, body, one CTA', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_wrap());
-    expect(find.text('PLANT HEALTH CHECK'), findsOneWidget);
-    expect(find.text("What's wrong with your plant?"), findsOneWidget);
-    expect(
-      find.text(
-        "Photograph the problem. We'll name the plant, find the cause and "
-        'tell you what to do.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.byKey(HomePage.checkPlantKey), findsOneWidget);
-    expect(find.text('Check a sick plant'), findsOneWidget);
-    expect(find.byKey(HomePage.justIdentifyKey), findsOneWidget);
-    expect(find.text('Join the forum'), findsNothing);
-    expect(find.text('Instant Identification'), findsNothing);
-    expect(find.text('Diagnose a Sick Plant'), findsNothing);
-  });
-
-  testWidgets('"plant?" is the accent-coloured word of the headline', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_wrap());
-    final rich = tester.widget<RichText>(
-      find.byWidgetPredicate(
-        (w) =>
-            w is RichText &&
-            w.text.toPlainText() == "What's wrong with your plant?",
-      ),
-    );
-    TextSpan? accent;
-    rich.text.visitChildren((span) {
-      if (span is TextSpan && span.text == 'plant?') accent = span;
-      return true;
-    });
-    expect(accent, isNotNull);
-    expect(
-      accent!.style?.color,
-      Theme.of(tester.element(find.byType(HomePage))).colorScheme.primary,
-    );
-  });
-
-  group('allowance line', () {
-    testWidgets('allowance line shows 1 check left today', (tester) async {
-      await tester.pumpWidget(_wrap(allowance: _allowance()));
+  group('which screen', () {
+    testWidgets('signed out: new-user screen, no checklist', (tester) async {
+      setPhone(tester);
+      await tester.pumpWidget(wrapHome(const HomePage(), uid: null));
       await tester.pump();
-      expect(find.text('1 check left today'), findsOneWidget);
-    });
-
-    testWidgets('plural when several are left', (tester) async {
-      await tester.pumpWidget(
-        _wrap(allowance: _allowance(isPremium: true, remaining: 2)),
-      );
-      await tester.pump();
-      expect(find.text('2 checks left today'), findsOneWidget);
-    });
-
-    testWidgets('free with none shows go-premium copy', (tester) async {
-      await tester.pumpWidget(
-        _wrap(allowance: _allowance(remaining: 0, premiumLimit: 4)),
-      );
-      await tester.pump();
+      expect(find.text(_newUserTitle), findsOneWidget);
       expect(
-        find.text('No checks left today · Go premium for 4'),
+        find.text(
+          "Take one photo. We'll name it, check its health and set up its "
+          'care.',
+        ),
         findsOneWidget,
       );
+      expect(find.byType(NewUserCard), findsOneWidget);
+      expect(find.byType(OnboardingChecklistCard), findsNothing);
+      expect(find.byType(ReadingSection), findsOneWidget);
+      expect(find.text('Sign in'), findsOneWidget);
     });
 
-    testWidgets('premium with none says when the next check comes back', (
+    testWidgets('signed in, no plants: new-user screen with checklist', (
       tester,
     ) async {
-      final allowance = _allowance(isPremium: true, remaining: 0);
-      await tester.pumpWidget(_wrap(allowance: allowance));
-      await tester.pump();
-      // Rolling 24h window (scan-2 audit M1): not "midnight" any more.
-      expect(
-        find.text('More checks at ${allowance.resetsAtLabel}'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('midnight'), findsNothing);
-    });
-
-    testWidgets('hidden when allowance is null', (tester) async {
-      await tester.pumpWidget(_wrap());
-      await tester.pump();
-      expect(find.textContaining('left today'), findsNothing);
-      expect(find.textContaining('Go premium'), findsNothing);
-      expect(find.textContaining('midnight'), findsNothing);
-      expect(find.byKey(HomePage.justIdentifyKey), findsOneWidget);
-    });
-  });
-
-  group('hero actions open the camera', () {
-    Future<List<String>> pumpRouted(WidgetTester tester) async {
-      final pushed = <String>[];
-      final router = GoRouter(
-        routes: [
-          GoRoute(path: '/', builder: (_, _) => const HomePage()),
-          GoRoute(
-            path: '/camera',
-            builder: (_, state) {
-              pushed.add(state.uri.toString());
-              return const Scaffold(body: Text('camera'));
-            },
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
+      setPhone(tester);
+      FlutterSecureStorage.setMockInitialValues({});
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [scanAllowanceProvider.overrideWith((ref) async => null)],
-          child: MaterialApp.router(
-            theme: AppTheme.build(Brightness.light, AppDensity.cozy),
-            routerConfig: router,
+        wrapHome(const HomePage(), view: viewOf([], _now)),
+      );
+      await tester.pump();
+      expect(find.text(_newUserTitle), findsOneWidget);
+      expect(find.byType(OnboardingChecklistCard), findsOneWidget);
+    });
+
+    testWidgets('not loaded: skeleton, and no new-user headline', (
+      tester,
+    ) async {
+      setPhone(tester);
+      await tester.pumpWidget(
+        wrapHome(const HomePage(), view: viewOf([], _now, loaded: false)),
+      );
+      await tester.pump();
+      expect(find.byType(HomeSkeleton), findsOneWidget);
+      expect(find.byType(HomeHeader), findsOneWidget);
+      expect(find.text(_newUserTitle), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.byType(HomeSkeleton), findsOneWidget);
+    });
+
+    testWidgets(
+      'empty cached snapshot: skeleton, then new-user screen after 3 s',
+      (tester) async {
+        setPhone(tester);
+        FlutterSecureStorage.setMockInitialValues({});
+        await tester.pumpWidget(
+          wrapHome(const HomePage(), view: viewOf([], _now, fromCache: true)),
+        );
+        await tester.pump();
+        expect(find.byType(HomeSkeleton), findsOneWidget);
+        expect(find.text(_newUserTitle), findsNothing);
+        await tester.pump(const Duration(milliseconds: 2900));
+        expect(find.text(_newUserTitle), findsNothing);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pumpAndSettle();
+        expect(find.text(_newUserTitle), findsOneWidget);
+        expect(find.byType(HomeSkeleton), findsNothing);
+      },
+    );
+
+    testWidgets('plants arriving within 3 s cancel the switch', (tester) async {
+      setPhone(tester);
+      FlutterSecureStorage.setMockInitialValues({});
+      await tester.pumpWidget(
+        wrapHome(const HomePage(), view: viewOf([], _now, fromCache: true)),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      final view = containerOf(
+        tester,
+        find.byType(HomePage),
+      ).read(testViewProvider.notifier);
+      // Still the cache talking: the server has not answered yet.
+      view.set(viewOf([_monstera], _now, fromCache: true));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('Monstera needs you today.'), findsOneWidget);
+      expect(find.text(_newUserTitle), findsNothing);
+
+      // The cached plants go again before the server answers: the wait
+      // starts over; it does not carry on from the first one.
+      view.set(viewOf([], _now, fromCache: true));
+      await tester.pump(const Duration(milliseconds: 2500));
+      expect(find.byType(HomeSkeleton), findsOneWidget);
+      expect(find.text(_newUserTitle), findsNothing);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(find.text(_newUserTitle), findsOneWidget);
+    });
+
+    testWidgets("load error: Couldn't load your plants, Try again reloads", (
+      tester,
+    ) async {
+      setPhone(tester);
+      var mirrorBuilds = 0;
+      await tester.pumpWidget(
+        wrapHome(
+          const HomePage(),
+          view: viewOf([], _now, loaded: false, error: Exception('offline')),
+          overrides: [
+            myPlantsMirrorProvider('u1').overrideWith((ref) {
+              mirrorBuilds++;
+              return const Stream.empty();
+            }),
+          ],
+        ),
+      );
+      await tester.pump();
+      final container = containerOf(tester, find.byType(HomePage));
+      final sub = container.listen(myPlantsMirrorProvider('u1'), (_, _) {});
+      addTearDown(sub.close);
+      expect(mirrorBuilds, 1);
+      expect(find.text("Couldn't load your plants"), findsOneWidget);
+      expect(find.byType(HomeSkeleton), findsNothing);
+      expect(find.textContaining('offline'), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(mirrorBuilds, 2);
+    });
+
+    testWidgets('permission-denied: Verify your email to see your plants', (
+      tester,
+    ) async {
+      setPhone(tester);
+      await tester.pumpWidget(
+        wrapHome(
+          const HomePage(),
+          view: viewOf(
+            [],
+            _now,
+            loaded: false,
+            error: FirebaseException(plugin: 'x', code: 'permission-denied'),
           ),
         ),
       );
-      return pushed;
-    }
-
-    testWidgets('Check a sick plant goes to /camera', (tester) async {
-      final pushed = await pumpRouted(tester);
-      await tester.tap(find.text('Check a sick plant'));
-      await tester.pumpAndSettle();
-      expect(pushed, ['/camera']);
-    });
-
-    testWidgets('Just identify a plant goes to /camera?mode=identify', (
-      tester,
-    ) async {
-      final pushed = await pumpRouted(tester);
-      await tester.tap(find.text('Just identify a plant'));
-      await tester.pumpAndSettle();
-      expect(pushed, ['/camera?mode=identify']);
+      await tester.pump();
+      expect(find.text('Verify your email to see your plants'), findsOneWidget);
+      expect(
+        find.text('Open the link we emailed you, then finish signing in.'),
+        findsOneWidget,
+      );
+      expect(find.text('Try again'), findsNothing);
     });
   });
 
-  testWidgets('shows the product mark and name, never a legacy identity', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_wrap());
-    expect(find.byType(BrandMark), findsOneWidget);
-    expect(find.text('Houseplant MD'), findsOneWidget);
-    expect(find.text('Welcome to PlantID'), findsNothing);
+  group('plants not on screen yet', () {
+    final states = {
+      'loading': viewOf([], _now, loaded: false),
+      'load error': viewOf(
+        [],
+        _now,
+        loaded: false,
+        error: Exception('offline'),
+      ),
+      'verify email': viewOf(
+        [],
+        _now,
+        loaded: false,
+        error: FirebaseException(plugin: 'x', code: 'permission-denied'),
+      ),
+    };
+    for (final MapEntry(key: name, value: view) in states.entries) {
+      testWidgets('$name: reading and the scan controls stay reachable', (
+        tester,
+      ) async {
+        setPhone(tester);
+        await tester.pumpWidget(
+          wrapHome(const HomePage(), view: view, post: _post, thread: _thread),
+        );
+        await tester.pump();
+        expect(
+          find.byType(ReadingSection, skipOffstage: false),
+          findsOneWidget,
+        );
+        expect(find.byType(CheckRow, skipOffstage: false), findsOneWidget);
+        expect(
+          find.byKey(HomePage.checkPlantKey, skipOffstage: false),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(HomePage.justIdentifyKey, skipOffstage: false),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Winter watering', skipOffstage: false),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets(
+      'a user the server said has no plants is not sent back to placeholders '
+      'by a later cached snapshot',
+      (tester) async {
+        setPhone(tester);
+        FlutterSecureStorage.setMockInitialValues({});
+        await tester.pumpWidget(
+          wrapHome(const HomePage(), view: viewOf([], _now)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(_newUserTitle), findsOneWidget);
+
+        // Signal drops: Firestore re-emits the same empty list from cache.
+        containerOf(tester, find.byType(HomePage))
+            .read(testViewProvider.notifier)
+            .set(viewOf([], _now, fromCache: true));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text(_newUserTitle), findsOneWidget);
+        expect(find.byType(HomeSkeleton), findsNothing);
+        await tester.pump(const Duration(seconds: 4));
+      },
+    );
+  });
+
+  testWidgets(
+    'another account signing in on this phone waits for its own server answer',
+    (tester) async {
+      setPhone(tester);
+      FlutterSecureStorage.setMockInitialValues({});
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserIdProvider.overrideWith((ref) => ref.watch(_uid)),
+            myPlantsViewProvider.overrideWith(
+              (ref) => ref.watch(testViewProvider),
+            ),
+            myPlantsClockProvider.overrideWithValue(() => _now),
+            homeDisplayNameProvider.overrideWithValue(null),
+            homeLatestPostProvider.overrideWith((ref) async => null),
+            homeThreadProvider.overrideWith((ref) async => null),
+            scanAllowanceProvider.overrideWith((ref) async => null),
+            onboardingChecklistServiceProvider.overrideWith(_NoChecklist.new),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.build(Brightness.light, AppDensity.cozy),
+            home: const HomePage(),
+          ),
+        ),
+      );
+      final container = containerOf(tester, find.byType(HomePage));
+      container.read(testViewProvider.notifier).set(viewOf([], _now));
+      await tester.pumpAndSettle();
+      expect(find.text(_newUserTitle), findsOneWidget);
+
+      // The first account has no plants. The second one's first snapshot is
+      // an empty cache read, which says nothing about its plants.
+      container.read(_uid.notifier).set('u2');
+      container
+          .read(testViewProvider.notifier)
+          .set(viewOf([], _now, fromCache: true));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(HomeSkeleton), findsOneWidget);
+      expect(find.text(_newUserTitle), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  group('today', () {
+    testWidgets('sections in order', (tester) async {
+      setPhone(tester);
+      await tester.pumpWidget(
+        wrapHome(
+          HomePage(now: () => _now),
+          view: viewOf([_monstera, _queen, _fig], _now),
+          displayName: 'Sam Lee',
+          post: _post,
+          thread: _thread,
+          allowance: allowanceOf(),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Monstera needs you today, Sam.'), findsOneWidget);
+      final tops = [
+        for (final type in [
+          HomeHeader,
+          HomeHeadline,
+          DuePager,
+          CheckRow,
+          HealthCard,
+          WeekList,
+          ReadingSection,
+        ])
+          tester.getTopLeft(find.byType(type, skipOffstage: false)).dy,
+      ];
+      expect(tops, [...tops]..sort());
+      expect(tops.toSet().length, tops.length);
+      expect(find.byType(NewUserCard), findsNothing);
+      expect(find.byType(OnboardingChecklistCard), findsNothing);
+      expect(find.text('Winter watering', skipOffstage: false), findsOneWidget);
+      expect(find.text('Yellow leaves?', skipOffstage: false), findsOneWidget);
+      expect(find.text('1 check left today', skipOffstage: false), findsOne);
+    });
+
+    testWidgets('nothing due: the next-up hero, the rest in This week', (
+      tester,
+    ) async {
+      setPhone(tester);
+      final later = plant(
+        'p',
+        common: 'Pothos',
+        tasks: [water(DateTime(2026, 12, 24, 17))],
+      );
+      await tester.pumpWidget(
+        wrapHome(HomePage(now: () => _now), view: viewOf([_fig, later], _now)),
+      );
+      await tester.pump();
+      expect(find.text('Nothing to do today.'), findsOneWidget);
+      expect(find.text('Your 2 plants are on schedule.'), findsOneWidget);
+      expect(find.byType(DuePager), findsNothing);
+      // The hero shows the fig, so This week does not repeat it.
+      expect(
+        find.descendant(
+          of: find.byType(NextUpCard),
+          matching: find.text('Fiddle-leaf fig'),
+        ),
+        findsOneWidget,
+      );
+      final week = find.byType(WeekList, skipOffstage: false);
+      expect(
+        find.descendant(
+          of: week,
+          matching: find.text('Pothos', skipOffstage: false),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: week,
+          matching: find.text('Fiddle-leaf fig', skipOffstage: false),
+        ),
+        findsNothing,
+      );
+      expect(
+        // One hero card per plant now; the first is the soonest.
+        tester.getTopLeft(find.byType(NextUpCard).first).dy,
+        lessThan(tester.getTopLeft(find.byType(CheckRow)).dy),
+      );
+    });
+
+    testWidgets('one upcoming task: the hero has it, no This week', (
+      tester,
+    ) async {
+      setPhone(tester);
+      await tester.pumpWidget(
+        wrapHome(HomePage(now: () => _now), view: viewOf([_fig], _now)),
+      );
+      await tester.pump();
+      expect(find.text('Your plant is on schedule.'), findsOneWidget);
+      expect(find.byType(NextUpCard), findsOneWidget);
+      expect(find.byType(WeekList, skipOffstage: false), findsNothing);
+    });
+
+    testWidgets('healthy plants: no HealthCard', (tester) async {
+      setPhone(tester);
+      await tester.pumpWidget(
+        wrapHome(const HomePage(), view: viewOf([_monstera], _now)),
+      );
+      await tester.pump();
+      expect(find.byType(HealthCard, skipOffstage: false), findsNothing);
+    });
+
+    testWidgets('no upcoming: no WeekList', (tester) async {
+      setPhone(tester);
+      await tester.pumpWidget(
+        wrapHome(const HomePage(), view: viewOf([_monstera], _now)),
+      );
+      await tester.pump();
+      expect(find.byType(WeekList, skipOffstage: false), findsNothing);
+      expect(find.text('This week', skipOffstage: false), findsNothing);
+    });
+
+    testWidgets('an absent section leaves no gap', (tester) async {
+      setPhone(tester);
+      double gapAboveReading() =>
+          tester
+              .getTopLeft(find.byType(ReadingSection, skipOffstage: false))
+              .dy -
+          tester.getBottomLeft(find.byType(CheckRow, skipOffstage: false)).dy;
+      await tester.pumpWidget(
+        wrapHome(
+          const HomePage(),
+          view: viewOf([plant('p', common: 'P')], _now),
+        ),
+      );
+      await tester.pump();
+      final ext = AppTheme.build(
+        Brightness.light,
+        AppDensity.cozy,
+      ).extension<GreenThumbExtension>()!;
+      expect(gapAboveReading(), ext.gapY * 3);
+    });
+
+    testWidgets('a server rejection shows a snack bar', (tester) async {
+      setPhone(tester);
+      final outbox = RecordingOutbox();
+      await tester.pumpWidget(
+        wrapHome(
+          const HomePage(),
+          view: MyPlantsView(
+            plants: [_monstera],
+            loaded: true,
+            rejections: const [
+              RejectionNotice(
+                actionId: 'a1',
+                type: 'log_care',
+                reason: 'plant_gone',
+              ),
+            ],
+          ),
+          overrides: [myPlantsOutboxProvider.overrideWithValue(outbox)],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.text("That plant was removed, so the change wasn't saved."),
+        findsOneWidget,
+      );
+      expect(outbox.dismissed, ['a1']);
+    });
+
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        '${brightness.name} theme holds at 375 wide, text scale 1.5',
+        (tester) async {
+          setPhone(tester, width: 375, height: 812);
+          const long = "Zamioculcas zamiifolia 'Raven' variegata longname";
+          final plants = [
+            plant(
+              'z',
+              latin: long,
+              wateringDays: 14,
+              status: 'pest_damage',
+              source: 'scan',
+              summary:
+                  'Webbing under the leaves and pale stippling on top: '
+                  'likely spider mites.',
+              tasks: [water(_inDays(-12)), feed(_inDays(0))],
+            ),
+            plant('y', latin: long, tasks: [water(_inDays(2))]),
+            _queen,
+          ];
+          await tester.pumpWidget(
+            wrapHome(
+              HomePage(now: () => _now),
+              view: viewOf(plants, _now),
+              displayName: 'Bartholomew',
+              post: _post,
+              thread: _thread,
+              allowance: allowanceOf(remaining: 0),
+              brightness: brightness,
+              textScale: 1.5,
+            ),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          await tester.drag(
+            find.byType(SingleChildScrollView),
+            const Offset(0, -3000),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  });
+
+  group('the user\'s own data', () {
+    testWidgets('Watered takes the card away and Undo brings it back', (
+      tester,
+    ) async {
+      setPhone(tester);
+      final clock = DateTime.utc(2026, 12, 18, 16);
+      final firestore = FakeFirebaseFirestore();
+      await firestore
+          .collection('users')
+          .doc('user-1')
+          .collection('my_plants')
+          .doc('m1')
+          .set(
+            mirrorDoc(
+              uuid: 'm1',
+              nextTasks: [
+                {
+                  'task_type': 'watering',
+                  'scheduled_date': '2026-12-18T15:00:00+00:00',
+                },
+              ],
+            ),
+          );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            firebaseFirestoreProvider.overrideWithValue(firestore),
+            currentUserIdProvider.overrideWithValue('user-1'),
+            apiServiceProvider.overrideWithValue(FlushApi()),
+            myPlantsClockProvider.overrideWithValue(() => clock),
+            homeDisplayNameProvider.overrideWithValue(null),
+            homeLatestPostProvider.overrideWith((ref) async => null),
+            homeThreadProvider.overrideWith((ref) async => null),
+            scanAllowanceProvider.overrideWith((ref) async => null),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.build(Brightness.light, AppDensity.cozy),
+            home: HomePage(now: () => clock),
+          ),
+        ),
+      );
+      await _settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Monstera needs you today.'), findsOneWidget);
+      expect(find.byType(DuePager), findsOneWidget);
+
+      await tester.tap(find.text('Log watering'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Nothing to do today.'), findsOneWidget);
+      expect(find.byType(DuePager), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Monstera needs you today.'), findsOneWidget);
+      expect(find.byType(DuePager), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+  });
+
+  group('reading refresh', () {
+    Future<(_CountingBlogApi, int Function())> pumpReal(
+      WidgetTester tester,
+    ) async {
+      setPhone(tester);
+      final api = _CountingBlogApi();
+      var topicBuilds = 0;
+      await tester.pumpWidget(
+        wrapHome(
+          const HomePage(),
+          view: viewOf([_monstera], _now),
+          realReading: true,
+          overrides: [
+            blogApiProvider.overrideWithValue(api),
+            forumViewerProvider.overrideWithValue(null),
+            homeRecentTopicsProvider(null).overrideWith((ref) async {
+              topicBuilds++;
+              return const [_thread];
+            }),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Winter watering', skipOffstage: false), findsOneWidget);
+      expect(find.text('Yellow leaves?', skipOffstage: false), findsOneWidget);
+      expect(api.fetches, 1);
+      expect(topicBuilds, 1);
+      return (api, () => topicBuilds);
+    }
+
+    testWidgets('pull to refresh fetches the post and thread again', (
+      tester,
+    ) async {
+      final (api, topicBuilds) = await pumpReal(tester);
+      await tester.drag(find.byType(HomeHeadline), const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(api.fetches, 2);
+      expect(topicBuilds(), 2);
+      // The cards stay up while they reload.
+      expect(find.text('Winter watering', skipOffstage: false), findsOneWidget);
+    });
+
+    testWidgets('app resume fetches the post and thread again', (tester) async {
+      final (api, topicBuilds) = await pumpReal(tester);
+      backgroundAndResume(tester);
+      await tester.pumpAndSettle();
+      expect(api.fetches, 2);
+      expect(topicBuilds(), 2);
+    });
+  });
+
+  testWidgets('the two scan controls keep their keys', (tester) async {
+    expect(HomePage.checkPlantKey, homeCheckPlantKey);
+    expect(HomePage.justIdentifyKey, homeJustIdentifyKey);
+    setPhone(tester);
+    await tester.pumpWidget(wrapHome(const HomePage(), uid: null));
+    await tester.pump();
+    expect(find.byKey(HomePage.checkPlantKey), findsOneWidget);
+    expect(find.byKey(HomePage.justIdentifyKey), findsOneWidget);
   });
 
   testWidgets('CanopyGround fills the viewport, not the scrolled content', (
     tester,
   ) async {
-    await tester.pumpWidget(_wrap());
-    expect(find.byType(CanopyGround), findsOneWidget);
-
-    // The glow must be BEHIND the scroller, not inside it. A Stack inside a
-    // SingleChildScrollView sizes to its non-positioned child, so a
-    // CanopyGround nested under the scroll view is as tall as the content —
-    // the glow then stretches and scrolls away instead of staying put, and
-    // nothing about `findsOneWidget` would notice. Home's content is several
-    // viewports tall, so the heights differ by a lot when this regresses.
-    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-    final groundHeight = tester.getSize(find.byType(CanopyGround)).height;
-    final contentHeight = tester
-        .getSize(find.byType(SingleChildScrollView))
-        .height;
-    expect(groundHeight, lessThanOrEqualTo(screen.height));
-    expect(groundHeight, greaterThanOrEqualTo(contentHeight));
-  });
-
-  testWidgets('eyebrow uses the one canonical label treatment', (tester) async {
-    await tester.pumpWidget(_wrap());
-    // CanopyLabel uppercases — Flutter has no `text-transform`.
-    expect(find.byType(CanopyLabel), findsOneWidget);
-    expect(find.text('PLANT HEALTH CHECK'), findsOneWidget);
-  });
-
-  testWidgets('Care feature card has onTap wired', (tester) async {
-    await tester.pumpWidget(_wrap());
-    final careCard = tester.widget<FeatureCard>(
-      find.byWidgetPredicate(
-        (w) => w is FeatureCard && w.title == 'Care Instructions',
-      ),
-    );
-    expect(careCard.onTap, isNotNull);
-  });
-
-  testWidgets('home care card opens care list', (tester) async {
-    final semantics = tester.ensureSemantics();
-    final pushed = <String>[];
-    final router = GoRouter(
-      routes: [
-        GoRoute(path: '/', builder: (_, _) => const HomePage()),
-        GoRoute(
-          path: '/my-plants/care',
-          builder: (_, state) {
-            pushed.add(state.uri.toString());
-            return const Scaffold(body: Text('care list'));
-          },
-        ),
-        GoRoute(
-          path: '/garden',
-          builder: (_, state) {
-            pushed.add(state.uri.toString());
-            return const Scaffold(body: Text('garden'));
-          },
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
+    setPhone(tester);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [scanAllowanceProvider.overrideWith((ref) async => null)],
-        child: MaterialApp.router(
-          theme: AppTheme.build(Brightness.light, AppDensity.cozy),
-          routerConfig: router,
-        ),
+      wrapHome(
+        const HomePage(),
+        view: viewOf([_monstera, _queen, _fig], _now),
+        post: _post,
+        thread: _thread,
       ),
     );
-
-    expect(find.text('Care Schedule', skipOffstage: false), findsNothing);
-    final title = find.text('Care today', skipOffstage: false);
-    expect(title, findsOneWidget);
-    await tester.ensureVisible(title);
-    await tester.pumpAndSettle();
-    expect(
-      find.bySemanticsLabel(RegExp('^Care today')),
-      findsWidgets,
-      reason: 'the card keeps its semantics label',
+    await tester.pump();
+    expect(find.byType(CanopyGround), findsOneWidget);
+    // The glow must be BEHIND the scroller, not inside it: a CanopyGround
+    // under the scroll view is as tall as the content, so the glow would
+    // stretch and scroll away.
+    final groundHeight = tester.getSize(find.byType(CanopyGround)).height;
+    final scroll = tester.widget<SingleChildScrollView>(
+      find.byType(SingleChildScrollView),
     );
-    await tester.tap(title);
-    await tester.pumpAndSettle();
-    expect(pushed, ['/my-plants/care']);
-    semantics.dispose();
+    expect(groundHeight, lessThanOrEqualTo(852));
+    expect(
+      find.descendant(
+        of: find.byWidget(scroll),
+        matching: find.byType(CanopyGround),
+      ),
+      findsNothing,
+    );
+    final content = tester.getSize(
+      find
+          .descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byType(Column),
+          )
+          .first,
+    );
+    expect(content.height, greaterThan(852));
   });
 }

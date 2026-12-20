@@ -172,10 +172,10 @@
     "light": {
       "colors": {
         "ground": {
-          "css": "#cde9d4",
-          "hex": "#CDE9D4",
-          "rgba": "rgb(205, 233, 212)",
-          "dart": "0xFFCDE9D4"
+          "css": "#f6f4ee",
+          "hex": "#F6F4EE",
+          "rgba": "rgb(246, 244, 238)",
+          "dart": "0xFFF6F4EE"
         },
         "surface": {
           "css": "var(--canopy-mint)",

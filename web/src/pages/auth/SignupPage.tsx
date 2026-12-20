@@ -174,7 +174,7 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 bg-surface">
+    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 app-page">
       <div className="w-full max-w-md min-w-[280px]">
         {/* Header */}
         <div className="text-center mb-8 space-y-2">

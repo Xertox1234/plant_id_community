@@ -1,79 +1,224 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../core/constants/app_spacing.dart';
-import '../../core/routing/app_router.dart';
+
+import '../../core/routing/main_shell.dart';
 import '../../core/theme/app_typography.dart';
-import '../../shared/widgets/brand_mark.dart';
-import '../../shared/widgets/canopy_label.dart';
-import '../../shared/widgets/canopy_surfaces.dart';
 import '../../core/theme/green_thumb_extension.dart';
-import '../../shared/widgets/clay_button.dart';
-import '../../shared/widgets/feature_card.dart';
-import '../blog/screens/blog_format.dart';
+import '../../services/auth_service.dart';
+import '../../shared/widgets/canopy_surfaces.dart';
+import '../forum/providers/forum_providers.dart';
+import '../my_plants/data/my_plants_mirror.dart';
+import '../my_plants/data/my_plants_view.dart';
+import '../my_plants/data/pending_actions.dart';
+import '../my_plants/widgets/day_rollover.dart';
+import '../my_plants/widgets/rejection_snack_bars.dart';
 import '../onboarding/onboarding_checklist_card.dart';
-import '../scan/capture_steps.dart';
 import '../scan/scan_job_api.dart';
-import 'package:plant_community_mobile/core/routing/main_shell.dart';
+import 'home_keys.dart';
+import 'home_motion.dart';
+import 'home_providers.dart';
+import 'home_today.dart';
+import 'widgets/check_row.dart';
+import 'widgets/due_pager.dart';
+import 'widgets/health_card.dart';
+import 'widgets/home_header.dart';
+import 'widgets/home_headline.dart';
+import 'widgets/home_skeleton.dart';
+import 'widgets/new_user_card.dart';
+import 'widgets/next_up_pager.dart';
+import 'widgets/reading_section.dart';
+import 'widgets/week_list.dart';
 
-/// Home page with hero section and feature cards
+/// The Home tab, "Today": built from the user's own plants. What is due
+/// today, a plant that needs a look, this week, and something to read. A
+/// visitor with no plants gets one card that starts their first scan.
 ///
-/// Ported from design_reference/src/components/HomePage.tsx
-///
-/// Features:
-/// - Hero section with logo and title
-/// - Diagnosis-first hero: "Check a sick plant" plus a "Just identify a
-///   plant" link
-/// - Feature cards (Care, Community, Collection, Care today, Plant Journal)
-/// - Get Started CTA button
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
+/// The shell's Identify button floats over every tab, so this screen has no
+/// button of its own in that corner.
+class HomePage extends ConsumerStatefulWidget {
+  const HomePage({super.key, this.now});
 
-  static const checkPlantKey = Key('home-check-plant');
-  static const justIdentifyKey = Key('home-just-identify');
+  /// The clock; `myPlantsClockProvider` when null.
+  final DateTime Function()? now;
+
+  static const checkPlantKey = homeCheckPlantKey;
+  static const justIdentifyKey = homeJustIdentifyKey;
+
+  /// How long an empty cached snapshot is treated as "still loading" before
+  /// Home takes it to mean the user has no plants.
+  static const emptyCacheWait = Duration(seconds: 3);
+
+  @override
+  ConsumerState<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends ConsumerState<HomePage>
+    with RejectionSnackBars, DayRollover {
+  late final AppLifecycleListener _lifecycle;
+  Timer? _emptyCacheTimer;
+  bool _emptyCacheTimedOut = false;
+
+  /// The server has answered for this user, so an empty list is a fact and
+  /// a later cached copy of it (the signal dropped) is not "still loading".
+  bool _serverAnswered = false;
+
+  DateTime _now() {
+    final DateTime Function() clock =
+        widget.now ?? ref.read(myPlantsClockProvider);
+    return clock();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    startDayRollover(_now);
+    listenForRejections();
+    _lifecycle = AppLifecycleListener(onResume: _refreshReading);
+    ref.listenManual(currentUserIdProvider, (_, _) => _serverAnswered = false);
+    ref.listenManual(myPlantsViewProvider, (_, view) {
+      if (view.loaded && !view.isFromCache) _serverAnswered = true;
+    }, fireImmediately: true);
+    ref.listenManual(
+      myPlantsViewProvider.select(
+        (v) => v.loaded && v.plants.isEmpty && v.isFromCache && v.error == null,
+      ),
+      (_, waiting) => _onEmptyCache(waiting),
+      fireImmediately: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    _emptyCacheTimer?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  /// A returning user's first snapshot on a new phone is an empty cache
+  /// read. Wait for the server before calling them a new user, but not for
+  /// ever: offline, the server answer never comes.
+  void _onEmptyCache(bool waiting) {
+    _emptyCacheTimer?.cancel();
+    _emptyCacheTimer = null;
+    if (_emptyCacheTimedOut) {
+      // Runs from initState too, where there is nothing to rebuild yet.
+      if (mounted) {
+        setState(() => _emptyCacheTimedOut = false);
+      } else {
+        _emptyCacheTimedOut = false;
+      }
+    }
+    if (!waiting) return;
+    _emptyCacheTimer = Timer(HomePage.emptyCacheWait, () {
+      if (mounted) setState(() => _emptyCacheTimedOut = true);
+    });
+  }
+
+  /// Fetches the post and the thread again. The plants need no refresh:
+  /// they are a live stream.
+  void _refreshReading() {
+    if (!mounted) return;
+    ref.invalidate(homeLatestPostProvider);
+    ref.invalidate(homeRecentTopicsProvider);
+  }
+
+  Future<void> _onPullToRefresh() async {
+    _refreshReading();
+    ref.invalidate(scanAllowanceProvider);
+    try {
+      await Future.wait([
+        ref.read(homeLatestPostProvider.future),
+        ref.read(homeThreadProvider.future),
+      ]).timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Both resolve to null on failure; a slow network just ends the spin.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final ext =
-        Theme.of(context).extension<GreenThumbExtension>() ??
-        GreenThumbExtension.fallback;
+    final ext = context.canopy;
+    final uid = ref.watch(currentUserIdProvider);
+    final view = ref.watch(myPlantsViewProvider);
+    final kind = homeScreenKind(
+      uid: uid,
+      view: view,
+      emptyCacheTimedOut: _emptyCacheTimedOut || _serverAnswered,
+    );
+    final still = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
-      // No Settings FAB: MainShell renders the Identify FAB over every tab, and
-      // two FABs on one screen both collide as Heroes and read as clutter.
-      // Settings moved under the Profile tab (todo 384).
-      // CanopyGround wraps the SCROLLER, not the scrolled content. Its Stack
-      // sizes to its non-positioned child, so inside a SingleChildScrollView
-      // the `Positioned.fill` glow would fill the CONTENT height and scroll
-      // away with it — the web's `.canopy-ground` is `position: fixed`.
+      // CanopyGround wraps the SCROLLER, not the scrolled content: inside a
+      // scroll view its glow would be as tall as the content and scroll away.
       body: CanopyGround(
         child: SafeArea(
-          child: SingleChildScrollView(
-            child: Padding(
+          child: RefreshIndicator(
+            onRefresh: _onPullToRefresh,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding:
-                  EdgeInsets.symmetric(
-                    horizontal: ext.padScreen,
-                    vertical: ext.padScreen * 2,
+                  EdgeInsets.fromLTRB(
+                    ext.padScreen,
+                    ext.padScreen,
+                    ext.padScreen,
+                    ext.padScreen * 2,
                   ) +
                   MainShell.fabClearanceOf(context),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Hero Section
-                  _buildHeroSection(context),
-                  SizedBox(height: ext.gapY * 2),
-
-                  // Onboarding checklist (todo 412): signed in and not yet
-                  // done or dismissed; otherwise it takes no space.
-                  const OnboardingChecklistCard(),
-
-                  // Features Grid
-                  _buildFeaturesGrid(context),
-                  SizedBox(height: ext.gapY * 2),
-
-                  // CTA Button
-                  _buildCTAButton(context),
+                  HomeHeader(now: widget.now),
+                  // Tight: the header ends in the date over the headline.
+                  const SizedBox(height: 6),
+                  AnimatedSwitcher(
+                    duration: still ? Duration.zero : homeFade,
+                    switchInCurve: homeCurve,
+                    switchOutCurve: homeCurve,
+                    // Top-aligned: the default centres a short screen
+                    // against a tall one mid-fade.
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.topCenter,
+                      children: [...previous, ?current],
+                    ),
+                    child: KeyedSubtree(
+                      key: ValueKey(kind),
+                      child: switch (kind) {
+                        HomeScreenKind.today => _Today(view: view, now: _now()),
+                        HomeScreenKind.newUser => _NewUser(
+                          signedIn: uid != null,
+                        ),
+                        HomeScreenKind.loading => const _WithoutPlants(
+                          HomeSkeleton(),
+                        ),
+                        HomeScreenKind.loadError => _WithoutPlants(
+                          _Message(
+                            icon: LucideIcons.cloudOff,
+                            title: "Couldn't load your plants",
+                            action: 'Try again',
+                            onAction: uid == null
+                                ? null
+                                : () => ref.invalidate(
+                                    myPlantsMirrorProvider(uid),
+                                  ),
+                          ),
+                        ),
+                        // firestore.rules refuse a sign-in whose email is
+                        // not verified, so "try again" would be no help.
+                        HomeScreenKind.verifyEmail => const _WithoutPlants(
+                          _Message(
+                            icon: LucideIcons.mailCheck,
+                            title: 'Verify your email to see your plants',
+                            body:
+                                'Open the link we emailed you, then finish '
+                                'signing in.',
+                          ),
+                        ),
+                      },
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -82,218 +227,158 @@ class HomePage extends StatelessWidget {
       ),
     );
   }
+}
 
-  /// Hero: brand lockup, eyebrow, headline, standfirst, primary CTA and an
-  /// identify-only link.
-  ///
-  /// Mirrors the web `HeroCard` (eyebrow -> display headline -> description ->
-  /// primary + ghost actions), including the accented final word. The
-  /// nested-circles logo it replaced was a Flutter-only treatment with a
-  /// hardcoded white icon, and showed a camera glyph rather than the product
-  /// mark.
-  Widget _buildHeroSection(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+/// Today's sections. One that has nothing to show is left out, gap and all.
+class _Today extends ConsumerWidget {
+  const _Today({required this.view, required this.now});
+
+  final MyPlantsView view;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = plantNeedingLook(view.plants);
+    final next = homeNextUp(view);
+    final week = weekRows(view, now, except: next);
+    final sections = <Widget>[
+      HomeHeadline(
+        title: homeHeadline(
+          view,
+          displayName: ref.watch(homeDisplayNameProvider),
+        ),
+        standfirst: homeStandfirst(view),
+      ),
+      // The hero: what is due, or on a quiet day what comes next.
+      if (view.dueToday.isNotEmpty)
+        DuePager(due: view.dueToday, now: now)
+      else if (next != null)
+        NextUpPager(items: homeUpNext(view), now: now),
+      const CheckRow(),
+      if (look != null) HealthCard(plant: look.plant, others: look.others),
+      if (week.isNotEmpty) WeekList(rows: week),
+      const ReadingSection(),
+    ];
+    return _Sections(sections);
+  }
+}
+
+/// Today while the plants are loading or could not be read: [top] stands in
+/// for the plant sections; reading and the scan controls stay reachable.
+class _WithoutPlants extends StatelessWidget {
+  const _WithoutPlants(this.top);
+
+  final Widget top;
+
+  @override
+  Widget build(BuildContext context) =>
+      _Sections([top, const CheckRow(), const ReadingSection()]);
+}
+
+class _NewUser extends StatelessWidget {
+  const _NewUser({required this.signedIn});
+
+  final bool signedIn;
+
+  @override
+  Widget build(BuildContext context) {
     final ext = context.canopy;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const HomeHeadline(
+          title: "Let's meet your first plant.",
+          standfirst:
+              "Take one photo. We'll name it, check its health and set up "
+              'its care.',
+        ),
+        SizedBox(height: ext.gapY * 2),
+        const NewUserCard(),
+        SizedBox(height: ext.gapY * 2),
+        // Signed in and not yet done or dismissed; otherwise no space.
+        if (signedIn) const OnboardingChecklistCard(),
+        SizedBox(height: ext.gapY),
+        const ReadingSection(),
+      ],
+    );
+  }
+}
 
-    return CanopyCard(
-      radius: AppSpacing.rLg,
-      padding: EdgeInsets.all(ext.padCard * 1.5),
+class _Sections extends StatelessWidget {
+  const _Sections(this.children);
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = context.canopy.gapY * 3;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, child) in children.indexed) ...[
+          if (i > 0) SizedBox(height: gap),
+          child,
+        ],
+      ],
+    );
+  }
+}
+
+/// A plants-could-not-load message, in place of the sections.
+class _Message extends StatelessWidget {
+  const _Message({
+    required this.icon,
+    required this.title,
+    this.body,
+    this.action,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? body;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = context.canopy;
+    final body = this.body;
+    final action = this.action;
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: ext.gapY * 3),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const BrandLockup(markSize: 40, showTagline: true),
-          SizedBox(height: ext.gapY * 1.5),
-          const CanopyLabel('Plant health check'),
-          SizedBox(height: ext.gapY),
-          // The web accents the final word in `--gt-primary`.
-          Text.rich(
-            TextSpan(
-              style: AppTypography.h1.copyWith(color: cs.onSurface),
-              children: [
-                const TextSpan(text: "What's wrong with your "),
-                TextSpan(
-                  text: 'plant?',
-                  style: TextStyle(color: cs.primary),
-                ),
-              ],
-            ),
-          ),
+          Icon(icon, size: 32, color: ext.ink2),
           SizedBox(height: ext.gapY),
           Text(
-            "Photograph the problem. We'll name the plant, find the cause and "
-            'tell you what to do.',
-            style: AppTypography.body.copyWith(color: ext.ink2),
-          ),
-          SizedBox(height: ext.gapY * 1.5),
-          ClayButton(
-            key: checkPlantKey,
-            label: 'Check a sick plant',
-            size: ClayButtonSize.medium,
-            fullWidth: true,
-            onPressed: () => context.push(AppRoutes.camera),
-          ),
-          // The daily allowance; the gap above the link stays when hidden.
-          const _AllowanceLine(),
-          SizedBox(height: ext.gapY),
-          Center(
-            child: TextButton(
-              key: justIdentifyKey,
-              onPressed: () =>
-                  context.push('${AppRoutes.camera}?mode=identify'),
-              child: const Text('Just identify a plant'),
+            title,
+            textAlign: TextAlign.center,
+            style: AppTypography.h3.copyWith(
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
+          if (body != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              body,
+              textAlign: TextAlign.center,
+              style: AppTypography.body.copyWith(color: ext.ink2),
+            ),
+          ],
+          if (action != null) ...[
+            SizedBox(height: ext.gapY),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 48),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: onAction,
+              child: Text(action),
+            ),
+          ],
         ],
       ),
     );
   }
-
-  /// Features grid
-  Widget _buildFeaturesGrid(BuildContext context) {
-    final ext =
-        Theme.of(context).extension<GreenThumbExtension>() ??
-        GreenThumbExtension.fallback;
-
-    final features = [
-      _FeatureData(
-        icon: LucideIcons.bookOpen,
-        title: 'Care Instructions',
-        description:
-            'Get personalized care tips for watering, sunlight, and maintenance',
-        type: FeatureType.care,
-        route: AppRoutes.care,
-        isTab: false,
-      ),
-      _FeatureData(
-        icon: LucideIcons.users,
-        title: 'Community Forum',
-        description:
-            'Connect with plant lovers, share experiences, and get expert advice',
-        type: FeatureType.community,
-        route: AppRoutes.forum,
-        isTab: true,
-      ),
-      _FeatureData(
-        icon: LucideIcons.sparkles,
-        title: 'Track Your Collection',
-        description: 'Keep your plants in one place and see what needs care',
-        type: FeatureType.collection,
-        route: AppRoutes.collection,
-        isTab: true,
-      ),
-      // What is due across My Plants (todo 386). Signed out, the router
-      // sends the tap to sign-in.
-      _FeatureData(
-        icon: LucideIcons.calendarCheck,
-        title: 'Care today',
-        description: 'See which plants need water or food, and log it',
-        type: FeatureType.garden,
-        route: AppRoutes.careList,
-        isTab: false,
-      ),
-      // The blog's documented entry point: it nests under the Home tab
-      // rather than taking a fifth tab (todo 385).
-      _FeatureData(
-        icon: LucideIcons.newspaper,
-        title: blogDisplayName,
-        description:
-            'Read care guides, plant spotlights and stories from our blog',
-        type: FeatureType.blog,
-        route: AppRoutes.blog,
-        isTab: false,
-      ),
-    ];
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 600),
-      child: Column(
-        children: features.map((feature) {
-          return Padding(
-            padding: EdgeInsets.only(bottom: ext.gapY),
-            child: FeatureCard(
-              icon: feature.icon,
-              title: feature.title,
-              description: feature.description,
-              type: feature.type,
-              onTap: () => feature.isTab
-                  ? context.go(feature.route)
-                  : context.push(feature.route),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  /// Get Started CTA button
-  Widget _buildCTAButton(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 600),
-      child: ClayButton(
-        label: 'Get Started',
-        icon: LucideIcons.arrowRight,
-        fullWidth: true,
-        onPressed: () => context.push(AppRoutes.camera),
-      ),
-    );
-  }
-}
-
-/// "N checks left today" under the hero button, from the server's allowance.
-/// Renders nothing while it loads, when signed out, or when it can't be read.
-class _AllowanceLine extends ConsumerWidget {
-  const _AllowanceLine();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final allowance = ref.watch(scanAllowanceProvider).asData?.value;
-    if (allowance == null) return const SizedBox.shrink();
-    final ext =
-        Theme.of(context).extension<GreenThumbExtension>() ??
-        GreenThumbExtension.fallback;
-    final n = allowance.remainingFor(ScanMode.diagnose);
-    final text = n > 0
-        ? '$n check${n == 1 ? '' : 's'} left today'
-        : allowance.isPremium
-        ? 'More checks at ${allowance.resetsAtLabel}'
-        : 'No checks left today · Go premium for '
-              '${allowance.premiumDiagnoseLimit}';
-    return Padding(
-      padding: EdgeInsets.only(top: ext.gapY),
-      child: Center(
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: AppTypography.bodySm.copyWith(color: ext.ink2),
-        ),
-      ),
-    );
-  }
-}
-
-/// Feature data model
-class _FeatureData {
-  final IconData icon;
-  final String title;
-  final String description;
-  final FeatureType type;
-  final String route;
-
-  /// Whether [route] is a top-level shell tab.
-  ///
-  /// A card for a tab should SWITCH to it -- `context.go` to a branch location
-  /// activates that branch and keeps its own stack. A card for a screen that
-  /// lives *inside* a tab must `push`, or `go` replaces the stack and strands
-  /// the user on a screen whose AppBar draws no back button (todo 384
-  /// finding 5; every one of these four cards used `go`).
-  final bool isTab;
-
-  _FeatureData({
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.type,
-    required this.route,
-    required this.isTab,
-  });
 }

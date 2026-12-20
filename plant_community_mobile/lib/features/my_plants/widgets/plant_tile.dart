@@ -1,3 +1,4 @@
+import '../species_art.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -340,12 +341,27 @@ class _WaterBadge extends StatelessWidget {
 /// (or it fails to load). The placeholder's tone comes from a stable hash
 /// of the uuid, so a plant keeps its colour across launches and devices.
 class PlantPhoto extends ConsumerWidget {
-  const PlantPhoto({super.key, required this.plant, this.iconScale = 0.5});
+  const PlantPhoto({
+    super.key,
+    required this.plant,
+    this.iconScale = 0.5,
+    this.quiet = false,
+    this.speciesArt = false,
+  });
 
   final MyPlant plant;
 
   /// The leaf's size as a share of the photo's width and height.
   final double iconScale;
+
+  /// A placeholder that only tints the surface with the plant's tone. Home
+  /// uses it: the full tones are the brightest thing on a dark screen and
+  /// the warm ones read as a warning beside care tasks.
+  final bool quiet;
+
+  /// Show the bundled drawing of the plant's species, when there is one,
+  /// in place of the leaf placeholder. Home uses it.
+  final bool speciesArt;
 
   /// The placeholder tone of plant [uuid].
   static CanopyTileTone toneOf(String uuid) {
@@ -363,38 +379,73 @@ class PlantPhoto extends ConsumerWidget {
       plant.photoUrl,
       ref.watch(apiServiceProvider).baseUrl,
     );
-    if (url == null) return _placeholder();
+    if (url == null) return _placeholder(context);
     return ApiImage(
       url: url,
       fit: BoxFit.cover,
-      placeholder: (_, _) => _placeholder(),
-      errorWidget: (_, _, _) => _placeholder(),
+      placeholder: (_, _) => _placeholder(context),
+      errorWidget: (_, _, _) => _placeholder(context),
     );
   }
 
-  Widget _placeholder() => DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: toneOf(plant.uuid).colors,
+  Widget _placeholder(BuildContext context) {
+    final art = speciesArt
+        ? speciesArtAsset(
+            plant.scientificName,
+            dark: Theme.of(context).brightness == Brightness.dark,
+          )
+        : null;
+    if (art == null) return _leaf(context);
+    return Image.asset(
+      art,
+      fit: BoxFit.cover,
+      excludeFromSemantics: true,
+      errorBuilder: (context, _, _) => _leaf(context),
+    );
+  }
+
+  Widget _leaf(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // Quiet tiles share one tone: mixed tints beside photos and drawings
+    // read as broken images.
+    final tone = (quiet ? CanopyTileTone.sage : toneOf(plant.uuid)).colors;
+    final surface = context.canopy.surface3;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: quiet
+            ? Color.alphaBlend(
+                tone.last.withValues(alpha: dark ? 0.18 : 0.3),
+                surface,
+              )
+            : null,
+        gradient: quiet
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: tone,
+              ),
       ),
-    ),
-    // FittedBox, not a LayoutBuilder: the grid row measures intrinsic
-    // heights, which a LayoutBuilder cannot report.
-    child: Center(
-      child: FractionallySizedBox(
-        widthFactor: iconScale,
-        heightFactor: iconScale,
-        child: FittedBox(
-          child: Icon(
-            LucideIcons.leaf,
-            color: CanopyRamp.forest.withValues(alpha: 0.85),
+      // FittedBox, not a LayoutBuilder: the grid row measures intrinsic
+      // heights, which a LayoutBuilder cannot report.
+      child: Center(
+        child: FractionallySizedBox(
+          widthFactor: iconScale,
+          heightFactor: iconScale,
+          child: FittedBox(
+            child: Icon(
+              LucideIcons.leaf,
+              color: quiet
+                  ? Theme.of(
+                      context,
+                    ).colorScheme.onSurface.withValues(alpha: 0.55)
+                  : CanopyRamp.forest.withValues(alpha: 0.85),
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// The last grid slot: a dashed tile that opens the camera.
