@@ -4,17 +4,21 @@
  * does NOT flush or drop a held log; its timer keeps running here, the log is
  * sent at 5 s, and whatever page is shown then reloads on `sent`.
  *
- * Closing the tab (`pagehide`) sends every held log at once through
- * `logOnUnload` (fetch keepalive) in the same tick, with the CSRF token
- * `hold` warmed, so a log is never lost. There is no
- * un-log endpoint, so Undo exists only while a log is held, never after.
+ * Hiding the tab (`visibilitychange` to hidden) sends every held log at once
+ * through `logOnUnload` (fetch keepalive) in the same tick, with the CSRF
+ * token `hold` warmed: a backgrounded tab's timers pause, and mobile Safari
+ * may discard it without a `pagehide`. Those logs then settle from the
+ * keepalive answer (`sent` or `failed`), so coming back to the tab sends
+ * nothing twice. `pagehide` sends whatever is still held the same way and
+ * forgets it. Every send emits `sending` first. There is no un-log endpoint,
+ * so Undo exists only while a log is held, never once it is sending.
  */
 import { myPlantsService } from './myPlantsService';
 import type { CareActivity } from '../types/myPlants';
 
 export const CARE_LOG_HOLD_MS = 5000;
 
-export type CareLogEventType = 'held' | 'sent' | 'undone' | 'failed';
+export type CareLogEventType = 'held' | 'sending' | 'sent' | 'undone' | 'failed';
 
 export interface CareLogEvent {
   type: CareLogEventType;
@@ -57,13 +61,18 @@ function emit(type: CareLogEventType, entry: Entry, extra: Partial<CareLogEvent>
   Array.from(listeners).forEach((listener) => listener(event));
 }
 
-function send(key: string): void {
+/** Put a held log on the wire (`keepalive`: the tab is being hidden); it settles from the answer. */
+function send(key: string, keepalive = false): void {
   const entry = entries.get(key);
   if (!entry || entry.state !== 'held') return;
   if (entry.timer) clearTimeout(entry.timer);
   entry.timer = null;
   entry.state = 'sending';
-  myPlantsService.log(entry.plantUuid, entry.activity).then(
+  emit('sending', entry);
+  const request = keepalive
+    ? myPlantsService.logOnUnload(entry.plantUuid, entry.activity)
+    : myPlantsService.log(entry.plantUuid, entry.activity);
+  request.then(
     (result) => {
       entries.delete(key);
       emit('sent', entry, { logUuid: result.log_uuid });
@@ -73,6 +82,12 @@ function send(key: string): void {
       emit('failed', entry, { error });
     }
   );
+}
+
+/** The tab went to the background: send every held log now, keepalive. */
+function flushOnHide(): void {
+  if (document.visibilityState !== 'hidden') return;
+  Array.from(entries.keys()).forEach((key) => send(key, true));
 }
 
 /** The tab is going away: send every held log now, keepalive, and forget it. */
@@ -90,6 +105,7 @@ function flushOnUnload(): void {
 function hookUnload(): void {
   if (unloadHooked || typeof window === 'undefined') return;
   window.addEventListener('pagehide', flushOnUnload);
+  document.addEventListener('visibilitychange', flushOnHide);
   unloadHooked = true;
 }
 
@@ -175,6 +191,7 @@ export function resetCareLogQueueForTests(): void {
   version = 0;
   if (unloadHooked && typeof window !== 'undefined') {
     window.removeEventListener('pagehide', flushOnUnload);
+    document.removeEventListener('visibilitychange', flushOnHide);
   }
   unloadHooked = false;
 }

@@ -116,6 +116,7 @@ function useSessionLogs(): SessionLog[] {
           setLogs((current) => [...current, log]);
           return;
         }
+        if (event.type === 'sending') return; // still on its way: it stays as it is
         setLogs((current) => {
           // The newest held log for this plant and activity is the one settling.
           let index = -1;
@@ -175,6 +176,7 @@ function useHiddenLogs(list: MyPlantList | null) {
   useEffect(
     () =>
       careLogQueue.subscribe((event) => {
+        if (event.type === 'sending') return; // still hidden until it settles
         const key = keyOf(event.plantUuid, event.activity);
         setHidden((current) => {
           const entry = current.get(key);

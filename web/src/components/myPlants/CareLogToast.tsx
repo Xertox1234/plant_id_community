@@ -65,7 +65,8 @@ export default function CareLogToast({ placement = 'page' }: CareLogToastProps) 
         } else if (event.type === 'failed') {
           setNotice({ kind: 'failed', message: failureMessage(event.error), id: nextId++ });
         } else {
-          // sent or undone: a held toast for it goes (another held log may take its place).
+          // sending, sent or undone: a held toast for it goes, since it can no longer
+          // be undone (another held log may take its place).
           setNotice((current) =>
             current?.kind === 'held' &&
             current.plantUuid === event.plantUuid &&
