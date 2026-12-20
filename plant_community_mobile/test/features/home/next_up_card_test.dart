@@ -64,14 +64,14 @@ void main() {
     expect(find.text('Golden pothos'), findsOneWidget);
     expect(find.text('Epipremnum aureum'), findsOneWidget);
     expect(find.text('Water every 7 days'), findsOneWidget);
-    expect(find.text('Watered'), findsOneWidget);
+    expect(find.text('Water early'), findsOneWidget);
   });
 
   testWidgets('a later feeding', (tester) async {
     setPhone(tester);
     await tester.pumpWidget(_card(_next(days: 4, feeding: true)));
     expect(find.text('Next up · in 4 days'), findsOneWidget);
-    expect(find.text('Fed'), findsOneWidget);
+    expect(find.text('Feed early'), findsOneWidget);
   });
 
   testWidgets('a Latin-only name is not shown twice', (tester) async {
@@ -115,7 +115,7 @@ void main() {
     final nav = HomeNav();
     await tester.pumpWidget(_card(_next(), nav: nav));
     expect(
-      find.text('No photo yet. A health check you keep becomes its picture.'),
+      find.text('No photo yet. Keep a health check and its photo shows here.'),
       findsOneWidget,
     );
     final button = find.byKey(NextUpCard.takePhotoKey);

@@ -125,11 +125,12 @@ as in `MyPlantsScreen`.
      2026-12-20) for the soonest upcoming task, so a quiet day still opens
      on a plant. Photo on top with a chip "Next up · tomorrow" (the
      `dueLabel` text in lower case), then the name, scientific name, "Water
-     every 14 days", and the same "Watered" / "Fed" button, which logs the
-     care early through `logDueCare`. Tapping the card opens the plant.
-   - A next-up plant with no photo shows the placeholder panel with a button
-     "Check it with a photo" and the line "No photo yet. A health check you
-     keep becomes its picture." The button opens
+     every 14 days", and an outlined button "Water early" / "Feed early",
+     which logs the care early through `logDueCare` (outlined because
+     nothing is due; the due cards keep the filled button). Tapping the card opens the plant.
+   - A next-up plant with no photo shows a shorter tinted panel with a button
+     "Check it with a photo" and the line "No photo yet. Keep a health check
+     and its photo shows here." The button opens
      `/camera?mode=diagnose&plant=<uuid>`. It is worded as a check because it
      is one: there is no plain photo upload, a plant's picture is the best
      photo of its newest kept scan, and the scan spends a daily check. While
@@ -152,7 +153,7 @@ as in `MyPlantsScreen`.
 6. **This week.** Heading "This week". Up to four rows from `view.upcoming` that fall
    within seven days, grouped on one card: thumbnail, name, task, and the day
    in the label style ("TUE 22"). A row opens the plant's screen. Each row
-   ends in a round button (droplet for watering, sprout for feeding, at
+   ends in a ringed check button (at
    least 44 pt, labelled "Log watering for Snake plant") that logs that care
    early through `logDueCare`, with the same Undo. The task the next-up card
    shows is left out. Hidden when empty.
@@ -172,7 +173,7 @@ as in `MyPlantsScreen`.
      and "Look up care for any plant" to `AppRoutes.care`.
 8. **Check row contents.** An outlined row "Something look off?" with the allowance
    line under it ("1 check left today"), opening the camera in diagnose mode
-   (key `home-check-plant`). Under it a text link "Just identify a plant"
+   (key `home-check-plant`). Under it, on the same card, a second row "Just identify a plant"
    (key `home-just-identify`). The row's right edge stops short of the
    floating button.
 

@@ -27,7 +27,6 @@ class HealthCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final health = plant.health;
     final name = PlantTile.nameOf(plant);
-    final title = health.label.isEmpty ? name : '$name · ${health.label}';
     final summary = health.summary.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -60,41 +59,47 @@ class HealthCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 7,
-                                  right: 8,
-                                ),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: healthColorOf(health.status, ext),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const SizedBox.square(dimension: 8),
-                                ),
-                              ),
-                              Expanded(
-                                child: Text(
-                                  title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.h3.copyWith(
-                                    color: cs.onSurface,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          Text(
+                            name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.h3.copyWith(
+                              color: cs.onSurface,
+                            ),
                           ),
+                          if (health.label.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Row(
+                                children: [
+                                  DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: healthColorOf(health.status, ext),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const SizedBox.square(dimension: 8),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      health.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.uiLabel.copyWith(
+                                        color: ext.ink2,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           if (summary.isNotEmpty)
                             Padding(
                               key: summaryKey,
                               padding: const EdgeInsets.only(top: 6),
                               child: Text(
                                 summary,
-                                maxLines: 3,
+                                maxLines: 4,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.bodySm.copyWith(
                                   color: ext.ink2,

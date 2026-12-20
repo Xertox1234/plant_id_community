@@ -35,7 +35,8 @@ void main() {
     setPhone(tester);
     await tester.pumpWidget(_card(_queen()));
     expect(find.text('Needs a look'), findsOneWidget);
-    expect(find.text('Marble Queen · Diseased'), findsOneWidget);
+    expect(find.text('Marble Queen'), findsOneWidget);
+    expect(find.text('Diseased'), findsOneWidget);
     expect(find.text('Leaf spot on two leaves'), findsOneWidget);
   });
 

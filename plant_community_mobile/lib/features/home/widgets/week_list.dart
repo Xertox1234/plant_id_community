@@ -75,7 +75,7 @@ class _WeekRow extends ConsumerWidget {
       key: ValueKey('week-$id'),
       onTap: () => context.push(myPlantPath(row.plant.uuid)),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
         child: Row(
           children: [
             ClipRRect(
@@ -99,8 +99,13 @@ class _WeekRow extends ConsumerWidget {
                   const SizedBox(height: 2),
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
+                    spacing: 6,
                     children: [
+                      Icon(
+                        watering ? LucideIcons.droplet : LucideIcons.sprout,
+                        size: 14,
+                        color: ext.ink2,
+                      ),
                       Text(
                         watering ? 'Water' : 'Feed',
                         maxLines: 1,
@@ -117,15 +122,17 @@ class _WeekRow extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 4),
-            IconButton.filledTonal(
+            // A check in a ring: "done", not a badge of the task's kind.
+            IconButton.outlined(
               key: ValueKey('week-log-$id'),
               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              style: IconButton.styleFrom(
+                foregroundColor: cs.primary,
+                side: BorderSide(color: ext.line2),
+              ),
               tooltip: '${watering ? 'Log watering' : 'Log feeding'} for $name',
               onPressed: () => logDueCare(context, ref, row),
-              icon: Icon(
-                watering ? LucideIcons.droplet : LucideIcons.sprout,
-                size: 20,
-              ),
+              icon: const Icon(LucideIcons.check, size: 20),
             ),
           ],
         ),

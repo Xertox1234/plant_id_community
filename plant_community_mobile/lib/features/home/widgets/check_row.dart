@@ -21,59 +21,76 @@ class CheckRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Material(
-          color: ext.surface2,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(homeRadiusLg),
-            side: BorderSide(color: ext.line),
-          ),
-          child: InkWell(
-            key: homeCheckPlantKey,
-            onTap: () => context.push(AppRoutes.camera),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: Row(
+    Widget row({
+      required Key key,
+      required IconData icon,
+      required String title,
+      required VoidCallback onTap,
+      Widget? under,
+    }) => InkWell(
+      key: key,
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: cs.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(LucideIcons.stethoscope, size: 20, color: cs.primary),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Something look off?',
-                            style: AppTypography.uiLabel.copyWith(
-                              color: cs.onSurface,
-                            ),
-                          ),
-                          const AllowanceLine(align: TextAlign.start),
-                        ],
+                    Text(
+                      title,
+                      style: AppTypography.uiLabel.copyWith(
+                        color: cs.onSurface,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Icon(LucideIcons.chevronRight, size: 18, color: ext.ink3),
+                    ?under,
                   ],
                 ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Icon(LucideIcons.chevronRight, size: 18, color: ext.ink3),
+            ],
           ),
         ),
-        TextButton(
-          key: homeJustIdentifyKey,
-          style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
-          onPressed: () => context.push('${AppRoutes.camera}?mode=identify'),
-          child: const Text('Just identify a plant'),
-        ),
-      ],
+      ),
+    );
+    return Material(
+      color: ext.surface2,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(homeRadiusLg),
+        side: BorderSide(color: ext.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row(
+            key: homeCheckPlantKey,
+            icon: LucideIcons.stethoscope,
+            title: 'Something look off?',
+            under: const AllowanceLine(align: TextAlign.start),
+            onTap: () => context.push(AppRoutes.camera),
+          ),
+          Divider(
+            height: 1,
+            thickness: 1,
+            indent: 16,
+            endIndent: 16,
+            color: ext.line,
+          ),
+          row(
+            key: homeJustIdentifyKey,
+            icon: LucideIcons.search,
+            title: 'Just identify a plant',
+            onTap: () => context.push('${AppRoutes.camera}?mode=identify'),
+          ),
+        ],
+      ),
     );
   }
 }
