@@ -181,19 +181,57 @@ describe('myPlantsService', () => {
     expect(err.message).toContain('Ensure this value is >= 1.');
   });
 
-  it('logOnUnload fires a keepalive POST to the same url, synchronously, with the cached token', () => {
+  it('logOnUnload fires a keepalive POST to the same url, synchronously, as a CORS-simple request', () => {
+    // No custom header and a form body: a keepalive request that needs a
+    // preflight is not reliably sent cross-origin. The token rides in the form.
     vi.mocked(peekCsrfToken).mockReturnValue('csrf-123');
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response('{"log_uuid":"l-1"}', { status: 201 }));
     vi.stubGlobal('fetch', fetchMock);
-    myPlantsService.logOnUnload(UUID, 'fertilizing');
+    void myPlantsService.logOnUnload(UUID, 'fertilizing');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toMatch(new RegExp(`${BASE}${UUID}/log/$`));
     expect(init.keepalive).toBe(true);
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('include');
-    expect(init.headers['X-CSRFToken']).toBe('csrf-123');
-    expect(JSON.parse(init.body)).toEqual({ activity: 'fertilizing' });
+    expect(init.headers).toEqual({ Accept: 'application/json' });
+    expect(init.body).toBeInstanceOf(URLSearchParams);
+    expect(Object.fromEntries(init.body)).toEqual({
+      activity: 'fertilizing',
+      csrfmiddlewaretoken: 'csrf-123',
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it('logOnUnload resolves with the log on 201 and rejects with the cause otherwise, logging it', async () => {
+    vi.mocked(peekCsrfToken).mockReturnValue('csrf-123');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    fetchMock.mockResolvedValueOnce(new Response('{"log_uuid":"l-1"}', { status: 201 }));
+    await expect(myPlantsService.logOnUnload(UUID, 'watering')).resolves.toEqual({
+      log_uuid: 'l-1',
+    });
+
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    await expect(myPlantsService.logOnUnload(UUID, 'watering')).rejects.toBeInstanceOf(MyPlantGone);
+
+    fetchMock.mockResolvedValueOnce(new Response('{"detail":"CSRF Failed"}', { status: 403 }));
+    const forbidden = await myPlantsService.logOnUnload(UUID, 'watering').catch((e) => e);
+    expect(forbidden).toBeInstanceOf(MyPlantsWriteError);
+
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const offline = await myPlantsService.logOnUnload(UUID, 'watering').catch((e) => e);
+    expect(offline).toBeInstanceOf(MyPlantsWriteError);
+    expect(offline.kind).toBe('offline');
+
+    const { logger } = await import('../utils/logger');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Keepalive care log failed'),
+      expect.anything()
+    );
     vi.unstubAllGlobals();
   });
 });

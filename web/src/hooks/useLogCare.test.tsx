@@ -10,7 +10,11 @@ vi.mock('../services/myPlantsService', async (orig) => {
   const actual = await orig<typeof import('../services/myPlantsService')>();
   return {
     ...actual,
-    myPlantsService: { log: vi.fn(), logOnUnload: vi.fn(), warmUnload: vi.fn() },
+    myPlantsService: {
+      log: vi.fn(),
+      logOnUnload: vi.fn(() => Promise.resolve({})),
+      warmUnload: vi.fn(),
+    },
   };
 });
 

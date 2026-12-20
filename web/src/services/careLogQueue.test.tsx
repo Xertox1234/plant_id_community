@@ -12,7 +12,7 @@ vi.mock('./myPlantsService', async (orig) => {
     ...actual,
     myPlantsService: {
       log: vi.fn(),
-      logOnUnload: vi.fn(),
+      logOnUnload: vi.fn(() => Promise.resolve({})),
       warmUnload: vi.fn(),
       list: vi.fn(),
       get: vi.fn(),
@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.mocked(myPlantsService.log)
     .mockReset()
     .mockResolvedValue({ log_uuid: 'log-1', next_scheduled_date: null });
-  vi.mocked(myPlantsService.logOnUnload).mockReset();
+  vi.mocked(myPlantsService.logOnUnload).mockReset().mockResolvedValue({});
   vi.mocked(myPlantsService.list).mockReset().mockResolvedValue(LIST);
 });
 

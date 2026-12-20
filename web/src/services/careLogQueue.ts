@@ -81,7 +81,8 @@ function flushOnUnload(): void {
     if (entry.state !== 'held') return; // already on the wire
     if (entry.timer) clearTimeout(entry.timer);
     entries.delete(key);
-    myPlantsService.logOnUnload(entry.plantUuid, entry.activity);
+    // The page is going: nobody is left to show the answer (the service logs a failure).
+    myPlantsService.logOnUnload(entry.plantUuid, entry.activity).catch(() => undefined);
     emit('sent', entry);
   });
 }

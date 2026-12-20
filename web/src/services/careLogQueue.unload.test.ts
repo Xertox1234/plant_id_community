@@ -57,8 +57,12 @@ describe('careLogQueue unload flush (cold CSRF cache)', () => {
     expect(init?.method).toBe('POST');
     expect(init?.keepalive).toBe(true);
     expect(init?.credentials).toBe('include');
-    expect((init?.headers as Record<string, string>)['X-CSRFToken']).toBe('warm-token');
-    expect(JSON.parse(String(init?.body))).toEqual({ activity: 'watering' });
+    // CORS-simple: no custom header; the token rides in the form body.
+    expect(init?.headers).toEqual({ Accept: 'application/json' });
+    expect(Object.fromEntries(init?.body as URLSearchParams)).toEqual({
+      activity: 'watering',
+      csrfmiddlewaretoken: 'warm-token',
+    });
   });
 
   it('with no token by unload, still sends the POST at once and logs a warning', () => {
@@ -76,7 +80,7 @@ describe('careLogQueue unload flush (cold CSRF cache)', () => {
     const posts = logPosts(fetchMock);
     expect(posts).toHaveLength(1);
     expect(posts[0][1]?.keepalive).toBe(true);
-    expect((posts[0][1]?.headers as Record<string, string>)['X-CSRFToken']).toBeUndefined();
+    expect((posts[0][1]?.body as URLSearchParams).has('csrfmiddlewaretoken')).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('no CSRF token'), expect.anything());
   });
 });

@@ -19,7 +19,7 @@ const svc = vi.hoisted(() => ({
   keepScan: vi.fn(),
   dismissScan: vi.fn(),
   log: vi.fn(),
-  logOnUnload: vi.fn(),
+  logOnUnload: vi.fn(() => Promise.resolve({})),
   warmUnload: vi.fn(),
   scanPhotoUrl: (scan: string, role: string) => `https://api.test/scans/${scan}/photos/${role}/`,
 }));
@@ -108,7 +108,7 @@ beforeEach(() => {
   svc.keepScan.mockReset().mockResolvedValue({});
   svc.dismissScan.mockReset().mockResolvedValue({});
   svc.log.mockReset().mockResolvedValue({ log_uuid: 'l-1', next_scheduled_date: null });
-  svc.logOnUnload.mockReset();
+  svc.logOnUnload.mockReset().mockResolvedValue({});
 });
 
 afterEach(() => {

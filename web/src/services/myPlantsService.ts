@@ -104,14 +104,24 @@ export const myPlantsService = {
   },
 
   /**
-   * Fire-and-forget log for page unload: `keepalive` lets it outlive the page.
+   * Log for a tab being hidden or closed: `keepalive` lets it outlive the page.
    * Sent in the same tick: a page being torn down never runs an awaited
    * continuation, so the token is read from the cache (`warmUnload`), not
-   * fetched. With no token yet (the warm-up GET has not answered), the POST
-   * still goes, the server refuses it (403 CSRF) and that log is lost; it is
-   * logged here, since nothing on a closing page can show it.
+   * fetched.
+   *
+   * A CORS "simple" request on purpose: a form body with the token in
+   * `csrfmiddlewaretoken` and no custom header. The API is on another origin
+   * in production, and a keepalive request that needs a preflight (a JSON
+   * body, `X-CSRFToken`) is not reliably sent there. CSRF is still enforced:
+   * Django reads the form field (pinned by the backend's
+   * `test_my_plants_unload_log.py`). With no token yet (the warm-up GET has
+   * not answered), the POST still goes and the server refuses it (403).
+   *
+   * Resolves with the log when the page lives to read the answer; rejects
+   * with `MyPlantGone` (404) or `MyPlantsWriteError`, and logs every failure,
+   * since a closing page cannot show it.
    */
-  logOnUnload(uuid: string, activity: CareActivity): void {
+  logOnUnload(uuid: string, activity: CareActivity): Promise<{ log_uuid?: string }> {
     const token = peekCsrfToken();
     if (!token) {
       logger.warn('[MyPlants] Unload log sent with no CSRF token; the server will refuse it', {
@@ -119,17 +129,46 @@ export const myPlantsService = {
         context: { activity },
       });
     }
-    fetch(`${API_ORIGIN}${plantUrl(uuid, 'log/')}`, {
+    const body = new URLSearchParams({ activity });
+    if (token) body.set('csrfmiddlewaretoken', token);
+    const failed = (error: Error, status?: number) => {
+      logger.warn('[MyPlants] Keepalive care log failed', {
+        component: 'myPlantsService',
+        context: { activity, status },
+        error,
+      });
+      return Promise.reject(error);
+    };
+    return fetch(`${API_ORIGIN}${plantUrl(uuid, 'log/')}`, {
       method: 'POST',
       keepalive: true,
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(token && { 'X-CSRFToken': token }),
+      headers: { Accept: 'application/json' },
+      body,
+    }).then(
+      async (response) => {
+        const data: unknown = await response.json().catch(() => ({}));
+        if (response.ok) {
+          const logUuid = (data as { log_uuid?: unknown }).log_uuid;
+          return typeof logUuid === 'string' ? { log_uuid: logUuid } : {};
+        }
+        if (response.status === 404) return failed(new MyPlantGone(), 404);
+        if (response.status === 429) {
+          return failed(
+            new MyPlantsWriteError('rate_limited', 'Too many changes. Try again in a minute.'),
+            429
+          );
+        }
+        if (response.status >= 500) {
+          return failed(new MyPlantsWriteError('server', CONNECTION_MESSAGE), response.status);
+        }
+        return failed(
+          new MyPlantsWriteError('invalid', httpErrorMessage(data, response.status)),
+          response.status
+        );
       },
-      body: JSON.stringify({ activity }),
-    }).catch(() => undefined);
+      () => failed(new MyPlantsWriteError('offline', CONNECTION_MESSAGE))
+    );
   },
 
   setHealth(uuid: string, status: HandHealth): Promise<MyPlantCard> {

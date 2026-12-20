@@ -9,7 +9,7 @@ import type { DoneRecent, DueTodayTask, MyPlantCard, MyPlantList } from '../../t
 const svc = vi.hoisted(() => ({
   list: vi.fn(),
   log: vi.fn(),
-  logOnUnload: vi.fn(),
+  logOnUnload: vi.fn(() => Promise.resolve({})),
   warmUnload: vi.fn(),
 }));
 
@@ -88,7 +88,7 @@ beforeEach(() => {
   resetCareLogQueueForTests();
   svc.list.mockReset();
   svc.log.mockReset().mockResolvedValue({ log_uuid: 'l-new', next_scheduled_date: null });
-  svc.logOnUnload.mockReset();
+  svc.logOnUnload.mockReset().mockResolvedValue({});
 });
 
 afterEach(() => {
