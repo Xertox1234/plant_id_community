@@ -256,7 +256,9 @@ class _DueCard extends ConsumerWidget {
                   watering ? LucideIcons.droplet : LucideIcons.sprout,
                   size: 18,
                 ),
-                label: Text(watering ? 'Mark watered' : 'Mark fed'),
+                // An action, never "Watered": that word is only for care that
+                // has been logged (owner, 2026-12-20).
+                label: Text(watering ? 'Log watering' : 'Log feeding'),
               ),
             ),
           ],

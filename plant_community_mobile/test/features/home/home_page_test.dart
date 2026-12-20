@@ -768,7 +768,7 @@ void main() {
       expect(find.text('Monstera needs you today.'), findsOneWidget);
       expect(find.byType(DuePager), findsOneWidget);
 
-      await tester.tap(find.text('Mark watered'));
+      await tester.tap(find.text('Log watering'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Nothing to do today.'), findsOneWidget);

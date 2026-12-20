@@ -158,21 +158,21 @@ void main() {
     expect(find.text('Ficus'), findsOneWidget);
   });
 
-  testWidgets('button reads Watered for watering, Fed for fertilizing', (
+  testWidgets('button reads Log watering, or Log feeding for fertilizing', (
     tester,
   ) async {
     setPhone(tester);
     await tester.pumpWidget(_pager([_due('m')]));
-    expect(find.widgetWithText(FilledButton, 'Mark watered'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Log watering'), findsOneWidget);
     await tester.pumpWidget(_pager([_due('m', feeding: true)]));
-    expect(find.widgetWithText(FilledButton, 'Mark fed'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Log feeding'), findsOneWidget);
   });
 
   testWidgets('Watered sends LogCare through the outbox', (tester) async {
     setPhone(tester);
     final outbox = _Outbox();
     await tester.pumpWidget(_pager([_due('m')], outbox: outbox));
-    await tester.tap(find.text('Mark watered'));
+    await tester.tap(find.text('Log watering'));
     await tester.pump();
     final sent = outbox.sent.single as LogCare;
     expect(sent.plant, 'm');
