@@ -7,6 +7,77 @@ import PlantPanel from './PlantPanel';
 import { MyPlantGone, MyPlantsWriteError } from '../../services/myPlantsService';
 import { careLogQueue, resetCareLogQueueForTests } from '../../services/careLogQueue';
 import type { MyPlantCard, MyPlantDetail, MyPlantList } from '../../types/myPlants';
+import type { ScanAllowance, ScanJob } from '../../types/scans';
+
+// A fake tracker store the test drives; the real sheet and actions read it via useRescan.
+const tr = vi.hoisted(() => {
+  let state: unknown = { phase: 'idle' };
+  const listeners = new Set<() => void>();
+  const finish = new Set<(job: unknown) => void>();
+  return {
+    set: (next: unknown) => {
+      state = next;
+      listeners.forEach((l) => l());
+    },
+    emitFinish: (job: unknown) => finish.forEach((l) => l(job)),
+    tracker: {
+      getState: () => state,
+      subscribe: (l: () => void) => {
+        listeners.add(l);
+        return () => {
+          listeners.delete(l);
+        };
+      },
+      start: vi.fn(),
+      retry: vi.fn(),
+      cancel: vi.fn(),
+      wait: vi.fn(),
+      decided: vi.fn(),
+      forget: vi.fn(),
+      heldPhotos: vi.fn(),
+      onFinish: (l: (job: unknown) => void) => {
+        finish.add(l);
+        return () => {
+          finish.delete(l);
+        };
+      },
+    },
+  };
+});
+vi.mock('../../services/rescanTracker', () => ({ rescanTracker: tr.tracker }));
+
+const scans = vi.hoisted(() => ({ allowance: vi.fn(), get: vi.fn() }));
+vi.mock('../../services/scanJobService', async () => {
+  const actual = await vi.importActual<typeof import('../../services/scanJobService')>(
+    '../../services/scanJobService'
+  );
+  return { ...actual, scanJobService: scans };
+});
+
+const ALLOWANCE: ScanAllowance = {
+  is_premium: false,
+  diagnose: { remaining: 1, limit: 1 },
+  resets_at: '2026-12-20T08:00:00Z',
+  plant_id_available: true,
+  slow_after_seconds: 30,
+  premium_diagnose_limit: 3,
+};
+
+const scanJob = (plantUuid = 'p-1'): ScanJob => ({
+  id: 'scan-1',
+  mode: 'diagnose',
+  status: 'done',
+  charged_as: 'diagnose',
+  result: {
+    plant_name: 'Monstera',
+    scientific_name: 'Monstera deliciosa',
+    diagnosis: { state: 'found', name: 'Leaf spot', probability: 0.8, description: null },
+  },
+  cover_photo: null,
+  created_at: '2026-12-19T10:00:00Z',
+  decision: 'undecided',
+  plant: { uuid: plantUuid, is_active: true },
+});
 
 const svc = vi.hoisted(() => ({
   list: vi.fn(),
@@ -96,6 +167,12 @@ async function openPanel() {
 let detail: MyPlantDetail;
 
 beforeEach(() => {
+  tr.set({ phase: 'idle' });
+  tr.tracker.heldPhotos.mockReturnValue({});
+  tr.tracker.forget.mockImplementation(() => tr.set({ phase: 'idle' }));
+  tr.tracker.decided.mockImplementation(() => tr.set({ phase: 'idle' }));
+  scans.allowance.mockReset().mockResolvedValue(ALLOWANCE);
+  scans.get.mockReset().mockResolvedValue(scanJob());
   resetCareLogQueueForTests();
   detail = makeDetail();
   svc.list.mockReset().mockResolvedValue(LIST);
@@ -530,5 +607,82 @@ describe('PlantPanel actions', () => {
     });
     const dialog = await openPanel();
     expect(within(dialog).queryByRole('region', { name: 'Likes' })).toBeNull();
+  });
+
+  describe('Re-scan', () => {
+    it('Re-scan opens the sheet titled "Re-scanning Monstera"', async () => {
+      const dialog = await openPanel();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-scan' }));
+      expect(
+        await screen.findByRole('dialog', { name: 'Re-scanning Monstera' })
+      ).toBeInTheDocument();
+    });
+
+    it('Escape with the sheet open closes only the sheet', async () => {
+      const dialog = await openPanel();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-scan' }));
+      await screen.findByRole('dialog', { name: 'Re-scanning Monstera' });
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Re-scanning Monstera' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Monstera' })).toBeInTheDocument();
+      expect(screen.getByTestId('where')).toHaveTextContent('/my-plants/p-1');
+      // The layer is released: the next Escape closes the panel.
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-plants$/));
+    });
+
+    it('re-scan of a gone plant shows the gone state', async () => {
+      const dialog = await openPanel();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-scan' }));
+      await screen.findByRole('dialog', { name: 'Re-scanning Monstera' });
+      act(() => tr.set({ phase: 'gone', plantUuid: 'p-1' }));
+      expect(
+        await screen.findByText('It may have been removed on another device.')
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Re-scanning Monstera' })).toBeNull();
+    });
+
+    it('a decided re-scan reloads detail, list and scans', async () => {
+      const dialog = await openPanel();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-scan' }));
+      await screen.findByRole('dialog', { name: 'Re-scanning Monstera' });
+      act(() => tr.set({ phase: 'finished', plantUuid: 'p-1', job: scanJob(), canRetry: false }));
+      const getCalls = svc.get.mock.calls.length;
+      const listCalls = svc.list.mock.calls.length;
+      const scanCalls = svc.undecidedScans.mock.calls.length;
+      await userEvent.click(await screen.findByRole('button', { name: 'Keep' }));
+      expect(svc.keepScan).toHaveBeenCalledWith('scan-1');
+      await waitFor(() => expect(svc.get.mock.calls.length).toBe(getCalls + 1));
+      await waitFor(() => expect(svc.list.mock.calls.length).toBe(listCalls + 1));
+      await waitFor(() => expect(svc.undecidedScans.mock.calls.length).toBe(scanCalls + 1));
+      // onDecided closes the sheet.
+      expect(screen.queryByRole('dialog', { name: 'Re-scanning Monstera' })).toBeNull();
+    });
+
+    it('the panel shows "Checking your plant…" while this plant is being checked', async () => {
+      const dialog = await openPanel();
+      expect(within(dialog).queryByRole('button', { name: /Checking your plant/ })).toBeNull();
+      act(() => tr.set({ phase: 'checking', plantUuid: 'p-1', job: scanJob(), slow: false }));
+      const status = await within(dialog).findByRole('button', { name: /Checking your plant…/ });
+      await userEvent.click(status);
+      expect(
+        await screen.findByRole('dialog', { name: 'Re-scanning Monstera' })
+      ).toBeInTheDocument();
+    });
+
+    it('no "Checking your plant…" line while another plant is checked', async () => {
+      const dialog = await openPanel();
+      act(() => tr.set({ phase: 'checking', plantUuid: 'p-9', job: scanJob('p-9'), slow: false }));
+      expect(within(dialog).queryByRole('button', { name: /Checking your plant/ })).toBeNull();
+    });
+
+    it('reloads the detail when this plant’s scan finishes, not another’s', async () => {
+      await openPanel();
+      const calls = svc.get.mock.calls.length;
+      act(() => tr.emitFinish(scanJob('p-9')));
+      expect(svc.get.mock.calls.length).toBe(calls);
+      act(() => tr.emitFinish(scanJob('p-1')));
+      await waitFor(() => expect(svc.get.mock.calls.length).toBe(calls + 1));
+    });
   });
 });
