@@ -22,8 +22,10 @@ import { useModalFocus } from '../../../hooks/useModalFocus';
 import { useBodyScrollLock } from '../../../hooks/useBodyScrollLock';
 import { rescanTracker, type RescanState } from '../../../services/rescanTracker';
 import { ScanPhotoRejected, ScanRefused, scanJobService } from '../../../services/scanJobService';
+import { isDefinitiveAnswer } from '../../../services/myPlantsService';
+import { allowanceLine, diagnosisLine, refusalMessage } from '../../../utils/scanCopy';
 import { prepareScanPhoto, ScanPhotoUnreadable } from '../../../utils/scanPhoto';
-import { allowanceLine, refusalMessage } from '../../../utils/scanCopy';
+
 import type { ScanAllowance, ScanRole } from '../../../types/scans';
 
 const DEFAULT_SLOW_AFTER_SECONDS = 45;
@@ -84,6 +86,7 @@ function Notice({ tone, children }: { tone: 'clay' | 'error'; children: ReactNod
   const icon = tone === 'clay' ? 'text-clay' : 'text-error';
   return (
     <div
+      role={tone === 'error' ? 'alert' : 'status'}
       className={`flex flex-1 items-center gap-2.5 rounded-sm border px-3 py-2.5 text-body-sm font-semibold text-ink ${box}`}
     >
       <AlertTriangle aria-hidden="true" className={`h-[17px] w-[17px] flex-none ${icon}`} />
@@ -102,6 +105,7 @@ export default function RescanSheet({
   const rescan = useRescan();
   const { phase } = rescan;
   const dialogRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const [allowance, setAllowance] = useState<ScanAllowance | null>(null);
   // The sheet owns the chosen photos until Check (ruling 8) and keeps its own
@@ -178,8 +182,10 @@ export default function RescanSheet({
         .then((job) => {
           if (job.decision !== 'undecided') rescanTracker.forget(id);
         })
-        .catch(() => {
-          /* Unknown: keep showing the result; Keep/Dismiss will say if it is gone. */
+        .catch((error: unknown) => {
+          // A definitive answer (404: erased elsewhere or expired) means the
+          // result is dead. Anything else is unknown: keep showing it.
+          if (isDefinitiveAnswer(error)) rescanTracker.forget(id);
         });
     }
     scanJobService
@@ -276,6 +282,26 @@ export default function RescanSheet({
     !isPreparing &&
     (free || (ours && rescan.phase === 'failed'));
 
+  // A phase change can unmount the very control that was focused (Check,
+  // Cancel, Change photos, Try again): focus would fall to <body> inside an
+  // aria-modal dialog. Park it on the title, which is always there.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const active = document.activeElement;
+    if (dialog && !(active instanceof Node && dialog.contains(active))) {
+      titleRef.current?.focus();
+    }
+  }, [phase]);
+
+  // One live region that stays mounted: readers announce a text change inside
+  // it, but may skip a region that mounts already filled.
+  let liveText = '';
+  if (ours && rescan.phase === 'uploading') liveText = 'Uploading…';
+  else if (ours && rescan.phase === 'checking') liveText = 'Checking your plant…';
+  else if (ours && rescan.phase === 'finished') {
+    liveText = `Health check: ${diagnosisLine(rescan.job)}`;
+  }
+
   const check = () => {
     if (!canCheck) return;
     setSlotErrors({});
@@ -347,8 +373,7 @@ export default function RescanSheet({
             </div>
           )}
           <p
-            role="status"
-            aria-live="polite"
+            aria-hidden="true"
             className="flex items-center gap-2.5 text-lg font-semibold text-ink"
           >
             <Spinner />
@@ -391,7 +416,7 @@ export default function RescanSheet({
             <span className="mb-3 grid h-12 w-12 place-items-center rounded-pill bg-error/10">
               <AlertTriangle aria-hidden="true" className="h-6 w-6 text-error" />
             </span>
-            <p role="status" aria-live="polite" className="text-lg font-semibold text-ink">
+            <p role="alert" className="text-lg font-semibold text-ink">
               {rescan.job ? CHECK_FAILED : START_FAILED}
             </p>
           </div>
@@ -440,11 +465,7 @@ export default function RescanSheet({
         <div className={SHEET_FOOT}>
           {uploading ? (
             <div className="flex flex-1 flex-col gap-2">
-              <p
-                role="status"
-                aria-live="polite"
-                className="flex items-center gap-2.5 font-semibold text-ink"
-              >
+              <p aria-hidden="true" className="flex items-center gap-2.5 font-semibold text-ink">
                 <Spinner />
                 Uploading…
               </p>
@@ -489,7 +510,12 @@ export default function RescanSheet({
         className="relative flex h-full w-full flex-col overflow-hidden bg-surface-2 text-ink md:h-auto md:max-h-[min(720px,calc(100dvh-3rem))] md:max-w-[560px] md:rounded-lg md:border md:border-line md:shadow-3"
       >
         <div className="flex items-start justify-between gap-3 px-[18px] pt-4 md:px-6 md:pt-[22px]">
-          <h2 id={titleId} className="gt-h2 min-w-0 pt-1 text-ink [overflow-wrap:anywhere]">
+          <h2
+            id={titleId}
+            ref={titleRef}
+            tabIndex={-1}
+            className="gt-h2 min-w-0 pt-1 text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary [overflow-wrap:anywhere]"
+          >
             Re-scanning {plantName}
           </h2>
           <button
@@ -502,6 +528,9 @@ export default function RescanSheet({
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
+        <p role="status" aria-live="polite" className="sr-only">
+          {liveText}
+        </p>
         {content}
       </div>
     </div>,

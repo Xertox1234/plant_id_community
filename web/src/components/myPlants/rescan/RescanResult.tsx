@@ -54,7 +54,7 @@ export default function RescanResult({
       setPending(null);
       return;
     }
-    rescanTracker.decided();
+    rescanTracker.decided(job.id);
     onDecided();
   };
 

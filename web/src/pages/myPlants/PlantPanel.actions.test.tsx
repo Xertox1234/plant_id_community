@@ -642,6 +642,15 @@ describe('PlantPanel actions', () => {
       expect(screen.queryByRole('dialog', { name: 'Re-scanning Monstera' })).toBeNull();
     });
 
+    it('re-scan of a gone plant leaves focus on the panel, not on <body>', async () => {
+      const dialog = await openPanel();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-scan' }));
+      await screen.findByRole('dialog', { name: 'Re-scanning Monstera' });
+      act(() => tr.set({ phase: 'gone', plantUuid: 'p-1' }));
+      const heading = await screen.findByRole('heading', { name: 'Plant not found' });
+      await waitFor(() => expect(heading).toHaveFocus());
+    });
+
     it('a decided re-scan reloads detail, list and scans', async () => {
       const dialog = await openPanel();
       await userEvent.click(within(dialog).getByRole('button', { name: 'Re-scan' }));

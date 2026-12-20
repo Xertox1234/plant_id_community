@@ -13,8 +13,10 @@ vi.mock('./scanJobService', async () => {
       this.jobId = extra.jobId;
     }
   }
+  class ScanNotActive extends Error {}
   return {
     ScanRefused,
+    ScanNotActive,
     scanJobService: {
       allowance: vi.fn(),
       createRescan: vi.fn(),
@@ -24,7 +26,7 @@ vi.mock('./scanJobService', async () => {
   };
 });
 
-import { scanJobService, ScanRefused } from './scanJobService';
+import { scanJobService, ScanNotActive, ScanRefused } from './scanJobService';
 import { MyPlantGone, MyPlantsWriteError } from './myPlantsService';
 import { rescanTracker } from './rescanTracker';
 import { logger } from '../utils/logger';
@@ -303,6 +305,25 @@ describe('rescanTracker', () => {
     await rescanTracker.start('p-1', photos, 45);
     await expect(rescanTracker.cancel()).rejects.toThrow('net');
     expect(rescanTracker.getState().phase).toBe('checking');
+  });
+
+  it('decided(otherId) does not drop a different tracked scan; decided(trackedId) does', async () => {
+    create.mockResolvedValue(job({ status: 'done' }));
+    await rescanTracker.start('p-1', photos, 45);
+    rescanTracker.decided('other');
+    expect(rescanTracker.getState().phase).toBe('finished');
+    rescanTracker.decided('j-1');
+    expect(rescanTracker.getState().phase).toBe('idle');
+  });
+
+  it('a cancel that finds the scan no longer active polls at once instead of throwing', async () => {
+    create.mockResolvedValue(job());
+    get.mockResolvedValue(job({ status: 'done' }));
+    cancel.mockRejectedValue(new ScanNotActive());
+    await rescanTracker.start('p-1', photos, 45);
+    await expect(rescanTracker.cancel()).resolves.toBeUndefined();
+    expect(get).toHaveBeenCalledWith('j-1');
+    expect(rescanTracker.getState().phase).toBe('finished');
   });
 
   it('forget(otherId) does nothing; forget(trackedId) returns to idle', async () => {

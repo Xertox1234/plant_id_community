@@ -6,8 +6,8 @@
  * Timers are module-level handles (never React state), cleared on every phase
  * change. Nothing polls in idle, refused, gone, finished or failed.
  */
-import { scanJobService, ScanRefused } from './scanJobService';
-import { MyPlantGone, MyPlantsWriteError } from './myPlantsService';
+import { scanJobService, ScanNotActive, ScanRefused } from './scanJobService';
+import { MyPlantGone, isDefinitiveAnswer as isDefinitive } from './myPlantsService';
 import { logger } from '../utils/logger';
 import type { ScanJob, ScanRole } from '../types/scans';
 
@@ -61,14 +61,6 @@ function clearTimers() {
   slowTimer = null;
   adoptTimer = null;
 }
-
-/**
- * A definitive answer from `get`: the server understood and refused (a 404
- * for a vanished scan, any non-429 4xx). `translateWriteError` turns those
- * into `MyPlantsWriteError('invalid')`; offline, 5xx and 429 stay retryable.
- */
-const isDefinitive = (error: unknown) =>
-  error instanceof MyPlantsWriteError && error.kind === 'invalid';
 
 function callListeners(calls: Iterable<() => void>) {
   for (const call of calls) {
@@ -313,8 +305,16 @@ export const rescanTracker = {
     if (state.phase !== 'checking') return;
     const id = runId;
     const { job, plantUuid } = state;
-    // A rejection propagates and the state is kept.
-    const answer = await scanJobService.cancel(job.id);
+    let answer: ScanJob;
+    try {
+      answer = await scanJobService.cancel(job.id);
+    } catch (error) {
+      // Any other rejection propagates and the state is kept. A 409 not_active
+      // means the scan finished while Cancel was in flight: ask for its real
+      // state now rather than showing a failure until the next poll.
+      if (!(error instanceof ScanNotActive)) throw error;
+      answer = await scanJobService.get(job.id);
+    }
     if (id !== runId || state.phase !== 'checking') return;
     handleJob(answer, plantUuid);
   },
@@ -328,8 +328,8 @@ export const rescanTracker = {
   },
 
   /** The sheet's Keep or Dismiss succeeded. */
-  decided(): void {
-    rescanTracker.forget();
+  decided(scanId?: string): void {
+    rescanTracker.forget(scanId);
   },
 
   onFinish(listener: (job: ScanJob) => void): () => void {

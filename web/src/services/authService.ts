@@ -19,6 +19,7 @@ import { getOrCreateRequestId } from '../utils/requestId';
 // outlives a logout — drop them so the next account in this tab never sees
 // the previous one's unsent text (audit 2026-09-04 L4).
 import { clearAllDrafts } from '../utils/forumDrafts';
+import { rescanTracker } from './rescanTracker';
 import { releaseBrowserPushOnLogout } from './pushService';
 import type { User, LoginCredentials, SignupData, AuthResponse } from '../types/auth';
 import type { ApiError } from '../types/api';
@@ -259,11 +260,13 @@ export async function logout(): Promise<void> {
     // Always clear sessionStorage regardless of API response
     sessionStorage.removeItem('user');
     clearAllDrafts();
+    rescanTracker.forget();
   } catch (error) {
     logger.error('[authService] Logout error', { error });
     // Still clear sessionStorage even if API fails
     sessionStorage.removeItem('user');
     clearAllDrafts();
+    rescanTracker.forget();
     throw error;
   }
 }

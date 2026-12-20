@@ -57,6 +57,14 @@ export function translateWriteError(error: unknown, plantScoped: boolean): unkno
   return new MyPlantsWriteError('invalid', httpErrorMessage(response.data, response.status));
 }
 
+/**
+ * A definitive answer from a read: the server understood and refused (a 404
+ * for a vanished scan, any non-429 4xx), which `translateWriteError` turns into
+ * `MyPlantsWriteError('invalid')`. Offline, 5xx and 429 stay retryable.
+ */
+export const isDefinitiveAnswer = (error: unknown): boolean =>
+  error instanceof MyPlantsWriteError && error.kind === 'invalid';
+
 async function call<T>(request: Promise<{ data: T }>, plantScoped = true): Promise<T> {
   try {
     return (await request).data;

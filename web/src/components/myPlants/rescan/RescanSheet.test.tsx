@@ -621,4 +621,130 @@ describe('RescanSheet', () => {
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
+  describe('focus and announcements', () => {
+    const dialogEl = () => screen.getByRole('dialog', { name: 'Re-scanning Test fern' });
+
+    it('keeps focus inside the dialog after Check unmounts its own button', async () => {
+      const user = userEvent;
+      await renderSheet();
+      await screen.findByText('1 check left today');
+      await user.upload(screen.getByLabelText('Add Problem photo'), file());
+      await waitFor(() => expect(checkButton()).toHaveAttribute('aria-disabled', 'false'));
+      await user.click(checkButton());
+      expect(checkButton()).toHaveFocus();
+      setState({ phase: 'uploading', plantUuid: 'p-1', progress: 0 });
+      expect(dialogEl().contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it('keeps focus inside the dialog when Cancel unmounts', async () => {
+      const user = userEvent;
+      await renderSheet();
+      setState({
+        phase: 'checking',
+        plantUuid: 'p-1',
+        job: job({ status: 'processing' }),
+        slow: true,
+      });
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      setState({ phase: 'idle' });
+      expect(dialogEl().contains(document.activeElement)).toBe(true);
+    });
+
+    it('keeps focus inside the dialog when Try again unmounts', async () => {
+      const user = userEvent;
+      await renderSheet();
+      setState({
+        phase: 'failed',
+        plantUuid: 'p-1',
+        job: job({ status: 'failed' }),
+        canRetry: true,
+        error: null,
+      });
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      setState({
+        phase: 'checking',
+        plantUuid: 'p-1',
+        job: job({ status: 'processing' }),
+        slow: false,
+      });
+      expect(dialogEl().contains(document.activeElement)).toBe(true);
+    });
+
+    it('announces the verdict in a role=status region', async () => {
+      await renderSheet();
+      setState({ phase: 'finished', plantUuid: 'p-1', job: job(), canRetry: false });
+      expect(within(dialogEl()).getByRole('status')).toHaveTextContent('Leaf spot');
+    });
+
+    it('one live region persists across uploading and checking, its text changing', async () => {
+      await renderSheet();
+      setState({ phase: 'uploading', plantUuid: 'p-1', progress: 0.2 });
+      const region = screen.getByRole('status');
+      expect(region).toHaveTextContent('Uploading…');
+      setState({
+        phase: 'checking',
+        plantUuid: 'p-1',
+        job: job({ status: 'processing' }),
+        slow: false,
+      });
+      expect(region.isConnected).toBe(true);
+      expect(screen.getByRole('status')).toBe(region);
+      expect(region).toHaveTextContent('Checking your plant…');
+      setState({
+        phase: 'checking',
+        plantUuid: 'p-1',
+        job: job({ status: 'processing' }),
+        slow: true,
+      });
+      expect(screen.getByRole('status')).toBe(region);
+    });
+
+    it('a refusal after Check is in a live region', async () => {
+      await renderSheet();
+      await screen.findByText('1 check left today');
+      setState({ phase: 'refused', plantUuid: 'p-1', refusal: new ScanRefused('plant_id_busy') });
+      const text = screen.getByText('Plant checks are busy right now, try again later');
+      expect(text.closest('[role="status"], [role="alert"]')).not.toBeNull();
+    });
+
+    it('a failed create after Check is announced as an alert', async () => {
+      await renderSheet();
+      setState({
+        phase: 'failed',
+        plantUuid: 'p-1',
+        job: null,
+        canRetry: true,
+        error: new Error('x'),
+      });
+      // failedHard shows the failure body; its text is in an alert.
+      const text = screen.getByText("Couldn't start the check. Try again.");
+      expect(text.closest('[role="alert"]')).not.toBeNull();
+    });
+  });
+
+  describe('finding follow-ups', () => {
+    it('a finished scan whose refresh answers 404 is forgotten', async () => {
+      scans.get.mockRejectedValue(new MyPlantsWriteError('invalid', 'Not found'));
+      tr.set({ phase: 'finished', plantUuid: 'p-1', job: job(), canRetry: false });
+      await renderSheet();
+      await waitFor(() => expect(tr.tracker.forget).toHaveBeenCalledWith('scan-1'));
+    });
+
+    it('a finished scan whose refresh fails offline is kept', async () => {
+      scans.get.mockRejectedValue(new MyPlantsWriteError('offline', 'Offline'));
+      tr.set({ phase: 'finished', plantUuid: 'p-1', job: job(), canRetry: false });
+      await renderSheet();
+      expect(tr.tracker.forget).not.toHaveBeenCalled();
+      expect(screen.getByText('Leaf spot')).toBeInTheDocument();
+    });
+
+    it('Keep tells the tracker which scan was decided', async () => {
+      const user = userEvent;
+      tr.set({ phase: 'finished', plantUuid: 'p-1', job: job(), canRetry: false });
+      await renderSheet();
+      await user.click(screen.getByRole('button', { name: 'Keep' }));
+      await waitFor(() => expect(tr.tracker.decided).toHaveBeenCalledWith('scan-1'));
+    });
+  });
 });

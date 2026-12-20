@@ -45,6 +45,14 @@ export class ScanPhotoRejected extends Error {
   }
 }
 
+/** Cancel found the scan already over (409 `not_active`): it finished first. */
+export class ScanNotActive extends Error {
+  constructor() {
+    super('The scan is no longer running.');
+    this.name = 'ScanNotActive';
+  }
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
@@ -87,6 +95,18 @@ async function run<T>(request: Promise<{ data: T }>, translate: (e: unknown) => 
 }
 
 const notPlantScoped = (error: unknown) => translateWriteError(error, false);
+
+function translateCancel(error: unknown): unknown {
+  if (
+    axios.isAxiosError(error) &&
+    error.response?.status === 409 &&
+    isRecord(error.response.data) &&
+    error.response.data.code === 'not_active'
+  ) {
+    return new ScanNotActive();
+  }
+  return notPlantScoped(error);
+}
 
 export const scanJobService = {
   allowance(): Promise<ScanAllowance> {
@@ -133,6 +153,6 @@ export const scanJobService = {
   },
 
   cancel(id: string): Promise<ScanJob> {
-    return run(apiClient.post<ScanJob>(`${SCANS}${id}/cancel/`), notPlantScoped);
+    return run(apiClient.post<ScanJob>(`${SCANS}${id}/cancel/`), translateCancel);
   },
 };

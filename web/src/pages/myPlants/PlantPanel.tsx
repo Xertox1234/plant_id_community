@@ -58,6 +58,7 @@ export default function PlantPanel() {
   const gone = loadGone || goneUuid === plantUuid;
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const goneTitleRef = useRef<HTMLHeadingElement>(null);
   // Layers open over the panel (health picker, Remove question): Escape is theirs.
   const layersRef = useRef(new Set<string>());
 
@@ -85,6 +86,15 @@ export default function PlantPanel() {
   useEffect(() => {
     if (gone) void reloadList();
   }, [gone, reloadList]);
+
+  // The gone state replaces the panel's content, including the Re-scan button a
+  // closing sheet returns focus to. When focus is left outside the dialog,
+  // park it on the gone heading.
+  useEffect(() => {
+    if (!gone) return;
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.contains(document.activeElement)) goneTitleRef.current?.focus();
+  }, [gone]);
 
   const failure = useCallback(
     (e: unknown): WriteOutcome => {
@@ -133,8 +143,8 @@ export default function PlantPanel() {
   const openRescan = useCallback(() => setRescanOpen(true), []);
   const closeRescan = useCallback(() => setRescanOpen(false), []);
 
-  // A re-scan of this plant ended (done, degraded, failed, cancelled): its
-  // health and pending tile may have changed.
+  // A re-scan of this plant ended (done, degraded or failed; a cancel fires
+  // nothing): its health and pending tile may have changed.
   useEffect(
     () =>
       rescanTracker.onFinish((job) => {
@@ -167,7 +177,12 @@ export default function PlantPanel() {
   if (gone) {
     right = (
       <div className="flex flex-col items-start gap-4 pr-12">
-        <h2 id={titleId} className="gt-h2 text-ink">
+        <h2
+          id={titleId}
+          ref={goneTitleRef}
+          tabIndex={-1}
+          className="gt-h2 text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+        >
           Plant not found
         </h2>
         <p className="text-body text-ink-2">{GONE_COPY}</p>

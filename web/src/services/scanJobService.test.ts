@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getCsrfToken } from '../utils/csrf';
 import {
+  CSRF_FAILED_BODY,
   fullUrl,
   httpError,
   installAdapter,
@@ -9,7 +10,7 @@ import {
   type AdapterMock,
 } from '../tests/apiClientHarness';
 import { MyPlantGone, MyPlantsWriteError } from './myPlantsService';
-import { scanJobService, ScanPhotoRejected, ScanRefused } from './scanJobService';
+import { scanJobService, ScanNotActive, ScanPhotoRejected, ScanRefused } from './scanJobService';
 
 vi.mock('../utils/csrf', () => ({
   getCsrfToken: vi.fn(),
@@ -146,6 +147,37 @@ describe('scanJobService', () => {
     const onProgress = vi.fn();
     await scanJobService.createRescan('p-1', { problem: photo() }, { onProgress });
     expect(onProgress).toHaveBeenCalledWith(0.5);
+  });
+
+  it('cancel maps a 409 not_active to ScanNotActive', async () => {
+    failWith(409, { code: 'not_active' });
+    await expect(scanJobService.cancel('j-1')).rejects.toBeInstanceOf(ScanNotActive);
+  });
+
+  it('cancel keeps other 409s as a plain write error', async () => {
+    failWith(409, { code: 'something_else' });
+    const error = await scanJobService.cancel('j-1').catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(ScanNotActive);
+    expect(error).toBeInstanceOf(MyPlantsWriteError);
+  });
+
+  it('the multipart create survives the CSRF refresh-and-retry', async () => {
+    let calls = 0;
+    adapter.mockImplementation(async (config) => {
+      calls += 1;
+      if (calls === 1) throw httpError(config, 403, CSRF_FAILED_BODY);
+      return ok(config, { id: 'j-1' }, 201);
+    });
+    await scanJobService.createRescan('p-1', { problem: photo() });
+    expect(adapter).toHaveBeenCalledTimes(2);
+    const retried = adapter.mock.calls[1][0];
+    expect(retried.data instanceof FormData).toBe(true);
+    expect((retried.data as FormData).get('plant')).toBe('p-1');
+    expect((retried.data as FormData).get('problem')).toBeInstanceOf(File);
+    const type = retried.headers.get('Content-Type');
+    expect(type === undefined || type === null || !String(type).includes('application/json')).toBe(
+      true
+    );
   });
 
   it('get 404 is not MyPlantGone', async () => {
