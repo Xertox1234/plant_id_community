@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../shared/widgets/brand_mark.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
@@ -74,24 +75,43 @@ class _HomeHeaderState extends ConsumerState<HomeHeader> {
     final ext = context.canopy;
     final signedIn = ref.watch(currentUserIdProvider) != null;
     final date = DateFormat('EEE d MMM').format(_now().toLocal()).toUpperCase();
-    return Row(
+    // The brand and the account on one line; the date sits under them,
+    // directly over the headline it dates ("Sat 19 Dec / Nothing to do
+    // today.").
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Text(
-            date,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.label.copyWith(color: ext.ink3),
-          ),
+        Row(
+          children: [
+            const ExcludeSemantics(child: BrandMark(size: 30)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Houseplant MD',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.h3.copyWith(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            ),
+            if (signedIn)
+              _Avatar(name: ref.watch(homeDisplayNameProvider))
+            else
+              TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                onPressed: () => context.push(AppRoutes.login),
+                child: const Text('Sign in'),
+              ),
+          ],
         ),
-        if (signedIn)
-          _Avatar(name: ref.watch(homeDisplayNameProvider))
-        else
-          TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
-            onPressed: () => context.push(AppRoutes.login),
-            child: const Text('Sign in'),
-          ),
+        SizedBox(height: ext.gapY),
+        Text(
+          date,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.label.copyWith(color: ext.ink3),
+        ),
       ],
     );
   }

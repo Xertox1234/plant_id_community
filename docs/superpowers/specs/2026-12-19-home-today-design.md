@@ -308,3 +308,21 @@ there are no text wrap issues"; image spend approved.
   check. Uses one of today's checks."
 - **Dark drawings.** A second set of 17, drawn for a dark screen
   (`assets/images/species/dark/`), replaces the dimmed light ones.
+
+## Round 11 (owner, 2026-12-20)
+
+His words: "When water early button is used it should change to say
+Watered. I want to be able to swipe through my plants in the hero." and "It
+is puzzling to me why the date is in the top right hand corner..." (it was
+top left, alone on the header line), after "Why is there no logo?".
+
+- **Swipeable hero.** On a day with nothing due the hero is `NextUpPager`:
+  one card per plant with care coming (`homeUpNext`, soonest first, at most
+  eight), full width, swiped sideways, with dots. Only the first card's chip
+  says "Next up"; the others say when ("In 3 days").
+- **Watered.** Logging early from a hero card turns its button into a done
+  "Watered" / "Fed" with a check. The card keeps its place until Undo or
+  until Home is rebuilt, though the plant's next care has moved on.
+- **Header.** The logo and "Houseplant MD" on the left, the avatar on the
+  right; the date sits under them, directly over the headline. This reverses
+  the mockup's "no brand lockup on Home".

@@ -18,10 +18,29 @@ import '../home_motion.dart';
 /// with its photo and a way to log that care early. A plant without a photo
 /// gets a way to take one in the photo's place.
 class NextUpCard extends ConsumerWidget {
-  const NextUpCard({super.key, required this.next, required this.now});
+  const NextUpCard({
+    super.key,
+    required this.next,
+    required this.now,
+    this.first = true,
+    this.logged = false,
+    this.onLog,
+    this.onUndo,
+  });
 
   final DueCare next;
   final DateTime now;
+
+  /// Whether this is the soonest care: only that card's chip says "Next up".
+  final bool first;
+
+  /// The care was logged from this card: the button says so and is done.
+  final bool logged;
+
+  /// Called when the care is logged from this card, and when that log is
+  /// undone.
+  final VoidCallback? onLog;
+  final VoidCallback? onUndo;
 
   static const chipKey = Key('home-next-chip');
   static const logKey = Key('home-next-log');
@@ -51,7 +70,7 @@ class NextUpCard extends ConsumerWidget {
     final hasPicture = hasPhoto || art != null;
     void open() => context.push(myPlantPath(plant.uuid));
 
-    final chip = _Chip(label: 'Next up · ${when.toLowerCase()}');
+    final chip = _Chip(label: first ? 'Next up · ${when.toLowerCase()}' : when);
     return HomeRaised(
       key: ValueKey('next-${plant.uuid}-${next.task.taskType}'),
       radius: homeRadiusXl,
@@ -205,6 +224,8 @@ class NextUpCard extends ConsumerWidget {
                     style: FilledButton.styleFrom(
                       backgroundColor: ext.surface3,
                       foregroundColor: cs.onSurface,
+                      disabledBackgroundColor: ext.surface3,
+                      disabledForegroundColor: cs.onSurface,
                       side: BorderSide(
                         color: cs.primary.withValues(alpha: 0.45),
                       ),
@@ -213,13 +234,26 @@ class NextUpCard extends ConsumerWidget {
                       shape: const StadiumBorder(),
                       textStyle: AppTypography.buttonSm,
                     ),
-                    onPressed: () => logDueCare(context, ref, next),
+                    onPressed: logged
+                        ? null
+                        : () {
+                            logDueCare(context, ref, next, onUndo: onUndo);
+                            onLog?.call();
+                          },
                     icon: Icon(
-                      watering ? LucideIcons.droplet : LucideIcons.sprout,
+                      logged
+                          ? LucideIcons.check
+                          : watering
+                          ? LucideIcons.droplet
+                          : LucideIcons.sprout,
                       size: homeIconSize(context, 16),
                       color: cs.tertiary,
                     ),
-                    label: Text(watering ? 'Water early' : 'Feed early'),
+                    label: Text(
+                      logged
+                          ? (watering ? 'Watered' : 'Fed')
+                          : (watering ? 'Water early' : 'Feed early'),
+                    ),
                   ),
                 ),
               ),

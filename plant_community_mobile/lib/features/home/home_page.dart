@@ -28,7 +28,7 @@ import 'widgets/home_header.dart';
 import 'widgets/home_headline.dart';
 import 'widgets/home_skeleton.dart';
 import 'widgets/new_user_card.dart';
-import 'widgets/next_up_card.dart';
+import 'widgets/next_up_pager.dart';
 import 'widgets/reading_section.dart';
 import 'widgets/week_list.dart';
 
@@ -172,7 +172,8 @@ class _HomePageState extends ConsumerState<HomePage>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   HomeHeader(now: widget.now),
-                  SizedBox(height: ext.gapY * 2),
+                  // Tight: the header ends in the date over the headline.
+                  const SizedBox(height: 6),
                   AnimatedSwitcher(
                     duration: still ? Duration.zero : homeFade,
                     switchInCurve: homeCurve,
@@ -253,7 +254,7 @@ class _Today extends ConsumerWidget {
       if (view.dueToday.isNotEmpty)
         DuePager(due: view.dueToday, now: now)
       else if (next != null)
-        NextUpCard(next: next, now: now),
+        NextUpPager(items: homeUpNext(view), now: now),
       const CheckRow(),
       if (look != null) HealthCard(plant: look.plant, others: look.others),
       if (week.isNotEmpty) WeekList(rows: week),

@@ -68,6 +68,18 @@ String? homeStandfirst(MyPlantsView view) {
       : 'Your $count plants are on schedule.';
 }
 
+/// Each plant's next care, soonest first, for Home's swipeable hero on a
+/// day with nothing due. At most eight: past that it is a list, and My
+/// Plants is the list.
+List<DueCare> homeUpNext(MyPlantsView view) {
+  if (view.dueToday.isNotEmpty) return const [];
+  final seen = <String>{};
+  return [
+    for (final d in view.upcoming)
+      if (seen.add(d.plant.uuid)) d,
+  ].take(8).toList();
+}
+
 /// The care that comes next, for Home's hero on a day with nothing due.
 DueCare? homeNextUp(MyPlantsView view) =>
     view.dueToday.isEmpty ? view.upcoming.firstOrNull : null;

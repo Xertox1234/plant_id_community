@@ -588,7 +588,8 @@ void main() {
         findsNothing,
       );
       expect(
-        tester.getTopLeft(find.byType(NextUpCard)).dy,
+        // One hero card per plant now; the first is the soonest.
+        tester.getTopLeft(find.byType(NextUpCard).first).dy,
         lessThan(tester.getTopLeft(find.byType(CheckRow)).dy),
       );
     });
