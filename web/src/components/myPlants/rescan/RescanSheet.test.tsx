@@ -725,7 +725,7 @@ describe('RescanSheet', () => {
 
   describe('finding follow-ups', () => {
     it('a finished scan whose refresh answers 404 is forgotten', async () => {
-      scans.get.mockRejectedValue(new MyPlantsWriteError('invalid', 'Not found'));
+      scans.get.mockRejectedValue(new MyPlantsWriteError('invalid', 'Not found', 404));
       tr.set({ phase: 'finished', plantUuid: 'p-1', job: job(), canRetry: false });
       await renderSheet();
       await waitFor(() => expect(tr.tracker.forget).toHaveBeenCalledWith('scan-1'));

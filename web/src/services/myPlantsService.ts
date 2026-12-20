@@ -36,11 +36,14 @@ const CONNECTION_MESSAGE = 'Check your connection and try again.';
 
 export class MyPlantsWriteError extends Error {
   readonly kind: WriteErrorKind;
+  /** The HTTP status when the server answered (absent offline). */
+  readonly status?: number;
 
-  constructor(kind: WriteErrorKind, message: string) {
+  constructor(kind: WriteErrorKind, message: string, status?: number) {
     super(message);
     this.name = 'MyPlantsWriteError';
     this.kind = kind;
+    this.status = status;
   }
 }
 
@@ -51,19 +54,26 @@ export function translateWriteError(error: unknown, plantScoped: boolean): unkno
   if (!response) return new MyPlantsWriteError('offline', CONNECTION_MESSAGE);
   if (response.status === 404 && plantScoped) return new MyPlantGone();
   if (response.status === 429) {
-    return new MyPlantsWriteError('rate_limited', 'Too many changes. Try again in a minute.');
+    return new MyPlantsWriteError('rate_limited', 'Too many changes. Try again in a minute.', 429);
   }
-  if (response.status >= 500) return new MyPlantsWriteError('server', CONNECTION_MESSAGE);
-  return new MyPlantsWriteError('invalid', httpErrorMessage(response.data, response.status));
+  if (response.status >= 500)
+    return new MyPlantsWriteError('server', CONNECTION_MESSAGE, response.status);
+  return new MyPlantsWriteError(
+    'invalid',
+    httpErrorMessage(response.data, response.status),
+    response.status
+  );
 }
 
 /**
- * A definitive answer from a read: the server understood and refused (a 404
- * for a vanished scan, any non-429 4xx), which `translateWriteError` turns into
- * `MyPlantsWriteError('invalid')`. Offline, 5xx and 429 stay retryable.
+ * A definitive answer from a scan read: the scan itself is gone (404, or 410).
+ * A 401/403 is the session or CSRF, not the scan's state, so it stays
+ * retryable with offline, 5xx and 429.
  */
 export const isDefinitiveAnswer = (error: unknown): boolean =>
-  error instanceof MyPlantsWriteError && error.kind === 'invalid';
+  error instanceof MyPlantsWriteError &&
+  error.kind === 'invalid' &&
+  (error.status === 404 || error.status === 410);
 
 async function call<T>(request: Promise<{ data: T }>, plantScoped = true): Promise<T> {
   try {

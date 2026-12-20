@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import MyPlantsPage from './MyPlantsPage';
 import PlantPanel from './PlantPanel';
 import { MyPlantGone, MyPlantsWriteError } from '../../services/myPlantsService';
@@ -616,6 +616,30 @@ describe('PlantPanel actions', () => {
       expect(
         await screen.findByRole('dialog', { name: 'Re-scanning Monstera' })
       ).toBeInTheDocument();
+    });
+
+    it('switching to another plant closes the sheet: no photos carry over', async () => {
+      svc.get.mockImplementation((uuid: string) => Promise.resolve({ ...detail, uuid }));
+      render(
+        <MemoryRouter initialEntries={['/my-plants/p-1']}>
+          <Routes>
+            <Route path="/my-plants" element={<MyPlantsPage />}>
+              <Route path=":plantUuid" element={<PlantPanel />} />
+            </Route>
+          </Routes>
+          <Link to="/my-plants/p-2">to p-2</Link>
+        </MemoryRouter>
+      );
+      const dialog = await screen.findByRole('dialog', { name: 'Monstera' });
+      await within(dialog).findByText('Schedule');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-scan' }));
+      await screen.findByRole('dialog', { name: 'Re-scanning Monstera' });
+
+      await userEvent.click(screen.getByRole('link', { name: 'to p-2' }));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Re-scanning Monstera' })).toBeNull()
+      );
+      expect(screen.getByRole('button', { name: 'Re-scan' })).toBeInTheDocument();
     });
 
     it('Escape with the sheet open closes only the sheet', async () => {

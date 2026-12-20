@@ -425,7 +425,7 @@ describe('rescanTracker', () => {
 
   it('adoptStored with a 404 clears storage, stays idle and stops asking', async () => {
     sessionStorage.setItem('myPlants.rescanJob', JSON.stringify({ jobId: 'j-5', plantUuid: null }));
-    get.mockRejectedValue(new MyPlantsWriteError('invalid', 'Not found'));
+    get.mockRejectedValue(new MyPlantsWriteError('invalid', 'Not found', 404));
     rescanTracker.adoptStored();
     await settle();
     expect(rescanTracker.getState().phase).toBe('idle');
@@ -446,7 +446,7 @@ describe('rescanTracker', () => {
 
   it('a 404 while polling fails the scan, clears storage and fires onFinish once', async () => {
     create.mockResolvedValue(job());
-    const err = new MyPlantsWriteError('invalid', 'Not found');
+    const err = new MyPlantsWriteError('invalid', 'Not found', 404);
     get.mockRejectedValue(err);
     const onFinish = vi.fn();
     rescanTracker.onFinish(onFinish);
@@ -462,6 +462,57 @@ describe('rescanTracker', () => {
     expect(onFinish).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 401 or 403 while polling is not the scan: keeps polling and the stored job', async () => {
+    create.mockResolvedValue(job());
+    const onFinish = vi.fn();
+    rescanTracker.onFinish(onFinish);
+    get
+      .mockRejectedValueOnce(new MyPlantsWriteError('invalid', 'Not authenticated', 401))
+      .mockRejectedValueOnce(new MyPlantsWriteError('invalid', 'CSRF', 403))
+      .mockResolvedValue(job({ status: 'done' }));
+    await rescanTracker.start('p-1', photos, 45);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(rescanTracker.getState().phase).toBe('checking');
+    expect(sessionStorage.getItem('myPlants.rescanJob')).not.toBeNull();
+    expect(onFinish).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(rescanTracker.getState().phase).toBe('checking');
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(rescanTracker.getState().phase).toBe('finished');
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('adoptStored through a 401 keeps the stored job and retries', async () => {
+    sessionStorage.setItem('myPlants.rescanJob', JSON.stringify({ jobId: 'j-5', plantUuid: null }));
+    get
+      .mockRejectedValueOnce(new MyPlantsWriteError('invalid', 'Not authenticated', 401))
+      .mockResolvedValue(job({ id: 'j-5', status: 'processing' }));
+    rescanTracker.adoptStored();
+    await settle();
+    expect(sessionStorage.getItem('myPlants.rescanJob')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(rescanTracker.getState()).toMatchObject({ phase: 'checking', job: { id: 'j-5' } });
+  });
+
+  it('a 409 whose adopt GET fails transiently retries the GET, never offers a re-POST', async () => {
+    create.mockRejectedValue(new ScanRefused('scan_in_progress', { jobId: 'j-9' }));
+    get
+      .mockRejectedValueOnce(new MyPlantsWriteError('server', 'x'))
+      .mockRejectedValueOnce(new Error('net'))
+      .mockResolvedValue(job({ id: 'j-9', status: 'processing', plant: null }));
+    await rescanTracker.start('p-1', photos, 45);
+    expect(rescanTracker.getState().phase).not.toBe('failed');
+    expect(rescanTracker.getState()).not.toMatchObject({ canRetry: true });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(rescanTracker.getState().phase).not.toBe('failed');
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(rescanTracker.getState()).toMatchObject({ phase: 'checking', job: { id: 'j-9' } });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(rescanTracker.heldPhotos()).toEqual({});
   });
 
   it('ignores a get that resolves after forget()', async () => {

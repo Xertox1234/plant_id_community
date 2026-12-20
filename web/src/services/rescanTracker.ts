@@ -205,6 +205,7 @@ async function begin(
   slowAfterSeconds = seconds;
   lastPlantUuid = plantUuid;
   pollDelay = POLL_INTERVAL_MS;
+  adoptDelay = POLL_INTERVAL_MS;
   setState({ phase: 'uploading', plantUuid, progress: 0 });
   try {
     const job = await scanJobService.createRescan(plantUuid, photos, {
@@ -251,21 +252,26 @@ async function adopt(
     job = await scanJobService.get(jobId);
   } catch (error) {
     if (id !== runId) return;
-    if (fallbackPlant) {
-      setState({
-        phase: 'failed',
-        plantUuid: fallbackPlant,
-        job: null,
-        canRetry: hasPhotos(),
-        error: error instanceof Error ? error : new Error(String(error)),
-      });
-    } else if (isDefinitive(error)) {
-      clearStored();
+    if (isDefinitive(error)) {
+      if (fallbackPlant) {
+        // The running scan is already gone, so a fresh create can succeed.
+        setState({
+          phase: 'failed',
+          plantUuid: fallbackPlant,
+          job: null,
+          canRetry: hasPhotos(),
+          error: error instanceof Error ? error : new Error(String(error)),
+        });
+      } else {
+        clearStored();
+      }
     } else {
-      // Transient: keep the stored job and try again, staying idle until a get lands.
+      // Transient: keep the job and ask again. After a 409 the owner stays on
+      // "uploading" (a re-POST could only 409 again); a reload stays idle.
+      const waiting = fallbackPlant ? 'uploading' : 'idle';
       adoptTimer = setTimeout(() => {
         adoptTimer = null;
-        if (id === runId && state.phase === 'idle') {
+        if (id === runId && state.phase === waiting) {
           void adopt(id, jobId, storedPlant, fallbackPlant);
         }
       }, adoptDelay);

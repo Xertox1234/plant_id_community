@@ -135,13 +135,16 @@ export default function PlantPanel() {
   }, [plantUuid, failure, reloadList, navigate]);
 
   // The Re-scan sheet is a layer over the panel: its Escape is its own.
-  const [rescanOpen, setRescanOpen] = useState(false);
+  // Keyed by plant: the panel stays mounted across :plantUuid, and a sheet
+  // opened on one plant must not stay open (with its photos) on the next.
+  const [rescanFor, setRescanFor] = useState<string | null>(null);
+  const rescanOpen = rescanFor === plantUuid;
   useEffect(() => {
     onLayer('rescan', rescanOpen);
     return () => onLayer('rescan', false);
   }, [onLayer, rescanOpen]);
-  const openRescan = useCallback(() => setRescanOpen(true), []);
-  const closeRescan = useCallback(() => setRescanOpen(false), []);
+  const openRescan = useCallback(() => setRescanFor(plantUuid), [plantUuid]);
+  const closeRescan = useCallback(() => setRescanFor(null), []);
 
   // A re-scan of this plant ended (done, degraded or failed; a cancel fires
   // nothing): its health and pending tile may have changed.
@@ -160,11 +163,11 @@ export default function PlantPanel() {
   }, [reload, reloadList, reloadScans]);
 
   const onRescanDecided = useCallback(() => {
-    setRescanOpen(false);
+    setRescanFor(null);
     onScanDecided();
   }, [onScanDecided]);
   const onRescanGone = useCallback(() => {
-    setRescanOpen(false);
+    setRescanFor(null);
     setGoneUuid(plantUuid);
   }, [plantUuid]);
 
@@ -309,6 +312,7 @@ export default function PlantPanel() {
         <CareLogToast placement="dialog" />
         {rescanOpen && plant && (
           <RescanSheet
+            key={plant.uuid}
             plantUuid={plant.uuid}
             plantName={name}
             onClose={closeRescan}
