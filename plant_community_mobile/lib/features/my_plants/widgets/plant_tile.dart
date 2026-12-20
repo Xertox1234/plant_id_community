@@ -1,3 +1,4 @@
+import '../species_art.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -345,6 +346,7 @@ class PlantPhoto extends ConsumerWidget {
     required this.plant,
     this.iconScale = 0.5,
     this.quiet = false,
+    this.speciesArt = false,
   });
 
   final MyPlant plant;
@@ -356,6 +358,10 @@ class PlantPhoto extends ConsumerWidget {
   /// uses it: the full tones are the brightest thing on a dark screen and
   /// the warm ones read as a warning beside care tasks.
   final bool quiet;
+
+  /// Show the bundled drawing of the plant's species, when there is one,
+  /// in place of the leaf placeholder. Home uses it.
+  final bool speciesArt;
 
   /// The placeholder tone of plant [uuid].
   static CanopyTileTone toneOf(String uuid) {
@@ -383,6 +389,22 @@ class PlantPhoto extends ConsumerWidget {
   }
 
   Widget _placeholder(BuildContext context) {
+    final art = speciesArt ? speciesArtAsset(plant.scientificName) : null;
+    if (art == null) return _leaf(context);
+    // The drawings sit on pale paper: on a dark screen that is a glaring
+    // slab, so there the whole picture is dimmed to a mid tone.
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Image.asset(
+      art,
+      fit: BoxFit.cover,
+      color: dark ? const Color(0xFF7F9A8E) : null,
+      colorBlendMode: dark ? BlendMode.modulate : null,
+      excludeFromSemantics: true,
+      errorBuilder: (context, _, _) => _leaf(context),
+    );
+  }
+
+  Widget _leaf(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tone = toneOf(plant.uuid).colors;
     final surface = context.canopy.surface3;

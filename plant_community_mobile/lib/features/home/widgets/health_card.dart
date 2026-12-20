@@ -52,7 +52,11 @@ class HealthCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                       child: SizedBox.square(
                         dimension: 84,
-                        child: PlantPhoto(plant: plant, quiet: true),
+                        child: PlantPhoto(
+                          plant: plant,
+                          quiet: true,
+                          speciesArt: true,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 14),

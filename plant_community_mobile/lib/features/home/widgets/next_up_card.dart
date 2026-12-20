@@ -1,3 +1,4 @@
+import '../../my_plants/species_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -38,6 +39,10 @@ class NextUpCard extends ConsumerWidget {
         : plant.care.fertilizingDays;
     final when = dueLabel(next.task.scheduledDate, now);
     final hasPhoto = (plant.photoUrl ?? '').trim().isNotEmpty;
+    // A plant with no photo still gets the picture layout when its species
+    // has a bundled drawing; the prompt to add its own photo stays.
+    final hasPicture =
+        hasPhoto || speciesArtAsset(plant.scientificName) != null;
     void open() => context.push(myPlantPath(plant.uuid));
 
     final chip = _Chip(label: 'Next up · ${when.toLowerCase()}');
@@ -57,13 +62,15 @@ class NextUpCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (hasPhoto)
+              if (hasPicture)
                 AspectRatio(
                   aspectRatio: 16 / 10,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      ExcludeSemantics(child: PlantPhoto(plant: plant)),
+                      ExcludeSemantics(
+                        child: PlantPhoto(plant: plant, speciesArt: true),
+                      ),
                       Positioned(left: 18, top: 14, child: chip),
                     ],
                   ),
@@ -77,7 +84,7 @@ class NextUpCard extends ConsumerWidget {
                     '${when.toLowerCase()}',
                 onTap: open,
                 excludeSemantics: true,
-                child: hasPhoto
+                child: hasPicture
                     ? Padding(
                         padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
                         child: Column(

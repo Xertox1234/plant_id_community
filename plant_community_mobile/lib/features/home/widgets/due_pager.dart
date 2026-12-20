@@ -186,7 +186,11 @@ class _DueCard extends ConsumerWidget {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          PlantPhoto(plant: plant, iconScale: 0.3),
+                          PlantPhoto(
+                            plant: plant,
+                            iconScale: 0.3,
+                            speciesArt: true,
+                          ),
                           Positioned(
                             left: 14,
                             top: 14,

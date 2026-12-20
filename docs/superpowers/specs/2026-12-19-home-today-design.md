@@ -127,7 +127,13 @@ as in `MyPlantsScreen`.
      `dueLabel` text in lower case), then the name, scientific name, "Water
      every 14 days", and one quiet button "Water early" / "Feed early"
      (not the filled style: nothing is due), which logs the care early through `logDueCare`. Tapping the card opens the plant.
-   - A next-up plant with no photo leads with its name on a tinted band with a
+   - A next-up plant with no photo shows a bundled drawing of its species where
+     one exists (17 common houseplants, matched on the Latin name only: a
+     whole genus where its houseplants look alike, else named species;
+     `species_art.dart`; AI-generated, not botanically verified; dimmed in
+     dark theme; Home only, My Plants keeps its tone tiles), with the photo
+     prompt still under the name. Any other plant leads with its name on a
+     tinted band with a
      drawn leaf (never a photograph: a washed-out example photo was tried and
      read as that plant's own picture), then
      a tappable row "Add its photo with a health check" with the line "Uses

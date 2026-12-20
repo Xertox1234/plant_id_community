@@ -85,7 +85,11 @@ class _WeekRow extends ConsumerWidget {
               borderRadius: BorderRadius.circular(14),
               child: SizedBox.square(
                 dimension: 48,
-                child: PlantPhoto(plant: row.plant, quiet: true),
+                child: PlantPhoto(
+                  plant: row.plant,
+                  quiet: true,
+                  speciesArt: true,
+                ),
               ),
             ),
             const SizedBox(width: 12),
