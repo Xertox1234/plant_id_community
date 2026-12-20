@@ -4,7 +4,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/theme/green_thumb_extension.dart';
 import '../../../shared/widgets/clay_button.dart';
 import '../home_keys.dart';
 import '../home_motion.dart';
@@ -19,13 +18,12 @@ class NewUserCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ext = context.canopy;
     return Material(
       color: homeCard(context),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(homeRadiusXl),
-        side: BorderSide(color: ext.line),
+        side: BorderSide(color: homeLine(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -49,7 +47,7 @@ class NewUserCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: homeCard(context),
                         borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: ext.line),
+                        border: Border.all(color: homeLine(context)),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(

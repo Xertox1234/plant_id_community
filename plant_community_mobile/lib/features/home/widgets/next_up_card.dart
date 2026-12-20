@@ -1,4 +1,3 @@
-import '../../../core/theme/canopy_palette.dart';
 import '../../my_plants/species_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -122,7 +121,7 @@ class NextUpCard extends ConsumerWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(homeRadiusXl),
-          side: BorderSide(color: ext.line),
+          side: BorderSide(color: homeLine(context)),
         ),
         child: InkWell(
           onTap: open,
@@ -471,14 +470,12 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     // The screen's accent: pollen, the one warm colour on a green page.
-    final fill = dark ? CanopyRamp.pollen : CanopyTileTone.pollen.colors.first;
+    final chip = homeChip(context);
     return DecoratedBox(
       key: NextUpCard.chipKey,
       decoration: BoxDecoration(
-        color: fill,
+        color: chip.fill,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Padding(
@@ -486,9 +483,7 @@ class _Chip extends StatelessWidget {
         child: Text(
           label,
           maxLines: 1,
-          style: AppTypography.uiLabel.copyWith(
-            color: dark ? CanopyRamp.abyss : cs.onSurface,
-          ),
+          style: AppTypography.uiLabel.copyWith(color: chip.ink),
         ),
       ),
     );

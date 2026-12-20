@@ -48,7 +48,7 @@ class HealthCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: homeCard(context),
             borderRadius: BorderRadius.circular(homeRadiusLg),
-            border: Border.all(color: ext.line),
+            border: Border.all(color: homeLine(context)),
             boxShadow: homeShadow(context),
           ),
           child: Padding(
@@ -85,28 +85,51 @@ class HealthCard extends StatelessWidget {
                           ),
                           if (health.label.isNotEmpty)
                             Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: Row(
-                                children: [
-                                  DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: healthColorOf(health.status, ext),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const SizedBox.square(dimension: 8),
+                              padding: const EdgeInsets.only(top: 4),
+                              // A tinted chip in the status colour: a bare
+                              // dot was too quiet for "Diseased".
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: healthColorOf(
+                                    health.status,
+                                    ext,
+                                  ).withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 3,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      health.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTypography.uiLabel.copyWith(
-                                        color: cs.onSurface,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: healthColorOf(
+                                            health.status,
+                                            ext,
+                                          ),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const SizedBox.square(
+                                          dimension: 8,
+                                        ),
                                       ),
-                                    ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          health.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.uiLabel.copyWith(
+                                            color: cs.onSurface,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
                               ),
                             ),
                           if (summary.isNotEmpty && !largeText) summaryText,

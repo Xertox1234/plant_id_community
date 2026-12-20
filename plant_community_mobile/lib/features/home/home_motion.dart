@@ -27,8 +27,26 @@ Color homeGround(BuildContext context) =>
 /// cards lift off it; Canopy's `surface2` in dark.
 Color homeCard(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
-    ? context.canopy.surface2
+    // A step above `surface2`: on the dark page that one sat too close.
+    ? const Color(0xFF1A3F38)
     : const Color(0xFFFEFDFA);
+
+/// A Home card's outline and the dividers inside it. Dark theme's `line`
+/// all but vanished on the lifted card, so there it is a pale sage.
+Color homeLine(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? const Color(0x3D8EB69B)
+    : context.canopy.line;
+
+/// The "Next up" / "Today" chip: pollen. In dark theme a deep ochre with
+/// pale text, not the bright fill, which was the brightest thing on screen.
+({Color fill, Color ink}) homeChip(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? (fill: const Color(0xFF4D3E17), ink: const Color(0xFFF6DFA6))
+    : (
+        fill: const Color(0xFFF2D28F),
+        ink: Theme.of(context).colorScheme.onSurface,
+      );
 
 /// A Home card's shadow: soft and wide in light theme (the hard bottom lip
 /// read as a second border on paper); Canopy's own in dark.

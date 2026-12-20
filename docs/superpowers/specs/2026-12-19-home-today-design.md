@@ -353,3 +353,13 @@ top left, alone on the header line), after "Why is there no logo?".
   icons use the accent. Reading cards are a full gap apart.
 - **Stills.** The stills harness turns `debugDisableShadows` off, so a still
   shows blurred shadows as the phone does (tests draw them as solid blocks).
+
+## Round 15 (dark theme, 2026-12-20)
+
+- **Dark cards.** `homeCard` in dark is a step above `surface2` (#1A3F38),
+  and card outlines and dividers use `homeLine` (pale sage at 24%), so
+  cards and rows separate on the dark page.
+- **Chip.** `homeChip`: pollen fill with dark text in light; a deep ochre
+  with pale text in dark, where the bright fill out-shone the photos.
+- **Status.** "Needs a look" shows the health label in a chip tinted with
+  the status colour instead of a bare dot.

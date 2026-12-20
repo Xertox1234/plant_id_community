@@ -36,7 +36,7 @@ class WeekList extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(homeRadiusLg),
-              side: BorderSide(color: ext.line),
+              side: BorderSide(color: homeLine(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -48,7 +48,7 @@ class WeekList extends StatelessWidget {
                       thickness: 1,
                       indent: 14,
                       endIndent: 14,
-                      color: ext.line,
+                      color: homeLine(context),
                     ),
                   _WeekRow(row: row),
                 ],

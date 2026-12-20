@@ -66,7 +66,7 @@ class CheckRow extends ConsumerWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(homeRadiusLg),
-          side: BorderSide(color: ext.line),
+          side: BorderSide(color: homeLine(context)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -83,7 +83,7 @@ class CheckRow extends ConsumerWidget {
               thickness: 1,
               indent: 16,
               endIndent: 16,
-              color: ext.line,
+              color: homeLine(context),
             ),
             row(
               key: homeJustIdentifyKey,

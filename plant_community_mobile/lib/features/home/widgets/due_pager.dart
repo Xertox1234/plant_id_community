@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/theme/canopy_palette.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
@@ -166,7 +165,7 @@ class _DueCard extends ConsumerWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(homeRadiusXl),
-          side: BorderSide(color: ext.line),
+          side: BorderSide(color: homeLine(context)),
         ),
         child: InkWell(
           onTap: open,
@@ -281,19 +280,11 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ext = context.canopy;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    // Late is berry. "Today" is the same pollen as the quiet day's "Next
-    // up" chip, in both themes.
-    final fill = late
-        ? ext.berry
-        : dark
-        ? CanopyRamp.pollen
-        : CanopyTileTone.pollen.colors.first;
-    final ink = late
-        ? ext.onClay
-        : dark
-        ? CanopyRamp.abyss
-        : Theme.of(context).colorScheme.onSurface;
+    // Late is berry. "Today" is the same pollen chip as the quiet day's
+    // "Next up", in both themes.
+    final today = homeChip(context);
+    final fill = late ? ext.berry : today.fill;
+    final ink = late ? ext.onClay : today.ink;
     return DecoratedBox(
       key: DuePager.chipKey,
       decoration: BoxDecoration(
