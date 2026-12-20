@@ -1,5 +1,6 @@
-/** Scan copy, matched to the phone (`short_scan_card.dart` `scanDiagnosisLine`
- * and the scan refusal strings). */
+/** Scan copy. `diagnosisLine` follows the phone's `scanDiagnosisLine`
+ * (`short_scan_card.dart`) except that a diagnose-mode job with no diagnosis
+ * reads "Health check didn't run" (a web re-scan is always a health check). */
 import type { ScanRefused } from '../services/scanJobService';
 import type { ScanAllowance, ScanJob } from '../types/scans';
 

@@ -11,6 +11,9 @@ describe('scaledSize', () => {
   it('scales a portrait photo by width', () => {
     expect(scaledSize(3024, 4032)).toEqual({ width: 1080, height: 1440 });
   });
+  it('never yields a zero dimension', () => {
+    expect(scaledSize(5000, 1)).toEqual({ width: 1080, height: 1 });
+  });
   it('rounds to integers', () => {
     const s = scaledSize(2000, 1001);
     expect(Number.isInteger(s.width)).toBe(true);
@@ -28,6 +31,7 @@ describe('prepareScanPhoto', () => {
     const encode = vi.fn().mockResolvedValue(out);
     await expect(prepareScanPhoto(file, { decode, encode })).resolves.toBe(out);
     expect(encode).toHaveBeenCalledWith(bmp, 1080, 810);
+    expect(bmp.close).toHaveBeenCalledTimes(1);
   });
 
   it('throws ScanPhotoUnreadable when decode rejects', async () => {

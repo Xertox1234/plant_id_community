@@ -18,9 +18,11 @@ export function scaledSize(
   height: number,
   maxWidth = SCAN_MAX_WIDTH
 ): { width: number; height: number } {
-  if (width <= maxWidth) return { width: Math.round(width), height: Math.round(height) };
+  if (width <= maxWidth) {
+    return { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) };
+  }
   const ratio = maxWidth / width;
-  return { width: maxWidth, height: Math.round(height * ratio) };
+  return { width: maxWidth, height: Math.max(1, Math.round(height * ratio)) };
 }
 
 export interface PhotoDeps {
@@ -36,6 +38,8 @@ const defaultEncode = async (bmp: ImageBitmap, w: number, h: number): Promise<Bl
     const canvas = new OffscreenCanvas(w, h);
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('no 2d context');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
     ctx.drawImage(bmp, 0, 0, w, h);
     return canvas.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
   }
@@ -44,6 +48,8 @@ const defaultEncode = async (bmp: ImageBitmap, w: number, h: number): Promise<Bl
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('no 2d context');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
   ctx.drawImage(bmp, 0, 0, w, h);
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
