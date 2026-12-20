@@ -76,7 +76,10 @@ export default function MyPlantsPage() {
   // window focus (like the list) and when the open panel decides a re-scan,
   // so a tile already decided does not stay (its Keep would answer 409).
   // Only the newest load lands; an unmount ignores whatever is in flight.
+  // A scan decided on this page never comes back: a load already in flight
+  // may have read it before the decision landed.
   const scansLoadRef = useRef(0);
+  const decidedRef = useRef(new Set<string>());
   const reloadScans = useCallback(async () => {
     const id = ++scansLoadRef.current;
     let found: PendingScan[];
@@ -85,7 +88,7 @@ export default function MyPlantsPage() {
     } catch {
       found = [];
     }
-    if (id === scansLoadRef.current) setScans(found);
+    if (id === scansLoadRef.current) setScans(found.filter((s) => !decidedRef.current.has(s.id)));
   }, []);
 
   useEffect(() => {
@@ -100,6 +103,7 @@ export default function MyPlantsPage() {
 
   const onDecided = useCallback(
     (scanId: string, decision: ScanDecision) => {
+      decidedRef.current.add(scanId);
       setScans((current) => current.filter((s) => s.id !== scanId));
       // A kept scan becomes (or updates) a plant.
       if (decision === 'kept') void reload();
