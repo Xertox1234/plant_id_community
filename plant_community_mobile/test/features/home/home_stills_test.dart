@@ -36,7 +36,8 @@ import 'support/home_test_support.dart';
 ///     HOME_STILLS=1 flutter test test/features/home/home_stills_test.dart
 ///
 /// The PNGs go to `HOME_STILLS_OUT` (default: the project folder on the
-/// external drive). Plant photos are read from `<out>/photos/<name>.jpg`; a
+/// external drive). Plant photos are read from `HOME_STILLS_PHOTOS` (default
+/// `<out>/photos`) as `<name>.jpg`; a
 /// missing file renders the no-photo tile, as the app does.
 ///
 /// What a still does not show: the nav bar and the Identify button (they
@@ -46,13 +47,15 @@ final bool _enabled = Platform.environment['HOME_STILLS'] == '1';
 final String _out =
     Platform.environment['HOME_STILLS_OUT'] ??
     '/Volumes/U34Bolt/plant_id_community/tmp/home-stills';
+final String _photos =
+    Platform.environment['HOME_STILLS_PHOTOS'] ?? '$_out/photos';
 
 const _api = 'https://api.test';
 final _now = DateTime(2026, 12, 19, 9, 41);
 DateTime _inDays(int n) => DateTime(2026, 12, 19 + n, 17);
 String _photo(String name) => '$_api/media/$name.jpg';
 
-/// Serves `<out>/photos/<name>.jpg` for any URL ending in that file name.
+/// Serves `<photos>/<name>.jpg` for any URL ending in that file name.
 class _LocalPhotos extends Fake implements BaseCacheManager {
   @override
   Stream<FileResponse> getFileStream(
@@ -61,7 +64,7 @@ class _LocalPhotos extends Fake implements BaseCacheManager {
     Map<String, String>? headers,
     bool withProgress = false,
   }) {
-    final file = File('$_out/photos/${Uri.parse(url).pathSegments.last}');
+    final file = File('$_photos/${Uri.parse(url).pathSegments.last}');
     if (!file.existsSync()) return Stream.error(StateError('no photo'));
     return Stream.value(
       FileInfo(_fs.file(file.path), FileSource.Cache, DateTime(2099), url),
@@ -143,6 +146,30 @@ final _quiet = [
   ),
 ];
 
+/// A collection kept from scans that were never photographed again: Latin
+/// names, no photos, nothing due today.
+final _noPhotos = [
+  plant(
+    'zz',
+    latin: 'Zamioculcas zamiifolia',
+    wateringDays: 14,
+    tasks: [water(_inDays(1))],
+  ),
+  plant(
+    'ficus',
+    latin: 'Ficus lyrata',
+    wateringDays: 7,
+    tasks: [water(_inDays(2)), feed(_inDays(9))],
+  ),
+  plant(
+    'spider',
+    common: 'Spider plant',
+    latin: 'Chlorophytum comosum',
+    tasks: [water(_inDays(3))],
+  ),
+  plant('aloe', latin: 'Aloe vera', tasks: [water(_inDays(6))]),
+];
+
 const _post = BlogPostSummary(
   id: 7,
   slug: 'winter-watering',
@@ -157,31 +184,85 @@ const _thread = ForumRecentTopic(
   replyCount: 6,
 );
 
-typedef _State = ({String name, String? uid, MyPlantsView view, double scroll});
+typedef _State = ({
+  String name,
+  String? uid,
+  MyPlantsView view,
+  double scroll,
+  double text,
+});
 
 final _states = <_State>[
-  (name: 'today', uid: 'u1', view: viewOf(_plants, _now), scroll: 0),
-  (name: 'today-scrolled', uid: 'u1', view: viewOf(_plants, _now), scroll: 620),
+  (name: 'today', uid: 'u1', view: viewOf(_plants, _now), scroll: 0, text: 1),
+  (
+    name: 'today-scrolled',
+    uid: 'u1',
+    view: viewOf(_plants, _now),
+    scroll: 620,
+    text: 1,
+  ),
   (
     name: 'today-bottom',
     uid: 'u1',
     view: viewOf(_plants, _now),
     scroll: double.infinity,
+    text: 1,
   ),
-  (name: 'today-nothing-due', uid: 'u1', view: viewOf(_quiet, _now), scroll: 0),
-  (name: 'new-signed-in', uid: 'u1', view: viewOf([], _now), scroll: 0),
-  (name: 'new-signed-out', uid: null, view: viewOf([], _now), scroll: 0),
+  (
+    name: 'today-nothing-due',
+    uid: 'u1',
+    view: viewOf(_quiet, _now),
+    scroll: 0,
+    text: 1,
+  ),
+  (
+    name: 'quiet-no-photos',
+    uid: 'u1',
+    view: viewOf(_noPhotos, _now),
+    scroll: 0,
+    text: 1,
+  ),
+  (
+    name: 'quiet-no-photos-text-1.5',
+    uid: 'u1',
+    view: viewOf(_noPhotos, _now),
+    scroll: 0,
+    text: 1.5,
+  ),
+  (
+    name: 'today-scrolled-text-1.5',
+    uid: 'u1',
+    view: viewOf(_plants, _now),
+    scroll: 900,
+    text: 1.5,
+  ),
+  (
+    name: 'new-signed-in',
+    uid: 'u1',
+    view: viewOf([], _now),
+    scroll: 0,
+    text: 1,
+  ),
+  (
+    name: 'new-signed-out',
+    uid: null,
+    view: viewOf([], _now),
+    scroll: 0,
+    text: 1,
+  ),
   (
     name: 'loading',
     uid: 'u1',
     view: viewOf([], _now, loaded: false),
     scroll: 0,
+    text: 1,
   ),
   (
     name: 'load-error',
     uid: 'u1',
     view: viewOf([], _now, loaded: false, error: Exception('offline')),
     scroll: 0,
+    text: 1,
   ),
 ];
 
@@ -267,6 +348,12 @@ void main() {
               child: MaterialApp(
                 debugShowCheckedModeBanner: false,
                 theme: AppTheme.build(brightness, AppDensity.cozy),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(s.text)),
+                  child: child!,
+                ),
                 home: HomePage(now: () => _now),
               ),
             ),

@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
 import '../../my_plants/data/my_plants_view.dart';
+import '../../my_plants/widgets/log_care.dart';
 import '../../my_plants/widgets/plant_tile.dart';
+import '../home_motion.dart';
 import 'home_section_heading.dart';
 
-/// "This week": the next few care tasks, one row each.
+/// "This week": the next few care tasks, one row each, on one card. A row
+/// opens the plant; its button logs the care early.
 class WeekList extends StatelessWidget {
   const WeekList({super.key, required this.rows});
 
@@ -23,32 +28,54 @@ class WeekList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const HomeSectionHeading('This week'),
-        SizedBox(height: ext.gapY / 2),
-        for (final (i, row) in rows.indexed) ...[
-          if (i > 0) Divider(height: 1, thickness: 1, color: ext.line),
-          _WeekRow(row: row),
-        ],
+        SizedBox(height: ext.gapY),
+        Material(
+          color: ext.surface2,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(homeRadiusLg),
+            side: BorderSide(color: ext.line),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, row) in rows.indexed) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: 14,
+                    endIndent: 14,
+                    color: ext.line,
+                  ),
+                _WeekRow(row: row),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }
 }
 
-class _WeekRow extends StatelessWidget {
+class _WeekRow extends ConsumerWidget {
   const _WeekRow({required this.row});
 
   final DueCare row;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
     final due = row.task.scheduledDate.toLocal();
     final watering = row.task.taskType == 'watering';
+    final name = PlantTile.nameOf(row.plant);
+    final id = '${row.plant.uuid}-${row.task.taskType}';
     return InkWell(
-      key: ValueKey('week-${row.plant.uuid}-${row.task.taskType}'),
+      key: ValueKey('week-$id'),
       onTap: () => context.push(myPlantPath(row.plant.uuid)),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
         child: Row(
           children: [
             ClipRRect(
@@ -64,24 +91,41 @@ class _WeekRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    PlantTile.nameOf(row.plant),
-                    maxLines: 1,
+                    name,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.uiLabel.copyWith(color: cs.onSurface),
                   ),
-                  Text(
-                    watering ? 'Water' : 'Feed',
-                    maxLines: 1,
-                    style: AppTypography.bodySm.copyWith(color: ext.ink2),
+                  const SizedBox(height: 2),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [
+                      Text(
+                        watering ? 'Water' : 'Feed',
+                        maxLines: 1,
+                        style: AppTypography.bodySm.copyWith(color: ext.ink2),
+                      ),
+                      Text(
+                        DateFormat('EEE d').format(due).toUpperCase(),
+                        maxLines: 1,
+                        style: AppTypography.label.copyWith(color: ext.ink2),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 12),
-            Text(
-              DateFormat('EEE d').format(due).toUpperCase(),
-              maxLines: 1,
-              style: AppTypography.label.copyWith(color: ext.ink2),
+            const SizedBox(width: 4),
+            IconButton.filledTonal(
+              key: ValueKey('week-log-$id'),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              tooltip: '${watering ? 'Log watering' : 'Log feeding'} for $name',
+              onPressed: () => logDueCare(context, ref, row),
+              icon: Icon(
+                watering ? LucideIcons.droplet : LucideIcons.sprout,
+                size: 20,
+              ),
             ),
           ],
         ),

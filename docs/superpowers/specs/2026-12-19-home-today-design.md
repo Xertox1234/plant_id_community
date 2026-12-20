@@ -98,7 +98,8 @@ as in `MyPlantsScreen`.
    - several due: "Two plants need you today." (counts distinct plants, in
      words up to ten, digits above)
    - none due, something upcoming: "Nothing to do today." with a standfirst
-     "Next up: Fiddle-leaf fig on Tuesday."
+     "Your 4 plants are on schedule." ("Your plant is on schedule." for
+     one). The next task is named by the next-up card below, not here.
    - none due, nothing upcoming: "Nothing to do today."
    When the Firebase `displayName` is set, its first word is appended to the
    first two forms ("…today, Sam."). Plant names come from
@@ -120,7 +121,23 @@ as in `MyPlantsScreen`.
      `context.push(myPlantPath(uuid))`. Photos use `PlantPhoto`. `PlantTile`
      and its static keys are not reused, because My Plants stays mounted.
    - A plant with watering and feeding both due gets two cards.
-4. **Health card**, only when a plant's health status is not `thriving` or
+   - **Nothing due, something upcoming: one next-up card** (cook session
+     2026-12-20) for the soonest upcoming task, so a quiet day still opens
+     on a plant. Photo on top with a chip "Next up · tomorrow" (the
+     `dueLabel` text in lower case), then the name, scientific name, "Water
+     every 14 days", and the same "Watered" / "Fed" button, which logs the
+     care early through `logDueCare`. Tapping the card opens the plant.
+   - A next-up plant with no photo shows the placeholder panel with a button
+     "Check it with a photo" and the line "No photo yet. A health check you
+     keep becomes its picture." The button opens
+     `/camera?mode=diagnose&plant=<uuid>`. It is worded as a check because it
+     is one: there is no plain photo upload, a plant's picture is the best
+     photo of its newest kept scan, and the scan spends a daily check. While
+     that plant has a pending re-scan the button is hidden and the line reads
+     "Health check in progress."
+   - Nothing due and nothing upcoming: no card.
+4. **Check row** (see 8 for its contents). It sits directly under the cards.
+5. **Health card**, only when a plant's health status is not `thriving` or
    `healthy` and its source is not `default`.
    - Heading "Needs a look".
    - Shows the plant's photo, "Marble Queen · Diseased" (name and health
@@ -132,10 +149,14 @@ as in `MyPlantsScreen`.
      fair, diseased, pest damage; any other status last; ties by most recent
      `updatedAt`) and a link
      "and 2 more" to the My Plants tab.
-5. **This week.** Heading "This week". Up to four rows from `view.upcoming` that fall
-   within seven days: thumbnail, name, task, and the day in the label style
-   ("TUE 22"). A row opens the plant's screen. Hidden when empty.
-6. **Reading.** Heading "From the blog", link "All posts" to
+6. **This week.** Heading "This week". Up to four rows from `view.upcoming` that fall
+   within seven days, grouped on one card: thumbnail, name, task, and the day
+   in the label style ("TUE 22"). A row opens the plant's screen. Each row
+   ends in a round button (droplet for watering, sprout for feeding, at
+   least 44 pt, labelled "Log watering for Snake plant") that logs that care
+   early through `logDueCare`, with the same Undo. The task the next-up card
+   shows is left out. Hidden when empty.
+7. **Reading.** Heading "From the blog", link "All posts" to
    `AppRoutes.blog`. `blogPostsProvider(null)` returns every post, not only
    care guides, so the heading does not say "guide".
    - The newest blog post as a wide cover card with its title and reading
@@ -149,7 +170,7 @@ as in `MyPlantsScreen`.
      never unmounts.
    - Two plain rows that always show: "Care list" to `AppRoutes.careList`
      and "Look up care for any plant" to `AppRoutes.care`.
-7. **Check row.** An outlined row "Something look off?" with the allowance
+8. **Check row contents.** An outlined row "Something look off?" with the allowance
    line under it ("1 check left today"), opening the camera in diagnose mode
    (key `home-check-plant`). Under it a text link "Just identify a plant"
    (key `home-just-identify`). The row's right edge stops short of the
@@ -245,5 +266,9 @@ Decided by the builder's call unless marked "owner".
 
 ## Owner decisions
 
+- 2026-12-20 (cook session; asked for "a hero of some sort", "prompt to add
+  photos" and "log care from This week"): the next-up card, the photo
+  prompt on it, and the log button on This week rows. Not yet approved on
+  stills.
 - 2026-12-19: the new-user card keeps the bundled example photo (the doc was
   approved as written).

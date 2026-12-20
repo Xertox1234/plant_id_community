@@ -125,31 +125,34 @@ void main() {
     );
 
     test('null when something is due', () {
-      expect(homeStandfirst(viewOf([monstera, fig], now), now), isNull);
+      expect(homeStandfirst(viewOf([monstera, fig], now)), isNull);
     });
-    test('names the soonest upcoming plant and its weekday', () {
-      final later = plant('p', common: 'Pothos', tasks: [water(inDays(5))]);
+    test('counts every plant, scheduled or not', () {
       expect(
-        homeStandfirst(viewOf([later, fig], now), now),
-        'Next up: Fiddle-leaf fig on Tuesday.',
+        homeStandfirst(viewOf([fig, plant('p'), plant('q')], now)),
+        'Your 3 plants are on schedule.',
       );
     });
-    test('says tomorrow for tomorrow', () {
-      final p = plant('p', common: 'Pothos', tasks: [water(inDays(1))]);
-      expect(
-        homeStandfirst(viewOf([p], now), now),
-        'Next up: Pothos tomorrow.',
-      );
-    });
-    test('gives the date when a week or more away', () {
-      final p = plant('p', common: 'Pothos', tasks: [water(inDays(10))]);
-      expect(
-        homeStandfirst(viewOf([p], now), now),
-        'Next up: Pothos on 29 Dec.',
-      );
+    test('one plant', () {
+      expect(homeStandfirst(viewOf([fig], now)), 'Your plant is on schedule.');
     });
     test('null when nothing is upcoming', () {
-      expect(homeStandfirst(viewOf([plant('p')], now), now), isNull);
+      expect(homeStandfirst(viewOf([plant('p')], now)), isNull);
+    });
+  });
+
+  group('homeNextUp', () {
+    final fig = plant('f', tasks: [water(inDays(3))]);
+    final pothos = plant('p', tasks: [water(inDays(1))]);
+
+    test('the soonest upcoming task on a quiet day', () {
+      expect(homeNextUp(viewOf([fig, pothos], now))!.plant.uuid, 'p');
+    });
+    test('null when something is due today', () {
+      expect(homeNextUp(viewOf([monstera, fig], now)), isNull);
+    });
+    test('null when nothing is upcoming', () {
+      expect(homeNextUp(viewOf([plant('x')], now)), isNull);
     });
   });
 
@@ -213,6 +216,14 @@ void main() {
       ];
       final rows = weekRows(viewOf(plants, now), now);
       expect(rows.map((r) => r.plant.uuid), ['p1', 'p2', 'p3', 'p4']);
+    });
+    test('leaves out the task the hero shows', () {
+      final plants = [
+        for (var i = 5; i >= 1; i--) plant('p$i', tasks: [water(inDays(i))]),
+      ];
+      final view = viewOf(plants, now);
+      final rows = weekRows(view, now, except: homeNextUp(view));
+      expect(rows.map((r) => r.plant.uuid), ['p2', 'p3', 'p4', 'p5']);
     });
   });
 }

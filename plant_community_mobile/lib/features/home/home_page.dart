@@ -28,6 +28,7 @@ import 'widgets/home_header.dart';
 import 'widgets/home_headline.dart';
 import 'widgets/home_skeleton.dart';
 import 'widgets/new_user_card.dart';
+import 'widgets/next_up_card.dart';
 import 'widgets/reading_section.dart';
 import 'widgets/week_list.dart';
 
@@ -237,17 +238,22 @@ class _Today extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final look = plantNeedingLook(view.plants);
-    final week = weekRows(view, now);
+    final next = homeNextUp(view);
+    final week = weekRows(view, now, except: next);
     final sections = <Widget>[
       HomeHeadline(
         title: homeHeadline(
           view,
           displayName: ref.watch(homeDisplayNameProvider),
         ),
-        standfirst: homeStandfirst(view, now),
+        standfirst: homeStandfirst(view),
       ),
+      // The hero: what is due, or on a quiet day what comes next.
+      if (view.dueToday.isNotEmpty)
+        DuePager(due: view.dueToday, now: now)
+      else if (next != null)
+        NextUpCard(next: next, now: now),
       const CheckRow(),
-      if (view.dueToday.isNotEmpty) DuePager(due: view.dueToday, now: now),
       if (look != null) HealthCard(plant: look.plant, others: look.others),
       if (week.isNotEmpty) WeekList(rows: week),
       const ReadingSection(),

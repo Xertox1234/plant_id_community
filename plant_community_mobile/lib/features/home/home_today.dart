@@ -1,5 +1,4 @@
 import 'package:firebase_core/firebase_core.dart';
-import 'package:intl/intl.dart';
 
 import '../my_plants/data/my_plants_view.dart';
 import '../my_plants/models/my_plant.dart';
@@ -59,20 +58,19 @@ String homeHeadline(MyPlantsView view, {String? displayName}) {
   return '$subject you today${first.isEmpty ? '' : ', $first'}.';
 }
 
-/// "Next up: Fiddle-leaf fig on Tuesday." when nothing is due today and a
-/// task is coming; null otherwise.
-String? homeStandfirst(MyPlantsView view, DateTime now) {
+/// "Your 3 plants are on schedule." on a day with nothing due while care
+/// is coming; null otherwise. The hero card names what comes next.
+String? homeStandfirst(MyPlantsView view) {
   if (view.dueToday.isNotEmpty || view.upcoming.isEmpty) return null;
-  final next = view.upcoming.first;
-  final due = next.task.scheduledDate.toLocal();
-  final days = daysUntil(due, now);
-  final when = days == 1
-      ? 'tomorrow'
-      : days < 7
-      ? 'on ${DateFormat('EEEE').format(due)}'
-      : 'on ${DateFormat('d MMM').format(due)}';
-  return 'Next up: ${PlantTile.nameOf(next.plant)} $when.';
+  final count = view.plants.length;
+  return count == 1
+      ? 'Your plant is on schedule.'
+      : 'Your $count plants are on schedule.';
 }
+
+/// The care that comes next, for Home's hero on a day with nothing due.
+DueCare? homeNextUp(MyPlantsView view) =>
+    view.dueToday.isEmpty ? view.upcoming.firstOrNull : null;
 
 int _severity(String status) => switch (status) {
   'struggling' || 'dying' || 'dead' => 0,
@@ -103,8 +101,9 @@ int _severity(String status) => switch (status) {
   return (plant: unwell.first, others: unwell.length - 1);
 }
 
-/// The soonest four tasks of the next seven days.
-List<DueCare> weekRows(MyPlantsView view, DateTime now) => [
+/// The soonest four tasks of the next seven days, without [except] (the
+/// one the hero already shows).
+List<DueCare> weekRows(MyPlantsView view, DateTime now, {DueCare? except}) => [
   for (final d in view.upcoming)
-    if (daysUntil(d.task.scheduledDate, now) <= 7) d,
+    if (!identical(d, except) && daysUntil(d.task.scheduledDate, now) <= 7) d,
 ].take(4).toList();

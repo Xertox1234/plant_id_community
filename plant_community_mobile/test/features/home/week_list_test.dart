@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/home/widgets/week_list.dart';
+import 'package:plant_community_mobile/features/my_plants/data/my_plants_outbox.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_view.dart';
+import 'package:plant_community_mobile/features/my_plants/data/pending_actions.dart';
 
 import 'support/home_test_support.dart';
 
@@ -14,15 +16,22 @@ DueCare _row(String id, String name, int day, {bool feeding = false}) {
   );
 }
 
-Widget _list(List<DueCare> rows, {HomeNav? nav, double textScale = 1}) =>
-    wrapHome(
-      SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: WeekList(rows: rows),
-      ),
-      nav: nav,
-      textScale: textScale,
-    );
+Widget _list(
+  List<DueCare> rows, {
+  HomeNav? nav,
+  double textScale = 1,
+  RecordingOutbox? outbox,
+}) => wrapHome(
+  SingleChildScrollView(
+    padding: const EdgeInsets.all(20),
+    child: WeekList(rows: rows),
+  ),
+  nav: nav,
+  textScale: textScale,
+  overrides: [
+    myPlantsOutboxProvider.overrideWithValue(outbox ?? RecordingOutbox()),
+  ],
+);
 
 void main() {
   final rows = [
@@ -49,6 +58,30 @@ void main() {
     await tester.tap(find.text('Snake plant'));
     await tester.pumpAndSettle();
     expect(nav.location, '/my-plants/s');
+  });
+
+  testWidgets('the row button logs that care and does not open the plant', (
+    tester,
+  ) async {
+    setPhone(tester);
+    final nav = HomeNav();
+    final outbox = RecordingOutbox();
+    await tester.pumpWidget(_list(rows, nav: nav, outbox: outbox));
+    final button = find.byKey(const ValueKey('week-log-s-fertilizing'));
+    expect(tester.getSize(button).width, greaterThanOrEqualTo(44));
+    expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+    expect(find.byTooltip('Log feeding for Snake plant'), findsOneWidget);
+    expect(find.byTooltip('Log watering for Fiddle-leaf fig'), findsOneWidget);
+    await tester.tap(button);
+    await tester.pump();
+    final sent = outbox.sent.single as LogCare;
+    expect(sent.plant, 's');
+    expect(sent.activity, 'fertilizing');
+    expect(find.text('Fed Snake plant'), findsOneWidget);
+    expect(nav.location, '/home');
+    // Let the Undo snack bar's timer run out.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('each row is at least 44 high', (tester) async {

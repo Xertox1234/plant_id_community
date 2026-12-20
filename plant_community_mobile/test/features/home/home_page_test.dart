@@ -19,6 +19,7 @@ import 'package:plant_community_mobile/features/home/widgets/home_header.dart';
 import 'package:plant_community_mobile/features/home/widgets/home_headline.dart';
 import 'package:plant_community_mobile/features/home/widgets/home_skeleton.dart';
 import 'package:plant_community_mobile/features/home/widgets/new_user_card.dart';
+import 'package:plant_community_mobile/features/home/widgets/next_up_card.dart';
 import 'package:plant_community_mobile/features/home/widgets/reading_section.dart';
 import 'package:plant_community_mobile/features/home/widgets/week_list.dart';
 import 'package:plant_community_mobile/features/my_plants/data/my_plants_mirror.dart';
@@ -530,8 +531,8 @@ void main() {
         for (final type in [
           HomeHeader,
           HomeHeadline,
-          CheckRow,
           DuePager,
+          CheckRow,
           HealthCard,
           WeekList,
           ReadingSection,
@@ -547,16 +548,62 @@ void main() {
       expect(find.text('1 check left today', skipOffstage: false), findsOne);
     });
 
-    testWidgets('nothing due: no DuePager, standfirst Next up', (tester) async {
+    testWidgets('nothing due: the next-up hero, the rest in This week', (
+      tester,
+    ) async {
+      setPhone(tester);
+      final later = plant(
+        'p',
+        common: 'Pothos',
+        tasks: [water(DateTime(2026, 12, 24, 17))],
+      );
+      await tester.pumpWidget(
+        wrapHome(HomePage(now: () => _now), view: viewOf([_fig, later], _now)),
+      );
+      await tester.pump();
+      expect(find.text('Nothing to do today.'), findsOneWidget);
+      expect(find.text('Your 2 plants are on schedule.'), findsOneWidget);
+      expect(find.byType(DuePager), findsNothing);
+      // The hero shows the fig, so This week does not repeat it.
+      expect(
+        find.descendant(
+          of: find.byType(NextUpCard),
+          matching: find.text('Fiddle-leaf fig'),
+        ),
+        findsOneWidget,
+      );
+      final week = find.byType(WeekList, skipOffstage: false);
+      expect(
+        find.descendant(
+          of: week,
+          matching: find.text('Pothos', skipOffstage: false),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: week,
+          matching: find.text('Fiddle-leaf fig', skipOffstage: false),
+        ),
+        findsNothing,
+      );
+      expect(
+        tester.getTopLeft(find.byType(NextUpCard)).dy,
+        lessThan(tester.getTopLeft(find.byType(CheckRow)).dy),
+      );
+    });
+
+    testWidgets('one upcoming task: the hero has it, no This week', (
+      tester,
+    ) async {
       setPhone(tester);
       await tester.pumpWidget(
         wrapHome(HomePage(now: () => _now), view: viewOf([_fig], _now)),
       );
       await tester.pump();
-      expect(find.text('Nothing to do today.'), findsOneWidget);
-      expect(find.text('Next up: Fiddle-leaf fig on Tuesday.'), findsOneWidget);
-      expect(find.byType(DuePager), findsNothing);
-      expect(find.byType(WeekList), findsOneWidget);
+      expect(find.text('Your plant is on schedule.'), findsOneWidget);
+      expect(find.byType(NextUpCard), findsOneWidget);
+      expect(find.byType(WeekList, skipOffstage: false), findsNothing);
     });
 
     testWidgets('healthy plants: no HealthCard', (tester) async {
