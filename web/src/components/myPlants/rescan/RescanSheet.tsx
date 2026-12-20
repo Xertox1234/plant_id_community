@@ -109,9 +109,16 @@ export default function RescanSheet({
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [allowance, setAllowance] = useState<ScanAllowance | null>(null);
-  // The sheet owns the chosen photos until Check (ruling 8); a cancelled scan
-  // hands its prepared copies back through `heldPhotos`.
-  const [photos, setPhotos] = useState<Photos>(() => rescanTracker.heldPhotos());
+  // The sheet owns the chosen photos until Check (ruling 8) and keeps its own
+  // copy through a cancel. On open it takes the tracker's held photos only when
+  // the tracked scan is this plant's: after a cancel the tracker is idle and
+  // cannot say whose photos it holds, so another plant's never pre-fill here.
+  const [photos, setPhotos] = useState<Photos>(() => {
+    const opened = rescanTracker.getState();
+    return opened.phase !== 'idle' && opened.plantUuid === plantUuid
+      ? rescanTracker.heldPhotos()
+      : {};
+  });
   const [preparing, setPreparing] = useState<Partial<Record<ScanRole, boolean>>>({});
   const [slotErrors, setSlotErrors] = useState<Partial<Record<ScanRole, string>>>({});
   const [cancelError, setCancelError] = useState('');

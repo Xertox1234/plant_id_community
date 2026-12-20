@@ -504,10 +504,50 @@ describe('RescanSheet', () => {
     expect(tr.tracker.forget).toHaveBeenCalledTimes(2);
   });
 
-  it('starts its slots from the photos a cancelled scan left with the tracker', async () => {
+  it('keeps its photos through a cancel', async () => {
+    const user = userEvent;
+    await renderSheet();
+    await user.upload(screen.getByLabelText('Add Problem photo'), file());
+    await screen.findByRole('button', { name: 'Remove Problem photo' });
+    setState({
+      phase: 'checking',
+      plantUuid: 'p-1',
+      job: job({ status: 'processing' }),
+      slow: true,
+    });
+    setState({ phase: 'idle' });
+    expect(screen.getByRole('button', { name: 'Remove Problem photo' })).toBeInTheDocument();
+  });
+
+  it("reopening on this plant's rejected photos starts the slots from them", async () => {
     tr.tracker.heldPhotos.mockReturnValue({ problem: PREPARED });
+    tr.set({
+      phase: 'failed',
+      plantUuid: 'p-1',
+      job: null,
+      canRetry: true,
+      error: new ScanPhotoRejected({ problem: 'Upload a valid image.' }),
+    });
     await renderSheet();
     expect(screen.getByRole('button', { name: 'Remove Problem photo' })).toBeInTheDocument();
+    expect(screen.getByText('Upload a valid image.')).toBeInTheDocument();
+  });
+
+  it("never pre-fills the slots with another plant's held photos", async () => {
+    tr.tracker.heldPhotos.mockReturnValue({ problem: PREPARED });
+    tr.set({ phase: 'failed', plantUuid: 'p-2', job: job(), canRetry: true, error: null });
+    await renderSheet();
+    expect(
+      screen.getByText("Another scan is still running. Try again when it's done.")
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Add Problem photo')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove Problem photo' })).not.toBeInTheDocument();
+  });
+
+  it('does not take held photos on an idle open (a cancel cannot say whose they are)', async () => {
+    tr.tracker.heldPhotos.mockReturnValue({ problem: PREPARED });
+    await renderSheet();
+    expect(screen.getByLabelText('Add Problem photo')).toBeInTheDocument();
   });
 
   it('Tab stays inside the sheet', async () => {
