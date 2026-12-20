@@ -38,16 +38,17 @@ const _bySpecies = <String, String>{
 final _word = RegExp(r'^[a-z]+$');
 
 /// The asset path of the drawing for [scientificName], or null when there
-/// is none. Only the Latin name is read, never the name the owner gave:
+/// is none; [dark] picks the set drawn for a dark screen. Only the Latin name is read, never the name the owner gave:
 /// a plant called "Aloe" may be anything.
-String? speciesArtAsset(String scientificName) {
+String? speciesArtAsset(String scientificName, {bool dark = false}) {
+  final dir = dark ? '$_dir/dark' : _dir;
   final words = scientificName.trim().toLowerCase().split(RegExp(r'\s+'));
   if (words.isEmpty || !_word.hasMatch(words.first)) return null;
   final genus = words.first;
   if (words.length > 1 && _word.hasMatch(words[1])) {
     final file = _bySpecies['$genus ${words[1]}'];
-    if (file != null) return '$_dir/$file.jpg';
+    if (file != null) return '$dir/$file.jpg';
   }
   final file = _byGenus[genus];
-  return file == null ? null : '$_dir/$file.jpg';
+  return file == null ? null : '$dir/$file.jpg';
 }

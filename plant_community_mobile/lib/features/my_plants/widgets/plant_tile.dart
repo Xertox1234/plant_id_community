@@ -363,9 +363,6 @@ class PlantPhoto extends ConsumerWidget {
   /// in place of the leaf placeholder. Home uses it.
   final bool speciesArt;
 
-  /// What a species drawing is multiplied by on a dark screen.
-  static const darkArtTint = Color(0xFF7F9A8E);
-
   /// The placeholder tone of plant [uuid].
   static CanopyTileTone toneOf(String uuid) {
     // FNV-1a over the code units: String.hashCode is not guaranteed stable.
@@ -392,16 +389,16 @@ class PlantPhoto extends ConsumerWidget {
   }
 
   Widget _placeholder(BuildContext context) {
-    final art = speciesArt ? speciesArtAsset(plant.scientificName) : null;
+    final art = speciesArt
+        ? speciesArtAsset(
+            plant.scientificName,
+            dark: Theme.of(context).brightness == Brightness.dark,
+          )
+        : null;
     if (art == null) return _leaf(context);
-    // The drawings sit on pale paper: on a dark screen that is a glaring
-    // slab, so there the whole picture is dimmed to a mid tone.
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Image.asset(
       art,
       fit: BoxFit.cover,
-      color: dark ? darkArtTint : null,
-      colorBlendMode: dark ? BlendMode.modulate : null,
       excludeFromSemantics: true,
       errorBuilder: (context, _, _) => _leaf(context),
     );

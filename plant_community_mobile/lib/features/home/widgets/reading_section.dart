@@ -156,7 +156,10 @@ class _PostCard extends StatelessWidget {
                       post.title,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.h3.copyWith(color: cs.onSurface),
+                      style: AppTypography.bodyLg.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
                     ),
                     if (minutes != null && minutes > 0)
                       Padding(
@@ -236,7 +239,10 @@ class _ThreadCard extends StatelessWidget {
                   topic.title,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTypography.h3.copyWith(color: cs.onSurface),
+                  style: AppTypography.bodyLg.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Wrap(

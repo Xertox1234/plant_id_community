@@ -148,6 +148,7 @@ flutter:
     - assets/images/home_example_plant.jpg
     # Drawings of common houseplants, for a plant with no photo (Home).
     - assets/images/species/
+    - assets/images/species/dark/
 
   # Runtime configuration is supplied with --dart-define. Do not require
   # ignored .env files as build assets in fresh checkouts.

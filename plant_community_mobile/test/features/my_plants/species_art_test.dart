@@ -66,6 +66,9 @@ void main() {
       final path = speciesArtAsset(name);
       expect(path, isNotNull, reason: name);
       expect(File(path!).existsSync(), isTrue, reason: '$name -> $path');
+      final night = speciesArtAsset(name, dark: true)!;
+      expect(night, contains('/dark/'));
+      expect(File(night).existsSync(), isTrue, reason: '$name -> $night');
     }
   });
 }

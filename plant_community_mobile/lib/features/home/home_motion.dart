@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 
 import '../../core/theme/green_thumb_extension.dart';
 
@@ -14,6 +14,15 @@ const homeRadiusXl = 28.0;
 /// Lifts a Home card off the page with Canopy's first shadow level. The
 /// light theme's cards are close to the page in colour; the border alone
 /// does not separate them.
+/// Home's page colour. In light theme it is warm paper, not Canopy's mint
+/// ground: a green page under green cards read as one wash (owner,
+/// 2026-12-20). The shared `ground` token is left alone because
+/// `canopy_parity_test` holds it equal to the web app's.
+Color homeGround(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? Theme.of(context).scaffoldBackgroundColor
+    : const Color(0xFFF6F4EE);
+
 /// An action icon's size: it grows with the text beside it, up to 1.3x, so
 /// a large-text label does not dwarf its icon.
 double homeIconSize(BuildContext context, double base) =>

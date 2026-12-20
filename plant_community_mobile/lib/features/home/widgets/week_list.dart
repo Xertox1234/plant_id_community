@@ -120,8 +120,10 @@ class _WeekRow extends ConsumerWidget {
               child: OutlinedButton.icon(
                 key: ValueKey('week-log-$id'),
                 style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(44, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  // 36 tall to the eye; the padded tap target keeps 48.
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  tapTargetSize: MaterialTapTargetSize.padded,
                   shape: const StadiumBorder(),
                   side: BorderSide(color: cs.primary.withValues(alpha: 0.45)),
                   textStyle: AppTypography.buttonSm,
@@ -129,7 +131,8 @@ class _WeekRow extends ConsumerWidget {
                 onPressed: () => logDueCare(context, ref, row),
                 icon: Icon(
                   watering ? LucideIcons.droplet : LucideIcons.sprout,
-                  size: homeIconSize(context, 16),
+                  size: homeIconSize(context, 15),
+                  color: cs.tertiary,
                 ),
                 // Short on purpose: "Water early" overflows at 375 pt with 1.5x
                 // text.

@@ -28,6 +28,17 @@ class HealthCard extends StatelessWidget {
     final health = plant.health;
     final name = PlantTile.nameOf(plant);
     final summary = health.summary.trim();
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.25;
+    final summaryText = Padding(
+      key: summaryKey,
+      padding: EdgeInsets.only(top: largeText ? 10 : 6),
+      child: Text(
+        summary,
+        maxLines: largeText ? 6 : 4,
+        overflow: TextOverflow.ellipsis,
+        style: AppTypography.bodySm.copyWith(color: ext.ink2),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -98,24 +109,14 @@ class HealthCard extends StatelessWidget {
                                 ],
                               ),
                             ),
-                          if (summary.isNotEmpty)
-                            Padding(
-                              key: summaryKey,
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text(
-                                summary,
-                                maxLines: 4,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.bodySm.copyWith(
-                                  color: ext.ink2,
-                                ),
-                              ),
-                            ),
+                          if (summary.isNotEmpty && !largeText) summaryText,
                         ],
                       ),
                     ),
                   ],
                 ),
+                // At large text the summary runs the card's full width.
+                if (summary.isNotEmpty && largeText) summaryText,
                 const SizedBox(height: 14),
                 if (plant.pendingRescans.isEmpty)
                   OutlinedButton.icon(

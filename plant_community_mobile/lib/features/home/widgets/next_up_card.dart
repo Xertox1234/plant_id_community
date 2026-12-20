@@ -1,3 +1,4 @@
+import '../../../core/theme/canopy_palette.dart';
 import '../../my_plants/species_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,7 +42,12 @@ class NextUpCard extends ConsumerWidget {
     final hasPhoto = (plant.photoUrl ?? '').trim().isNotEmpty;
     // A plant with no photo still gets the picture layout when its species
     // has a bundled drawing; the prompt to add its own photo stays.
-    final art = hasPhoto ? null : speciesArtAsset(plant.scientificName);
+    final art = hasPhoto
+        ? null
+        : speciesArtAsset(
+            plant.scientificName,
+            dark: Theme.of(context).brightness == Brightness.dark,
+          );
     final hasPicture = hasPhoto || art != null;
     void open() => context.push(myPlantPath(plant.uuid));
 
@@ -188,24 +194,33 @@ class NextUpCard extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
                 // Tonal, not filled: nothing is due, this is the early option.
                 // The due cards keep the filled button.
-                child: FilledButton.tonalIcon(
-                  key: logKey,
-                  // The theme draws every FilledButton in primary, tonal
-                  // included, so the quiet colours are set here.
-                  style: FilledButton.styleFrom(
-                    backgroundColor: ext.surface3,
-                    foregroundColor: cs.onSurface,
-                    side: BorderSide(color: cs.primary.withValues(alpha: 0.45)),
-                    minimumSize: const Size.fromHeight(48),
-                    shape: const StadiumBorder(),
-                    textStyle: AppTypography.button,
+                // Right-aligned and only as wide as its label: it is the
+                // optional action here, not the card's main one.
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.tonalIcon(
+                    key: logKey,
+                    // The theme draws every FilledButton in primary, tonal
+                    // included, so the quiet colours are set here.
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ext.surface3,
+                      foregroundColor: cs.onSurface,
+                      side: BorderSide(
+                        color: cs.primary.withValues(alpha: 0.45),
+                      ),
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      shape: const StadiumBorder(),
+                      textStyle: AppTypography.buttonSm,
+                    ),
+                    onPressed: () => logDueCare(context, ref, next),
+                    icon: Icon(
+                      watering ? LucideIcons.droplet : LucideIcons.sprout,
+                      size: homeIconSize(context, 16),
+                      color: cs.tertiary,
+                    ),
+                    label: Text(watering ? 'Water early' : 'Feed early'),
                   ),
-                  onPressed: () => logDueCare(context, ref, next),
-                  icon: Icon(
-                    watering ? LucideIcons.droplet : LucideIcons.sprout,
-                    size: homeIconSize(context, 18),
-                  ),
-                  label: Text(watering ? 'Water early' : 'Feed early'),
                 ),
               ),
             ],
@@ -227,7 +242,6 @@ class _ArtBand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final surface = context.canopy.surface3;
     Widget image({
       required BoxFit fit,
@@ -236,8 +250,6 @@ class _ArtBand extends StatelessWidget {
       asset,
       fit: fit,
       alignment: alignment,
-      color: dark ? PlantPhoto.darkArtTint : null,
-      colorBlendMode: dark ? BlendMode.modulate : null,
       excludeFromSemantics: true,
       errorBuilder: (context, _, _) => ColoredBox(color: surface),
     );
@@ -343,7 +355,7 @@ class _PhotoPrompt extends StatelessWidget {
               Icon(
                 running ? LucideIcons.loader : LucideIcons.camera,
                 size: homeIconSize(context, 20),
-                color: cs.primary,
+                color: cs.tertiary,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -351,16 +363,14 @@ class _PhotoPrompt extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      running
-                          ? 'Health check in progress'
-                          : 'Add its photo with a health check',
+                      running ? 'Health check in progress' : 'Add its photo',
                       style: AppTypography.uiLabel.copyWith(
                         color: cs.onSurface,
                       ),
                     ),
                     if (!running)
                       Text(
-                        'Uses one of today\'s checks.',
+                        'A health check. Uses one of today\'s checks.',
                         style: AppTypography.bodySm.copyWith(color: ext.ink2),
                       ),
                   ],
@@ -387,19 +397,23 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // The screen's accent: pollen, the one warm colour on a green page.
+    final fill = dark ? CanopyRamp.pollen : CanopyTileTone.pollen.colors.first;
     return DecoratedBox(
       key: NextUpCard.chipKey,
       decoration: BoxDecoration(
-        color: cs.surface,
+        color: fill,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: context.canopy.line),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Text(
           label,
           maxLines: 1,
-          style: AppTypography.uiLabel.copyWith(color: cs.onSurface),
+          style: AppTypography.uiLabel.copyWith(
+            color: dark ? CanopyRamp.abyss : cs.onSurface,
+          ),
         ),
       ),
     );

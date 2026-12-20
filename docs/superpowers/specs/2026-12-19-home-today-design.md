@@ -283,3 +283,28 @@ Decided by the builder's call unless marked "owner".
   stills.
 - 2026-12-19: the new-user card keeps the bundled example photo (the doc was
   approved as written).
+
+## Round 10 (owner, 2026-12-20)
+
+His words: "get rid of the green background, I don't like it anyway"; "Make
+the water early button smaller and right aligned. Also the water the button
+under This Week should be smaller or less padding"; "Under Worth Reading the
+test of the header is the same size as the titles below it"; "There needs to
+be some kind of accent color everything is very green"; "fix as needed so
+there are no text wrap issues"; image spend approved.
+
+- **Page colour.** Home's light page is warm paper (`homeGround`,
+  #F6F4EE), not the mint `ground`. Home only: `canopy_parity_test` holds
+  the shared token equal to the web app's, so changing it for every screen
+  means changing web too. Dark is unchanged.
+- **Accent.** Pollen. The "Next up" chip is filled with it; action and row
+  icons use `tertiary`.
+- **Buttons.** "Water early" is a compact pill at the right of the hero.
+  This week buttons are 36 tall to the eye (48 tap target), 10 padding.
+- **Worth reading.** Card titles are 15 semibold body type, under the 18
+  heading.
+- **Large text.** The Needs a look summary runs full width under the
+  thumbnail above 1.25x. The photo prompt is "Add its photo" / "A health
+  check. Uses one of today's checks."
+- **Dark drawings.** A second set of 17, drawn for a dark screen
+  (`assets/images/species/dark/`), replaces the dimmed light ones.
