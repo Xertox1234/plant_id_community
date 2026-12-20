@@ -122,17 +122,14 @@ class _WeekRow extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 4),
-            // A check in a ring: "done", not a badge of the task's kind.
-            IconButton.outlined(
+            // An empty ring, like an unticked item: tapping it is "done".
+            IconButton(
               key: ValueKey('week-log-$id'),
               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-              style: IconButton.styleFrom(
-                foregroundColor: cs.primary,
-                side: BorderSide(color: ext.line2),
-              ),
+              color: cs.primary,
               tooltip: '${watering ? 'Log watering' : 'Log feeding'} for $name',
               onPressed: () => logDueCare(context, ref, row),
-              icon: const Icon(LucideIcons.check, size: 20),
+              icon: const Icon(LucideIcons.circle, size: 26),
             ),
           ],
         ),

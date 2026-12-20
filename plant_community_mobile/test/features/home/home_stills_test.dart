@@ -141,7 +141,9 @@ final _quiet = [
   plant(
     'monstera',
     common: 'Monstera',
+    latin: 'Monstera deliciosa',
     photoUrl: _photo('monstera'),
+    wateringDays: 9,
     tasks: [water(_inDays(1))],
   ),
 ];

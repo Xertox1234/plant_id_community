@@ -5,7 +5,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/theme/canopy_palette.dart';
 import '../../../core/theme/green_thumb_extension.dart';
 import '../../my_plants/data/my_plants_view.dart';
 import '../../my_plants/models/my_plant.dart' show dueLabel;
@@ -69,7 +68,6 @@ class NextUpCard extends ConsumerWidget {
               )
             else
               _NoPhotoPanel(
-                tone: PlantPhoto.toneOf(plant.uuid),
                 chip: chip,
                 onCheck: plant.pendingRescans.isNotEmpty
                     ? null
@@ -106,17 +104,6 @@ class NextUpCard extends ConsumerWidget {
                           fontStyle: FontStyle.italic,
                         ),
                       ),
-                    if (!hasPhoto)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          plant.pendingRescans.isEmpty
-                              ? 'No photo yet. Keep a health check and its '
-                                    'photo shows here.'
-                              : 'Health check in progress.',
-                          style: AppTypography.bodySm.copyWith(color: ext.ink2),
-                        ),
-                      ),
                     if (days != null && days > 0)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
@@ -134,11 +121,11 @@ class NextUpCard extends ConsumerWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-              // Outlined, not filled: nothing is due, this is the early
-              // option. The due cards keep the filled button.
-              child: OutlinedButton.icon(
+              // Tonal, not filled: nothing is due, this is the early option.
+              // The due cards keep the filled button.
+              child: FilledButton.tonalIcon(
                 key: logKey,
-                style: OutlinedButton.styleFrom(
+                style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
                   shape: const StadiumBorder(),
                   textStyle: AppTypography.button,
@@ -158,17 +145,12 @@ class NextUpCard extends ConsumerWidget {
   }
 }
 
-/// Where the photo would be: a quiet panel in the plant's own tone, with
-/// the way to get a photo. Its height follows its contents, so large text
-/// grows it instead of clipping.
+/// Where the photo would be: the whole panel is the way to get one. It is
+/// a tinted surface, not a filled button, so the card keeps one button. Its
+/// height follows its contents, so large text grows it instead of clipping.
 class _NoPhotoPanel extends StatelessWidget {
-  const _NoPhotoPanel({
-    required this.tone,
-    required this.chip,
-    required this.onCheck,
-  });
+  const _NoPhotoPanel({required this.chip, required this.onCheck});
 
-  final CanopyTileTone tone;
   final Widget chip;
 
   /// Null while a check of this plant is already running.
@@ -178,53 +160,68 @@ class _NoPhotoPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final ext = context.canopy;
     final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    // The tile tones are light-mode pastels; on dark they glare, so they
-    // only tint the surface there.
-    final fill = Color.alphaBlend(
-      tone.colors.last.withValues(alpha: dark ? 0.16 : 0.5),
-      ext.surface3,
-    );
-    return ColoredBox(
-      color: fill,
-      child: Stack(
-        children: [
-          Positioned(
-            right: -22,
-            bottom: -34,
-            child: ExcludeSemantics(
-              child: Icon(
-                LucideIcons.leaf,
-                size: 168,
-                color: cs.onSurface.withValues(alpha: dark ? 0.1 : 0.12),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                chip,
-                const SizedBox(height: 28),
-                if (onCheck != null)
-                  FilledButton.icon(
-                    key: NextUpCard.takePhotoKey,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      shape: const StadiumBorder(),
-                      textStyle: AppTypography.buttonSm,
+    final running = onCheck == null;
+    return Material(
+      color: ext.surface3,
+      child: InkWell(
+        key: running ? null : NextUpCard.takePhotoKey,
+        onTap: onCheck,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              chip,
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: cs.surface,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: ext.line2),
                     ),
-                    onPressed: onCheck,
-                    icon: const Icon(LucideIcons.camera, size: 18),
-                    label: const Text('Check it with a photo'),
-                  )
-                else
-                  const SizedBox(height: 44),
-              ],
-            ),
+                    child: SizedBox.square(
+                      dimension: 48,
+                      child: Icon(
+                        running ? LucideIcons.loader : LucideIcons.camera,
+                        size: 22,
+                        color: cs.primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          running
+                              ? 'Health check in progress'
+                              : 'Check it with a photo',
+                          style: AppTypography.uiLabel.copyWith(
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        if (!running)
+                          Text(
+                            'No photo yet. A check you keep adds one.',
+                            style: AppTypography.bodySm.copyWith(
+                              color: ext.ink2,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (!running) ...[
+                    const SizedBox(width: 8),
+                    Icon(LucideIcons.chevronRight, size: 18, color: ext.ink3),
+                  ],
+                ],
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

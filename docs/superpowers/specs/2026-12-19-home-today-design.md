@@ -125,17 +125,16 @@ as in `MyPlantsScreen`.
      2026-12-20) for the soonest upcoming task, so a quiet day still opens
      on a plant. Photo on top with a chip "Next up · tomorrow" (the
      `dueLabel` text in lower case), then the name, scientific name, "Water
-     every 14 days", and an outlined button "Water early" / "Feed early",
-     which logs the care early through `logDueCare` (outlined because
-     nothing is due; the due cards keep the filled button). Tapping the card opens the plant.
-   - A next-up plant with no photo shows a shorter tinted panel with a button
-     "Check it with a photo" and the line "No photo yet. Keep a health check
-     and its photo shows here." The button opens
+     every 14 days", and one button "Water early" / "Feed early",
+     which logs the care early through `logDueCare`. Tapping the card opens the plant.
+   - A next-up plant with no photo shows, in the photo's place, a tinted tappable row
+     "Check it with a photo" with the line "No photo yet. A check you keep
+     adds one." The button opens
      `/camera?mode=diagnose&plant=<uuid>`. It is worded as a check because it
      is one: there is no plain photo upload, a plant's picture is the best
      photo of its newest kept scan, and the scan spends a daily check. While
-     that plant has a pending re-scan the button is hidden and the line reads
-     "Health check in progress."
+     that plant has a pending re-scan the row is not tappable and reads
+     "Health check in progress".
    - Nothing due and nothing upcoming: no card.
 4. **Check row** (see 8 for its contents). It sits directly under the cards.
 5. **Health card**, only when a plant's health status is not `thriving` or
@@ -153,7 +152,7 @@ as in `MyPlantsScreen`.
 6. **This week.** Heading "This week". Up to four rows from `view.upcoming` that fall
    within seven days, grouped on one card: thumbnail, name, task, and the day
    in the label style ("TUE 22"). A row opens the plant's screen. Each row
-   ends in a ringed check button (at
+   ends in an empty ring, like an unticked item (at
    least 44 pt, labelled "Log watering for Snake plant") that logs that care
    early through `logDueCare`, with the same Undo. The task the next-up card
    shows is left out. Hidden when empty.

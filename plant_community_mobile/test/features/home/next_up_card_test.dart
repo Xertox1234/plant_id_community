@@ -114,8 +114,9 @@ void main() {
     setPhone(tester);
     final nav = HomeNav();
     await tester.pumpWidget(_card(_next(), nav: nav));
+    expect(find.text('Check it with a photo'), findsOneWidget);
     expect(
-      find.text('No photo yet. Keep a health check and its photo shows here.'),
+      find.text('No photo yet. A check you keep adds one.'),
       findsOneWidget,
     );
     final button = find.byKey(NextUpCard.takePhotoKey);
@@ -133,7 +134,7 @@ void main() {
       _card(_next(rescans: [const PendingRescan(scanUuid: 's1')])),
     );
     expect(find.byKey(NextUpCard.takePhotoKey), findsNothing);
-    expect(find.text('Health check in progress.'), findsOneWidget);
+    expect(find.text('Health check in progress'), findsOneWidget);
   });
 
   testWidgets('with a photo: no photo prompt', (tester) async {
