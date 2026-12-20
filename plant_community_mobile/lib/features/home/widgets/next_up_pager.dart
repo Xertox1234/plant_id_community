@@ -90,17 +90,21 @@ class _NextUpPagerState extends State<NextUpPager> {
                   for (var i = 0; i < cards.length; i++)
                     SizedBox(
                       width: box.maxWidth,
-                      // Room for the card's shadow inside the clip.
+                      // Room for the card's whole shadow inside the clip:
+                      // cut short, it shows as a grey block under the card.
                       child: Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.only(bottom: 24),
                         child: card(i),
                       ),
                     ),
                 ],
               ),
             ),
-            const SizedBox(height: 6),
-            _Dots(count: cards.length, active: _page),
+            // Back up into the shadow's room.
+            Transform.translate(
+              offset: const Offset(0, -10),
+              child: _Dots(count: cards.length, active: _page),
+            ),
           ],
         );
       },
