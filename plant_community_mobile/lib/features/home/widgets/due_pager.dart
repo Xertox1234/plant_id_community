@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/theme/canopy_palette.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
@@ -159,7 +160,7 @@ class _DueCard extends ConsumerWidget {
 
     return Material(
       key: ValueKey('due-${plant.uuid}-${due.task.taskType}'),
-      color: ext.surface2,
+      color: homeCard(context),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(homeRadiusXl),
@@ -255,7 +256,7 @@ class _DueCard extends ConsumerWidget {
                   watering ? LucideIcons.droplet : LucideIcons.sprout,
                   size: 18,
                 ),
-                label: Text(watering ? 'Watered' : 'Fed'),
+                label: Text(watering ? 'Mark watered' : 'Mark fed'),
               ),
             ),
           ],
@@ -265,7 +266,7 @@ class _DueCard extends ConsumerWidget {
   }
 }
 
-/// "Today" on clay, or "2 days late" on berry.
+/// "Today" on pollen, or "2 days late" on berry.
 class _Chip extends StatelessWidget {
   const _Chip({required this.label, required this.late});
 
@@ -275,9 +276,19 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ext = context.canopy;
-    // Clay and berry are the two accents that carry `onClay` as foreground.
-    final fill = late ? ext.berry : ext.clay;
-    final ink = ext.onClay;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // Late is berry. "Today" is the same pollen as the quiet day's "Next
+    // up" chip, in both themes.
+    final fill = late
+        ? ext.berry
+        : dark
+        ? CanopyRamp.pollen
+        : CanopyTileTone.pollen.colors.first;
+    final ink = late
+        ? ext.onClay
+        : dark
+        ? CanopyRamp.abyss
+        : Theme.of(context).colorScheme.onSurface;
     return DecoratedBox(
       key: DuePager.chipKey,
       decoration: BoxDecoration(

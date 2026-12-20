@@ -163,16 +163,16 @@ void main() {
   ) async {
     setPhone(tester);
     await tester.pumpWidget(_pager([_due('m')]));
-    expect(find.widgetWithText(FilledButton, 'Watered'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Mark watered'), findsOneWidget);
     await tester.pumpWidget(_pager([_due('m', feeding: true)]));
-    expect(find.widgetWithText(FilledButton, 'Fed'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Mark fed'), findsOneWidget);
   });
 
   testWidgets('Watered sends LogCare through the outbox', (tester) async {
     setPhone(tester);
     final outbox = _Outbox();
     await tester.pumpWidget(_pager([_due('m')], outbox: outbox));
-    await tester.tap(find.text('Watered'));
+    await tester.tap(find.text('Mark watered'));
     await tester.pump();
     final sent = outbox.sent.single as LogCare;
     expect(sent.plant, 'm');

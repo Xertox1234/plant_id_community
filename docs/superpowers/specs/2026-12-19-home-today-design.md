@@ -326,3 +326,16 @@ top left, alone on the header line), after "Why is there no logo?".
 - **Header.** The logo and "Houseplant MD" on the left, the avatar on the
   right; the date sits under them, directly over the headline. This reverses
   the mockup's "no brand lockup on Home".
+
+## Round 12 (critics, 2026-12-20)
+
+- **Cards.** Home cards are near-white (`homeCard`) with a soft wide shadow
+  (`homeShadow`) in light theme, so they lift off the paper page. Dark keeps
+  Canopy's `surface2` and shadow.
+- **Due button.** The due card's button reads "Mark watered" / "Mark fed":
+  "Watered" under a "2 days late" chip read as already done, and "Watered"
+  is now the done state of the early button.
+- **Chips.** "Today" uses the same pollen as "Next up", in both themes. Late
+  stays berry.
+- **Small.** This week rows are inset 14 on both sides; the date is `ink2`;
+  the logo tile has a hairline so its edge holds on the dark page.

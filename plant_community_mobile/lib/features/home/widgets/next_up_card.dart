@@ -75,7 +75,7 @@ class NextUpCard extends ConsumerWidget {
       key: ValueKey('next-${plant.uuid}-${next.task.taskType}'),
       radius: homeRadiusXl,
       child: Material(
-        color: ext.surface2,
+        color: homeCard(context),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(homeRadiusXl),

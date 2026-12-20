@@ -21,7 +21,7 @@ class NewUserCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ext = context.canopy;
     return Material(
-      color: ext.surface2,
+      color: homeCard(context),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(homeRadiusXl),
@@ -47,7 +47,7 @@ class NewUserCard extends StatelessWidget {
                   child: ExcludeSemantics(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: ext.surface2,
+                        color: homeCard(context),
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: ext.line),
                       ),

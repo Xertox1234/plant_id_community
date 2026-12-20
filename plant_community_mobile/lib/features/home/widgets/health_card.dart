@@ -46,10 +46,10 @@ class HealthCard extends StatelessWidget {
         SizedBox(height: ext.gapY),
         DecoratedBox(
           decoration: BoxDecoration(
-            color: ext.surface2,
+            color: homeCard(context),
             borderRadius: BorderRadius.circular(homeRadiusLg),
             border: Border.all(color: ext.line),
-            boxShadow: ext.shadow1,
+            boxShadow: homeShadow(context),
           ),
           child: Padding(
             padding: const EdgeInsets.all(14),

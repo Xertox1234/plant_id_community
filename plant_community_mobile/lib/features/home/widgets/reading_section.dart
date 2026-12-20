@@ -61,7 +61,7 @@ class ReadingSection extends ConsumerWidget {
         HomeRaised(
           radius: homeRadiusLg,
           child: Material(
-            color: ext.surface2,
+            color: homeCard(context),
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(homeRadiusLg),
@@ -117,7 +117,7 @@ class _PostCard extends StatelessWidget {
       radius: homeRadiusLg,
       child: Material(
         key: ReadingSection.postKey,
-        color: ext.surface2,
+        color: homeCard(context),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(homeRadiusLg),
@@ -211,7 +211,7 @@ class _ThreadCard extends StatelessWidget {
       radius: homeRadiusLg,
       child: Material(
         key: ReadingSection.threadKey,
-        color: ext.surface2,
+        color: homeCard(context),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(homeRadiusLg),

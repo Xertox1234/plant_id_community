@@ -83,7 +83,17 @@ class _HomeHeaderState extends ConsumerState<HomeHeader> {
       children: [
         Row(
           children: [
-            const ExcludeSemantics(child: BrandMark(size: 30)),
+            // A hairline keeps the dark tile's edge on the dark page.
+            ExcludeSemantics(
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(30 * 18 / 64),
+                  border: Border.all(color: ext.line2),
+                ),
+                child: const BrandMark(size: 30),
+              ),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -110,7 +120,7 @@ class _HomeHeaderState extends ConsumerState<HomeHeader> {
           date,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: AppTypography.label.copyWith(color: ext.ink3),
+          style: AppTypography.label.copyWith(color: ext.ink2),
         ),
       ],
     );

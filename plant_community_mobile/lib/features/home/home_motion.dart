@@ -23,6 +23,26 @@ Color homeGround(BuildContext context) =>
     ? Theme.of(context).scaffoldBackgroundColor
     : const Color(0xFFF6F4EE);
 
+/// A Home card's fill: near-white on the paper page in light theme, so
+/// cards lift off it; Canopy's `surface2` in dark.
+Color homeCard(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? context.canopy.surface2
+    : const Color(0xFFFEFDFA);
+
+/// A Home card's shadow: soft and wide in light theme (the hard bottom lip
+/// read as a second border on paper); Canopy's own in dark.
+List<BoxShadow> homeShadow(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? context.canopy.shadow1
+    : const [
+        BoxShadow(
+          color: Color(0x140B2B26),
+          blurRadius: 18,
+          offset: Offset(0, 6),
+        ),
+      ];
+
 /// An action icon's size: it grows with the text beside it, up to 1.3x, so
 /// a large-text label does not dwarf its icon.
 double homeIconSize(BuildContext context, double base) =>
@@ -38,7 +58,7 @@ class HomeRaised extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(radius),
-      boxShadow: context.canopy.shadow1,
+      boxShadow: homeShadow(context),
     ),
     child: child,
   );

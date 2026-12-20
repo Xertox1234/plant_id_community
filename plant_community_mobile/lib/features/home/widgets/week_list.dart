@@ -32,7 +32,7 @@ class WeekList extends StatelessWidget {
         HomeRaised(
           radius: homeRadiusLg,
           child: Material(
-            color: ext.surface2,
+            color: homeCard(context),
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(homeRadiusLg),
@@ -78,7 +78,7 @@ class _WeekRow extends ConsumerWidget {
       key: ValueKey('week-$id'),
       onTap: () => context.push(myPlantPath(row.plant.uuid)),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
         child: Row(
           children: [
             ClipRRect(

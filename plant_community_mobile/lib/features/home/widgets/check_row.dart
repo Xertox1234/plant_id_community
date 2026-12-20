@@ -62,7 +62,7 @@ class CheckRow extends ConsumerWidget {
     return HomeRaised(
       radius: homeRadiusLg,
       child: Material(
-        color: ext.surface2,
+        color: homeCard(context),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(homeRadiusLg),
