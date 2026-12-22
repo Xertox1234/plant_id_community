@@ -26,7 +26,7 @@ annotated-types==0.8.0
     # via
     #   -r requirements.txt
     #   pydantic
-anthropic==2.18.0
+anthropic==2.21.0
     # via
     #   -r requirements.txt
     #   any-llm-sdk
@@ -74,9 +74,9 @@ billiard==4.3.2
     #   celery
 bleach==6.4.0
     # via -r requirements.txt
-boto3==1.44.20
+boto3==1.45.0
     # via -r requirements.txt
-botocore==1.44.23
+botocore==1.45.6
     # via
     #   -r requirements.txt
     #   boto3
@@ -206,7 +206,7 @@ django-appconf==1.2.0
     # via
     #   -r requirements.txt
     #   django-imagekit
-django-auditlog==3.4.2
+django-auditlog==3.4.3
     # via -r requirements.txt
 django-cors-headers==4.9.0
     # via -r requirements.txt
@@ -230,7 +230,7 @@ django-ninja==1.8.0
     # via
     #   -r requirements.txt
     #   wagtail
-django-otp==1.8.0
+django-otp==1.8.1
     # via -r requirements.txt
 django-permissionedforms==0.1
     # via
@@ -489,7 +489,7 @@ mypy-extensions==1.2.0
     # via mypy
 nh3==0.3.8
     # via -r requirements.txt
-openai==3.66.0
+openai==3.69.1
     # via
     #   -r requirements.txt
     #   any-llm-sdk
@@ -670,7 +670,7 @@ queryish==0.3
     # via
     #   -r requirements.txt
     #   django-ai-core
-redis==8.2.0
+redis==8.2.1
     # via
     #   -r requirements.txt
     #   channels-redis
@@ -705,7 +705,7 @@ s3transfer==0.19.3
     # via
     #   -r requirements.txt
     #   boto3
-sentry-sdk==2.77.0
+sentry-sdk==2.78.0
     # via -r requirements.txt
 six==1.17.0
     # via
@@ -802,7 +802,7 @@ urllib3==2.8.0
     #   requests
     #   sentry-sdk
     #   types-requests
-uvicorn==0.56.0
+uvicorn==0.57.0
     # via -r requirements.txt
 uvloop==0.23.0
     # via -r requirements.txt
