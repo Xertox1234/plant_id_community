@@ -429,4 +429,6 @@ def test_route_names():
         "event-date-cancel",
         "event-date-attendance",
         "event-date-attendees",
+        "event-cover",
+        "event-calendar",
     }

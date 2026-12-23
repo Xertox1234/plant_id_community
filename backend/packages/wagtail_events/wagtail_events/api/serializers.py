@@ -1,5 +1,6 @@
 """The shapes the API takes and returns."""
 
+import logging
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -12,10 +13,12 @@ from rest_framework import serializers
 from wagtail.images.models import SourceImageIOError
 
 from ..conf import resolve_callable
+from ..images import COVER_FILTER
 from ..models import Event, EventCategory, EventDate
 from ..recurrence import RepeatRule
 from ..services import DETAIL_FIELDS, EventData, EventError
-from .queries import COVER_FILTER
+
+logger = logging.getLogger("wagtail_events")
 
 try:  # Schema annotations are optional — hosts without drf-spectacular still work.
     from drf_spectacular.utils import extend_schema_field
@@ -133,6 +136,10 @@ class EventSummarySerializer(serializers.ModelSerializer):
             url = event.cover.get_rendition(COVER_FILTER).url
         except SourceImageIOError:
             # The file is gone: the card goes without it.
+            return None
+        except Exception:
+            # Nor may any other failure take the page, or an upload, down.
+            logger.exception("[IMAGE] Event cover rendition failed: %s", event.pk)
             return None
         absolute: str = self.context["request"].build_absolute_uri(url)
         return absolute

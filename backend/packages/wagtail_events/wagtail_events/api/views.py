@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from django.core.validators import slug_re
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
@@ -19,16 +20,21 @@ from rest_framework.exceptions import (
     ParseError,
     ValidationError,
 )
-from rest_framework.parsers import JSONParser
+from rest_framework.negotiation import BaseContentNegotiation
+from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.permissions import (
     SAFE_METHODS,
     AllowAny,
     IsAuthenticated,
     IsAuthenticatedOrReadOnly,
 )
+from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ..calendar_file import build
+from ..conf import get_setting
+from ..images import replace_cover
 from ..models import (
     CITY_KEY_MAX_LENGTH,
     Attendance,
@@ -650,6 +656,100 @@ class EventReportView(EventRouteMixin, APIView):
             detail=data.get("detail", ""),
         )
         return Response({"reported": True}, status=201 if created else 200)
+
+
+@extend_schema_view(
+    put=extend_schema(
+        operation_id="events_cover_set",
+        summary="Set the cover photo",
+        description=(
+            "The host or staff. A JPEG, PNG, GIF or WebP, stored as a JPEG "
+            "without any of its metadata; it replaces the old cover."
+        ),
+        request={
+            "multipart/form-data": {
+                "type": "object",
+                "properties": {"image": {"type": "string", "format": "binary"}},
+                "required": ["image"],
+            }
+        },
+        responses={200: EventDetailSerializer, **EVENT_ERRORS},
+    ),
+    delete=extend_schema(
+        operation_id="events_cover_delete",
+        summary="Remove the cover photo",
+        request=None,
+        responses={200: EventDetailSerializer, **EVENT_ERRORS},
+    ),
+)
+class EventCoverView(EventRouteMixin, APIView):
+    permission_classes = [IsAuthenticated, IsHostOrStaff]
+    parser_classes = [MultiPartParser]
+
+    def put(self, request, slug):
+        event = self.get_event()
+        upload = request.FILES.get("image")
+        if upload is None:
+            raise EventError("invalid", "image")
+        replace_cover(event, upload, request.user)
+        return page_response(request, event)
+
+    def delete(self, request, slug):
+        event = self.get_event()
+        replace_cover(event, None, request.user)
+        return page_response(request, event)
+
+
+class AnyAcceptNegotiation(BaseContentNegotiation):
+    """For a download: calendar apps and browsers ask for all sorts of types,
+    and none of them is a reason to answer 406."""
+
+    def select_parser(self, request, parsers):
+        return parsers[0]
+
+    def select_renderer(self, request, renderers, format_suffix=None):
+        return renderers[0], renderers[0].media_type
+
+
+class EventCalendarView(EventRouteMixin, APIView):
+    permission_classes = [AllowAny]
+    content_negotiation_class = AnyAcceptNegotiation
+    renderer_classes = [JSONRenderer]  # For refusals; the file is not rendered.
+
+    @extend_schema(
+        operation_id="events_calendar",
+        summary="Download as a calendar file",
+        description=(
+            "Every date that has not ended, cancelled ones marked as such; or "
+            "with date, that one date whenever it is."
+        ),
+        parameters=[OpenApiParameter("date", uuid.UUID, description="A date's uuid.")],
+        responses={(200, "text/calendar"): str, 404: EventErrorSerializer},
+    )
+    def get(self, request, slug):
+        event = self.get_event()
+        now = timezone.now()
+        wanted = request.query_params.get("date")
+        if wanted is None:
+            rows = event.dates.filter(ends_at__gt=now)
+        else:
+            try:
+                rows = event.dates.filter(uuid=uuid.UUID(wanted))
+            except ValueError as error:
+                raise NotFound from error
+        dates = list(rows.order_by("starts_at", "id"))
+        if not dates:
+            raise NotFound
+        template = get_setting("EVENT_URL_TEMPLATE")
+        body = build(
+            event,
+            dates,
+            event_url=template.replace("{slug}", event.slug),
+            now=now,
+        )
+        response = HttpResponse(body, content_type="text/calendar; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{event.slug}.ics"'
+        return response
 
 
 @extend_schema_view(

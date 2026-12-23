@@ -101,7 +101,7 @@ def update_event(
 ) -> Event:
     """``data`` may be a function of the locked event, so that a partial edit
     keeps what another edit has just saved."""
-    event = _lock_live_event(event.pk)
+    event = lock_live_event(event.pk)
     now = timezone.now()
     data = _normalised(data(event) if callable(data) else data)
     old_place = _place(event)
@@ -135,7 +135,7 @@ def update_event(
 
 @transaction.atomic
 def cancel_event(event: Event, *, actor) -> Event:
-    return _cancel_event(_lock_live_event(event.pk), actor)
+    return _cancel_event(lock_live_event(event.pk), actor)
 
 
 @transaction.atomic
@@ -303,7 +303,7 @@ def _lock_event(pk: int) -> Event:
     return Event.objects.select_for_update().get(pk=pk)
 
 
-def _lock_live_event(pk: int) -> Event:
+def lock_live_event(pk: int) -> Event:
     event = _lock_event(pk)
     if event.status != Event.LIVE:
         raise EventError("not_live")
@@ -311,7 +311,7 @@ def _lock_live_event(pk: int) -> Event:
 
 
 def _lock_event_and_date(event_date: EventDate) -> tuple[Event, EventDate]:
-    event = _lock_live_event(event_date.event_id)
+    event = lock_live_event(event_date.event_id)
     row = EventDate.objects.select_for_update().get(pk=event_date.pk, event=event)
     return event, row
 

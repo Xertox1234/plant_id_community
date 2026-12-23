@@ -16,9 +16,9 @@ from django.utils import timezone
 from wagtail.images import get_image_model
 
 from ..conf import resolve_callable
+from ..images import COVER_FILTER
 from ..models import Attendance, Event, EventDate
 
-COVER_FILTER = "fill-800x450"
 CITY_OPTIONS_LIMIT = 50
 
 

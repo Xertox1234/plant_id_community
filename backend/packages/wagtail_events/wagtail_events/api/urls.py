@@ -2,7 +2,9 @@ from django.urls import path
 
 from .views import (
     EventAttendanceView,
+    EventCalendarView,
     EventCancelView,
+    EventCoverView,
     EventDateAttendeesView,
     EventDateCancelView,
     EventDateView,
@@ -24,6 +26,12 @@ urlpatterns = [
     path("events/<slug:slug>/", EventDetailView.as_view(), name="event-detail"),
     path("events/<slug:slug>/cancel/", EventCancelView.as_view(), name="event-cancel"),
     path("events/<slug:slug>/report/", EventReportView.as_view(), name="event-report"),
+    path("events/<slug:slug>/cover/", EventCoverView.as_view(), name="event-cover"),
+    path(
+        "events/<slug:slug>/calendar.ics",
+        EventCalendarView.as_view(),
+        name="event-calendar",
+    ),
     path(DATE, EventDateView.as_view(), name="event-date"),
     path(f"{DATE}cancel/", EventDateCancelView.as_view(), name="event-date-cancel"),
     path(

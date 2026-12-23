@@ -65,6 +65,8 @@ def test_every_write_is_documented_with_its_refusals():
         "events_date_attendance_set",
         "events_date_attendance_clear",
         "events_report",
+        "events_cover_set",
+        "events_cover_delete",
     }
     for name, codes in writes.items():
         assert {"401", "409"} <= codes, name
