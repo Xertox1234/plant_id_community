@@ -146,7 +146,7 @@ def test_client_key_is_unique_per_host_only():
     make_event(host)
 
 
-def test_slug_is_the_title_plus_six_random_characters():
+def test_slug_never_equals_plain_title():
     assert re.fullmatch(r"new-[a-z0-9]{6}", make_event(title="New").slug)
     assert re.fullmatch(r"event-[a-z0-9]{6}", make_event(title="🌱🌿").slug)
 

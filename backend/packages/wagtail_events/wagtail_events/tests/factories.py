@@ -29,7 +29,8 @@ def make_event(
         "country": "CA",
         **fields,
     }
-    values.setdefault("category", make_category())
+    if "category" not in values:
+        values["category"] = make_category()
     event = Event.objects.create(
         host=host,
         timezone=tz,
