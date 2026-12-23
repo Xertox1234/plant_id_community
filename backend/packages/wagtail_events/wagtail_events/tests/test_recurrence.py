@@ -45,6 +45,11 @@ def test_start_inside_the_spring_gap_still_ends_after_it_starts():
     assert row.ends_at - row.starts_at == timedelta(minutes=30)
 
 
+def test_a_time_that_happens_twice_means_the_first_one():
+    row = occurrence(datetime(2027, 11, 7, 1, 30), datetime(2027, 11, 7, 4), TORONTO)
+    assert row.starts_at == datetime(2027, 11, 7, 5, 30, tzinfo=timezone.utc)
+
+
 def test_alberta_no_longer_changes_its_clocks():
     row = occurrence(
         datetime(2027, 11, 20, 9), datetime(2027, 11, 20, 13), "America/Edmonton"

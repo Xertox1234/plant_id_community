@@ -1,0 +1,432 @@
+"""What an edit does to an event's dates and the replies on them."""
+
+from datetime import date, datetime, time, timedelta
+
+import pytest
+from wagtail_events.models import Event, EventDate
+from wagtail_events.recurrence import RepeatRule
+from wagtail_events.services import (
+    EventError,
+    cancel_date,
+    set_attendance,
+    update_date,
+    update_event,
+)
+from wagtail_events.signals import ChangeKind
+from wagtail_events.tests.factories import event_data, make_attendance, make_event
+
+pytestmark = pytest.mark.django_db
+
+SATURDAY = datetime(2027, 5, 1, 9)
+UNTIL = date(2027, 5, 29)
+
+
+def series(event, first=SATURDAY, weekdays=(5,), until=UNTIL, hours=4, interval=1):
+    return event_data(
+        event,
+        start=first,
+        end=first + timedelta(hours=hours),
+        rule=RepeatRule(interval, weekdays, until),
+    )
+
+
+def on_saturdays(event, **changes):
+    return series(event, **changes)
+
+
+def on_sundays(event, **changes):
+    return series(event, first=SATURDAY + timedelta(days=1), weekdays=(6,), **changes)
+
+
+def once(event, start, hours=4):
+    return event_data(event, start=start, end=start + timedelta(hours=hours), rule=None)
+
+
+def day(event, number):
+    return event.dates.get(local_date=date(2027, 5, number))
+
+
+def days(event, **filters):
+    rows = event.dates.filter(**filters).order_by("local_date")
+    return [row.local_date.day for row in rows]
+
+
+def save(event, data):
+    return update_event(event, data, actor=event.host)
+
+
+def refused(code, field, call, *args, **kwargs):
+    with pytest.raises(EventError) as error:
+        call(*args, **kwargs)
+    assert (error.value.code, error.value.field) == (code, field)
+
+
+def set_times(row, start, end, note=None):
+    return update_date(row, start_time=start, end_time=end, note=note, actor=None)
+
+
+# --- Single events ----------------------------------------------------------
+
+
+def test_single_event_moves_in_place_and_keeps_its_attendance(single, attendee):
+    row = single.dates.get()
+    make_attendance(row, attendee)
+
+    event = save(single, once(single, datetime(2027, 6, 5, 10)))
+
+    moved = event.dates.get()
+    assert moved.pk == row.pk
+    assert moved.local_date == date(2027, 6, 5)
+    assert (moved.starts_at.hour, moved.ends_at.hour) == (16, 20)
+    assert event.first_start == "2027-06-05T10:00"
+    assert moved.attendances.filter(user=attendee, status="attending").exists()
+
+
+def test_started_single_event_may_only_change_its_end(single, clock):
+    clock.move_to("2027-05-01 16:00:00")
+
+    event = save(single, once(single, SATURDAY, hours=6))
+    assert event.dates.get().ends_at.hour == 21
+
+    later = once(single, SATURDAY + timedelta(hours=2))
+    refused("already_started", "start", save, single, later)
+    moved_zone = event_data(event, timezone="America/Toronto")
+    refused("already_started", "timezone", save, single, moved_zone)
+
+
+def test_all_dates_over_refuses_dates_but_saves_text(single, clock):
+    clock.move_to("2030-01-01")
+
+    refused("event_over", None, save, single, once(single, datetime(2030, 2, 1, 9)))
+    event = save(single, event_data(single, title="Thanks for coming"))
+
+    assert event.title == "Thanks for coming"
+
+
+def test_series_that_is_over_cannot_be_extended(weekly_saturday, clock):
+    clock.move_to("2027-06-01")
+    longer = on_saturdays(weekly_saturday, until=date(2027, 7, 31))
+    refused("event_over", None, save, weekly_saturday, longer)
+
+
+def test_text_edit_ignores_how_the_schedule_is_written(single, clock):
+    """Only a different time counts as a schedule change, not its format."""
+    Event.objects.filter(pk=single.pk).update(first_start="2027-05-01T09:00:00")
+    clock.move_to("2030-01-01")
+    assert save(single, event_data(single, title="New")).title == "New"
+
+
+def test_text_edit_leaves_dates_changed_by_hand(weekly_saturday):
+    set_times(day(weekly_saturday, 8), time(11), time(15))
+    before = list(weekly_saturday.dates.order_by("pk").values())
+    save(weekly_saturday, event_data(weekly_saturday, title="New"))
+    assert list(weekly_saturday.dates.order_by("pk").values()) == before
+
+
+# --- Repeating events -------------------------------------------------------
+
+
+def test_day_still_in_the_rule_keeps_its_row_and_takes_new_times(
+    weekly_saturday, attendee
+):
+    rows = {row.local_date: row.pk for row in weekly_saturday.dates.all()}
+    make_attendance(day(weekly_saturday, 8), attendee)
+
+    event = save(weekly_saturday, on_saturdays(weekly_saturday, hours=5))
+
+    assert {row.local_date: row.pk for row in event.dates.all()} == rows
+    assert {row.ends_at.hour for row in event.dates.all()} == {20}
+    assert day(event, 8).attendances.count() == 1
+
+
+def test_time_changed_by_hand_survives_a_series_edit(weekly_saturday):
+    changed = set_times(day(weekly_saturday, 8), time(11), time(15))
+    assert changed.time_overridden
+
+    later = on_saturdays(weekly_saturday, first=SATURDAY + timedelta(hours=1))
+    event = save(weekly_saturday, later)
+
+    hours = {row.local_date.day: row.starts_at.hour for row in event.dates.all()}
+    assert hours == {1: 16, 8: 17, 15: 16, 22: 16, 29: 16}
+
+
+def test_dropped_day_with_someone_attending_is_cancelled(weekly_saturday, attendee):
+    make_attendance(day(weekly_saturday, 8), attendee)
+
+    event = save(weekly_saturday, on_sundays(weekly_saturday))
+
+    row = day(event, 8)
+    assert row.cancelled_at is not None and row.cancelled_by_rule
+    assert days(event) == [2, 8, 9, 16, 23]
+
+
+def test_dropped_day_with_nobody_attending_is_deleted(weekly_saturday, attendee):
+    make_attendance(day(weekly_saturday, 8), attendee, "not_attending")
+    event = save(weekly_saturday, on_sundays(weekly_saturday))
+    assert days(event) == [2, 9, 16, 23]
+
+
+def test_switching_weekday_and_back_restores_dates_and_attendees(
+    weekly_saturday, attendee, sent
+):
+    first = weekly_saturday.dates.order_by("starts_at").first()
+    set_attendance(first, attendee, "attending")
+    update_event(
+        weekly_saturday, on_sundays(weekly_saturday), actor=weekly_saturday.host
+    )
+    first.refresh_from_db()
+    assert first.cancelled_at and first.cancelled_by_rule
+    update_event(
+        weekly_saturday, on_saturdays(weekly_saturday), actor=weekly_saturday.host
+    )
+    first.refresh_from_db()
+    assert first.cancelled_at is None and not first.cancelled_by_rule
+    assert first.attendances.filter(user=attendee, status="attending").exists()
+    assert days(weekly_saturday) == [1, 8, 15, 22, 29]
+    [restored] = sent[-1].dates
+    assert (restored.date_id, restored.kind) == (first.pk, ChangeKind.RESTORED)
+    assert not sent[-1].time_changed
+
+
+@pytest.mark.parametrize("someone_attends", [True, False])
+def test_day_the_host_cancelled_stays_cancelled_when_it_returns(
+    weekly_saturday, attendee, someone_attends
+):
+    row = day(weekly_saturday, 8)
+    if someone_attends:
+        make_attendance(row, attendee)
+    cancel_date(row, actor=weekly_saturday.host)
+
+    save(weekly_saturday, on_sundays(weekly_saturday))
+    event = save(weekly_saturday, on_saturdays(weekly_saturday, hours=5))
+
+    returned = day(event, 8)
+    assert returned.pk == row.pk
+    assert returned.cancelled_at is not None and not returned.cancelled_by_rule
+    assert returned.ends_at == row.ends_at
+
+
+def test_started_dates_are_never_touched_by_a_rule_change(
+    weekly_saturday, attendee, clock
+):
+    """Decision 3: a finished date and one in progress."""
+    past, running = day(weekly_saturday, 1), day(weekly_saturday, 8)
+    make_attendance(running, attendee)
+    clock.move_to("2027-05-08 16:00:00")
+    before = list(EventDate.objects.filter(pk__in=[past.pk, running.pk]).values())
+
+    event = save(weekly_saturday, on_sundays(weekly_saturday, hours=5))
+
+    after = EventDate.objects.filter(pk__in=[past.pk, running.pk]).values()
+    assert list(after) == before
+    # Sunday 2 May has passed, so it is not created.
+    assert days(event) == [1, 8, 9, 16, 23]
+
+
+def test_started_date_cancelled_by_a_rule_is_not_revived(
+    weekly_saturday, attendee, clock
+):
+    make_attendance(day(weekly_saturday, 1), attendee)
+    save(weekly_saturday, on_sundays(weekly_saturday))
+    clock.move_to("2027-05-01 16:00:00")
+
+    event = save(weekly_saturday, on_saturdays(weekly_saturday))
+
+    assert day(event, 1).cancelled_at is not None
+    assert days(event) == [1, 8, 15, 22, 29]
+
+
+def test_new_time_already_past_today_leaves_today_alone(weekly_saturday, clock):
+    clock.move_to("2027-05-01 14:00:00")  # 08:00, an hour before the start
+    earlier = on_saturdays(weekly_saturday, first=SATURDAY - timedelta(hours=2))
+
+    event = save(weekly_saturday, earlier)
+
+    hours = {row.local_date.day: row.starts_at.hour for row in event.dates.all()}
+    assert hours == {1: 15, 8: 13, 15: 13, 22: 13, 29: 13}
+
+
+def test_series_left_with_no_date_to_come_is_refused(weekly_saturday, clock):
+    # Friday 30 April, 10:00: a one-day series that began at 09:00 today.
+    clock.move_to("2027-04-30 16:00:00")
+    today = series(
+        weekly_saturday,
+        first=datetime(2027, 4, 30, 9),
+        weekdays=(4,),
+        until=date(2027, 4, 30),
+    )
+    refused("in_past", "until", save, weekly_saturday, today)
+    assert weekly_saturday.dates.count() == 5
+
+
+# --- Between single and repeating (decision 10) -----------------------------
+
+
+def test_single_event_made_weekly_keeps_its_date(single, attendee):
+    row = single.dates.get()
+    make_attendance(row, attendee)
+    event = save(single, on_saturdays(single))
+    assert days(event) == [1, 8, 15, 22, 29]
+    assert day(event, 1).pk == row.pk
+    assert event.repeat_interval == 1
+
+
+def test_weekly_event_made_single_keeps_the_matching_day(weekly_saturday, attendee):
+    make_attendance(day(weekly_saturday, 8), attendee)
+    row = day(weekly_saturday, 15)
+
+    event = save(weekly_saturday, once(weekly_saturday, datetime(2027, 5, 15, 10)))
+
+    assert days(event, cancelled_at=None) == [15]
+    assert day(event, 15).pk == row.pk
+    assert day(event, 15).starts_at.hour == 16
+    assert day(event, 8).cancelled_by_rule
+    assert (event.repeat_interval, event.repeat_weekdays, event.repeat_until) == (
+        0,
+        [],
+        None,
+    )
+
+
+def test_time_set_by_hand_lasts_until_the_single_event_is_moved(weekly_saturday):
+    set_times(day(weekly_saturday, 8), time(11), time(15))
+
+    event = save(weekly_saturday, once(weekly_saturday, datetime(2027, 5, 8, 9)))
+    assert event.dates.get().starts_at.hour == 17
+
+    event = save(weekly_saturday, once(weekly_saturday, datetime(2027, 5, 8, 10)))
+    row = event.dates.get()
+    assert (row.starts_at.hour, row.time_overridden) == (16, False)
+
+
+def test_single_event_with_older_rows_still_moves_its_own_date(
+    weekly_saturday, attendee, clock
+):
+    make_attendance(day(weekly_saturday, 22), attendee)
+    clock.move_to("2027-05-02")
+    save(weekly_saturday, once(weekly_saturday, datetime(2027, 5, 15, 9)))
+    row = day(weekly_saturday, 15)
+    make_attendance(row, attendee)
+
+    event = save(weekly_saturday, once(weekly_saturday, datetime(2027, 5, 16, 9)))
+
+    assert days(event) == [1, 16, 22]
+    assert day(event, 16).pk == row.pk
+
+    # The 22nd still holds a cancelled row, so that one comes back instead.
+    event = save(weekly_saturday, once(weekly_saturday, datetime(2027, 5, 22, 9)))
+    assert days(event, cancelled_at=None) == [1, 22]
+    assert day(event, 16).cancelled_by_rule
+
+
+def test_weekly_event_cannot_become_single_on_a_day_the_host_cancelled(
+    weekly_saturday,
+):
+    cancel_date(day(weekly_saturday, 8), actor=None)
+    data = once(weekly_saturday, datetime(2027, 5, 8, 9))
+    refused("date_cancelled", "start", save, weekly_saturday, data)
+
+
+def test_weekly_event_cannot_become_single_at_a_time_already_started(
+    weekly_saturday, clock
+):
+    clock.move_to("2027-05-08 16:00:00")
+    # Today's date is running, so its times cannot follow the new ones.
+    later = once(weekly_saturday, datetime(2027, 5, 8, 12))
+    refused("already_started", "start", save, weekly_saturday, later)
+    # Friday has no row, and one that has begun is never created.
+    running = once(weekly_saturday, datetime(2027, 5, 7, 9), hours=48)
+    refused("already_started", "start", save, weekly_saturday, running)
+
+    same = once(weekly_saturday, datetime(2027, 5, 8, 9))
+    assert days(save(weekly_saturday, same)) == [1, 8]
+
+
+# --- One date (decisions 7 and 8) -------------------------------------------
+
+
+def test_update_date_changes_time_and_note_of_one_date(weekly_saturday):
+    row = set_times(day(weekly_saturday, 8), time(20), time(1), note=" Indoors ")
+
+    row.refresh_from_db()
+    assert row.starts_at.isoformat() == "2027-05-09T02:00:00+00:00"
+    assert row.ends_at - row.starts_at == timedelta(hours=5)
+    assert (row.local_date, row.note) == (date(2027, 5, 8), "Indoors")
+    assert row.time_overridden
+    assert weekly_saturday.dates.filter(time_overridden=True).count() == 1
+
+
+def test_sending_the_same_times_is_not_a_time_change(weekly_saturday, clock):
+    clock.move_to("2027-05-01 16:00:00")
+    row = set_times(day(weekly_saturday, 1), time(9), time(13), note="Indoors")
+    assert (row.note, row.time_overridden) == ("Indoors", False)
+
+
+def test_started_date_keeps_its_times_but_takes_a_note_until_it_ends(
+    weekly_saturday, clock
+):
+    row = day(weekly_saturday, 1)
+    clock.move_to("2027-05-01 15:00:00")
+    refused("already_started", "start_time", set_times, row, time(10), time(13))
+    refused("already_started", "end_time", set_times, row, None, time(14))
+    assert set_times(row, None, None, note="Hall B").note == "Hall B"
+
+    clock.move_to("2027-05-01 19:00:00")
+    refused("date_over", "note", set_times, row, None, None, note="Too late")
+
+
+def test_one_date_cannot_move_into_the_past(weekly_saturday, clock):
+    clock.move_to("2027-05-01 14:00:00")
+    row = day(weekly_saturday, 1)
+    refused("in_past", "end_time", set_times, row, time(6), time(7))
+
+
+def test_cancelled_date_refuses_edits_and_a_second_cancel(weekly_saturday):
+    row = day(weekly_saturday, 8)
+    cancelled = cancel_date(row, actor=None)
+    assert cancelled.cancelled_at is not None and not cancelled.cancelled_by_rule
+    refused("date_cancelled", None, set_times, row, None, None, note="Hi")
+    refused("date_cancelled", None, cancel_date, row, actor=None)
+
+
+@pytest.mark.parametrize("note", ["x" * 141, "a\x00b"])
+def test_bad_note_is_refused(weekly_saturday, note):
+    row = day(weekly_saturday, 8)
+    refused("invalid", "note", set_times, row, None, None, note=note)
+
+
+def test_single_event_date_takes_a_note_but_not_new_times(single):
+    row = single.dates.get()
+    refused("edit_event_instead", "start_time", set_times, row, time(10), None)
+    assert set_times(row, time(9), time(13), note="Indoors").note == "Indoors"
+
+
+def test_cancel_date_cancels_only_that_date_of_a_series(weekly_saturday):
+    cancel_date(day(weekly_saturday, 8), actor=weekly_saturday.host)
+    weekly_saturday.refresh_from_db()
+    assert weekly_saturday.status == Event.LIVE
+    assert days(weekly_saturday, cancelled_at=None) == [1, 15, 22, 29]
+
+
+def test_cancel_date_refuses_a_started_date_of_a_series(weekly_saturday, clock):
+    clock.move_to("2027-05-01 15:00:00")
+    refused("already_started", None, cancel_date, day(weekly_saturday, 1), actor=None)
+
+
+def test_cancel_date_of_a_single_event_cancels_the_event(single, clock):
+    row = cancel_date(single.dates.get(), actor=single.host)
+    single.refresh_from_db()
+    assert single.status == Event.CANCELLED
+    assert row.cancelled_at is not None
+
+    clock.move_to("2027-05-01 16:00:00")
+    running = make_event(single.host)
+    cancel_date(running.dates.get(), actor=single.host)
+    running.refresh_from_db()
+    assert running.status == Event.CANCELLED
+
+
+def test_past_date_of_a_former_series_cannot_cancel_the_event(weekly_saturday, clock):
+    clock.move_to("2027-05-02")
+    save(weekly_saturday, once(weekly_saturday, datetime(2027, 5, 15, 9)))
+    refused("already_started", None, cancel_date, day(weekly_saturday, 1), actor=None)

@@ -3,8 +3,12 @@
 A reusable, Wagtail-native events section. It imports nothing from its host or
 from `wagtail_forum`, so it runs in a Wagtail site with no forum.
 
-So far it has the data model, the country and region lists and the settings
-below. Services, admin and the API follow.
+So far it has the data model, the country and region lists, the write services
+and the settings below. Admin and the API follow.
+
+Write through `wagtail_events.services`, never through the models. When a write
+affects upcoming dates it sends one `wagtail_events.signals.event_changed`,
+inside its transaction: a receiver that raises undoes the write.
 
 ## Requirements
 

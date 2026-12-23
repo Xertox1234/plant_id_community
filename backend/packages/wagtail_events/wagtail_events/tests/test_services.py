@@ -1,0 +1,498 @@
+"""Creating, cancelling, replying and reporting. Schedule edits and the signal
+have their own files."""
+
+import uuid
+from datetime import date, datetime, timedelta
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from wagtail_events.models import Attendance, Event, EventCategory, EventReport
+from wagtail_events.recurrence import RepeatRule
+from wagtail_events.services import (
+    DailyLimitReached,
+    EventData,
+    EventError,
+    cancel_date,
+    cancel_event,
+    clear_attendance,
+    create_event,
+    dismiss_report,
+    file_report,
+    remove_event,
+    set_attendance,
+    update_date,
+    update_event,
+)
+from wagtail_events.tests.factories import (
+    event_data,
+    make_attendance,
+    make_category,
+    make_event,
+)
+
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("clock")]
+
+
+def form(**changes):
+    values = {
+        "title": "Spring plant market",
+        "category": make_category(),
+        "venue_name": "Community hall",
+        "city": "Calgary",
+        "region": "AB",
+        "country": "CA",
+        "timezone": "America/Edmonton",
+        "start": datetime(2027, 5, 1, 9),
+        "end": datetime(2027, 5, 1, 13),
+    }
+    return EventData(**{**values, **changes})
+
+
+def refused(code, field, call, *args, **kwargs):
+    with pytest.raises(EventError) as error:
+        call(*args, **kwargs)
+    assert (error.value.code, error.value.field) == (code, field)
+
+
+# --- Creating ---------------------------------------------------------------
+
+
+def test_create_saves_the_event_and_every_date(host, sent):
+    rule = RepeatRule(2, (6, 5, 5), date(2027, 5, 16))
+    event, created = create_event(host, form(rule=rule, description=" Plants. "))
+
+    assert created
+    event = Event.objects.get(pk=event.pk)
+    assert (event.host, event.status) == (host, Event.LIVE)
+    assert event.description == "Plants."
+    assert (event.first_start, event.first_end) == (
+        "2027-05-01T09:00",
+        "2027-05-01T13:00",
+    )
+    assert (event.repeat_interval, event.repeat_weekdays, event.repeat_until) == (
+        2,
+        [5, 6],
+        date(2027, 5, 16),
+    )
+    days = event.dates.order_by("starts_at").values_list("local_date", flat=True)
+    assert [day.day for day in days] == [1, 2, 15, 16]
+    assert sent == []
+
+
+def test_eleventh_event_in_24_hours_is_refused(host, attendee, clock):
+    for _ in range(10):
+        create_event(host, form())
+
+    with pytest.raises(DailyLimitReached) as error:
+        create_event(host, form())
+    assert (error.value.code, error.value.field) == ("daily_limit", None)
+    assert Event.objects.count() == 10
+
+    create_event(attendee, form())
+    clock.tick(timedelta(hours=24))
+    create_event(host, form())
+
+
+def test_daily_limit_is_a_setting(host, settings):
+    settings.WAGTAILEVENTS_CREATE_DAILY_LIMIT = 1
+    create_event(host, form())
+    refused("daily_limit", None, create_event, host, form())
+
+
+def test_rejected_form_does_not_use_the_daily_limit(host, settings):
+    settings.WAGTAILEVENTS_CREATE_DAILY_LIMIT = 1
+    for _ in range(3):
+        refused("invalid", "title", create_event, host, form(title=" "))
+    create_event(host, form())
+
+
+def test_parallel_creates_cannot_pass_the_limit(host):
+    with CaptureQueriesContext(connection) as queries:
+        create_event(host, form(), client_key=uuid.uuid4())
+
+    sql = [q["sql"] for q in queries if q["sql"].startswith("SELECT")]
+    users = f'FROM "{get_user_model()._meta.db_table}"'
+    events = f'FROM "{Event._meta.db_table}"'
+    lock = next(i for i, q in enumerate(sql) if users in q and "FOR UPDATE" in q)
+    reads = [i for i, q in enumerate(sql) if events in q]
+    # Both the key lookup and the count happen while the host row is locked.
+    assert len(reads) == 2
+    assert lock < min(reads)
+
+
+def test_same_client_key_returns_the_same_event(host, settings):
+    settings.WAGTAILEVENTS_CREATE_DAILY_LIMIT = 1
+    key = uuid.uuid4()
+    first, _ = create_event(host, form(), client_key=key)
+
+    # Before the limit is checked, and before the form is.
+    again, created = create_event(host, form(title=""), client_key=key)
+
+    assert (again.pk, again.title, created) == (first.pk, first.title, False)
+    assert Event.objects.count() == 1
+
+
+def test_same_client_key_from_another_host_makes_a_new_event(host, attendee):
+    key = uuid.uuid4()
+    first, _ = create_event(host, form(), client_key=key)
+    second, created = create_event(attendee, form(), client_key=key)
+    assert created and second.pk != first.pk
+
+
+# --- Validation (decision 1) ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "changes, field",
+    [
+        ({"title": "   "}, "title"),
+        ({"title": "x" * 121}, "title"),
+        ({"title": "a\x00b"}, "title"),
+        ({"title": "a\ud800b"}, "title"),
+        ({"description": "x" * 10_001}, "description"),
+        ({"venue_name": "x" * 121}, "venue_name"),
+        ({"venue_name": "  "}, "venue_name"),
+        ({"address": "x" * 201}, "address"),
+        ({"city": " "}, "city"),
+        ({"city": "x" * 81}, "city"),
+        ({"region": ""}, "region"),
+        ({"region": "TX"}, "region"),
+        ({"country": ""}, "country"),
+        ({"country": "FR"}, "country"),
+        ({"online_url": "javascript:alert(1)"}, "online_url"),
+        ({"online_url": "ftp://example.com/a"}, "online_url"),
+        ({"external_url": "not a link"}, "external_url"),
+        ({"category": None}, "category"),
+    ],
+)
+def test_bad_fields_are_named(host, changes, field):
+    refused("invalid", field, create_event, host, form(**changes))
+    event = make_event(host)
+    refused(
+        "invalid",
+        field,
+        update_event,
+        event,
+        event_data(event, **changes),
+        actor=host,
+    )
+
+
+def test_a_category_that_is_gone_is_named(host):
+    gone = make_category(slug="gone")
+    EventCategory.objects.filter(pk=gone.pk).delete()
+    refused("invalid", "category", create_event, host, form(category=gone))
+
+
+def test_text_is_stripped_before_saving(host):
+    event, _ = create_event(
+        host,
+        form(
+            title=" Market ",
+            venue_name=" Hall ",
+            city=" Calgary ",
+            external_url=" https://example.com/shop ",
+        ),
+    )
+    event.refresh_from_db()
+    assert (event.title, event.venue_name, event.city, event.external_url) == (
+        "Market",
+        "Hall",
+        "Calgary",
+        "https://example.com/shop",
+    )
+
+
+ONLINE = {
+    "venue_name": " ",
+    "city": "",
+    "region": "",
+    "country": "",
+    "online_url": "https://example.com/live",
+}
+
+
+def test_online_event_needs_no_place(host):
+    event, _ = create_event(host, form(**ONLINE))
+    assert (event.venue_name, event.city_key) == ("", "")
+
+
+def test_online_event_with_half_a_place_is_refused(host):
+    refused(
+        "invalid", "country", create_event, host, form(**{**ONLINE, "city": "Calgary"})
+    )
+
+
+START, END = datetime(2027, 5, 1, 9), datetime(2027, 5, 1, 13)
+
+
+def weekly(until=date(2027, 5, 29), weekdays=(5,), interval=1):
+    return RepeatRule(interval, weekdays, until)
+
+
+@pytest.mark.parametrize(
+    "changes, code, field",
+    [
+        ({"end": START}, "end_before_start", "end"),
+        ({"end": START, "rule": weekly()}, "end_before_start", "end"),
+        ({"rule": weekly(date(2027, 4, 30))}, "end_before_start", "until"),
+        ({"end": START + timedelta(days=61)}, "too_long", "end"),
+        ({"end": START + timedelta(hours=25), "rule": weekly()}, "too_long", "end"),
+        ({"rule": weekly(None)}, "repeat_end_missing", "until"),
+        ({"rule": weekly(date(2028, 5, 2))}, "repeat_too_long", "until"),
+        ({"rule": weekly(weekdays=(6,))}, "first_date_not_in_rule", "start"),
+        ({"timezone": "Mars/Olympus"}, "unknown_timezone", "timezone"),
+        ({"timezone": "x" * 300}, "unknown_timezone", "timezone"),
+        ({"rule": weekly(interval=3)}, "invalid", "interval"),
+        ({"rule": weekly(interval=0)}, "invalid", "interval"),
+        ({"rule": weekly(weekdays=())}, "invalid", "weekdays"),
+        ({"rule": weekly(weekdays=(5, 7))}, "invalid", "weekdays"),
+        # Decision 2, and the ends of the calendar.
+        (
+            {"start": datetime(2032, 4, 21), "end": datetime(2032, 4, 22)},
+            "too_far_ahead",
+            "start",
+        ),
+        (
+            {"start": datetime(9999, 12, 31, 20), "end": datetime.max},
+            "too_far_ahead",
+            "start",
+        ),
+        ({"start": datetime.min, "end": datetime(1, 1, 1, 1)}, "in_past", "start"),
+        (
+            {"start": datetime(2027, 4, 19, 9), "end": datetime(2027, 4, 19, 13)},
+            "in_past",
+            "end",
+        ),
+        (
+            {
+                "start": datetime(2027, 4, 3, 9),
+                "end": datetime(2027, 4, 3, 13),
+                "rule": weekly(date(2027, 4, 19)),
+            },
+            "in_past",
+            "until",
+        ),
+    ],
+)
+def test_schedule_errors_name_their_field(host, changes, code, field):
+    refused(code, field, create_event, host, form(**changes))
+    event = make_event(host)
+    refused(code, field, update_event, event, event_data(event, **changes), actor=host)
+
+
+def test_a_start_five_years_ahead_is_allowed(host):
+    start = datetime(2032, 4, 20, 5)
+    create_event(host, form(start=start, end=start + timedelta(hours=1)))
+
+
+def test_an_event_already_running_can_be_created(host):
+    event, _ = create_event(
+        host, form(start=datetime(2027, 4, 19), end=datetime(2027, 4, 30))
+    )
+    assert event.dates.count() == 1
+
+
+# --- Cancelling and removing ------------------------------------------------
+
+
+def test_cancel_event_cancels_dates_that_have_not_started(weekly_saturday, clock):
+    clock.move_to("2027-05-08 16:00:00")  # during the second date
+
+    event = cancel_event(weekly_saturday, actor=weekly_saturday.host)
+
+    assert event.status == Event.CANCELLED
+    rows = event.dates.order_by("starts_at")
+    assert [bool(row.cancelled_at) for row in rows] == [False, False, True, True, True]
+    assert not any(row.cancelled_by_rule for row in rows)
+
+
+def test_remove_event_resolves_open_reports(weekly_saturday, attendee, staff):
+    report = file_report(weekly_saturday, attendee, reason="spam", detail="")
+    closed = file_report(weekly_saturday, staff, reason="spam", detail="")
+    dismiss_report(closed, actor=staff)
+
+    event = remove_event(weekly_saturday, actor=staff)
+
+    assert event.status == Event.REMOVED
+    assert not event.dates.filter(cancelled_at=None).exists()
+    report.refresh_from_db()
+    closed.refresh_from_db()
+    assert (report.status, report.resolved_by) == (EventReport.REMOVED, staff)
+    assert report.resolved_at is not None
+    assert closed.status == EventReport.DISMISSED
+
+
+def test_remove_event_leaves_started_dates(weekly_saturday, staff, clock):
+    clock.move_to("2027-05-01 16:00:00")
+    event = remove_event(weekly_saturday, actor=staff)
+    assert event.dates.filter(cancelled_at=None).count() == 1
+
+
+@pytest.mark.parametrize("end_event", [cancel_event, remove_event])
+def test_cancelled_or_removed_event_refuses_every_write_but_remove(
+    weekly_saturday, attendee, staff, end_event
+):
+    row = weekly_saturday.dates.first()
+    make_attendance(row, attendee)
+    end_event(weekly_saturday, actor=staff)
+
+    # weekly_saturday still says "live": the locked row decides.
+    data = event_data(weekly_saturday, title="New title")
+    times = {"start_time": None, "end_time": None, "note": "Hi", "actor": staff}
+    refused("not_live", None, update_event, weekly_saturday, data, actor=staff)
+    refused("not_live", None, cancel_event, weekly_saturday, actor=staff)
+    refused("not_live", None, update_date, row, **times)
+    refused("not_live", None, cancel_date, row, actor=staff)
+    refused("not_live", None, set_attendance, row, attendee, "attending")
+    refused("not_live", None, clear_attendance, row, attendee)
+    assert remove_event(weekly_saturday, actor=staff).status == Event.REMOVED
+
+
+# --- Replies ----------------------------------------------------------------
+
+
+def test_reply_can_change_and_clear(single, attendee):
+    row = single.dates.get()
+
+    assert set_attendance(row, attendee, "attending").status == "attending"
+    assert set_attendance(row, attendee, "not_attending").status == "not_attending"
+    assert Attendance.objects.get().status == "not_attending"
+
+    clear_attendance(row, attendee)
+    clear_attendance(row, attendee)
+    assert not Attendance.objects.exists()
+
+
+def test_reply_refused_after_date_ends(single, attendee, clock):
+    row = single.dates.get()
+    clock.move_to("2027-05-01 18:59:00")
+    set_attendance(row, attendee, "attending")
+
+    clock.move_to("2027-05-01 19:00:00")
+    refused("date_over", None, set_attendance, row, attendee, "not_attending")
+    refused("date_over", None, clear_attendance, row, attendee)
+    assert Attendance.objects.get().status == "attending"
+
+
+def test_reply_refused_on_cancelled_date(weekly_saturday, attendee):
+    row = weekly_saturday.dates.first()
+    set_attendance(row, attendee, "attending")
+    cancel_date(row, actor=weekly_saturday.host)
+
+    refused("date_cancelled", None, set_attendance, row, attendee, "attending")
+    refused("date_cancelled", None, clear_attendance, row, attendee)
+    assert Attendance.objects.count() == 1
+
+
+@pytest.mark.parametrize("status", ["maybe", "", None])
+def test_unknown_reply_is_refused(single, attendee, status):
+    refused("invalid", "status", set_attendance, single.dates.get(), attendee, status)
+
+
+# --- Reports ----------------------------------------------------------------
+
+
+def test_second_open_report_returns_the_first_unchanged(single, attendee, staff):
+    first = file_report(single, attendee, reason="spam", detail=" Looks fake. ")
+    again = file_report(single, attendee, reason="unsafe", detail="Other")
+
+    assert again == first
+    assert (again.reason, again.detail) == ("spam", "Looks fake.")
+
+    dismiss_report(first, actor=staff)
+    assert file_report(single, attendee, reason="unsafe", detail="") != first
+
+
+def test_report_works_on_a_cancelled_event_but_not_a_removed_one(
+    single, attendee, staff
+):
+    cancel_event(single, actor=staff)
+    file_report(single, attendee, reason="spam", detail="")
+    remove_event(single, actor=staff)
+    refused("not_live", None, file_report, single, attendee, reason="spam", detail="")
+
+
+@pytest.mark.parametrize(
+    "reason, detail, field",
+    [
+        ("rude", "", "reason"),
+        ("", "", "reason"),
+        ("spam", "x" * 1001, "detail"),
+        ("spam", "a\x00b", "detail"),
+    ],
+)
+def test_bad_report_is_refused(single, attendee, reason, detail, field):
+    refused(
+        "invalid", field, file_report, single, attendee, reason=reason, detail=detail
+    )
+
+
+def test_dismiss_works_whatever_the_event_status(single, attendee, staff):
+    report = file_report(single, attendee, reason="spam", detail="")
+    cancel_event(single, actor=staff)
+    dismiss_report(report, actor=staff)
+    report.refresh_from_db()
+    assert (report.status, report.resolved_by) == (EventReport.DISMISSED, staff)
+    assert report.resolved_at is not None
+
+
+def test_dismiss_leaves_a_resolved_report_alone(single, attendee, staff):
+    report = file_report(single, attendee, reason="spam", detail="")
+    remove_event(single, actor=staff)
+    dismiss_report(report, actor=attendee)
+    report.refresh_from_db()
+    assert (report.status, report.resolved_by) == (EventReport.REMOVED, staff)
+
+
+# --- Locking and permissions ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "write, locks_date",
+    [
+        (lambda e, r, u: update_event(e, event_data(e, title="New"), actor=u), False),
+        (lambda e, r, u: cancel_event(e, actor=u), True),
+        (lambda e, r, u: remove_event(e, actor=u), True),
+        (
+            lambda e, r, u: update_date(
+                r, start_time=None, end_time=None, note="Hi", actor=u
+            ),
+            True,
+        ),
+        (lambda e, r, u: cancel_date(r, actor=u), True),
+        (lambda e, r, u: set_attendance(r, u, "attending"), True),
+        (lambda e, r, u: clear_attendance(r, u), True),
+        (lambda e, r, u: file_report(e, u, reason="spam", detail=""), False),
+    ],
+)
+def test_every_write_locks_the_event_first(
+    weekly_saturday, attendee, write, locks_date
+):
+    row = weekly_saturday.dates.first()
+    with CaptureQueriesContext(connection) as queries:
+        write(weekly_saturday, row, attendee)
+
+    selects = [q["sql"] for q in queries if q["sql"].startswith("SELECT")]
+    locks = [sql for sql in selects if "FOR UPDATE" in sql]
+    assert selects[0] == locks[0]
+    assert 'FROM "wagtail_events_event"' in locks[0]
+    dates = [sql for sql in locks[1:] if 'FROM "wagtail_events_eventdate"' in sql]
+    assert bool(dates) == locks_date
+
+
+def test_dismiss_locks_the_event_first(single, attendee, staff):
+    report = file_report(single, attendee, reason="spam", detail="")
+    with CaptureQueriesContext(connection) as queries:
+        dismiss_report(report, actor=staff)
+    reads = [q["sql"] for q in queries if "wagtail_events" in q["sql"]]
+    assert 'FROM "wagtail_events_event"' in reads[0] and "FOR UPDATE" in reads[0]
+    assert "wagtail_events_eventreport" in reads[1]
+
+
+def test_permissions_are_left_to_the_caller(single, attendee):
+    """Decision 12: a member who is not the host is not refused here."""
+    event = update_event(single, event_data(single, title="Theirs"), actor=attendee)
+    assert event.title == "Theirs"
