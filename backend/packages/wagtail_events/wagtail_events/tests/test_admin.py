@@ -980,7 +980,7 @@ def test_the_reports_table_names_its_columns_and_buttons(admin, single):
     wrapper = content.index('<div class="w-overflow-x-auto">')
     start = content.index('<table class="listing')
     assert content[wrapper:start].count("<") == 1
-    assert '<div class="w-w-52">Not a real market</div>' in content
+    assert '<div class="w-w-52">Detail</div></th>' in content
 
     table = content[start:]
     table = table[: table.index("</table>")]

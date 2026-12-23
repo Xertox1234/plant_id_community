@@ -66,6 +66,7 @@ from .queries import (
     city_options,
     cover_prefetch,
     date_cards,
+    hidden_attendee_ids,
     hidden_user_ids,
     member_relations,
     visible_events,
@@ -150,6 +151,9 @@ class EventsAPIMixin:
     # This API has no versions, so a host's versioning must not reject its
     # namespace.
     versioning_class = None
+    # Nor may a host's default filters read its query: they would sort by any
+    # field a serializer names, stored or not. Here, so that no view forgets.
+    filter_backends: list = []
     parser_classes = [JSONBodyParser]
     # Added to the view's own permissions for a method that writes.
     write_permissions: tuple = ()
@@ -235,6 +239,9 @@ def load_page(event: Any, viewer) -> Any:
     upcoming = rows.filter(ends_at__gt=now).order_by("starts_at", "id")
     past = rows.filter(ends_at__lte=now).order_by("-starts_at", "-id")
     event.upcoming_dates = list(upcoming[:UPCOMING_DATES_LIMIT])
+    event.upcoming_dates_count = len(event.upcoming_dates)
+    if event.upcoming_dates_count == UPCOMING_DATES_LIMIT:  # There may be more.
+        event.upcoming_dates_count = upcoming.count()
     event.past_dates = list(past[:PAST_DATES_LIMIT])
     # Its own query: the next one that is on may lie past the first 60.
     event.next_date = upcoming.filter(cancelled_at=None).first()
@@ -265,12 +272,21 @@ def idempotency_key(request) -> uuid.UUID | None:
         description=(
             "One entry per date, so a weekly event appears once for each. Upcoming "
             "dates (not yet ended) come soonest first, past dates newest first. "
-            "Cancelled dates appear only with mine."
+            "Cancelled dates, and those of hosts the viewer has hidden, appear only "
+            "with mine or event."
         ),
         parameters=[
             OpenApiParameter("when", str, enum=["upcoming", "past"]),
             OpenApiParameter("category", str, description="A category's slug."),
             OpenApiParameter("city", str, description="A city key from the options."),
+            OpenApiParameter(
+                "event",
+                str,
+                description=(
+                    "An event's slug: all the dates its page draws from, cancelled "
+                    "ones too. Empty for an event with no page."
+                ),
+            ),
             OpenApiParameter(
                 "mine",
                 str,
@@ -278,6 +294,10 @@ def idempotency_key(request) -> uuid.UUID | None:
                 description="Needs a signed-in viewer.",
             ),
         ],
+        responses={
+            200: DateCardSerializer(many=True),
+            **{code: EventErrorSerializer for code in (400, 401, 404)},
+        },
     ),
     post=extend_schema(
         operation_id="events_create",
@@ -303,7 +323,6 @@ class EventListView(EventsAPIMixin, generics.ListAPIView):
     write_permissions = (CanCreateEvent,)
     pagination_class = DatePagination
     serializer_class = DateCardSerializer
-    filter_backends: list = []
 
     @property
     def cursor_ordering(self):
@@ -318,6 +337,9 @@ class EventListView(EventsAPIMixin, generics.ListAPIView):
         category = self.request.query_params.get("category", "")
         if category and not slug_re.match(category):
             raise ValidationError({"category": "Not a category slug."})
+        event = self.request.query_params.get("event", "")
+        if event and not slug_re.match(event):
+            raise ValidationError({"event": "Not an event slug."})
         city = self.request.query_params.get("city", "")
         if "\x00" in city or len(city) > CITY_KEY_MAX_LENGTH:
             raise ValidationError({"city": "Not a city key."})
@@ -334,6 +356,8 @@ class EventListView(EventsAPIMixin, generics.ListAPIView):
             rows = rows.filter(event__category__slug=category)
         if city:
             rows = rows.filter(event__city_key=city)
+        if event:
+            rows = rows.filter(event__slug=event)
         if mine == "attending":
             # One reply per member and date, so the join adds no duplicates.
             rows = rows.filter(
@@ -341,7 +365,9 @@ class EventListView(EventsAPIMixin, generics.ListAPIView):
             )
         elif mine == "hosting":
             rows = rows.filter(event__host=viewer)
-        else:
+        elif not event:
+            # One event's dates are its page's, which shows cancelled ones and
+            # stays open whoever its host is.
             rows = rows.filter(cancelled_at=None).exclude(
                 event__host_id__in=hidden_user_ids(viewer)
             )
@@ -400,6 +426,7 @@ class EventOptionsView(EventsAPIMixin, APIView):
         operation_id="events_retrieve",
         summary="An event and its dates",
         description="A cancelled event keeps its page; a removed one is 404.",
+        responses={200: EventDetailSerializer, 404: EventErrorSerializer},
     ),
     patch=extend_schema(
         operation_id="events_partial_update",
@@ -655,15 +682,18 @@ class EventCalendarView(EventRouteMixin, APIView):
         summary="Who is attending a date",
         description=(
             "Signed-in members only. Those attending, in the order they replied; "
-            "members the viewer has hidden are left out."
+            "members the viewer has hidden, or who have hidden the viewer, are left "
+            "out. A host sees those they have hidden on their own event."
         ),
-        responses={200: MEMBER_CARD_SCHEMA},
+        responses={
+            200: MEMBER_CARD_SCHEMA,
+            **{code: EventErrorSerializer for code in (401, 404)},
+        },
     )
 )
 class EventDateAttendeesView(EventsAPIMixin, generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     pagination_class = AttendeePagination
-    filter_backends: list = []
     # The order of first replies. A reply's updated_at moves when it is sent
     # again, which would move a member while someone is paging.
     cursor_ordering = ("id",)
@@ -673,7 +703,7 @@ class EventDateAttendeesView(EventsAPIMixin, generics.ListAPIView):
         row = get_object_or_404(event.dates, uuid=self.kwargs["date_uuid"])
         return (
             row.attendances.filter(status=Attendance.ATTENDING)
-            .exclude(user_id__in=hidden_user_ids(self.request.user))
+            .exclude(user_id__in=hidden_attendee_ids(self.request.user, event))
             .select_related(*member_relations("user"))
         )
 

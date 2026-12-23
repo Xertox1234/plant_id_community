@@ -5,6 +5,7 @@ from datetime import date
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from freezegun import freeze_time
 from wagtail_events.models import Event
 from wagtail_events.recurrence import RepeatRule
@@ -32,8 +33,21 @@ def attendee(db):
 
 
 @pytest.fixture
+def bare_staff(db):
+    """Staff with no permission for events."""
+    return get_user_model().objects.create_user(username="bare", is_staff=True)
+
+
+@pytest.fixture
 def staff(db):
-    return get_user_model().objects.create_user(username="staff", is_staff=True)
+    """Staff who may change events, in the admin as in the API."""
+    user = get_user_model().objects.create_user(username="staff", is_staff=True)
+    user.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="wagtail_events", codename="change_event"
+        )
+    )
+    return user
 
 
 @pytest.fixture

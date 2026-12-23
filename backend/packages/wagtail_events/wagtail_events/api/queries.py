@@ -69,7 +69,21 @@ def member_relations(path: str) -> list[str]:
 def hidden_user_ids(viewer) -> set[int]:
     """The users the host hides from this viewer. A signed-out visitor has
     blocked nobody, so the host is not asked."""
-    hook = resolve_callable("HIDDEN_USER_IDS")
+    return _asked("HIDDEN_USER_IDS", viewer)
+
+
+def hidden_attendee_ids(viewer, event: Event) -> set[int]:
+    """The users whose name ``viewer`` may not see among those attending
+    ``event``: whom the viewer hid, and who hid the viewer. A host still sees
+    everyone they hid themselves who is coming to their own event."""
+    hidden = _asked("HIDDEN_BY_USER_IDS", viewer)
+    if event.host_id != viewer.pk:
+        hidden |= hidden_user_ids(viewer)
+    return hidden
+
+
+def _asked(name: str, viewer) -> set[int]:
+    hook = resolve_callable(name)
     if hook is None or not viewer.is_authenticated:
         return set()
     return set(hook(viewer))

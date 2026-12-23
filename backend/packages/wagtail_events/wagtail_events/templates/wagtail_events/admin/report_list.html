@@ -8,7 +8,8 @@
             <thead>
                 <tr>
                     <th scope="col">{% trans "Event" %}</th>
-                    <th scope="col" class="w-w-1/2">{% trans "Detail" %}</th>
+                    {# The label's width is the least the column can have: on a phone the table scrolls instead. #}
+                    <th scope="col" class="w-w-1/2"><div class="w-w-52">{% trans "Detail" %}</div></th>
                     <th scope="col">{% trans "Reported" %}</th>
                     <th scope="col">{% trans "Status" %}</th>
                     <th scope="col">{% trans "Actions" %}</th>
@@ -28,8 +29,7 @@
                             </strong>
                             <div>{{ report.get_reason_display }}</div>
                         </td>
-                        {# The fixed width keeps the detail readable on a phone; the table scrolls. #}
-                        <td class="wrap-anywhere"><div class="w-w-52">{{ report.detail|linebreaksbr }}</div></td>
+                        <td class="wrap-anywhere">{{ report.detail|linebreaksbr }}</td>
                         <td>
                             <div>{% if report.reporter %}{{ report.reporter.get_username }}{% else %}{% trans "Deleted account" %}{% endif %}</div>
                             <div>{{ report.created_at }}</div>

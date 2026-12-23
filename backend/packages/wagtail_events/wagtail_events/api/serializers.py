@@ -237,6 +237,12 @@ class EventDetailSerializer(EventSummarySerializer):
     upcoming_dates = EventDateSerializer(
         many=True, help_text="The first 60 dates that have not ended."
     )
+    upcoming_dates_count = serializers.IntegerField(
+        help_text=(
+            "How many dates have not ended, cancelled ones too. Past the first 60, "
+            "page through the list with event."
+        )
+    )
     past_dates = EventDateSerializer(
         many=True, help_text="The last 10 dates that have ended, newest first."
     )
@@ -257,6 +263,7 @@ class EventDetailSerializer(EventSummarySerializer):
             "has_reported",
             "next_date",
             "upcoming_dates",
+            "upcoming_dates_count",
             "past_dates",
         ]
         read_only_fields = fields

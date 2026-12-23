@@ -15,10 +15,16 @@ def can_create(user: User) -> bool:
 
 
 def hidden_user_ids(viewer: User) -> set[int]:
-    """The members ``viewer`` blocked. Mutes, and members who blocked the
-    viewer, hide nothing."""
+    """The members ``viewer`` blocked. Mutes hide nothing."""
     blocks = UserBlock.objects.filter(blocker=viewer)
     return set(blocks.values_list("blocked_id", flat=True))
+
+
+def hidden_by_user_ids(viewer: User) -> set[int]:
+    """The members who blocked ``viewer``: as in the forum's member search,
+    neither finds the other's name among an event's attendees."""
+    blocks = UserBlock.objects.filter(blocked=viewer)
+    return set(blocks.values_list("blocker_id", flat=True))
 
 
 def member_card(user: User | None, request: HttpRequest) -> dict[str, Any]:

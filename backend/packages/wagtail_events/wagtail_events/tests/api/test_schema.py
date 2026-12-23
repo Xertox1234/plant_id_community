@@ -42,6 +42,48 @@ def test_no_write_is_documented_as_open_to_anonymous_callers():
     assert open_writes == []
 
 
+def test_every_read_is_documented_with_its_refusals():
+    from drf_spectacular.generators import SchemaGenerator
+
+    patterns = [path("api/v1/", include("wagtail_events.api.urls"))]
+    paths = SchemaGenerator(patterns=patterns).get_schema(request=None, public=True)[
+        "paths"
+    ]
+    reads = {
+        operation["get"]["operationId"]: operation["get"]
+        for operation in paths.values()
+        if "get" in operation
+    }
+
+    assert {name: set(read["responses"]) for name, read in reads.items()} == {
+        "events_list": {"200", "400", "401", "404"},
+        "events_options": {"200"},
+        "events_retrieve": {"200", "404"},
+        "events_calendar": {"200", "404"},
+        "events_date_attendees": {"200", "401", "404"},
+    }
+    for name, code in [
+        ("events_list", "400"),
+        ("events_retrieve", "404"),
+        ("events_date_attendees", "401"),
+    ]:
+        content = reads[name]["responses"][code]["content"]["application/json"]
+        assert content["schema"] == {"$ref": "#/components/schemas/EventError"}
+    pages = {
+        name: reads[name]["responses"]["200"]["content"]["application/json"]["schema"]
+        for name in ("events_list", "events_date_attendees")
+    }
+    assert pages["events_list"] == {
+        "$ref": "#/components/schemas/PaginatedDateCardList"
+    }
+    assert set(pages["events_date_attendees"]["properties"]) == {
+        "next",
+        "previous",
+        "results",
+    }
+    assert "event" in [p["name"] for p in reads["events_list"]["parameters"]]
+
+
 def test_every_write_is_documented_with_its_refusals():
     from drf_spectacular.generators import SchemaGenerator
 

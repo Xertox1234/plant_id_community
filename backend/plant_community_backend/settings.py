@@ -1374,6 +1374,7 @@ SITE_URL = config("SITE_URL", default="https://plantcommunity.com")
 # how a member is shown (apps.events_host.hooks).
 WAGTAILEVENTS_CAN_CREATE = "apps.events_host.hooks.can_create"
 WAGTAILEVENTS_HIDDEN_USER_IDS = "apps.events_host.hooks.hidden_user_ids"
+WAGTAILEVENTS_HIDDEN_BY_USER_IDS = "apps.events_host.hooks.hidden_by_user_ids"
 WAGTAILEVENTS_MEMBER_CARD = "apps.events_host.hooks.member_card"
 # What that card reads, so a page of members costs no query per member.
 WAGTAILEVENTS_MEMBER_SELECT_RELATED = ["wagtail_forum_profile__avatar"]

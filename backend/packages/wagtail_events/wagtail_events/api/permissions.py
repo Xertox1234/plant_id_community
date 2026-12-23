@@ -15,10 +15,14 @@ def can_create(user) -> bool:
 
 
 def can_manage(user, event: Event) -> bool:
-    """The host or staff. An event whose host is gone is staff's alone."""
+    """The host, or staff with the permission the admin asks for to edit or
+    remove an event. An event whose host is gone is staff's alone."""
     if not user.is_authenticated:
         return False
-    return user.is_staff or (event.host_id is not None and event.host_id == user.pk)
+    if event.host_id is not None and event.host_id == user.pk:
+        return True
+    # In this order: the permission costs queries, which a member never needs.
+    return user.is_staff and bool(user.has_perm("wagtail_events.change_event"))
 
 
 class CanCreateEvent(BasePermission):

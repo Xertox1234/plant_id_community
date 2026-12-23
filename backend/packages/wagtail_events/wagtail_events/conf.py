@@ -13,6 +13,11 @@ DEFAULTS: dict[str, Any] = {
     # content this viewer must not see (blocks, mutes). Asked for signed-in
     # viewers only. None = nobody hidden.
     "HIDDEN_USER_IDS": None,
+    # Dotted path to a host callable (viewer) -> set[int]: the users who must
+    # not be seen by this viewer because they blocked them. It hides names
+    # among a date's attendees and nothing else. Asked for signed-in viewers
+    # only. None = nobody hidden.
+    "HIDDEN_BY_USER_IDS": None,
     # Dotted path to a host callable (user, request) -> dict describing a
     # member; user is None for a deleted account. None = {"username",
     # "display_name", "avatar_url": None}.

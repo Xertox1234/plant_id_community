@@ -51,6 +51,7 @@ def test_detail_shape(client_for, host, member):
         "country", "is_online", "timezone", "all_day", "status", "repeat_text",
         "host", "address", "description", "online_url", "external_url", "repeat",
         "can_edit", "has_reported", "next_date", "upcoming_dates", "past_dates",
+        "upcoming_dates_count",
         "start_date", "start_time", "end_date", "end_time",
     }  # fmt: skip
     assert body["address"] == "12 Main St"
@@ -60,6 +61,7 @@ def test_detail_shape(client_for, host, member):
     assert body["repeat"] == {"interval": 1, "weekdays": [5], "until": "2027-05-29"}
     assert body["next_date"] == body["upcoming_dates"][0]
     assert body["past_dates"] == []
+    assert body["upcoming_dates_count"] == 5
     assert body["upcoming_dates"][0] == {
         "uuid": str(row.uuid),
         "starts_at": "2027-05-01T15:00:00Z",
@@ -85,6 +87,7 @@ def test_upcoming_dates_are_60_and_past_dates_the_last_10(client_for, host):
     body = get(client_for(), event)
 
     assert len(body["upcoming_dates"]) == 60
+    assert body["upcoming_dates_count"] == 104  # 20 April to 1 August
     assert body["upcoming_dates"][0]["local_date"] == "2027-04-20"
     assert len(body["past_dates"]) == 10
     assert days(body["past_dates"])[0] == "2027-04-19"
@@ -151,7 +154,7 @@ def test_unknown_and_malformed_addresses_are_404(client_for, host, member):
     assert client.get(path).status_code == 404
 
 
-def test_can_edit(client_for, host, staff, member):
+def test_can_edit(client_for, host, staff, bare_staff, member):
     event = make_event(host)
     cancelled = make_event(host, status=Event.CANCELLED)
 
@@ -160,6 +163,7 @@ def test_can_edit(client_for, host, staff, member):
 
     assert can_edit(host, event) is True
     assert can_edit(staff, event) is True
+    assert can_edit(bare_staff, event) is False
     assert can_edit(member, event) is False
     assert can_edit(None, event) is False
     assert can_edit(host, cancelled) is False
@@ -281,6 +285,52 @@ def test_attendees_need_sign_in_and_omit_hidden_users(
     }
 
 
+@pytest.fixture
+def blocks(settings):
+    """``hide(HIDDEN)`` is whom the viewer blocked, ``HIDDEN_BY`` who blocked
+    the viewer."""
+    for name in ("HIDDEN_USER_IDS", "HIDDEN_BY_USER_IDS"):
+        path = f"wagtail_events.tests.api.hooks.{name.lower()}"
+        setattr(settings, f"WAGTAILEVENTS_{name}", path)
+    hooks.HIDDEN.clear()
+    hooks.HIDDEN_BY.clear()
+    yield hooks
+    hooks.HIDDEN.clear()
+    hooks.HIDDEN_BY.clear()
+
+
+@pytest.mark.parametrize("viewer", ["member", "host"])
+def test_attendee_names_follow_blocks_in_both_directions(
+    client_for, request, host, blocks, viewer
+):
+    event = make_event(host)
+    row = first_date(event)
+    blocked, blocker = make_user("blocked"), make_user("blocker")
+    for user in (blocked, blocker, make_user("other")):
+        make_attendance(row, user)
+    blocks.HIDDEN.add(blocked.pk)
+    blocks.HIDDEN_BY.add(blocker.pk)
+    client = client_for(request.getfixturevalue(viewer))
+
+    names = [c["username"] for c in attendees(client, event, row).json()["results"]]
+
+    # The host sees whom they blocked, on their own event only.
+    assert names == (["blocked", "other"] if viewer == "host" else ["other"])
+    assert get(client, event)["next_date"]["attending_count"] == 3
+
+
+def test_a_host_who_blocked_the_viewer_is_still_named_on_the_event(
+    client_for, host, member, blocks
+):
+    event = make_event(host)
+    blocks.HIDDEN_BY.add(host.pk)
+    client = client_for(member)
+
+    assert get(client, event)["host"]["username"] == "host"
+    cards = client.get(url("event-list")).json()["results"]
+    assert [card["event"]["host"]["username"] for card in cards] == ["host"]
+
+
 @pytest.mark.parametrize("state", ["upcoming", "past", "cancelled"])
 def test_attendees_in_reply_order_for_any_date(client_for, host, clock, state):
     start = "2027-04-10T09:00" if state == "past" else "2027-05-01T09:00"
@@ -349,6 +399,20 @@ def test_detail_query_count(client_for, host, member, count, django_assert_num_q
         body = get(client, event)
 
     assert body["past_dates"] and body["upcoming_dates"]
+
+
+def test_counting_more_dates_than_are_listed_is_one_query(
+    client_for, host, django_assert_num_queries
+):
+    everyday = RepeatRule(1, tuple(range(7)), date(2027, 8, 1))
+    event = make_event(host, rule=everyday)
+
+    # As above, signed out and without a cover, so 1 and 5 to 7; then
+    # 8: the count, needed only when the list is full
+    with django_assert_num_queries(5):
+        body = get(client_for(), event)
+
+    assert body["upcoming_dates_count"] == 93
 
 
 @pytest.mark.parametrize("count", [3, 30])

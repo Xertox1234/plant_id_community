@@ -1,6 +1,7 @@
 """The events API as this app serves it: real URLs, settings and middleware."""
 
 import pytest
+from apps.blog.models import BlogIndexPage, BlogSeries
 from apps.events_host import api_urls
 from apps.users.consent import record_policy_acceptance
 from django.test import override_settings
@@ -8,7 +9,9 @@ from django.urls import include, path, resolve
 from drf_spectacular.generators import SchemaGenerator
 from wagtail.images import get_image_model
 from wagtail.images.tests.utils import get_test_image_file
+from wagtail.models import Site
 from wagtail_events.api import urls as package_urls
+from wagtail_events.tests import image_files as files
 from wagtail_events.tests.factories import make_attendance, make_event
 from wagtail_forum.models import ForumProfile, UserBlock
 
@@ -39,12 +42,49 @@ def publish(client):
 
 
 def routes(module):
-    return {(str(p.pattern), p.name) for p in module.urlpatterns}
+    return {(str(p.pattern), p.name): view_class(p) for p in module.urlpatterns}
+
+
+def view_class(route):
+    return route.callback.view_class
 
 
 def test_every_package_route_is_mounted():
-    assert routes(api_urls) == routes(package_urls)
+    mounted, packaged = routes(api_urls), routes(package_urls)
+
+    assert mounted.keys() == packaged.keys()
+    # Each with the package's view for that route, or this app's version of it.
+    wrong = [r for r in packaged if not issubclass(mounted[r], packaged[r])]
+    assert wrong == []
     assert api_urls.app_name == package_urls.app_name
+
+
+# This project's default filter backends sort by any field a serializer names.
+ORDERINGS = ["start_date", "next_date", "can_edit", "has_reported", "upcoming_dates"]
+
+
+@pytest.mark.parametrize("ordering", ORDERINGS)
+def test_an_ordering_in_the_query_changes_nothing(ordering, make_user, client_for):
+    host = make_user("host")
+    event = make_event(host)
+    row = event.dates.get()
+    make_attendance(row, host)
+    client = client_for(host)
+    page = f"{EVENTS}{event.slug}/"
+
+    for url in (EVENTS, page, f"{page}dates/{row.uuid}/attendees/"):
+        plain, ordered = client.get(url), client.get(url, {"ordering": ordering})
+
+        assert ordered.status_code == 200, (url, ordered.content)
+        assert ordered.json() == plain.json()
+
+
+def test_no_mounted_view_takes_this_projects_filters():
+    """Asked of the view, so that a new generic one cannot forget."""
+    generic = [v for v in routes(api_urls).values() if hasattr(v, "filter_backends")]
+
+    assert len(generic) >= 3
+    assert [view for view in generic if view.filter_backends] == []
 
 
 @pytest.mark.parametrize(
@@ -117,6 +157,78 @@ def test_blocked_hosts_are_left_out_of_the_list(make_user, client_for):
 
     assert hidden.json()["results"] == []
     assert len(public.json()["results"]) == 1
+
+
+def attendee_names(client, event):
+    row = event.dates.get()
+    url = f"{EVENTS}{event.slug}/dates/{row.uuid}/attendees/"
+    return {card["username"] for card in client.get(url).json()["results"]}
+
+
+def test_attendee_names_follow_the_forums_blocks(make_user, client_for):
+    host, viewer = make_user("host"), make_user("viewer")
+    event = make_event(host)
+    for name in ("blocked", "blocker", "other"):
+        user = make_user(name)
+        make_attendance(event.dates.get(), user)
+        for member in (host, viewer):
+            if name == "blocked":
+                UserBlock.objects.create(blocker=member, blocked=user)
+            elif name == "blocker":
+                UserBlock.objects.create(blocker=user, blocked=member)
+
+    assert attendee_names(client_for(viewer), event) == {"other"}
+    assert attendee_names(client_for(host), event) == {"blocked", "other"}
+
+
+def test_a_blocked_hosts_event_can_still_be_paged_through(make_user, client_for):
+    viewer, host = make_user("viewer"), make_user("host")
+    event = make_event(host)
+    UserBlock.objects.create(blocker=viewer, blocked=host)
+    client = client_for(viewer)
+
+    page = client.get(f"{EVENTS}{event.slug}/")
+    dates = client.get(EVENTS, {"event": event.slug}).json()["results"]
+
+    assert page.status_code == 200
+    assert [d["uuid"] for d in dates] == [
+        d["uuid"] for d in page.json()["upcoming_dates"]
+    ]
+
+
+# --- Replacing a cover -------------------------------------------------------
+
+
+def cover_used_by(use, image, make_user):
+    if use == "page text":  # known only to Wagtail's reference index
+        page = BlogIndexPage(
+            title="Blog",
+            introduction=f'<embed embedtype="image" id="{image.pk}" format="left"/>',
+        )
+        Site.objects.get(is_default_site=True).root_page.add_child(instance=page)
+    elif use == "snippet":
+        BlogSeries.objects.create(title="Series", slug="series", image=image)
+    elif use == "avatar":  # a foreign key the index does not follow
+        profile = ForumProfile.for_user(make_user("other"))
+        profile.avatar = image
+        profile.save()
+
+
+@pytest.mark.parametrize("use", ["page text", "snippet", "avatar", None])
+def test_removing_a_cover_deletes_only_an_unused_image(use, make_user, client_for):
+    host = make_user("host")
+    event = make_event(host)
+    client = client_for(host)
+    path = f"{EVENTS}{event.slug}/cover/"
+    upload = {"image": files.jpeg()}
+    assert client.put(path, upload, format="multipart").status_code == 200
+    event.refresh_from_db()
+    old = event.cover
+    cover_used_by(use, old, make_user)
+
+    assert client.delete(path).status_code == 200
+
+    assert get_image_model().objects.filter(pk=old.pk).exists() is (use is not None)
 
 
 def test_the_calendar_file_links_to_the_web_app(make_user, client_for):
@@ -197,8 +309,12 @@ def test_attendee_queries(members, make_user, client_for, django_assert_num_quer
 
 
 LIST_QUERIES = 2  # the viewer's blocks, the dates
+# 1: the event with its category and its host's card, 2: the viewer's report,
+# 3: upcoming dates, 4: past dates, 5: the next date
 DETAIL_QUERIES = 5
-ATTENDEE_QUERIES = 4
+# 1: the event, 2: the date, 3: who blocked the viewer, 4: whom the viewer
+# blocked, 5: the replies with each member's card
+ATTENDEE_QUERIES = 5
 
 
 # --- The web app -------------------------------------------------------------

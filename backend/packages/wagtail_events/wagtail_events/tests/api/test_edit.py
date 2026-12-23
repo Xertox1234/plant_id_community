@@ -107,6 +107,30 @@ def test_staff_can_edit(client_for, host, staff):
         assert response["Cache-Control"] == "private, no-store"
 
 
+def test_staff_without_the_events_permission_403(client_for, host, bare_staff):
+    event = make_event(host, rule=SATURDAYS)
+    before = state(event)
+
+    for response in writes(client_for(bare_staff), event, first_date(event)):
+        assert response.status_code == 403, response.content
+    assert state(event) == before
+
+
+def test_the_permission_alone_is_not_enough(client_for, host, staff):
+    """A member who holds it but may not enter the admin."""
+    staff.is_staff = False
+    staff.save(update_fields=["is_staff"])
+    event = make_event(host)
+
+    assert edit(client_for(staff), event, {"title": "New"}).status_code == 403
+
+
+def test_a_host_who_is_bare_staff_keeps_their_own_event(client_for, bare_staff):
+    event = make_event(bare_staff)
+
+    assert edit(client_for(bare_staff), event, {"title": "New"}).status_code == 200
+
+
 def test_only_staff_edit_an_event_with_no_host(client_for, member, staff):
     event = make_event(None)
 

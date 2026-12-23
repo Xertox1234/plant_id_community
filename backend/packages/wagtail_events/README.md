@@ -35,13 +35,20 @@ and dismiss a report; nothing deletes an event or a report. Each page asks for a
 Django model permission, which you give to a group: `add_event` to create,
 `change_event` to edit or remove, `view_eventreport` to read reports,
 `change_eventreport` to dismiss them, and the add, change and delete ones for
-categories. Saving an edit form is refused if the event changed after the form
+categories. The API asks staff for `change_event` too. Saving an edit form is refused if the event changed after the form
 was opened. A host's `CREATE_DAILY_LIMIT` applies; `CAN_CREATE` does not.
+
+Covers are ordinary images in the Images library, in the `IMAGE_COLLECTION_NAME`
+collection. Deleting one there takes it off its event, and the library does not
+list events among an image's users, so look before you delete. Replacing or
+removing a cover through the API deletes the old image only if it is in that
+collection and nothing else uses it.
 
 ## API
 
 Include `wagtail_events.api.urls` under your API prefix. The views have no
-throttles; add them where you mount them. Bodies are JSON only.
+throttles; add them where you mount them. Bodies are JSON only. "Staff" below is
+a user with `is_staff` and the `wagtail_events.change_event` permission.
 
 | Route | Methods | Who |
 |-------|---------|-----|
@@ -54,6 +61,16 @@ throttles; add them where you mount them. Bodies are JSON only.
 | `events/<slug>/dates/<uuid>/attendance/` | PUT, DELETE | signed-in members |
 | `events/<slug>/dates/<uuid>/attendees/` | GET | signed-in members |
 | `events/<slug>/report/` | POST | signed-in members |
+
+The event page lists the first 60 dates that have not ended and gives their full
+number as `upcoming_dates_count`. `GET events/?event=<slug>` pages through all of
+them, cancelled ones included, and with `when=past` through those that have
+ended. Like the page, it is open whoever the viewer has hidden; the slug of a
+removed event, or of none, gives an empty list.
+
+An event with a date that has not ended can be cancelled; after its last one it
+cannot (409 `event_over`). An event may be published with a start in the past if
+it repeats: the dates already over are not stored.
 
 A retried `POST events/` with the same `Idempotency-Key` (a UUID) answers 200
 with the first event.
@@ -78,7 +95,8 @@ Each is read as `WAGTAILEVENTS_<NAME>`. A callable is given as a dotted path.
 | Name | Default | Meaning |
 |------|---------|---------|
 | `CAN_CREATE` | `None` | `(user) -> bool`; `None` = any signed-in member |
-| `HIDDEN_USER_IDS` | `None` | `(viewer) -> set[int]` of users to hide from that viewer; asked for signed-in viewers only |
+| `HIDDEN_USER_IDS` | `None` | `(viewer) -> set[int]` of users to hide from that viewer; asked for signed-in viewers only. Hides their events from the list and their names among attendees, except on the viewer's own event |
+| `HIDDEN_BY_USER_IDS` | `None` | `(viewer) -> set[int]` of users who blocked that viewer; asked for signed-in viewers only. Hides their names among attendees, always, and nothing else; counts do not change |
 | `MEMBER_CARD` | `None` | `(user, request) -> dict`; `user` is `None` for a deleted account. `None` = `{"username", "display_name", "avatar_url": None}` |
 | `MEMBER_SELECT_RELATED` | `[]` | Relation paths from the user that `MEMBER_CARD` reads (`select_related`), so cards cost no query per member |
 | `CREATE_DAILY_LIMIT` | `10` | Daily limit on creating events |

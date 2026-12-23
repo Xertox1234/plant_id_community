@@ -134,11 +134,13 @@ def test_a_rendition_that_fails_still_answers_200(client_for, host, event, monke
     assert event.cover is not None
 
 
-def test_only_host_or_staff(client_for, host, member, staff, event):
+def test_only_host_or_staff(client_for, host, member, staff, bare_staff, event):
     with_cover(event)
     cover = event.cover
 
-    for client, status in ((client_for(), 401), (client_for(member), 403)):
+    refusals = [(None, 401), (member, 403), (bare_staff, 403)]
+    for user, status in refusals:
+        client = client_for(user)
         assert put(client, event, files.jpeg()).status_code == status
         assert delete(client, event).status_code == status
     event.refresh_from_db()

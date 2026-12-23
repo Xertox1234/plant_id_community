@@ -212,6 +212,53 @@ def test_category_filter(client_for, host):
     assert titles(client, category="no-such-category") == []
 
 
+def test_event_filter_reaches_every_date_of_the_event_page(
+    client_for, host, member, hidden
+):
+    """A blocked host's page is open, cancelled dates and all, so this is too."""
+    everyday = RepeatRule(1, tuple(range(7)), date(2027, 7, 31))
+    event = make_event(host, start="2027-04-10T09:00", rule=everyday)
+    make_event(host, title="another")
+    cancel(event.dates.get(local_date=date(2027, 4, 25)))
+    hidden.add(host.pk)
+    client = client_for(member)
+    page = client.get(url("event-detail", event.slug)).json()
+
+    pages = walk(client, f"{url('event-list')}?event={event.slug}", "next")
+    cards = [card for page in pages for card in page["results"]]
+
+    assert len(cards) == page["upcoming_dates_count"] == 103
+    assert [c["uuid"] for c in cards[:60]] == [
+        row["uuid"] for row in page["upcoming_dates"]
+    ]
+    assert sum(card["cancelled"] for card in cards) == 1
+    assert len({card["uuid"] for card in cards}) == 103
+    past = get(client, event=event.slug, when="past")["results"]
+    assert [c["uuid"] for c in past] == [row["uuid"] for row in page["past_dates"]]
+
+
+def test_event_filter_shows_a_cancelled_event_and_no_removed_one(client_for, host):
+    cancelled = make_event(host, title="cancelled", status=Event.CANCELLED)
+    cancel(first_date(cancelled))
+    removed = make_event(host, status=Event.REMOVED)
+    client = client_for()
+
+    assert titles(client, event=cancelled.slug) == ["cancelled"]
+    # Like a category nobody has made.
+    assert titles(client, event=removed.slug) == []
+    assert titles(client, event="no-such-event") == []
+
+
+def test_event_filter_combines_with_mine(client_for, host, member):
+    event = make_event(host, title="wanted", rule=SATURDAYS)
+    make_attendance(first_date(event), member)
+    make_attendance(first_date(make_event(host, title="other")), member)
+
+    cards = get(client_for(member), event=event.slug, mine="attending")["results"]
+
+    assert [card["local_date"] for card in cards] == ["2027-05-01"]
+
+
 def test_city_filter_matches_any_spelling(client_for, host):
     make_event(host, title="one", city="Montréal", region="QC")
     make_event(host, title="two", city="  MONTREAL ", region="QC")
@@ -356,6 +403,8 @@ def test_a_bad_cursor_is_404(client_for, host, value):
         {"mine": "everything"},
         {"category": "not a slug"},
         {"category": "a\x00b"},
+        {"event": "not a slug"},
+        {"event": "a\x00b"},
         {"city": "a\x00b"},
         {"city": "x" * 256},
     ],

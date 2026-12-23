@@ -5,6 +5,7 @@ import uuid
 import pytest
 from apps.events_host import api_urls
 from apps.events_host.constants import DEFAULT_EVENT_RATELIMITS
+from django.contrib.auth.models import Permission
 from django.test import override_settings
 from django.urls import get_resolver
 from wagtail_events.tests.factories import make_event
@@ -136,6 +137,7 @@ def test_one_budget_covers_the_routes_under_a_name(
 
 def test_each_name_and_each_member_counts_apart(event, host, client_for, make_user):
     other = make_user("staff", is_staff=True)
+    other.user_permissions.add(Permission.objects.get(codename="change_event"))
     with one_an_hour("edit", "cover"):
         send(client_for(host), event, "patch", "{slug}/")
         cover = send(client_for(host), event, "delete", "{slug}/cover/")
