@@ -10,6 +10,7 @@ from wagtail_events.recurrence import RepeatRule
 from wagtail_events.services import (
     EventError,
     cancel_date,
+    create_event,
     set_attendance,
     update_date,
     update_event,
@@ -335,6 +336,76 @@ def test_turning_the_repeat_off_after_the_first_date_ends_the_series(
     assert days(event, cancelled_at=None) == [1, 8]
 
 
+@pytest.fixture
+def published_late(clock, host):
+    """Saturdays from 6 February to 29 May, published on 20 April: the dates
+    before that were never stored."""
+    first = datetime(2027, 2, 6, 9)
+    data = event_data(
+        make_event(host),
+        start=first,
+        end=first + timedelta(hours=4),
+        rule=RepeatRule(1, (5,), UNTIL),
+    )
+    event, _ = create_event(host, data)
+    return event
+
+
+def stored_days(event, **filters):
+    rows = event.dates.filter(**filters).order_by("local_date")
+    return [f"{row.local_date:%m-%d}" for row in rows]
+
+
+def test_a_rule_change_brings_back_no_date_from_before_publishing(published_late):
+    longer = event_data(published_late, rule=RepeatRule(1, (5, 6), date(2027, 5, 2)))
+
+    save(published_late, longer)
+
+    assert stored_days(published_late) == ["04-24", "04-25", "05-01", "05-02"]
+
+
+def test_a_time_change_reaches_every_date_published_late(published_late):
+    start = datetime(2027, 2, 6, 10)
+
+    save(published_late, event_data(published_late, start=start))
+
+    hours = {row.starts_at.hour for row in published_late.dates.all()}
+    assert hours == {16}
+    assert published_late.dates.count() == 6
+
+
+@pytest.mark.parametrize("how", ["repeat off", "until"])
+def test_a_series_published_late_can_be_ended_once_it_has_run(
+    published_late, clock, how
+):
+    """Its first date, which the rule still starts from, has no row."""
+    rule = None if how == "repeat off" else RepeatRule(1, (5,), date(2027, 4, 18))
+    ended = event_data(published_late, rule=rule)
+    code = "already_started" if rule is None else "in_past"
+    refused(code, "start" if rule is None else "until", save, published_late, ended)
+
+    clock.move_to("2027-04-26")
+    event = save(published_late, ended)
+
+    assert stored_days(event) == ["04-24"]
+    assert event.status == Event.LIVE
+
+
+def test_a_series_published_late_does_not_become_an_event_with_no_date(clock, host):
+    """Its first date, stretched past now, would be under way without a row."""
+    first = datetime(2027, 4, 10, 9)
+    rule = RepeatRule(1, (5,), UNTIL)
+    data = event_data(
+        make_event(host), start=first, end=first + timedelta(hours=4), rule=rule
+    )
+    event, _ = create_event(host, data)
+    clock.move_to("2027-04-26")
+
+    stretched = replace(data, rule=None, end=first + timedelta(days=30))
+
+    refused("already_started", "start", save, event, stretched)
+
+
 def test_running_single_event_can_be_ended_early(single, attendee, clock, sent):
     make_attendance(single.dates.get(), attendee)
     clock.move_to("2027-05-01 18:00:00")
@@ -574,10 +645,29 @@ def test_started_date_keeps_its_times_but_takes_a_note_until_it_ends(
     refused("date_over", "note", set_times, row, None, None, note="Too late")
 
 
-def test_one_date_cannot_move_into_the_past(weekly_saturday, clock):
-    clock.move_to("2027-05-01 14:00:00")
+@pytest.mark.parametrize(
+    "start, end",
+    [
+        (time(6), time(7)),  # over already
+        (time(6), None),  # under way
+        (time(8), time(13)),  # starting this minute
+    ],
+)
+def test_one_dates_start_cannot_move_into_the_past(weekly_saturday, clock, start, end):
+    clock.move_to("2027-05-01 14:00:00")  # 08:00 in Edmonton
     row = day(weekly_saturday, 1)
-    refused("in_past", "end_time", set_times, row, time(6), time(7))
+
+    refused("in_past", "start_time", set_times, row, start, end)
+
+    assert set_times(row, time(8, 1), None).starts_at.minute == 1
+
+
+def test_only_the_end_of_todays_date_can_change(weekly_saturday, clock):
+    clock.move_to("2027-05-01 14:00:00")
+
+    row = set_times(day(weekly_saturday, 1), None, time(10))
+
+    assert (row.starts_at.hour, row.ends_at.hour) == (15, 16)
 
 
 def test_cancelled_date_refuses_edits_and_a_second_cancel(weekly_saturday):

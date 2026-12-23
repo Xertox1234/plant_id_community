@@ -69,10 +69,15 @@ def create_event(
     """The event and whether this call created it. A ``client_key`` the host
     has used before returns that first event unchanged, unless it has since
     been removed. ``data`` may be a function, called only if there is an event
-    to create: a retry is then answered without reading its form."""
+    to create: a retry is then answered without reading its form.
+
+    A repeating event may start in the past. Its dates already over are not
+    stored, as nobody could have come; its rule still counts from its start."""
     # One create at a time per host, so parallel requests cannot pass the limit
-    # or use one key twice.
-    host = get_user_model().objects.select_for_update().get(pk=host.pk)
+    # or use one key twice. NO KEY: rows that only point at the host, such as
+    # their replies, can still be inserted meanwhile.
+    users = get_user_model().objects.select_for_update(no_key=True)
+    host = users.get(pk=host.pk)
     if client_key is not None:
         existing = Event.objects.filter(host=host, client_key=client_key).first()
         if existing is not None:
@@ -91,7 +96,7 @@ def create_event(
     _set_details(event, data)
     set_schedule(event, data)
     event.save()
-    create_dates(event, occurrences)
+    create_dates(event, (new for new in occurrences if new.ends_at > now))
     return event, True
 
 
@@ -135,7 +140,11 @@ def update_event(
 
 @transaction.atomic
 def cancel_event(event: Event, *, actor) -> Event:
-    return _cancel_event(lock_live_event(event.pk), actor)
+    """Refused once every date has ended: it took place."""
+    event = lock_live_event(event.pk)
+    if not event.dates.filter(ends_at__gt=timezone.now()).exists():
+        raise EventError("event_over")
+    return _cancel_event(event, actor)
 
 
 @transaction.atomic
@@ -198,8 +207,10 @@ def update_date(
                 raise EventError("end_before_start", sent)
             end += timedelta(days=1)
         moved = occurrence(start, end, event.timezone)
-        if moved.ends_at <= now:
-            raise EventError("in_past", "end_time")
+        # The date has not started, so only a new start can be past, and an end
+        # after a start to come is to come too.
+        if moved.starts_at <= now:
+            raise EventError("in_past", "start_time")
         row.starts_at, row.ends_at = moved.starts_at, moved.ends_at
         row.time_overridden = True
 

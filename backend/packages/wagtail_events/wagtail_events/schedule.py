@@ -178,7 +178,7 @@ def reschedule(
     ):
         return _move_single_date(own_row, occurrences[0])
     if data.rule is None:
-        _check_single_day(rows, occurrences[0], now)
+        _check_single_day(rows, occurrences[0], now, start_changed=start_changed)
     elif not any(new.starts_at > now for new in occurrences):
         # Dates that have started are never created, so there must be one here
         # already: on a day of the new rule or, when a series is only ended
@@ -205,10 +205,17 @@ def _move_single_date(row: EventDate, new: Occurrence) -> tuple[list[DateChange]
     return [date_change(row, ChangeKind.CHANGED, old_starts_at, attending)], True
 
 
-def _check_single_day(rows: list[EventDate], new: Occurrence, now: datetime) -> None:
+def _check_single_day(
+    rows: list[EventDate], new: Occurrence, now: datetime, *, start_changed: bool
+) -> None:
     """Refuse to leave a single event whose one date is cancelled, missing or
     at other times than the event's own."""
     row = next((row for row in rows if row.local_date == new.local_date), None)
+    if row is None and new.ends_at <= now and not start_changed:
+        # A series published after its first date, which was then never stored.
+        # Once any of its dates has started, it can be ended early.
+        if any(row.starts_at <= now for row in rows):
+            return
     if row is not None and row.cancelled_at is not None:
         if not row.cancelled_by_rule or row.starts_at <= now:
             raise EventError("date_cancelled", "start")

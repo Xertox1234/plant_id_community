@@ -312,6 +312,18 @@ def test_cancel_returns_the_page_and_twice_is_409(client_for, host):
     refused(client.post(url("event-cancel", event.slug)), 409, "not_live")
 
 
+def test_cancelling_an_event_that_is_over_409(client_for, host, clock):
+    event = make_event(host, rule=SATURDAYS)
+    client = client_for(host)
+    path = url("event-cancel", event.slug)
+
+    clock.move_to("2027-05-29 19:00:00")
+    refused(client.post(path), 409, "event_over")
+
+    clock.move_to("2027-05-29 18:59:00")  # one date is not over yet
+    assert client.post(path).status_code == 200
+
+
 def test_cancel_one_date(client_for, host):
     event = make_event(host, rule=SATURDAYS)
     row = first_date(event)

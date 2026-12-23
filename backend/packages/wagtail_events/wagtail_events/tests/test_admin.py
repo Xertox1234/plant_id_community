@@ -342,6 +342,33 @@ def test_saving_an_unchanged_form_changes_nothing(admin, host, attendee, sent, f
     assert not logs("wagtail.edit").exists()
 
 
+def test_an_old_series_is_created_without_past_dates_and_saves_unchanged(
+    admin, host, sent
+):
+    response = admin.post(
+        events_url("add"),
+        form_data(
+            start_date="2027-02-06",
+            end_date="2027-02-06",
+            repeat_interval="1",
+            repeat_weekdays=["5"],
+            repeat_until="2027-05-29",
+        ),
+    )
+    assert response.status_code == 302, response.context_data["form"].errors
+    event = Event.objects.get()
+    assert event.dates.count() == 6
+    before = list(event.dates.order_by("pk").values())
+    page = admin.get(events_url("edit", event.pk))
+
+    admin.post(events_url("edit", event.pk), submitted_by(page))
+
+    event.refresh_from_db()
+    assert event.first_start == "2027-02-06T09:00"
+    assert list(event.dates.order_by("pk").values()) == before
+    assert sent == []
+
+
 def test_the_edit_page_names_the_time_zone_and_shows_times_in_it(admin, single):
     page = admin.get(events_url("edit", single.pk))
 

@@ -115,7 +115,9 @@ def test_parallel_creates_cannot_pass_the_limit(host):
     sql = [q["sql"] for q in queries if q["sql"].startswith("SELECT")]
     users = f'FROM "{get_user_model()._meta.db_table}"'
     events = f'FROM "{Event._meta.db_table}"'
-    lock = next(i for i, q in enumerate(sql) if users in q and "FOR UPDATE" in q)
+    # Not FOR UPDATE, which would also hold up every insert that only points at
+    # the host: a reply or a post of theirs.
+    lock = next(i for i, q in enumerate(sql) if users in q and "FOR NO KEY UPDATE" in q)
     reads = [i for i, q in enumerate(sql) if events in q]
     # Both the key lookup and the count happen while the host row is locked.
     assert len(reads) == 2
@@ -308,7 +310,55 @@ def test_an_event_already_running_can_be_created(host):
     assert event.dates.count() == 1
 
 
+def test_create_leaves_out_the_dates_already_over(host, sent):
+    """A series that began ten weeks ago, published only now."""
+    first = datetime(2027, 2, 6, 9)
+    data = form(
+        start=first, end=first + timedelta(hours=4), rule=weekly(date(2027, 5, 8))
+    )
+
+    event, _ = create_event(host, data)
+
+    days = event.dates.order_by("starts_at").values_list("local_date", flat=True)
+    assert list(days) == [
+        date(2027, 4, 24),
+        date(2027, 5, 1),
+        date(2027, 5, 8),
+    ]
+    assert event.first_start == "2027-02-06T09:00"
+    assert sent == []
+
+
+def test_create_keeps_the_date_under_way(host, clock):
+    clock.move_to("2027-05-08 16:00:00")
+
+    event, _ = create_event(host, form(rule=weekly()))
+
+    days = event.dates.order_by("starts_at").values_list("local_date", flat=True)
+    assert [day.day for day in days] == [8, 15, 22, 29]
+
+
 # --- Cancelling and removing ------------------------------------------------
+
+
+def test_an_event_that_is_over_cannot_be_cancelled_but_can_be_removed(
+    weekly_saturday, staff, clock, sent
+):
+    clock.move_to("2027-05-29 19:00:00")  # the last date ends
+
+    refused("event_over", None, cancel_event, weekly_saturday, actor=staff)
+
+    weekly_saturday.refresh_from_db()
+    assert weekly_saturday.status == Event.LIVE
+    assert remove_event(weekly_saturday, actor=staff).status == Event.REMOVED
+    assert sent == []
+
+
+def test_an_event_cancelled_before_it_was_over_is_still_not_live(single, staff, clock):
+    cancel_event(single, actor=staff)
+    clock.move_to("2027-05-02")
+
+    refused("not_live", None, cancel_event, single, actor=staff)
 
 
 def test_cancel_event_cancels_dates_that_have_not_ended(weekly_saturday, clock):
