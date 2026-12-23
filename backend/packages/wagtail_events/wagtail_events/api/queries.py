@@ -1,0 +1,95 @@
+"""The reads behind the API. Every one of them leaves removed events out."""
+
+from collections import Counter, defaultdict
+
+from django.db.models import (
+    CharField,
+    Count,
+    OuterRef,
+    Prefetch,
+    QuerySet,
+    Subquery,
+    Value,
+)
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+from wagtail.images import get_image_model
+
+from ..conf import resolve_callable
+from ..models import Attendance, Event, EventDate
+
+COVER_FILTER = "fill-800x450"
+CITY_OPTIONS_LIMIT = 50
+
+
+def visible_events() -> QuerySet[Event]:
+    """Live and cancelled events: what anyone may open."""
+    return Event.objects.exclude(status=Event.REMOVED)
+
+
+def date_cards(viewer) -> QuerySet[EventDate]:
+    """The dates of visible events, each with ``attending_count`` (everyone's
+    replies) and ``my_reply`` (the viewer's own, or None)."""
+    attending = (
+        Attendance.objects.filter(
+            event_date=OuterRef("pk"), status=Attendance.ATTENDING
+        )
+        .values("event_date")
+        .annotate(total=Count("pk"))
+        .values("total")
+    )
+    my_reply: Subquery | Value = Value(None, output_field=CharField())
+    if viewer.is_authenticated:
+        my_reply = Subquery(
+            Attendance.objects.filter(event_date=OuterRef("pk"), user=viewer).values(
+                "status"
+            )[:1]
+        )
+    return (
+        EventDate.objects.exclude(event__status=Event.REMOVED)
+        .select_related("event")
+        .annotate(attending_count=Coalesce(Subquery(attending), 0), my_reply=my_reply)
+    )
+
+
+def cover_prefetch(lookup: str) -> Prefetch:
+    """Covers and their renditions in two queries, however many rows there
+    are."""
+    images = get_image_model().objects.prefetch_renditions(COVER_FILTER)
+    return Prefetch(lookup, queryset=images)
+
+
+def hidden_user_ids(viewer) -> set[int]:
+    """The users the host hides from this viewer. A signed-out visitor has
+    blocked nobody, so the host is not asked."""
+    hook = resolve_callable("HIDDEN_USER_IDS")
+    if hook is None or not viewer.is_authenticated:
+        return set()
+    return set(hook(viewer))
+
+
+def city_options(hidden: set[int]) -> list[dict[str, str]]:
+    """The cities with the most upcoming dates, each labelled with its most
+    common spelling."""
+    rows = (
+        EventDate.objects.filter(
+            event__status=Event.LIVE,
+            cancelled_at=None,
+            ends_at__gt=timezone.now(),
+        )
+        .exclude(event__city_key="")
+        .exclude(event__host_id__in=hidden)
+        .values_list("event__city_key", "event__city")
+        .annotate(total=Count("pk"))
+    )
+    spellings: dict[str, Counter[str]] = defaultdict(Counter)
+    for key, city, total in rows:
+        spellings[key][city] += total
+    busiest = sorted(spellings, key=lambda key: (-spellings[key].total(), key))
+    return [
+        {
+            "key": key,
+            "label": min(spellings[key].items(), key=lambda s: (-s[1], s[0]))[0],
+        }
+        for key in busiest[:CITY_OPTIONS_LIMIT]
+    ]

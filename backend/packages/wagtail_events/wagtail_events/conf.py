@@ -10,10 +10,12 @@ DEFAULTS: dict[str, Any] = {
     # member may create an event.
     "CAN_CREATE": None,
     # Dotted path to a host callable (viewer) -> set[int]: the users whose
-    # content this viewer must not see (blocks, mutes). None = nobody hidden.
+    # content this viewer must not see (blocks, mutes). Asked for signed-in
+    # viewers only. None = nobody hidden.
     "HIDDEN_USER_IDS": None,
     # Dotted path to a host callable (user, request) -> dict describing a
-    # member. None = {"username", "display_name", "avatar_url": None}.
+    # member; user is None for a deleted account. None = {"username",
+    # "display_name", "avatar_url": None}.
     "MEMBER_CARD": None,
     "CREATE_DAILY_LIMIT": 10,
     # An event's public URL, containing "{slug}".
