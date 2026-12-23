@@ -141,14 +141,15 @@ class EventCreateView(EventFormMixin, generic.CreateView):
 class EventEditView(EventFormMixin, generic.EditView):
     changed = True
 
-    def get_base_object_queryset(self):
+    def get_queryset(self):
         return Event.objects.select_related("host", "category", "cover")
 
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
         if self.object.status != Event.LIVE:
             return self._read_only()
-        return super().get(request, *args, **kwargs)
+        # As the parent's get() does, without loading the event again.
+        return self.render_to_response(self.get_context_data())
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()

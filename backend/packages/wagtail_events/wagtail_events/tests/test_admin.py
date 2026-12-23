@@ -522,13 +522,39 @@ def test_member_text_is_escaped(admin, host, clock):
         events_url("remove", event.pk),
         reports_url(),
     ]
+    pages.append(events_url("history", event.pk))
     for url in pages:
         assert bad not in admin.get(url).content.decode(), url
     Event.objects.filter(pk=event.pk).update(status=Event.CANCELLED)
     assert bad not in admin.get(events_url("edit", event.pk)).content.decode()
+    removed = admin.post(events_url("remove", event.pk), follow=True)
+    assert "removed" in shown_messages(removed)
+    assert bad not in removed.content.decode()
 
 
 # --- Removing and dismissing -------------------------------------------------
+
+
+def test_remove_is_offered_where_an_event_is_worked_on(admin, single):
+    file_report(single)
+    url = events_url("remove", single.pk)
+
+    for page in [events_url("edit", single.pk), reports_url()]:
+        assert f'href="{url}' in admin.get(page).content.decode(), page
+
+
+def test_the_history_shows_what_was_done(admin, single):
+    page = admin.get(events_url("edit", single.pk))
+    assert events_url("history", single.pk) in page.content.decode()
+    admin.post(
+        events_url("edit", single.pk), {**submitted_by(page), "title": "Renamed"}
+    )
+    admin.post(events_url("remove", single.pk))
+
+    content = admin.get(events_url("history", single.pk)).content.decode()
+
+    assert "Edited" in content
+    assert "Event removed" in content
 
 
 def test_remove_resolves_open_reports_and_hides_the_event(
@@ -793,6 +819,16 @@ def pages(event, report):
         ),
         "add": ("get", events_url("add"), {"add_event"}),
         "add post": ("post", events_url("add"), {"add_event"}),
+        "history": (
+            "get",
+            events_url("history", event.pk),
+            {"add_event", "change_event"},
+        ),
+        "history results": (
+            "get",
+            events_url("history_results", event.pk),
+            {"add_event", "change_event"},
+        ),
         "edit": ("get", events_url("edit", event.pk), {"change_event"}),
         "edit post": ("post", events_url("edit", event.pk), {"change_event"}),
         "remove": ("get", events_url("remove", event.pk), {"change_event"}),
@@ -834,13 +870,15 @@ def test_each_page_checks_its_own_permission(clock, client, single, held):
     staff = staff_with(client, held)
 
     for name, (method, url, needed) in pages(single, report).items():
-        # A refused POST must leave everything as it was.
-        if held in needed:
-            if method == "get":
-                response = staff.get(url)
-                assert response.status_code == 200 or name == "category delete", name
+        response = getattr(staff, method)(url)
+        if held not in needed:
+            assert_refused(response)
+        elif name == "category delete":
+            # Let in, then refused because the category has events.
+            assert response["Location"] == categories_url("index")
         else:
-            assert_refused(getattr(staff, method)(url))
+            assert response.status_code in (200, 302), name
+            assert response.get("Location") != reverse("wagtailadmin_home"), name
 
 
 def test_admin_user_without_event_permission_is_refused(clock, client, single, sent):
@@ -908,7 +946,7 @@ def test_there_is_no_delete_button(admin, single):
         assert "Delete" not in re.sub(r"<script.*?</script>", "", content, flags=re.S)
 
 
-@pytest.mark.parametrize("name", ["delete", "copy", "usage", "history", "inspect"])
+@pytest.mark.parametrize("name", ["delete", "copy", "usage", "inspect"])
 def test_the_views_that_do_not_apply_have_no_url(admin, single, name):
     url = f"{events_url('index')}{name}/{single.pk}/"
 
@@ -918,9 +956,9 @@ def test_the_views_that_do_not_apply_have_no_url(admin, single, name):
 
 
 def test_there_is_no_bulk_delete(admin, single):
-    url = f"/cms/bulk/wagtail_events/event/delete/?id={single.pk}"
+    url = reverse("wagtail_bulk_action", args=["wagtail_events", "event", "delete"])
 
-    assert admin.post(url).status_code == 404
+    assert admin.post(f"{url}?id={single.pk}").status_code == 404
     assert Event.objects.exists()
 
 

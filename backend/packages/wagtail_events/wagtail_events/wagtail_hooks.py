@@ -28,8 +28,8 @@ from .models import Event, EventCategory, EventReport
 
 
 class EventViewSet(ModelViewSet):
-    """No delete, copy, history, usage or inspect: an event is removed, never
-    deleted, and only through the services."""
+    """No delete, copy, usage or inspect: an event is removed, never deleted,
+    and only through the services."""
 
     model = Event
     name = EVENTS
@@ -51,9 +51,7 @@ class EventViewSet(ModelViewSet):
 
     def get_common_view_kwargs(self, **kwargs):
         # The generic views link to these when they are named.
-        unused = dict.fromkeys(
-            ["delete_url_name", "history_url_name", "usage_url_name"]
-        )
+        unused = dict.fromkeys(["delete_url_name", "usage_url_name"])
         return super().get_common_view_kwargs(**{**kwargs, **unused})
 
     def get_urlpatterns(self):
@@ -63,6 +61,12 @@ class EventViewSet(ModelViewSet):
             path("new/", self.add_view, name="add"),
             path("edit/<int:pk>/", self.edit_view, name="edit"),
             path("remove/<int:pk>/", RemoveEventView.as_view(), name="remove"),
+            path("history/<int:pk>/", self.history_view, name="history"),
+            path(
+                "history-results/<int:pk>/",
+                self.history_results_view,
+                name="history_results",
+            ),
         ]
 
     def get_permissions_to_register(self):
