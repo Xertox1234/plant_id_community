@@ -212,7 +212,7 @@ class EventRepeatSerializer(serializers.Serializer):
 
 
 # The view sets ``can_edit``, ``has_reported``, the three date attributes and
-# ``form_values`` on the event.
+# the four ``form_values`` on the event.
 class EventDetailSerializer(EventSummarySerializer):
     repeat = serializers.SerializerMethodField()
     start_date = serializers.DateField(
