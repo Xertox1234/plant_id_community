@@ -231,14 +231,33 @@ def _hand_set_times(
     return moved.starts_at, moved.ends_at
 
 
-def _take_event_times(row: EventDate, event: Event) -> None:
+def _take_event_times(row: EventDate, event: Event, now: datetime) -> None:
     """Give ``row`` the event's own times on its day, in place of hand-set
-    ones."""
+    ones. If that start has already passed, the times are kept and only the
+    hand-set mark goes, so the date still counts as to come."""
     length = datetime.fromisoformat(event.first_end) - first_start(event)
     start = datetime.combine(row.local_date, first_start(event).time())
     own = occurrence(start, start + length, event.timezone)
-    row.starts_at, row.ends_at = own.starts_at, own.ends_at
+    if own.starts_at > now:
+        row.starts_at, row.ends_at = own.starts_at, own.ends_at
     row.time_overridden = False
+
+
+def drop_hand_set_times(event: Event, now: datetime) -> list[DateChange]:
+    """For an all-day event, which has no clock times of its own for one date.
+    Returns what happened to each date still on."""
+    rows = lock_dates(event, time_overridden=True, starts_at__gt=now)
+    attending = attending_user_ids(rows)
+    changes = []
+    for row in rows:
+        old_times = (row.starts_at, row.ends_at)
+        _take_event_times(row, event, now)
+        row.save()
+        if row.cancelled_at is None and (row.starts_at, row.ends_at) != old_times:
+            changes.append(
+                date_change(row, ChangeKind.CHANGED, old_times[0], attending)
+            )
+    return changes
 
 
 def _match_dates(
@@ -266,7 +285,7 @@ def _match_dates(
             # Kept cancelled, so a day the host cancelled stays cancelled if a
             # later rule brings it back.
             if drop_times:
-                _take_event_times(row, event)
+                _take_event_times(row, event, now)
                 to_save.append(row)
             continue
         old_times = (row.starts_at, row.ends_at)
@@ -281,7 +300,7 @@ def _match_dates(
                     date_change(row, ChangeKind.CANCELLED, row.starts_at, attending)
                 )
             if drop_times:
-                _take_event_times(row, event)
+                _take_event_times(row, event, now)
             elif row.time_overridden:
                 # Should the day return, it returns at the time the host set.
                 row.starts_at, row.ends_at = _hand_set_times(

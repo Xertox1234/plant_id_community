@@ -34,6 +34,7 @@ from .schedule import (
     attending_user_ids,
     create_dates,
     date_change,
+    drop_hand_set_times,
     first_start,
     lock_dates,
     planned_occurrences,
@@ -109,12 +110,14 @@ def update_event(
 
     changes: list[DateChange] = []
     time_changed = False
-    # A series already from midnight to midnight keeps its schedule when it
-    # becomes all-day, and may still hold times set by hand.
-    if schedule_changed(event, data) or (
-        event.all_day and lock_dates(event, time_overridden=True, starts_at__gt=now)
-    ):
+    if schedule_changed(event, data):
         changes, time_changed = reschedule(event, data, now)
+    if event.all_day:
+        # Any a new schedule did not reach: a date left over from a repeat
+        # rule, or every one of them when only the all-day flag changed.
+        dropped = drop_hand_set_times(event, now)
+        changes += dropped
+        time_changed = time_changed or bool(dropped)
     event.save()
 
     if place_changed:

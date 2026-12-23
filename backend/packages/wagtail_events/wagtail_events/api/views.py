@@ -3,7 +3,7 @@ caller's permission, then makes one service call; the rules are in
 ``services``."""
 
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -157,31 +157,59 @@ def input_name(
     error: EventError, data: EventData | None, stored: dict[str, Any] | None
 ) -> str | None:
     """The API's name for the input to correct. ``data`` is the form that was
-    judged and ``stored``, for an edit, the values it replaces."""
+    judged and ``stored``, for an edit, the values it replaces. Never raises,
+    whatever the form holds."""
     if error.field is None:
         return None
-    if data is None or error.field not in ("start", "end"):
+    if data is None or error.field not in ("start", "end", "until"):
         return INPUT_NAMES.get(error.field, error.field)
     part = error.field
     if stored is not None:
         dates, times = _changed(data, stored)
-        if part == "end" and "end" not in dates | times:
+        moved = dates | times
+        all_day_switched = data.all_day != stored["all_day"]
+        if (
+            error.code == "in_past"
+            and data.timezone != stored["timezone"]
+            and not moved
+            and not all_day_switched
+            and _rule(data) == _stored_rule(stored)
+        ):
+            return "timezone"
+        if part == "end" and "end" not in moved and "start" in moved:
             part = "start"  # The end stayed; the start ran into it.
         if part in times and part not in dates:
             return f"{part}_time"
         if part in dates and part not in times:
             return f"{part}_date"
-        if part == "start" and not dates | times and data.all_day != stored["all_day"]:
+        if part == "start" and not moved and all_day_switched:
             return "all_day"
+    if part == "until":
+        return INPUT_NAMES[part]
     if part == "end" and not data.all_day:
         # Which of the two is wrong on a new form, or when both changed.
-        same_day = data.start.date() == data.end.date()
-        today = timezone.now().astimezone(ZoneInfo(data.timezone)).date()
-        if (error.code == "end_before_start" and same_day) or (
-            error.code == "in_past" and data.end.date() == today
-        ):
+        if error.code == "end_before_start" and data.start.date() == data.end.date():
+            return "end_time"
+        # "In the past" is only said once the zone has been loaded.
+        if error.code == "in_past" and data.end.date() == _today(data.timezone):
             return "end_time"
     return f"{part}_date"
+
+
+def _today(zone: str) -> date:
+    return timezone.now().astimezone(ZoneInfo(zone)).date()
+
+
+def _rule(data: EventData) -> tuple | None:
+    rule = data.rule
+    if rule is None:
+        return None
+    return (rule.interval, set(rule.weekdays), rule.until)
+
+
+def _stored_rule(stored: dict[str, Any]) -> tuple | None:
+    repeat = stored["repeat"]
+    return repeat and (repeat["interval"], set(repeat["weekdays"]), repeat["until"])
 
 
 def _changed(data: EventData, stored: dict[str, Any]) -> tuple[set[str], set[str]]:

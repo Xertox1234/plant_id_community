@@ -782,3 +782,80 @@ def test_both_times_may_run_over_midnight_and_then_change_one_at_a_time(
 
     assert clock_times(set_times(row, time(21), None))[:2] == (time(21), time(2))
     assert clock_times(set_times(row, None, time(3)))[:2] == (time(21), time(3))
+
+
+def leftover(event, number):
+    """A date of a former series: set by hand, cancelled, and still there after
+    the repeat was turned off."""
+    set_times(day(event, number), time(17), time(19))
+    cancel_date(day(event, number), actor=None)
+    return save(event, once(event, SATURDAY))
+
+
+def all_day_once(event):
+    return replace(once(event, MIDNIGHT, hours=24), all_day=True)
+
+
+def test_all_day_drops_the_time_on_a_former_series_date(weekly_saturday, sent):
+    event = leftover(weekly_saturday, 15)
+    sent.clear()
+
+    event = save(event, all_day_once(event))
+
+    assert clock_times(day(event, 15)) == WHOLE_DAY
+    assert day(event, 15).cancelled_at is not None
+    (signal,) = sent
+    assert [change.date_id for change in signal.dates] == [day(event, 1).pk]
+
+
+def test_a_title_edit_saves_when_over_whatever_is_left_over(
+    weekly_saturday, clock, sent
+):
+    event = save(leftover(weekly_saturday, 15), all_day_once(weekly_saturday))
+    # As a row written before times were dropped may still be.
+    event.dates.filter(local_date=date(2027, 5, 15)).update(time_overridden=True)
+    clock.move_to("2027-05-05")
+    sent.clear()
+
+    event = save(event, event_data(event, title="Past market"))
+
+    assert event.title == "Past market"
+    assert clock_times(day(event, 15)) == WHOLE_DAY
+    assert sent == []
+
+
+# 06:00 in Edmonton on 8 May: that date is still to come, its midnight is not.
+@pytest.mark.parametrize("cancelled_by", ["host", "rule"])
+def test_all_day_from_today_leaves_a_cancelled_date_to_come(
+    weekly_saturday, attendee, clock, cancelled_by
+):
+    row = day(weekly_saturday, 8)
+    make_attendance(row, attendee)
+    set_times(row, time(17), time(19))
+    if cancelled_by == "host":
+        cancel_date(day(weekly_saturday, 8), actor=None)
+        data = all_day(weekly_saturday)
+    else:
+        data = all_day(weekly_saturday, rule=RepeatRule(2, (5,), UNTIL))
+    clock.move_to("2027-05-08 12:00")
+
+    event = save(weekly_saturday, data)
+
+    assert day(event, 8).cancelled_at is not None
+    assert clock_times(day(event, 8)) == (time(17), time(19), False)
+
+
+def test_a_rule_can_still_restore_todays_date_after_all_day(
+    weekly_saturday, attendee, clock
+):
+    row = day(weekly_saturday, 8)
+    make_attendance(row, attendee)
+    set_times(row, time(17), time(19))
+    clock.move_to("2027-05-08 12:00")
+    fortnightly = all_day(weekly_saturday, rule=RepeatRule(2, (5,), UNTIL))
+    event = save(weekly_saturday, fortnightly)
+
+    event = save(event, on_saturdays(event))
+
+    assert day(event, 8).cancelled_at is None
+    assert clock_times(day(event, 8)) == (time(9), time(13), False)

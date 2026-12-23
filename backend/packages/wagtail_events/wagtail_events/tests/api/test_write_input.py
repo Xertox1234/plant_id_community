@@ -154,3 +154,39 @@ def test_a_form_post_is_not_accepted(client_for, host):
 
     assert response.status_code == 415
     assert not Event.objects.exists()
+
+
+# The schedule is judged as a whole, and in an order: a zone is loaded only
+# after the length is checked. So a bad zone meets each other field.
+ZONES = ["Mars/Base", "", "../etc/passwd", "America", "Pacific/Kiritimati"]
+SCHEDULE_VALUES = {
+    "start_date": ["2027-05-02", "2027-04-01", "0001-01-01", "9999-12-31"],
+    "start_time": ["14:00", "00:00", None],
+    "end_date": ["2027-04-30", "2027-04-01", "2027-08-01", "9999-12-31"],
+    "end_time": ["08:00", "23:59", None],
+    "repeat": [
+        None,
+        {},
+        {"interval": 1, "weekdays": [5], "until": "2027-04-01"},
+        {"interval": 1, "weekdays": [1], "until": "2027-05-29"},
+        {"interval": 3, "weekdays": [], "until": None},
+    ],
+}
+
+
+@pytest.mark.parametrize("name", SCHEDULE_VALUES)
+def test_a_zone_together_with_a_schedule_field(client_for, host, event, name, settings):
+    settings.WAGTAILEVENTS_CREATE_DAILY_LIMIT = 1000
+    client = client_for(host)
+
+    for zone in ZONES:
+        for value in SCHEDULE_VALUES[name]:
+            for all_day in (False, True):
+                pair = {"timezone": zone, name: value, "all_day": all_day}
+                send(client, "post", url("event-list"), json.dumps(form(**pair)))
+                send(
+                    client,
+                    "patch",
+                    url("event-detail", event.slug),
+                    json.dumps(pair),
+                )

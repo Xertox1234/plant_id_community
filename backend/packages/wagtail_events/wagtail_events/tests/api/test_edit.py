@@ -533,3 +533,61 @@ def test_the_edit_keeps_what_was_saved_after_the_view_read_the_event(
     assert response.status_code == 200, response.content
     event.refresh_from_db()
     assert (event.title, event.description) == ("New title", "Written meanwhile")
+
+
+def test_a_title_edit_after_a_former_series_went_all_day(client_for, host, clock):
+    event = make_event(host, rule=SATURDAYS)
+    later = event.dates.get(local_date=date(2027, 5, 15))
+    client = client_for(host)
+    edit_date(client, event, later, {"start_time": "17:00", "end_time": "19:00"})
+    client.post(url("event-date-cancel", event.slug, later.uuid))
+    assert edit(client, event, {"repeat": None}).status_code == 200
+    assert edit(client, event, {"all_day": True}).status_code == 200
+    later.refresh_from_db()
+    assert not later.time_overridden
+    clock.move_to("2027-05-05")
+
+    response = edit(client, event, {"title": "Past market"})
+
+    assert response.status_code == 200, response.content
+
+
+# 06:00 on 1 May in Edmonton, where 09:00 to 13:00 is still to come. In Tokyo
+# that morning is over.
+@pytest.mark.parametrize(
+    "fields",
+    [{}, {"rule": RepeatRule(1, (5,), date(2027, 5, 1))}],
+    ids=["single", "series"],
+)
+def test_a_zone_change_that_puts_the_event_in_the_past(client_for, host, clock, fields):
+    event = make_event(host, **fields)
+    clock.move_to("2027-05-01 12:00")
+
+    response = edit(client_for(host), event, {"timezone": "Asia/Tokyo"})
+
+    refused(response, 400, "in_past", "timezone")
+
+
+def test_a_repeat_on_an_event_too_long_to_repeat(client_for, host):
+    event = make_event(host, hours=48)
+    rule = {"interval": 1, "weekdays": [5], "until": "2027-05-29"}
+
+    response = edit(client_for(host), event, {"repeat": rule})
+
+    refused(response, 400, "too_long", "end_date")
+
+
+BAD_ZONES = ["Mars/Base", "", "../etc/passwd"]
+
+
+@pytest.mark.parametrize("zone", BAD_ZONES)
+def test_a_bad_zone_and_a_bad_end(client_for, host, zone):
+    event = make_event(host)
+    client = client_for(host)
+    bad = {"timezone": zone, "end_time": "08:00"}
+
+    patched = edit(client, event, bad)
+    created = client.post(url("event-list"), form(**bad), format="json")
+
+    refused(patched, 400, "end_before_start", "end_time")
+    refused(created, 400, "end_before_start", "end_time")
