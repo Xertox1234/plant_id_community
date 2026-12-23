@@ -55,6 +55,24 @@ def test_package_never_imports_host_apps_namespace():
     )
 
 
+# The events package is a sibling, not a dependency: the forum must run without
+# it. Same shape as HOST_IMPORT above, with the same limits.
+EVENTS_IMPORT = re.compile(
+    r"^\s*(from|import)\s+wagtail_events(\.|\s|$)|['\"]wagtail_events\.", re.MULTILINE
+)
+
+
+def test_package_never_imports_wagtail_events():
+    root = pathlib.Path(wagtail_forum.__file__).resolve().parent
+    offenders = [
+        str(py.relative_to(root))
+        for py in root.rglob("*.py")
+        if "tests" not in py.relative_to(root).parts
+        and EVENTS_IMPORT.search(py.read_text(encoding="utf-8"))
+    ]
+    assert offenders == [], f"forum imports wagtail_events: {offenders}"
+
+
 @pytest.mark.parametrize(
     "source",
     [

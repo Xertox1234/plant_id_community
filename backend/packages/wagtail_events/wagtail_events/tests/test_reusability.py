@@ -1,7 +1,12 @@
+import importlib
 import pathlib
+import pkgutil
 import re
 
 import wagtail_events
+from django.conf import settings
+from wagtail.images import get_image_model_string
+from wagtail_events import migrations
 
 # wagtail_forum's HOST_IMPORT pattern (see its test_reusability for what it
 # does and does not match), extended to the forum package: events must run in a
@@ -24,3 +29,34 @@ def test_package_never_imports_host_or_forum():
         if FORBIDDEN_IMPORT.search(py.read_text(encoding="utf-8")):
             offenders.append(str(rel))
     assert offenders == [], f"package imports the host or the forum: {offenders}"
+
+
+# What a migration here may depend on: itself and what Django and Wagtail ship.
+# An allowlist, so a host app fails whatever it is called.
+MIGRATION_APPS = {
+    "auth",
+    "contenttypes",
+    "wagtail_events",
+    "wagtailcore",
+    "wagtailimages",
+}
+
+
+def test_migrations_depend_on_no_host_or_forum_app():
+    names = [m.name for m in pkgutil.iter_modules(migrations.__path__)]
+    assert names, "no migrations found, so nothing was checked"
+    # swappable_dependency() names whatever app the host swapped in; its tuple
+    # carries the model label it was built from.
+    swapped = {settings.AUTH_USER_MODEL, get_image_model_string()}
+    offenders = []
+    for name in names:
+        module = importlib.import_module(f"{migrations.__name__}.{name}")
+        for dependency in module.Migration.dependencies:
+            if getattr(dependency, "setting", None) in swapped:
+                continue
+            if dependency[0] not in MIGRATION_APPS:
+                offenders.append(f"{name}: depends on {dependency[0]}")
+        source = pathlib.Path(module.__file__).read_text(encoding="utf-8")
+        if FORBIDDEN_IMPORT.search(source):
+            offenders.append(f"{name}: imports the host or the forum")
+    assert offenders == []

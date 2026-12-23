@@ -3,8 +3,8 @@
 A reusable, Wagtail-native events section. It imports nothing from its host or
 from `wagtail_forum`, so it runs in a Wagtail site with no forum.
 
-So far this is the package skeleton: the app config and the settings below.
-Models, admin and the API follow.
+So far it has the data model, the country and region lists and the settings
+below. Services, admin and the API follow.
 
 ## Requirements
 
