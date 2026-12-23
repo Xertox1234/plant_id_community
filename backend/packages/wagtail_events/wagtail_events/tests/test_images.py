@@ -1,15 +1,17 @@
 import io
 import logging
+import uuid
 from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.db.models.signals import post_save
 from PIL import Image, ImageCms
 from PIL.JpegImagePlugin import JpegImageFile
 from wagtail.images import get_image_model
-from wagtail.models import Collection
+from wagtail.models import Collection, ReferenceIndex
 from wagtail_events import images
 from wagtail_events.conf import get_setting
 from wagtail_events.images import clean_cover, get_cover_collection, replace_cover
@@ -449,6 +451,33 @@ def test_an_image_that_is_not_the_events_alone_is_only_unlinked(
     assert set(before) <= set(originals(media))
     other.refresh_from_db()
     assert other.cover == (old if why == "shared" else None)
+
+
+@pytest.mark.parametrize("used", [True, False])
+def test_a_cover_something_else_uses_is_kept(
+    event, host, media, django_capture_on_commit_callbacks, used
+):
+    """The reference index is how Wagtail knows of an image inside a page's
+    text. The tests of a host with pages fill it by saving one."""
+    replace_cover(event, files.jpeg(), host)
+    event.refresh_from_db()
+    old = event.cover
+    if used:
+        ReferenceIndex.objects.create(
+            base_content_type=ContentType.objects.get_for_model(Collection),
+            content_type=ContentType.objects.get_for_model(Collection),
+            object_id="1",
+            to_content_type=ContentType.objects.get_for_model(old),
+            to_object_id=str(old.pk),
+            model_path="body",
+            content_path="body",
+            content_path_hash=uuid.uuid4(),
+        )
+
+    with django_capture_on_commit_callbacks(execute=True):
+        replace_cover(event, None, host)
+
+    assert get_image_model().objects.filter(pk=old.pk).exists() is used
 
 
 # --- Size -------------------------------------------------------------------

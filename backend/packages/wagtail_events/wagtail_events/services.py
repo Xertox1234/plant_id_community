@@ -21,6 +21,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.base_user import AbstractBaseUser
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
@@ -61,7 +62,7 @@ DETAIL_FIELDS = (
 
 @transaction.atomic
 def create_event(
-    host,
+    host: AbstractBaseUser,
     data: EventData | Callable[[], EventData],
     *,
     client_key: uuid.UUID | None = None,
@@ -102,7 +103,10 @@ def create_event(
 
 @transaction.atomic
 def update_event(
-    event: Event, data: EventData | Callable[[Event], EventData], *, actor
+    event: Event,
+    data: EventData | Callable[[Event], EventData],
+    *,
+    actor: AbstractBaseUser | None,
 ) -> Event:
     """``data`` may be a function of the locked event, so that a partial edit
     keeps what another edit has just saved."""
@@ -139,7 +143,7 @@ def update_event(
 
 
 @transaction.atomic
-def cancel_event(event: Event, *, actor) -> Event:
+def cancel_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     """Refused once every date has ended: it took place."""
     event = lock_live_event(event.pk)
     if not event.dates.filter(ends_at__gt=timezone.now()).exists():
@@ -148,7 +152,7 @@ def cancel_event(event: Event, *, actor) -> Event:
 
 
 @transaction.atomic
-def remove_event(event: Event, *, actor) -> Event:
+def remove_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     """Staff take an event down, whatever its status. Its open reports are
     resolved as "removed"."""
     event = _lock_event(event.pk)
@@ -172,7 +176,7 @@ def update_date(
     start_time: time | None,
     end_time: time | None,
     note: str | None,
-    actor,
+    actor: AbstractBaseUser | None,
 ) -> EventDate:
     """Change the local times or the note of one date. ``None`` leaves a value
     as it is, and so do times equal to the current ones. An end at or before
@@ -229,7 +233,7 @@ def update_date(
 
 
 @transaction.atomic
-def cancel_date(event_date: EventDate, *, actor) -> EventDate:
+def cancel_date(event_date: EventDate, *, actor: AbstractBaseUser | None) -> EventDate:
     """Cancel one date of a repeating event. An event that does not repeat is
     its one date, so the whole event is cancelled."""
     event, row = _lock_event_and_date(event_date)
@@ -252,20 +256,26 @@ def cancel_date(event_date: EventDate, *, actor) -> EventDate:
 
 
 @transaction.atomic
-def set_attendance(event_date: EventDate, user, status: str) -> Attendance:
+def set_attendance(
+    event_date: EventDate, user: AbstractBaseUser, status: str
+) -> Attendance:
     row = _lock_date_open_for_replies(event_date)
     if status not in dict(Attendance.STATUS_CHOICES):
         raise EventError("invalid", "status")
+    # The ignores here and below: mypy resolves AUTH_USER_MODEL to one host's
+    # model, while these take any.
     reply, _ = Attendance.objects.update_or_create(
-        event_date=row, user=user, defaults={"status": status}
+        event_date=row,
+        user=user,  # type: ignore[misc]
+        defaults={"status": status},
     )
     return reply
 
 
 @transaction.atomic
-def clear_attendance(event_date: EventDate, user) -> None:
+def clear_attendance(event_date: EventDate, user: AbstractBaseUser) -> None:
     row = _lock_date_open_for_replies(event_date)
-    row.attendances.filter(user=user).delete()
+    row.attendances.filter(user=user).delete()  # type: ignore[misc]
 
 
 # --- Reports ----------------------------------------------------------------
@@ -273,7 +283,7 @@ def clear_attendance(event_date: EventDate, user) -> None:
 
 @transaction.atomic
 def file_report(
-    event: Event, reporter, *, reason: str, detail: str
+    event: Event, reporter: AbstractBaseUser, *, reason: str, detail: str
 ) -> tuple[EventReport, bool]:
     """The member's open report on this event and whether this call created it.
     One they already have is returned unchanged. Works on a cancelled event
@@ -283,12 +293,15 @@ def file_report(
         raise EventError("not_live")
     if event.host_id == reporter.pk:
         raise EventError("own_event")
-    existing = event.reports.filter(reporter=reporter, status=EventReport.OPEN).first()
+    existing = event.reports.filter(
+        reporter=reporter,  # type: ignore[misc]
+        status=EventReport.OPEN,
+    ).first()
     if existing is not None:
         return existing, False
     report = EventReport(
         event=event,
-        reporter=reporter,
+        reporter=reporter,  # type: ignore[misc]
         reason=reason,
         detail=_clean_text("detail", detail),
     )
@@ -298,7 +311,7 @@ def file_report(
 
 
 @transaction.atomic
-def dismiss_report(report: EventReport, *, actor) -> None:
+def dismiss_report(report: EventReport, *, actor: AbstractBaseUser | None) -> None:
     """Close an open report without acting on the event. A report that is
     already resolved keeps its outcome."""
     _lock_event(report.event_id)
@@ -426,7 +439,7 @@ def _place(event: Event) -> tuple[str, ...]:
 # --- Cancelling and telling -------------------------------------------------
 
 
-def _cancel_event(event: Event, actor) -> Event:
+def _cancel_event(event: Event, actor: AbstractBaseUser | None) -> Event:
     event.status = Event.CANCELLED
     event.save(update_fields=["status", "updated_at"])
     _cancel_upcoming_dates(event, ChangeKind.CANCELLED, actor, timezone.now())
@@ -434,14 +447,18 @@ def _cancel_event(event: Event, actor) -> Event:
 
 
 def _cancel_upcoming_dates(
-    event: Event, kind: ChangeKind, actor, now: datetime
+    event: Event, kind: ChangeKind, actor: AbstractBaseUser | None, now: datetime
 ) -> None:
     rows = lock_dates(event, ends_at__gt=now, cancelled_at=None)
     _cancel_dates(event, rows, kind, actor, now)
 
 
 def _cancel_dates(
-    event: Event, rows: list[EventDate], kind: ChangeKind, actor, now: datetime
+    event: Event,
+    rows: list[EventDate],
+    kind: ChangeKind,
+    actor: AbstractBaseUser | None,
+    now: datetime,
 ) -> None:
     for row in rows:
         row.cancelled_at = now
@@ -456,7 +473,7 @@ def _cancel_dates(
 
 def _send(
     event: Event,
-    actor,
+    actor: AbstractBaseUser | None,
     changes: list[DateChange],
     *,
     place_changed: bool = False,

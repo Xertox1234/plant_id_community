@@ -12,11 +12,14 @@ import io
 import logging
 import uuid
 
-from django.core.files.uploadedfile import SimpleUploadedFile
+from django.contrib.auth.base_user import AbstractBaseUser
+from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
 from django.db import transaction
+from django.db.models import ForeignObjectRel
 from PIL import Image, ImageCms, ImageMath, ImageOps
 from wagtail.images import get_image_model
-from wagtail.models import Collection
+from wagtail.images.models import AbstractImage
+from wagtail.models import Collection, ReferenceIndex
 
 from .conf import get_setting
 from .inputs import EventError
@@ -35,7 +38,7 @@ WHITE = (255, 255, 255)
 MAX_SIDE = 2400
 
 
-def clean_cover(upload) -> SimpleUploadedFile:
+def clean_cover(upload: UploadedFile) -> SimpleUploadedFile:
     """``upload`` as it may be stored: an upright sRGB JPEG of its first frame,
     with no metadata, under a random name. Raises ``EventError`` for a file
     that is not an acceptable image."""
@@ -191,7 +194,32 @@ def get_cover_collection() -> Collection:
         return locked_root.add_child(name=name)
 
 
-def replace_cover(event: Event, upload, user) -> None:
+def _is_used(image: AbstractImage) -> bool:
+    """Whether anything still refers to ``image``. Wagtail's reference index
+    knows the images inside pages and snippets, their text included. It does
+    not follow a foreign key of any other model, this package's among them, so
+    every relation to the image model is asked too. The index is current only
+    while its updates run inside ``save()``, as they do by default."""
+    if ReferenceIndex.get_references_to(image).exists():
+        return True
+    # Whose rows belong to the image rather than use it.
+    renditions = type(image).get_rendition_model()
+    for relation in image._meta.get_fields(include_hidden=True):
+        if (
+            isinstance(relation, ForeignObjectRel)
+            and relation.related_model is not renditions
+            and not getattr(relation, "parent_link", False)
+            and relation.related_model._base_manager.filter(
+                **{relation.field.name: image}
+            ).exists()
+        ):
+            return True
+    return False
+
+
+def replace_cover(
+    event: Event, upload: UploadedFile | None, user: AbstractBaseUser
+) -> None:
     """Give ``event`` the cover in ``upload``, or none when it is None, and
     delete the image it replaces. Raises ``EventError`` for a bad file or an
     event that is not live. Permission is the caller's to check."""
@@ -223,12 +251,12 @@ def replace_cover(event: Event, upload, user) -> None:
                 image.save()
             locked.cover = image
             locked.save(update_fields=["cover", "updated_at"])
-            # An image from the library, or on another event too, is only
+            # An image from the library, or in use anywhere else, is only
             # unlinked.
             if (
                 old is not None
                 and old.collection_id == collection.pk
-                and not Event.objects.filter(cover=old).exists()
+                and not _is_used(old)
             ):
                 # Wagtail deletes its files, and its renditions', on commit.
                 old.delete()

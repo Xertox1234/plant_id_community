@@ -18,7 +18,7 @@ MAX_REPEAT_LENGTH = timedelta(hours=24)
 class RepeatRule:
     interval: int  # 1 or 2 weeks
     weekdays: tuple[int, ...]  # Monday = 0
-    until: date  # inclusive
+    until: date | None  # inclusive; a rule without one is refused
 
 
 @dataclass(frozen=True)
@@ -49,11 +49,11 @@ def expand(
     if rule is None:
         return [occurrence(start, end, zone)]
     _check_length(start, end, MAX_REPEAT_LENGTH)
-    _check_rule(start.date(), rule)
+    until = _check_rule(start.date(), rule)
     info = _load_zone(zone)
     length = end - start
     rows = []
-    for day in _rule_dates(start.date(), rule):
+    for day in _rule_dates(start.date(), rule, until):
         local_start = datetime.combine(day, start.time())
         rows.append(_to_utc(local_start, local_start + length, info))
     return rows
@@ -66,7 +66,8 @@ def _check_length(start: datetime, end: datetime, limit: timedelta) -> None:
         raise ScheduleError("too_long")
 
 
-def _check_rule(first: date, rule: RepeatRule) -> None:
+def _check_rule(first: date, rule: RepeatRule) -> date:
+    """The last day the rule may reach."""
     # A programming error or an unvalidated caller, so plain ValueError.
     if rule.interval not in (1, 2):
         raise ValueError(f"interval must be 1 or 2, not {rule.interval!r}")
@@ -80,6 +81,7 @@ def _check_rule(first: date, rule: RepeatRule) -> None:
         raise ScheduleError("repeat_too_long")
     if first.weekday() not in rule.weekdays:
         raise ScheduleError("first_date_not_in_rule")
+    return rule.until
 
 
 def _one_year_after(day: date) -> date:
@@ -88,13 +90,13 @@ def _one_year_after(day: date) -> date:
     return day.replace(year=day.year + 1)
 
 
-def _rule_dates(first: date, rule: RepeatRule) -> Iterator[date]:
+def _rule_dates(first: date, rule: RepeatRule, until: date) -> Iterator[date]:
     week = first - timedelta(days=first.weekday())
     weekdays = sorted(set(rule.weekdays))
-    while week <= rule.until:
+    while week <= until:
         for weekday in weekdays:
             day = week + timedelta(days=weekday)
-            if first <= day <= rule.until:
+            if first <= day <= until:
                 yield day
         week += timedelta(weeks=rule.interval)
 

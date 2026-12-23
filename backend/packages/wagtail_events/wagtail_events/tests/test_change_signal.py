@@ -276,5 +276,6 @@ def test_queries_do_not_grow_with_the_number_of_dates(
     with CaptureQueriesContext(connection) as cancel:
         cancel_event(event, actor=host)
 
-    # Django deletes in batches of 100, hence one more for 106 dates.
-    assert [len(move), len(shorten), len(cancel)] == [8, shorten_queries, 7]
+    # Django deletes in batches of 100, hence one more for 106 dates. One of the
+    # 8 that cancel asks whether any date is still to end.
+    assert [len(move), len(shorten), len(cancel)] == [8, shorten_queries, 8]
