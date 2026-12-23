@@ -250,8 +250,9 @@ class EventDateAttendeesView(EventsAPIMixin, generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     pagination_class = AttendeePagination
     filter_backends: list = []
-    # A reply's time is that of its latest change.
-    cursor_ordering = ("updated_at", "id")
+    # The order of first replies. A reply's updated_at moves when it is sent
+    # again, which would move a member while someone is paging.
+    cursor_ordering = ("id",)
 
     def get_queryset(self):
         event = get_object_or_404(visible_events(), slug=self.kwargs["slug"])

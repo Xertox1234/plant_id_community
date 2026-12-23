@@ -47,13 +47,15 @@ def test_can_create_false_when_signed_out(client_for, db, settings):
 
 
 def test_cities_use_the_most_common_spelling_and_most_dates_first(client_for, host):
-    for city in ("calgary", "Calgary", "Calgary"):
+    # The busiest city sorts last by name, and its common spelling sorts after
+    # the rare one, so neither alphabetical order can pass for a count.
+    for city in ("Red Deer", "red deer", "red deer"):
         make_event(host, city=city)
-    make_event(host, city="Red Deer")
+    make_event(host, city="Calgary")
 
     assert get(client_for())["cities"] == [
+        {"key": "CA|AB|red deer", "label": "red deer"},
         {"key": "CA|AB|calgary", "label": "Calgary"},
-        {"key": "CA|AB|red deer", "label": "Red Deer"},
     ]
 
 
@@ -76,10 +78,17 @@ def test_cities_count_only_live_upcoming_dates_in_a_place(client_for, host):
 
 
 def test_cities_are_capped_at_50(client_for, host):
-    for number in range(52):
+    for number in range(50):
         make_event(host, city=f"Town {number:02}")
+    # Last by name, first by dates: the cap must keep it.
+    for _ in range(2):
+        make_event(host, city="Zama")
 
-    assert len(get(client_for())["cities"]) == 50
+    cities = get(client_for())["cities"]
+
+    assert len(cities) == 50
+    assert cities[0]["label"] == "Zama"
+    assert "Town 49" not in [city["label"] for city in cities]
 
 
 def test_hidden_users_cities_left_out(client_for, host, member, settings):

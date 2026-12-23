@@ -5,6 +5,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from wagtail_events.models import Event, EventReport
 from wagtail_events.recurrence import RepeatRule
+from wagtail_events.services import set_attendance
 from wagtail_events.tests.api import hooks
 from wagtail_events.tests.api.conftest import cancel, first_date, url, with_cover
 from wagtail_events.tests.factories import make_attendance, make_event
@@ -301,7 +302,6 @@ def test_attendees_come_in_pages_of_50(client_for, host, clock):
     event = make_event(host)
     row = first_date(event)
     for number in range(55):
-        # Same instant for all: the id has to break the tie.
         make_attendance(row, make_user(f"user-{number:02}"))
     client = client_for(host)
 
@@ -312,6 +312,22 @@ def test_attendees_come_in_pages_of_50(client_for, host, clock):
     assert len(first_page["results"]) == 50
     assert names == [f"user-{number:02}" for number in range(55)]
     assert second_page["next"] is None
+    assert client.get(second_page["previous"]).json()["results"] == (
+        first_page["results"]
+    )
+
+
+def test_a_repeated_reply_keeps_its_place(client_for, host, clock):
+    row = first_date(make_event(host))
+    first, second = make_user("first"), make_user("second")
+    set_attendance(row, first, "attending")
+    set_attendance(row, second, "attending")
+    clock.tick()
+    set_attendance(row, first, "attending")
+
+    response = attendees(client_for(host), row.event, row)
+
+    assert [c["username"] for c in response.json()["results"]] == ["first", "second"]
 
 
 @pytest.mark.parametrize("count", [2, 12])

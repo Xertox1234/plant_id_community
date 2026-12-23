@@ -85,6 +85,7 @@ class EventCategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = EventCategory
         fields = ["slug", "name"]
+        read_only_fields = fields
 
 
 class EventSummarySerializer(serializers.ModelSerializer):
@@ -95,7 +96,7 @@ class EventSummarySerializer(serializers.ModelSerializer):
     )
     repeat_text = serializers.SerializerMethodField()
     # A plain string: a schema enum for "status" would collide with a host's own.
-    status = serializers.CharField(help_text="live or cancelled.")
+    status = serializers.CharField(read_only=True, help_text="live or cancelled.")
     host = serializers.SerializerMethodField()
 
     class Meta:
@@ -116,6 +117,8 @@ class EventSummarySerializer(serializers.ModelSerializer):
             "repeat_text",
             "host",
         ]
+        # Output only: the schema then lists each as always present.
+        read_only_fields = fields
 
     def get_cover_url(self, event) -> str | None:
         if event.cover is None:
@@ -170,6 +173,7 @@ class EventDateSerializer(serializers.ModelSerializer):
             "attending_count",
             "my_reply",
         ]
+        read_only_fields = fields
 
     def get_local_start(self, row) -> str:
         return self._local(row, row.starts_at)
@@ -229,6 +233,7 @@ class EventDetailSerializer(EventSummarySerializer):
             "upcoming_dates",
             "past_dates",
         ]
+        read_only_fields = fields
 
     @extend_schema_field(EventRepeatSerializer(allow_null=True))
     def get_repeat(self, event):

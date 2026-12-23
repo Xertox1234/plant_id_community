@@ -2,8 +2,8 @@
 
 DRF's CursorPagination keys its position on the first ordering field only and
 steps through ties by offset. Many events start at the same time, so here the
-cursor carries the last row's sort value and its id. A trimmed copy of the
-forum package's TopicCursorPagination.
+cursor carries the last row's value for every ordering field, its id last. A
+trimmed copy of the forum package's TopicCursorPagination.
 """
 
 import binascii
@@ -19,8 +19,8 @@ from rest_framework.utils.urls import remove_query_param, replace_query_param
 
 
 class KeysetPagination(CursorPagination):
-    """The view names the order in ``cursor_ordering``: a sort field and then
-    ``id``, both in one direction, neither nullable."""
+    """The view names the order in ``cursor_ordering``: ``id``, or a sort field
+    and then ``id``, all in one direction, none nullable."""
 
     page_size = 20
 
@@ -39,11 +39,11 @@ class KeysetPagination(CursorPagination):
         )
         if position is not None:
             past = "lt" if descending else "gt"
-            (sort, tie), (value, pk) = names, position
-            queryset = queryset.filter(
-                Q(**{f"{sort}__{past}": value})
-                | Q(**{sort: value, f"{tie}__{past}": pk})
-            )
+            *earlier, (tie, pk) = zip(names, position)
+            after = Q(**{f"{tie}__{past}": pk})
+            for name, value in reversed(earlier):
+                after = Q(**{f"{name}__{past}": value}) | Q(**{name: value}) & after
+            queryset = queryset.filter(after)
         # One extra row tells whether another page follows in this direction.
         rows = list(queryset[: self.page_size + 1])
         has_more = len(rows) > self.page_size
@@ -77,8 +77,11 @@ class KeysetPagination(CursorPagination):
         if reverse:
             tokens["r"] = 1
         if row is not None:
-            sort, tie = (getattr(row, name) for name in self._names)
-            tokens["p"] = [sort.isoformat(), tie]
+            values = (getattr(row, name) for name in self._names)
+            tokens["p"] = [
+                value.isoformat() if isinstance(value, datetime.datetime) else value
+                for value in values
+            ]
         encoded = b64encode(json.dumps(tokens).encode("ascii")).decode("ascii")
         return replace_query_param(self.base_url, self.cursor_query_param, encoded)
 
