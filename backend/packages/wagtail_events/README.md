@@ -4,7 +4,8 @@ A reusable, Wagtail-native events section. It imports nothing from its host or
 from `wagtail_forum`, so it runs in a Wagtail site with no forum.
 
 So far it has the data model, the country and region lists, the write services,
-the read API and the settings below. The write endpoints and admin follow.
+the API and the settings below. Cover upload, the calendar file and the admin
+follow.
 
 Write through `wagtail_events.services`, never through the models. When a write
 affects upcoming dates it sends one `wagtail_events.signals.event_changed`,
@@ -28,10 +29,28 @@ Add `"wagtail_events"` to `INSTALLED_APPS`.
 
 ## API
 
-Read-only so far. Include `wagtail_events.api.urls` under your API prefix:
-`events/`, `events/options/`, `events/<slug>/` and
-`events/<slug>/dates/<uuid>/attendees/` (signed-in members). The views have no
-throttles; add them where you mount them.
+Include `wagtail_events.api.urls` under your API prefix. The views have no
+throttles; add them where you mount them. Bodies are JSON only.
+
+| Route | Methods | Who |
+|-------|---------|-----|
+| `events/` | GET; POST | anyone; `CAN_CREATE` |
+| `events/options/` | GET | anyone |
+| `events/<slug>/` | GET; PATCH | anyone; host or staff |
+| `events/<slug>/cancel/` | POST | host or staff |
+| `events/<slug>/dates/<uuid>/` | PATCH | host or staff |
+| `events/<slug>/dates/<uuid>/cancel/` | POST | host or staff |
+| `events/<slug>/dates/<uuid>/attendance/` | PUT, DELETE | signed-in members |
+| `events/<slug>/dates/<uuid>/attendees/` | GET | signed-in members |
+| `events/<slug>/report/` | POST | signed-in members |
+
+A retried `POST events/` with the same `Idempotency-Key` (a UUID) answers 200
+with the first event.
+
+When the event rules refuse a write, the body is `{error, message, code, field,
+status_code}`, with `errors` when there is a field: 409 when the event is no
+longer in the state the write needs, 429 for `daily_limit`, else 400. A body of
+the wrong shape is DRF's own validation error, in your exception handler's form.
 
 ## Settings
 

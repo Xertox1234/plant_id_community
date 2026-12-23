@@ -513,3 +513,39 @@ def test_permissions_are_left_to_the_caller(single, attendee):
     """Decision 12: a member who is not the host is not refused here."""
     event = update_event(single, event_data(single, title="Theirs"), actor=attendee)
     assert event.title == "Theirs"
+
+
+def test_create_reads_the_form_only_when_it_will_create(host):
+    key = uuid.uuid4()
+    first, _ = create_event(host, form(), client_key=key)
+
+    def unread():
+        raise AssertionError("a retry needs no form")
+
+    assert create_event(host, unread, client_key=key) == (first, False)
+    assert create_event(host, lambda: form(title="Second"))[0].title == "Second"
+
+
+def test_a_retry_of_a_removed_event_is_refused(host, staff):
+    key = uuid.uuid4()
+    event, _ = create_event(host, form(), client_key=key)
+    remove_event(event, actor=staff)
+
+    refused("not_live", None, create_event, host, form(), client_key=key)
+
+
+def test_update_can_build_the_form_from_the_locked_row(host):
+    event, _ = create_event(host, form())
+    stale = Event.objects.get(pk=event.pk)
+    Event.objects.filter(pk=event.pk).update(description="Written meanwhile")
+
+    saved = update_event(
+        stale, lambda stored: event_data(stored, title="New title"), actor=host
+    )
+
+    assert (saved.title, saved.description) == ("New title", "Written meanwhile")
+
+
+def test_a_host_cannot_report_their_own_event(single, host):
+    refused("own_event", None, file_report, single, host, reason="spam", detail="")
+    assert not EventReport.objects.exists()

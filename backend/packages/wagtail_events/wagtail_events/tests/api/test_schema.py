@@ -22,3 +22,31 @@ def test_every_returned_field_is_always_present(components, name):
 
     assert set(components[name]["required"]) == set(properties)
     assert [key for key, value in properties.items() if "oneOf" in value] == []
+
+
+def test_every_write_is_documented_with_its_refusals():
+    from drf_spectacular.generators import SchemaGenerator
+
+    patterns = [path("api/v1/", include("wagtail_events.api.urls"))]
+    paths = SchemaGenerator(patterns=patterns).get_schema(request=None, public=True)[
+        "paths"
+    ]
+    writes = {
+        operation["operationId"]: set(operation["responses"])
+        for methods in paths.values()
+        for method, operation in methods.items()
+        if method in ("post", "put", "patch", "delete")
+    }
+
+    assert set(writes) == {
+        "events_create",
+        "events_partial_update",
+        "events_cancel",
+        "events_date_partial_update",
+        "events_date_cancel",
+        "events_date_attendance_set",
+        "events_date_attendance_clear",
+        "events_report",
+    }
+    for name, codes in writes.items():
+        assert {"401", "409"} <= codes, name

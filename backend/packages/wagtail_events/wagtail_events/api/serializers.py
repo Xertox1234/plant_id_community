@@ -1,7 +1,10 @@
-"""The shapes the read API returns."""
+"""The shapes the API takes and returns."""
 
+from datetime import date, datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
+from django.core.validators import slug_re
 from django.utils.dates import WEEKDAYS
 from django.utils.formats import date_format
 from django.utils.translation import gettext as _
@@ -10,6 +13,8 @@ from wagtail.images.models import SourceImageIOError
 
 from ..conf import resolve_callable
 from ..models import Event, EventCategory, EventDate
+from ..recurrence import RepeatRule
+from ..services import DETAIL_FIELDS, EventData, EventError
 from .queries import COVER_FILTER
 
 try:  # Schema annotations are optional — hosts without drf-spectacular still work.
@@ -24,6 +29,7 @@ except ImportError:  # pragma: no cover
 
 
 LOCAL_FORMAT = "%Y-%m-%dT%H:%M"
+TIME_FORMAT = "%H:%M"
 ALL_DAY_END = (
     "For an all-day event this is exclusive: midnight after the last day, so "
     "the last day shown is the day before."
@@ -205,10 +211,22 @@ class EventRepeatSerializer(serializers.Serializer):
     until = serializers.DateField()
 
 
-# The view sets ``can_edit``, ``has_reported`` and the three date attributes on
-# the event.
+# The view sets ``can_edit``, ``has_reported``, the three date attributes and
+# ``form_values`` on the event.
 class EventDetailSerializer(EventSummarySerializer):
     repeat = serializers.SerializerMethodField()
+    start_date = serializers.DateField(
+        help_text="The four form values: the event's own start and end."
+    )
+    start_time = serializers.TimeField(
+        format=TIME_FORMAT, allow_null=True, help_text="Null for an all-day event."
+    )
+    end_date = serializers.DateField(
+        help_text="For an all-day event, the last day, inclusive."
+    )
+    end_time = serializers.TimeField(
+        format=TIME_FORMAT, allow_null=True, help_text="Null for an all-day event."
+    )
     can_edit = serializers.BooleanField()
     has_reported = serializers.BooleanField()
     next_date = EventDateSerializer(allow_null=True)
@@ -227,6 +245,10 @@ class EventDetailSerializer(EventSummarySerializer):
             "online_url",
             "external_url",
             "repeat",
+            "start_date",
+            "start_time",
+            "end_date",
+            "end_time",
             "can_edit",
             "has_reported",
             "next_date",
@@ -269,3 +291,177 @@ class EventOptionsSerializer(serializers.Serializer):
     categories = EventCategorySerializer(many=True)
     countries = EventCountrySerializer(many=True)
     cities = EventCitySerializer(many=True)
+
+
+# --- Writing ----------------------------------------------------------------
+# These check the shape of a body only. What a value may be is the services'.
+
+
+class CategoryField(serializers.SlugRelatedField):
+    def to_internal_value(self, data):
+        # Anything else must not reach the lookup: the database refuses a NUL.
+        if not (isinstance(data, str) and len(data) <= 60 and slug_re.match(data)):
+            self.fail("invalid")
+        return super().to_internal_value(data)
+
+
+class WeekdaysField(serializers.ListField):
+    child = serializers.IntegerField()
+
+    def to_internal_value(self, data):
+        # Before any element is read, however many were sent.
+        if isinstance(data, list) and len(data) > 7:
+            raise serializers.ValidationError("A week has seven days.")
+        return super().to_internal_value(data)
+
+
+class EventRepeatInputSerializer(serializers.Serializer):
+    interval = serializers.IntegerField(help_text="Every 1 or 2 weeks.")
+    weekdays = WeekdaysField(help_text="Monday is 0.")
+    until = serializers.DateField(required=False, allow_null=True)
+
+
+def _text(**kwargs):
+    return serializers.CharField(allow_blank=True, **kwargs)
+
+
+class EventInputSerializer(serializers.Serializer):
+    title = _text()
+    description = _text(required=False)
+    category = CategoryField(slug_field="slug", queryset=EventCategory.objects.all())
+    venue_name = _text(required=False)
+    address = _text(required=False)
+    city = _text(required=False)
+    region = _text(required=False)
+    country = _text(required=False)
+    online_url = _text(required=False)
+    external_url = _text(required=False)
+    timezone = _text(help_text="An IANA zone name.")
+    all_day = serializers.BooleanField(required=False)
+    start_date = serializers.DateField()
+    start_time = serializers.TimeField(
+        required=False,
+        allow_null=True,
+        help_text="Needed unless all_day, which ignores it.",
+    )
+    end_date = serializers.DateField(
+        help_text="For an all-day event, the last day, inclusive."
+    )
+    end_time = serializers.TimeField(
+        required=False,
+        allow_null=True,
+        help_text="Needed unless all_day, which ignores it.",
+    )
+    repeat = EventRepeatInputSerializer(required=False, allow_null=True)
+
+
+class DateInputSerializer(serializers.Serializer):
+    start_time = serializers.TimeField(required=False)
+    end_time = serializers.TimeField(required=False)
+    note = _text(required=False)
+
+
+class AttendanceInputSerializer(serializers.Serializer):
+    status = _text(help_text="attending or not_attending.")
+
+
+class ReportInputSerializer(serializers.Serializer):
+    reason = _text(help_text="spam, wrong_info, unsafe or other.")
+    detail = _text(required=False)
+
+
+class AttendanceStateSerializer(serializers.Serializer):
+    attending_count = serializers.IntegerField()
+    my_reply = serializers.CharField(allow_null=True)
+
+
+class ReportedSerializer(serializers.Serializer):
+    reported = serializers.BooleanField()
+
+
+class EventErrorSerializer(serializers.Serializer):
+    error = serializers.BooleanField()
+    message = serializers.CharField()
+    code = serializers.CharField()
+    field = serializers.CharField(
+        required=False,
+        allow_null=True,
+        help_text="The input to correct, when the event rules refused it.",
+    )
+    errors = serializers.DictField(required=False, help_text="Messages by input name.")
+    status_code = serializers.IntegerField()
+
+
+# --- The edit form ----------------------------------------------------------
+
+
+def form_values(event: Event) -> dict[str, Any]:
+    """The event's own start and end as the form holds them. The inverse of the
+    dates and times in ``event_data``."""
+    start = datetime.fromisoformat(event.first_start)
+    end = datetime.fromisoformat(event.first_end)
+    if event.all_day:
+        # Stored to midnight after the last day; a minute back is that day.
+        end -= timedelta(minutes=1)
+    return {
+        "start_date": start.date(),
+        "start_time": None if event.all_day else start.time(),
+        "end_date": end.date(),
+        "end_time": None if event.all_day else end.time(),
+    }
+
+
+def stored_values(event: Event) -> dict[str, Any]:
+    """A saved event in the shape of a validated ``EventInputSerializer``."""
+    repeat = None
+    if event.repeat_interval:
+        repeat = {
+            "interval": event.repeat_interval,
+            "weekdays": event.repeat_weekdays,
+            "until": event.repeat_until,
+        }
+    return {
+        **{name: getattr(event, name) for name in DETAIL_FIELDS},
+        "category": event.category,
+        "timezone": event.timezone,
+        "repeat": repeat,
+        **form_values(event),
+    }
+
+
+def event_data(values: dict[str, Any]) -> EventData:
+    """What the services take, from the form's values. A missing part of a
+    repeat rule is left for them to refuse."""
+    start_date, end_date = values["start_date"], values["end_date"]
+    if values.get("all_day"):
+        if end_date == date.max:  # There is no midnight after it.
+            raise EventError("too_far_ahead", "end")
+        start = datetime.combine(start_date, time.min)
+        end = datetime.combine(end_date + timedelta(days=1), time.min)
+    else:
+        for name in ("start_time", "end_time"):
+            if values.get(name) is None:
+                raise EventError("required", name)
+        start = datetime.combine(start_date, values["start_time"])
+        end = datetime.combine(end_date, values["end_time"])
+
+    rule = None
+    repeat = values.get("repeat")
+    if repeat is not None:
+        rule = RepeatRule(
+            repeat.get("interval"),
+            tuple(repeat.get("weekdays", ())),
+            repeat.get("until"),
+        )
+    return EventData(
+        category=values["category"],
+        timezone=values["timezone"],
+        start=start,
+        end=end,
+        rule=rule,
+        **{
+            name: values[name]
+            for name in DETAIL_FIELDS
+            if name in values and name != "category"
+        },
+    )

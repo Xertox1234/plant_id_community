@@ -51,6 +51,7 @@ def test_detail_shape(client_for, host, member):
         "country", "is_online", "timezone", "all_day", "status", "repeat_text",
         "host", "address", "description", "online_url", "external_url", "repeat",
         "can_edit", "has_reported", "next_date", "upcoming_dates", "past_dates",
+        "start_date", "start_time", "end_date", "end_time",
     }  # fmt: skip
     assert body["address"] == "12 Main St"
     assert body["description"] == "Bring a bag.\nCash only."
@@ -405,13 +406,13 @@ def test_signed_out_responses_vary_on_cookie_and_authorization(client_for, host)
     private_and_vary(client.get(url("event-list"), {"mine": "hosting"}))
 
 
-def test_the_api_is_read_only(client_for, host):
+def test_methods_without_a_handler_are_405(client_for, host):
     event = make_event(host)
     client = client_for(host)
 
-    for path in (url("event-list"), url("event-detail", event.slug)):
-        assert client.post(path).status_code == 405
-        assert client.delete(path).status_code == 405
+    assert client.delete(url("event-list")).status_code == 405
+    for method in (client.post, client.put, client.delete):
+        assert method(url("event-detail", event.slug)).status_code == 405
 
 
 def test_route_names():
@@ -422,5 +423,10 @@ def test_route_names():
         "event-list",
         "event-options",
         "event-detail",
+        "event-cancel",
+        "event-report",
+        "event-date",
+        "event-date-cancel",
+        "event-date-attendance",
         "event-date-attendees",
     }

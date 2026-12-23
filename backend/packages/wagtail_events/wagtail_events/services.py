@@ -14,7 +14,7 @@ and removing reach every upcoming date.
 """
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import fields, replace
 from datetime import datetime, time, timedelta
 from typing import Any
@@ -60,16 +60,23 @@ DETAIL_FIELDS = (
 
 @transaction.atomic
 def create_event(
-    host, data: EventData, *, client_key: uuid.UUID | None = None
+    host,
+    data: EventData | Callable[[], EventData],
+    *,
+    client_key: uuid.UUID | None = None,
 ) -> tuple[Event, bool]:
     """The event and whether this call created it. A ``client_key`` the host
-    has used before returns that first event unchanged."""
+    has used before returns that first event unchanged, unless it has since
+    been removed. ``data`` may be a function, called only if there is an event
+    to create: a retry is then answered without reading its form."""
     # One create at a time per host, so parallel requests cannot pass the limit
     # or use one key twice.
     host = get_user_model().objects.select_for_update().get(pk=host.pk)
     if client_key is not None:
         existing = Event.objects.filter(host=host, client_key=client_key).first()
         if existing is not None:
+            if existing.status == Event.REMOVED:
+                raise EventError("not_live")
             return existing, False
 
     now = timezone.now()
@@ -77,7 +84,7 @@ def create_event(
     if recent.count() >= get_setting("CREATE_DAILY_LIMIT"):
         raise DailyLimitReached
 
-    data = _normalised(data)
+    data = _normalised(data() if callable(data) else data)
     occurrences = planned_occurrences(data, now)
     event = Event(host=host, client_key=client_key)
     _set_details(event, data)
@@ -88,10 +95,14 @@ def create_event(
 
 
 @transaction.atomic
-def update_event(event: Event, data: EventData, *, actor) -> Event:
+def update_event(
+    event: Event, data: EventData | Callable[[Event], EventData], *, actor
+) -> Event:
+    """``data`` may be a function of the locked event, so that a partial edit
+    keeps what another edit has just saved."""
     event = _lock_live_event(event.pk)
     now = timezone.now()
-    data = _normalised(data)
+    data = _normalised(data(event) if callable(data) else data)
     old_place = _place(event)
     _set_details(event, data)
     place_changed = _place(event) != old_place
@@ -241,10 +252,12 @@ def file_report(
 ) -> tuple[EventReport, bool]:
     """The member's open report on this event and whether this call created it.
     One they already have is returned unchanged. Works on a cancelled event
-    too."""
+    too. A host cannot report their own."""
     event = _lock_event(event.pk)
     if event.status == Event.REMOVED:
         raise EventError("not_live")
+    if event.host_id == reporter.pk:
+        raise EventError("own_event")
     existing = event.reports.filter(reporter=reporter, status=EventReport.OPEN).first()
     if existing is not None:
         return existing, False

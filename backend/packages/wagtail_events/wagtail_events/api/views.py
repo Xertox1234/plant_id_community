@@ -1,25 +1,50 @@
-"""The public, read-only events API."""
+"""The public events API. A view checks the shape of a request and the
+caller's permission, then makes one service call; the rules are in
+``services``."""
+
+import uuid
+from typing import Any
 
 from django.core.validators import slug_re
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
+from django.utils.translation import gettext_lazy as _
 from rest_framework import generics
-from rest_framework.exceptions import NotAuthenticated, ValidationError
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.exceptions import (
+    NotAuthenticated,
+    NotFound,
+    ParseError,
+    ValidationError,
+)
+from rest_framework.parsers import JSONParser
+from rest_framework.permissions import SAFE_METHODS, AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ..conf import resolve_callable
 from ..models import (
     CITY_KEY_MAX_LENGTH,
     Attendance,
     Event,
     EventCategory,
+    EventDate,
     EventReport,
 )
 from ..places import COUNTRIES, REGIONS
+from ..services import (
+    EventData,
+    EventError,
+    cancel_date,
+    cancel_event,
+    clear_attendance,
+    create_event,
+    file_report,
+    set_attendance,
+    update_date,
+    update_event,
+)
 from .pagination import AttendeePagination, DatePagination
+from .permissions import CanCreateEvent, IsHostOrStaff, can_create, can_manage
 from .queries import (
     city_options,
     cover_prefetch,
@@ -29,10 +54,21 @@ from .queries import (
 )
 from .serializers import (
     MEMBER_CARD_SCHEMA,
+    AttendanceInputSerializer,
+    AttendanceStateSerializer,
     DateCardSerializer,
+    DateInputSerializer,
+    EventDateSerializer,
     EventDetailSerializer,
+    EventErrorSerializer,
+    EventInputSerializer,
     EventOptionsSerializer,
+    ReportedSerializer,
+    ReportInputSerializer,
+    event_data,
+    form_values,
     member_card,
+    stored_values,
 )
 
 try:  # Schema annotations are optional — hosts without drf-spectacular still work.
@@ -64,20 +100,188 @@ UPCOMING_DATES_LIMIT = 60
 PAST_DATES_LIMIT = 10
 
 
+# The codes that mean the event is no longer in the state the write needs.
+CONFLICTS = frozenset(
+    {
+        "not_live",
+        "already_started",
+        "event_over",
+        "date_cancelled",
+        "date_over",
+        "edit_event_instead",
+    }
+)
+# What a member is shown for each code.
+MESSAGES = {
+    "invalid": _("Check this value."),
+    "required": _("This is needed unless the event lasts all day."),
+    "in_past": _("This is in the past."),
+    "too_far_ahead": _("This is too far ahead."),
+    "end_before_start": _("The end must be after the start."),
+    "too_long": _("The event is too long."),
+    "repeat_end_missing": _("Say when the repeat ends."),
+    "repeat_too_long": _("An event can repeat for up to a year."),
+    "first_date_not_in_rule": _("The first date is not one of the repeat days."),
+    "unknown_timezone": _("Unknown time zone."),
+    "not_live": _("This event has been cancelled or removed."),
+    "already_started": _("This has already started."),
+    "event_over": _("This event is over."),
+    "date_cancelled": _("This date is cancelled."),
+    "date_over": _("This date is over."),
+    "edit_event_instead": _("Change the event's own times instead."),
+    "daily_limit": _("You have created too many events today."),
+    "own_event": _("You cannot report your own event."),
+}
+# The services' field names that the API's inputs spell differently.
+INPUT_NAMES = {
+    "start": "start_date",
+    "until": "repeat.until",
+    "interval": "repeat.interval",
+    "weekdays": "repeat.weekdays",
+}
+EVENT_ERRORS = {code: EventErrorSerializer for code in (400, 401, 403, 404, 409)}
+
+
+def input_name(error: EventError, data: EventData | None) -> str | None:
+    if error.field == "end":
+        # An end that is too early on the right day is a wrong time.
+        same_day = (
+            data is not None
+            and not data.all_day
+            and data.start.date() == data.end.date()
+        )
+        if same_day and error.code == "end_before_start":
+            return "end_time"
+        return "end_date"
+    if error.field is None:
+        return None
+    return INPUT_NAMES.get(error.field, error.field)
+
+
+class JSONBodyParser(JSONParser):
+    def parse(self, stream, media_type=None, parser_context=None):
+        try:
+            return super().parse(stream, media_type, parser_context)
+        except RecursionError as error:  # DRF catches only ValueError.
+            raise ParseError("JSON nested too deeply.") from error
+
+
+def validated(serializer_class, request, **kwargs):
+    if not isinstance(request.data, dict):
+        raise ValidationError({"non_field_errors": ["Send a JSON object."]})
+    serializer = serializer_class(data=request.data, **kwargs)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
 class EventsAPIMixin:
     # This API has no versions, so a host's versioning must not reject its
     # namespace.
     versioning_class = None
+    parser_classes = [JSONBodyParser]
+    # Added to the view's own permissions for a method that writes.
+    write_permissions: tuple = ()
+    # The form a create or an edit was judged on, for naming its fields.
+    submitted: EventData | None = None
+
+    def get_permissions(self):
+        # A mixin: the APIView it is mixed into supplies these methods.
+        permissions = super().get_permissions()  # type: ignore[misc]
+        if self.request.method not in SAFE_METHODS:  # type: ignore[attr-defined]
+            permissions += [permission() for permission in self.write_permissions]
+        return permissions
+
+    def handle_exception(self, exc):
+        # A date can be deleted by another edit between the lookup and the lock.
+        if isinstance(exc, (Event.DoesNotExist, EventDate.DoesNotExist)):
+            exc = NotFound()
+        if not isinstance(exc, EventError):
+            return super().handle_exception(exc)  # type: ignore[misc]
+        if exc.code == "daily_limit":
+            status = 429
+        else:
+            status = 409 if exc.code in CONFLICTS else 400
+        field = input_name(exc, self.submitted)
+        message = str(MESSAGES[exc.code])
+        # The keys of the host's usual envelope, plus ``field``.
+        body = {
+            "error": True,
+            "message": message,
+            "code": exc.code,
+            "field": field,
+            "status_code": status,
+        }
+        if field is not None:
+            body["errors"] = {field: [message]}
+        return Response(body, status=status)
 
     def finalize_response(self, request, response, *args, **kwargs):
         """Nothing a signed-in viewer gets, nor any error, may be stored; and a
         cache must never hand a signed-out copy to a signed-in request."""
-        # A mixin: the APIView it is mixed into supplies finalize_response().
         response = super().finalize_response(request, response, *args, **kwargs)  # type: ignore[misc]
         if request.user.is_authenticated or response.status_code >= 400:
             response["Cache-Control"] = "private, no-store"
         patch_vary_headers(response, ("Cookie", "Authorization"))
         return response
+
+
+class EventRouteMixin(EventsAPIMixin):
+    """For the routes under one event. A removed event is 404 to everyone,
+    before any question of who is asking."""
+
+    def get_event(self) -> Event:
+        event = get_object_or_404(visible_events(), slug=self.kwargs["slug"])  # type: ignore[attr-defined]
+        self.check_object_permissions(self.request, event)  # type: ignore[attr-defined]
+        return event
+
+    def get_date(self, event: Event) -> EventDate:
+        return get_object_or_404(event.dates, uuid=self.kwargs["date_uuid"])  # type: ignore[attr-defined]
+
+
+def page_events():
+    return (
+        visible_events()
+        .select_related("category", "host")
+        .prefetch_related(cover_prefetch("cover"))
+    )
+
+
+def load_page(event: Any, viewer) -> Any:
+    """Set what ``EventDetailSerializer`` reads beyond the event's own
+    fields."""
+    for name, value in form_values(event).items():
+        setattr(event, name, value)
+    event.can_edit = event.status == Event.LIVE and can_manage(viewer, event)
+    event.has_reported = (
+        viewer.is_authenticated
+        and event.reports.filter(reporter=viewer, status=EventReport.OPEN).exists()
+    )
+    now = timezone.now()
+    rows = date_cards(viewer).filter(event=event)
+    upcoming = rows.filter(ends_at__gt=now).order_by("starts_at", "id")
+    past = rows.filter(ends_at__lte=now).order_by("-starts_at", "-id")
+    event.upcoming_dates = list(upcoming[:UPCOMING_DATES_LIMIT])
+    event.past_dates = list(past[:PAST_DATES_LIMIT])
+    # Its own query: the next one that is on may lie past the first 60.
+    event.next_date = upcoming.filter(cancelled_at=None).first()
+    return event
+
+
+def page_response(request, event: Event, status: int = 200) -> Response:
+    """The event page as it is now saved."""
+    saved = load_page(get_object_or_404(page_events(), pk=event.pk), request.user)
+    data = EventDetailSerializer(saved, context={"request": request}).data
+    return Response(data, status=status)
+
+
+def idempotency_key(request) -> uuid.UUID | None:
+    raw = request.headers.get("Idempotency-Key")
+    if raw is None:
+        return None
+    try:
+        return uuid.UUID(raw)
+    except ValueError as error:
+        raise ValidationError({"Idempotency-Key": ["Use a UUID."]}) from error
 
 
 @extend_schema_view(
@@ -100,10 +304,29 @@ class EventsAPIMixin:
                 description="Needs a signed-in viewer.",
             ),
         ],
-    )
+    ),
+    post=extend_schema(
+        operation_id="events_create",
+        summary="Publish an event",
+        description=(
+            "An Idempotency-Key holding a UUID makes a retry safe: the same key "
+            "answers 200 with the first event."
+        ),
+        parameters=[
+            OpenApiParameter("Idempotency-Key", uuid.UUID, location="header"),
+        ],
+        request=EventInputSerializer,
+        responses={
+            200: EventDetailSerializer,
+            201: EventDetailSerializer,
+            429: EventErrorSerializer,
+            **{code: EventErrorSerializer for code in (400, 401, 403, 409)},
+        },
+    ),
 )
 class EventListView(EventsAPIMixin, generics.ListAPIView):
     permission_classes = [AllowAny]
+    write_permissions = (IsAuthenticated, CanCreateEvent)
     pagination_class = DatePagination
     serializer_class = DateCardSerializer
     filter_backends: list = []
@@ -152,6 +375,16 @@ class EventListView(EventsAPIMixin, generics.ListAPIView):
             cover_prefetch("event__cover")
         )
 
+    def post(self, request):
+        key = idempotency_key(request)
+
+        def form() -> EventData:
+            self.submitted = event_data(validated(EventInputSerializer, request))
+            return self.submitted
+
+        event, created = create_event(request.user, form, client_key=key)
+        return page_response(request, event, 201 if created else 200)
+
     def _choice(self, name, choices):
         value = self.request.query_params.get(name, "")
         if value and value not in choices:
@@ -169,12 +402,8 @@ class EventOptionsView(EventsAPIMixin, APIView):
     )
     def get(self, request):
         viewer = request.user
-        can_create = viewer.is_authenticated
-        hook = resolve_callable("CAN_CREATE")
-        if can_create and hook is not None:
-            can_create = bool(hook(viewer))
         options = {
-            "can_create": can_create,
+            "can_create": can_create(viewer),
             "categories": EventCategory.objects.all(),
             "countries": [
                 {
@@ -197,42 +426,158 @@ class EventOptionsView(EventsAPIMixin, APIView):
         operation_id="events_retrieve",
         summary="An event and its dates",
         description="A cancelled event keeps its page; a removed one is 404.",
-    )
+    ),
+    patch=extend_schema(
+        operation_id="events_partial_update",
+        summary="Edit an event",
+        description=(
+            "The host or staff. Unsent fields are kept; repeat: null stops the "
+            "repeat."
+        ),
+        request=EventInputSerializer,
+        responses={200: EventDetailSerializer, **EVENT_ERRORS},
+    ),
 )
-class EventDetailView(EventsAPIMixin, generics.RetrieveAPIView):
+class EventDetailView(EventRouteMixin, generics.RetrieveAPIView):
     permission_classes = [AllowAny]
+    write_permissions = (IsAuthenticated, IsHostOrStaff)
     serializer_class = EventDetailSerializer
     lookup_field = "slug"
 
     def get_queryset(self):
-        return (
-            visible_events()
-            .select_related("category", "host")
-            .prefetch_related(cover_prefetch("cover"))
-        )
+        return page_events()
 
     def get_object(self):
-        event = super().get_object()
-        viewer = self.request.user
-        signed_in = viewer.is_authenticated
-        event.can_edit = (
-            signed_in
-            and event.status == Event.LIVE
-            and (event.host_id == viewer.pk or viewer.is_staff)
+        return load_page(super().get_object(), self.request.user)
+
+    def patch(self, request, slug):
+        event = self.get_event()
+        changes = validated(EventInputSerializer, request, partial=True)
+
+        def form(stored: Event) -> EventData:
+            self.submitted = event_data({**stored_values(stored), **changes})
+            return self.submitted
+
+        update_event(event, form, actor=request.user)
+        return page_response(request, event)
+
+
+class EventCancelView(EventRouteMixin, APIView):
+    permission_classes = [IsAuthenticated, IsHostOrStaff]
+
+    @extend_schema(
+        operation_id="events_cancel",
+        summary="Cancel an event",
+        request=None,
+        responses={200: EventDetailSerializer, **EVENT_ERRORS},
+    )
+    def post(self, request, slug):
+        event = self.get_event()
+        cancel_event(event, actor=request.user)
+        return page_response(request, event)
+
+
+class EventDateView(EventRouteMixin, APIView):
+    permission_classes = [IsAuthenticated, IsHostOrStaff]
+
+    @extend_schema(
+        operation_id="events_date_partial_update",
+        summary="Change one date's times or note",
+        description='Unsent values are kept; note: "" clears the note.',
+        request=DateInputSerializer,
+        responses={200: EventDateSerializer, **EVENT_ERRORS},
+    )
+    def patch(self, request, slug, date_uuid):
+        row = self.get_date(self.get_event())
+        changes = validated(DateInputSerializer, request, partial=True)
+        update_date(
+            row,
+            start_time=changes.get("start_time"),
+            end_time=changes.get("end_time"),
+            note=changes.get("note"),
+            actor=request.user,
         )
-        event.has_reported = (
-            signed_in
-            and event.reports.filter(reporter=viewer, status=EventReport.OPEN).exists()
+        saved = date_cards(request.user).get(pk=row.pk)
+        return Response(EventDateSerializer(saved).data)
+
+
+class EventDateCancelView(EventRouteMixin, APIView):
+    permission_classes = [IsAuthenticated, IsHostOrStaff]
+
+    @extend_schema(
+        operation_id="events_date_cancel",
+        summary="Cancel one date",
+        description="On an event that does not repeat, cancels the event.",
+        request=None,
+        responses={200: EventDetailSerializer, **EVENT_ERRORS},
+    )
+    def post(self, request, slug, date_uuid):
+        event = self.get_event()
+        cancel_date(self.get_date(event), actor=request.user)
+        return page_response(request, event)
+
+
+class EventAttendanceView(EventRouteMixin, APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="events_date_attendance_set",
+        summary="Reply for one date",
+        request=AttendanceInputSerializer,
+        responses={
+            200: AttendanceStateSerializer,
+            **{code: EventErrorSerializer for code in (400, 401, 404, 409)},
+        },
+    )
+    def put(self, request, slug, date_uuid):
+        row = self.get_date(self.get_event())
+        status = validated(AttendanceInputSerializer, request)["status"]
+        set_attendance(row, request.user, status)
+        return self._state(row)
+
+    @extend_schema(
+        operation_id="events_date_attendance_clear",
+        summary="Withdraw a reply",
+        request=None,
+        responses={
+            200: AttendanceStateSerializer,
+            **{code: EventErrorSerializer for code in (401, 404, 409)},
+        },
+    )
+    def delete(self, request, slug, date_uuid):
+        row = self.get_date(self.get_event())
+        clear_attendance(row, request.user)
+        return self._state(row)
+
+    def _state(self, row):
+        saved = date_cards(self.request.user).get(pk=row.pk)
+        return Response(AttendanceStateSerializer(saved).data)
+
+
+class EventReportView(EventRouteMixin, APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="events_report",
+        summary="Report an event",
+        description="A second open report by the same member changes nothing.",
+        request=ReportInputSerializer,
+        responses={
+            200: ReportedSerializer,
+            201: ReportedSerializer,
+            **{code: EventErrorSerializer for code in (400, 401, 404, 409)},
+        },
+    )
+    def post(self, request, slug):
+        event = self.get_event()
+        data = validated(ReportInputSerializer, request)
+        _report, created = file_report(
+            event,
+            request.user,
+            reason=data["reason"],
+            detail=data.get("detail", ""),
         )
-        now = timezone.now()
-        rows = date_cards(viewer).filter(event=event)
-        upcoming = rows.filter(ends_at__gt=now).order_by("starts_at", "id")
-        past = rows.filter(ends_at__lte=now).order_by("-starts_at", "-id")
-        event.upcoming_dates = list(upcoming[:UPCOMING_DATES_LIMIT])
-        event.past_dates = list(past[:PAST_DATES_LIMIT])
-        # Its own query: the next one that is on may lie past the first 60.
-        event.next_date = upcoming.filter(cancelled_at=None).first()
-        return event
+        return Response({"reported": True}, status=201 if created else 200)
 
 
 @extend_schema_view(
