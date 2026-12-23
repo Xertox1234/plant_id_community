@@ -219,6 +219,19 @@ def test_online_event_needs_no_place(host):
     assert (event.venue_name, event.city_key) == ("", "")
 
 
+@pytest.mark.parametrize(
+    "part, field",
+    [
+        ({"address": "1 Main St"}, "city"),
+        ({"region": "AB"}, "city"),
+        ({"country": "CA"}, "city"),
+        ({"city": "Calgary", "country": "CA"}, "region"),
+    ],
+)
+def test_online_event_with_part_of_a_place_is_refused(host, part, field):
+    refused("invalid", field, create_event, host, form(**{**ONLINE, **part}))
+
+
 def test_online_event_with_half_a_place_is_refused(host):
     refused(
         "invalid", "country", create_event, host, form(**{**ONLINE, "city": "Calgary"})

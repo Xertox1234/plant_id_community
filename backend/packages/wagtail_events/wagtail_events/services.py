@@ -360,9 +360,11 @@ def _normalised(data: EventData) -> EventData:
 def _check_place(event: Event) -> None:
     if not event.venue_name and not event.online_url:
         raise EventError("invalid", "venue_name")
-    # An online event may leave the place out, but not give half of one: the
-    # city filter is built from all three.
-    if not (event.venue_name or event.city or event.region or event.country):
+    # An online event may leave the place out, but not give part of one: the
+    # city filter is built from city, region and country.
+    if not any(
+        (event.venue_name, event.address, event.city, event.region, event.country)
+    ):
         return
     if not event.city:
         raise EventError("invalid", "city")

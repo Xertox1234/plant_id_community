@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from wagtail_events.models import Event, EventDate
@@ -122,6 +123,21 @@ def test_text_edit_leaves_dates_changed_by_hand(weekly_saturday):
     before = list(weekly_saturday.dates.order_by("pk").values())
     save(weekly_saturday, event_data(weekly_saturday, title="New"))
     assert list(weekly_saturday.dates.order_by("pk").values()) == before
+
+
+def test_ended_single_event_stays_over_beside_a_later_cancelled_date(
+    weekly_saturday, attendee, clock
+):
+    make_attendance(day(weekly_saturday, 22), attendee)
+    event = save(weekly_saturday, once(weekly_saturday, SATURDAY))
+    assert day(event, 22).cancelled_by_rule
+    clock.move_to("2027-05-02")
+
+    for data in (
+        once(event, SATURDAY, hours=48),
+        once(event, datetime(2027, 5, 22, 9)),
+    ):
+        refused("event_over", None, save, event, data)
 
 
 # --- Repeating events -------------------------------------------------------
@@ -329,6 +345,106 @@ def test_running_single_event_can_be_ended_early(single, attendee, clock, sent):
     [change] = sent
     assert change.time_changed
     assert change.dates[0].attending_user_ids == (attendee.pk,)
+
+
+def wall(row, zone):
+    return [
+        moment.astimezone(ZoneInfo(zone)).strftime("%d %H:%M")
+        for moment in (row.starts_at, row.ends_at)
+    ]
+
+
+TORONTO = "America/Toronto"
+
+
+def test_time_zone_edit_keeps_the_wall_time_set_by_hand(
+    weekly_saturday, attendee, sent
+):
+    row = set_times(day(weekly_saturday, 8), time(11), time(15))
+    make_attendance(row, attendee)
+    sent.clear()
+
+    event = save(weekly_saturday, event_data(weekly_saturday, timezone=TORONTO))
+
+    moved = day(event, 8)
+    assert wall(moved, TORONTO) == ["08 11:00", "08 15:00"]
+    assert (moved.pk, moved.time_overridden) == (row.pk, True)
+    [change] = sent
+    assert change.time_changed and len(change.dates) == 5
+    [told] = [entry for entry in change.dates if entry.date_id == row.pk]
+    assert told.kind == ChangeKind.CHANGED
+    assert (told.old_starts_at, told.starts_at) == (row.starts_at, moved.starts_at)
+    assert told.attending_user_ids == (attendee.pk,)
+
+
+def test_late_time_set_by_hand_stays_on_its_day_after_a_time_zone_edit(
+    weekly_saturday,
+):
+    set_times(day(weekly_saturday, 8), time(23), time(1))
+    event = save(weekly_saturday, event_data(weekly_saturday, timezone=TORONTO))
+    row = day(event, 8)
+    assert wall(row, TORONTO) == ["08 23:00", "09 01:00"]
+
+    row = set_times(row, None, time(2))
+
+    assert row.local_date == date(2027, 5, 8)
+    assert wall(row, TORONTO) == ["08 23:00", "09 02:00"]
+
+
+def test_time_set_by_hand_that_the_new_zone_skips_still_ends_after_it_starts(
+    clock, host
+):
+    # Clocks go forward in Toronto at 02:00 on Sunday 14 March 2027, and in
+    # Regina never.
+    clock.move_to("2027-03-01")
+    rule = RepeatRule(1, (6,), date(2027, 3, 21))
+    event = make_event(host, start="2027-03-07T09:00", tz="America/Regina", rule=rule)
+    row = event.dates.get(local_date=date(2027, 3, 14))
+    set_times(row, time(2, 30), time(3))
+
+    save(event, event_data(event, timezone=TORONTO))
+
+    row.refresh_from_db()
+    assert row.ends_at - row.starts_at == timedelta(minutes=30)
+    assert wall(row, TORONTO) == ["14 03:30", "14 04:00"]
+
+
+@pytest.mark.parametrize("zone_edit", ["with the drop", "while dropped", "on return"])
+def test_revived_time_set_by_hand_keeps_its_wall_time_across_a_time_zone_edit(
+    weekly_saturday, attendee, sent, zone_edit
+):
+    event = weekly_saturday
+    row = set_times(day(event, 8), time(23), time(1))
+    make_attendance(row, attendee)
+    zone = event.timezone
+    sent.clear()
+
+    if zone_edit == "with the drop":
+        zone = TORONTO
+    save(event, replace(on_sundays(event), timezone=zone))
+    [cancelled] = [c for c in sent[0].dates if c.date_id == row.pk]
+    assert cancelled.kind == ChangeKind.CANCELLED
+    assert cancelled.starts_at == cancelled.old_starts_at == row.starts_at
+    if zone_edit == "while dropped":
+        zone = TORONTO
+        save(event, replace(on_sundays(event), timezone=zone))
+        assert row.pk not in [change.date_id for change in sent[-1].dates]
+    event = save(event, replace(on_saturdays(event), timezone=TORONTO))
+
+    returned = day(event, 8)
+    assert returned.cancelled_at is None and returned.time_overridden
+    assert wall(returned, TORONTO) == ["08 23:00", "09 01:00"]
+    [restored] = [c for c in sent[-1].dates if c.date_id == row.pk]
+    assert restored.kind == ChangeKind.RESTORED
+    assert restored.starts_at == returned.starts_at
+
+
+def test_time_zone_edit_leaves_a_date_the_host_cancelled(weekly_saturday, sent):
+    row = set_times(day(weekly_saturday, 8), time(11), time(15))
+    cancel_date(row, actor=None)
+    event = save(weekly_saturday, event_data(weekly_saturday, timezone=TORONTO))
+    assert day(event, 8).starts_at == row.starts_at
+    assert row.pk not in [change.date_id for change in sent[-1].dates]
 
 
 # --- Between single and repeating (decision 10) -----------------------------
