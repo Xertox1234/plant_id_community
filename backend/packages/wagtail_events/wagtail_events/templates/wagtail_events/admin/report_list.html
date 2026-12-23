@@ -1,0 +1,57 @@
+{% extends "wagtailadmin/generic/base.html" %}
+{% load i18n %}
+
+{% block main_content %}
+    {% if object_list %}
+        <table class="listing">
+            <thead>
+                <tr>
+                    <th>{% trans "Event" %}</th>
+                    <th>{% trans "Reason" %}</th>
+                    <th>{% trans "Detail" %}</th>
+                    <th>{% trans "Reporter" %}</th>
+                    <th>{% trans "Reported" %}</th>
+                    <th>{% trans "Status" %}</th>
+                    <th>{% trans "Resolved by" %}</th>
+                    <th>{% trans "Actions" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for report in object_list %}
+                    <tr>
+                        <td class="title">
+                            {% if can_open_events %}
+                                <a href="{% url 'wagtail_events:edit' report.event.pk %}">{{ report.event.title }}</a>
+                            {% else %}
+                                {{ report.event.title }}
+                            {% endif %}
+                        </td>
+                        <td>{{ report.get_reason_display }}</td>
+                        <td>{{ report.detail|linebreaksbr }}</td>
+                        <td>{% if report.reporter %}{{ report.reporter.get_username }}{% else %}{% trans "Deleted account" %}{% endif %}</td>
+                        <td>{{ report.created_at }}</td>
+                        <td>{{ report.get_status_display }}</td>
+                        <td>{{ report.resolved_by.get_username|default:"" }}</td>
+                        <td>
+                            {% if report.status == "open" %}
+                                {% if can_dismiss %}
+                                    <form action="{% url 'wagtail_events_reports:dismiss' report.pk %}" method="post">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                        <button type="submit" class="button button-small button-secondary">{% trans "Dismiss" %}</button>
+                                    </form>
+                                {% endif %}
+                                {% if can_open_events %}
+                                    <a class="button button-small no" href="{% url 'wagtail_events:remove' report.event.pk %}?next={{ request.get_full_path|urlencode }}">{% trans "Remove event" %}</a>
+                                {% endif %}
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% include "wagtailadmin/shared/pagination_nav.html" with items=page_obj linkurl=index_url %}
+    {% else %}
+        <p>{% trans "There are no reports." %}</p>
+    {% endif %}
+{% endblock %}

@@ -3,16 +3,13 @@ caller's permission, then makes one service call; the rules are in
 ``services``."""
 
 import uuid
-from datetime import date, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from django.core.validators import slug_re
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
-from django.utils.translation import gettext_lazy as _
 from rest_framework import generics
 from rest_framework.exceptions import (
     NotAuthenticated,
@@ -34,6 +31,13 @@ from rest_framework.views import APIView
 
 from ..calendar_file import build
 from ..conf import get_setting
+from ..form_mapping import (
+    MESSAGES,
+    event_data,
+    form_values,
+    input_name,
+    stored_values,
+)
 from ..images import replace_cover
 from ..models import (
     CITY_KEY_MAX_LENGTH,
@@ -79,10 +83,7 @@ from .serializers import (
     EventOptionsSerializer,
     ReportedSerializer,
     ReportInputSerializer,
-    event_data,
-    form_values,
     member_card,
-    stored_values,
 )
 
 try:  # Schema annotations are optional — hosts without drf-spectacular still work.
@@ -126,112 +127,7 @@ CONFLICTS = frozenset(
         "all_day_event",
     }
 )
-# What a member is shown for each code.
-MESSAGES = {
-    "invalid": _("Check this value."),
-    "required": _("This is needed unless the event lasts all day."),
-    "in_past": _("This is in the past."),
-    "too_far_ahead": _("This is too far ahead."),
-    "end_before_start": _("The end must be after the start."),
-    "too_long": _("The event is too long."),
-    "repeat_end_missing": _("Say when the repeat ends."),
-    "repeat_too_long": _("An event can repeat for up to a year."),
-    "first_date_not_in_rule": _("The first date is not one of the repeat days."),
-    "unknown_timezone": _("Unknown time zone."),
-    "not_live": _("This event has been cancelled or removed."),
-    "already_started": _("This has already started."),
-    "event_over": _("This event is over."),
-    "date_cancelled": _("This date is cancelled."),
-    "date_over": _("This date is over."),
-    "edit_event_instead": _("Change the event's own times instead."),
-    "all_day_event": _("An all-day event has no times to change."),
-    "daily_limit": _("You have created too many events today."),
-    "own_event": _("You cannot report your own event."),
-}
-# The services' field names that the API's inputs spell differently. ``start``
-# and ``end`` each stand for two inputs; see ``input_name``.
-INPUT_NAMES = {
-    "start": "start_date",
-    "end": "end_date",
-    "until": "repeat.until",
-    "interval": "repeat.interval",
-    "weekdays": "repeat.weekdays",
-}
 EVENT_ERRORS = {code: EventErrorSerializer for code in (400, 401, 403, 404, 409)}
-
-
-def input_name(
-    error: EventError, data: EventData | None, stored: dict[str, Any] | None
-) -> str | None:
-    """The API's name for the input to correct. ``data`` is the form that was
-    judged and ``stored``, for an edit, the values it replaces. Never raises,
-    whatever the form holds."""
-    if error.field is None:
-        return None
-    if data is None or error.field not in ("start", "end", "until"):
-        return INPUT_NAMES.get(error.field, error.field)
-    part = error.field
-    if stored is not None:
-        dates, times = _changed(data, stored)
-        moved = dates | times
-        all_day_switched = data.all_day != stored["all_day"]
-        if (
-            error.code == "in_past"
-            and data.timezone != stored["timezone"]
-            and not moved
-            and not all_day_switched
-            and _rule(data) == _stored_rule(stored)
-        ):
-            return "timezone"
-        if part == "end" and "end" not in moved and "start" in moved:
-            part = "start"  # The end stayed; the start ran into it.
-        if part in times and part not in dates:
-            return f"{part}_time"
-        if part in dates and part not in times:
-            return f"{part}_date"
-        if part == "start" and not moved and all_day_switched:
-            return "all_day"
-    if part == "until":
-        return INPUT_NAMES[part]
-    if part == "end" and not data.all_day:
-        # Which of the two is wrong on a new form, or when both changed.
-        if error.code == "end_before_start" and data.start.date() == data.end.date():
-            return "end_time"
-        # "In the past" is only said once the zone has been loaded.
-        if error.code == "in_past" and data.end.date() == _today(data.timezone):
-            return "end_time"
-    return f"{part}_date"
-
-
-def _today(zone: str) -> date:
-    return timezone.now().astimezone(ZoneInfo(zone)).date()
-
-
-def _rule(data: EventData) -> tuple | None:
-    rule = data.rule
-    if rule is None:
-        return None
-    return (rule.interval, set(rule.weekdays), rule.until)
-
-
-def _stored_rule(stored: dict[str, Any]) -> tuple | None:
-    repeat = stored["repeat"]
-    return repeat and (repeat["interval"], set(repeat["weekdays"]), repeat["until"])
-
-
-def _changed(data: EventData, stored: dict[str, Any]) -> tuple[set[str], set[str]]:
-    """Which of "start" and "end" have another date, and which another time."""
-    dates, times = set(), set()
-    for part, moment in (("start", data.start), ("end", data.end)):
-        if data.all_day and part == "end":
-            moment -= timedelta(minutes=1)  # As ``form_values`` reads it.
-        if moment.date() != stored[f"{part}_date"]:
-            dates.add(part)
-        # An all-day form has no times.
-        minute = moment.time().replace(second=0, microsecond=0)
-        if not data.all_day and minute != stored[f"{part}_time"]:
-            times.add(part)
-    return dates, times
 
 
 class JSONBodyParser(JSONParser):

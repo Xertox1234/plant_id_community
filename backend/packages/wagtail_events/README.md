@@ -4,8 +4,8 @@ A reusable, Wagtail-native events section. It imports nothing from its host or
 from `wagtail_forum`, so it runs in a Wagtail site with no forum.
 
 So far it has the data model, the country and region lists, the write services,
-the API and the settings below. Cover upload, the calendar file and the admin
-follow.
+cover upload, the calendar file, the API, the Wagtail admin and the settings
+below.
 
 Write through `wagtail_events.services`, never through the models. When a write
 affects upcoming dates it sends one `wagtail_events.signals.event_changed`,
@@ -26,6 +26,16 @@ pip install wagtail-events[api]     # + Django REST framework
 ```
 
 Add `"wagtail_events"` to `INSTALLED_APPS`.
+
+## Admin
+
+An "Events" menu with Events, Reports (showing how many are open) and
+Categories. Staff create an event for a named host, edit a live one, remove one
+and dismiss a report; nothing deletes an event or a report. Each page asks for a
+Django model permission, which you give to a group: `add_event` to create,
+`change_event` to edit or remove, `view_eventreport` to read reports,
+`change_eventreport` to dismiss them, and the add, change and delete ones for
+categories. A host's `CREATE_DAILY_LIMIT` applies; `CAN_CREATE` does not.
 
 ## API
 

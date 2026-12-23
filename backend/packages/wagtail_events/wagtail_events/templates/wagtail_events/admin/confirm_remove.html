@@ -1,0 +1,13 @@
+{% extends "wagtailadmin/generic/base.html" %}
+{% load i18n %}
+
+{% block main_content %}
+    <p>{% blocktranslate with title=event.title %}Remove "{{ title }}"?{% endblocktranslate %}</p>
+    <p>{% trans "It disappears for everyone and its open reports are resolved. This cannot be undone." %}</p>
+    <form action="{% url 'wagtail_events:remove' event.pk %}" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <button type="submit" class="button serious">{% trans "Yes, remove it" %}</button>
+        <a href="{{ next_url }}" class="button button-secondary">{% trans "No, keep it" %}</a>
+    </form>
+{% endblock %}

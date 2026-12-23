@@ -1,0 +1,36 @@
+{% extends "wagtailadmin/generic/base.html" %}
+{% load i18n wagtailimages_tags %}
+
+{% block main_content %}
+    <p>{% trans "This event cannot be edited." %}</p>
+    <dl>
+        <dt>{% trans "Status" %}</dt>
+        <dd>{{ event.get_status_display }}</dd>
+        <dt>{% trans "Host" %}</dt>
+        <dd>{{ host_name }}</dd>
+        <dt>{% trans "Category" %}</dt>
+        <dd>{{ event.category }}</dd>
+        <dt>{% trans "Starts" %}</dt>
+        <dd>{{ dates.start_date }} {{ dates.start_time|time:"H:i" }} ({{ event.timezone }})</dd>
+        <dt>{% trans "Ends" %}</dt>
+        <dd>{{ dates.end_date }} {{ dates.end_time|time:"H:i" }} ({{ event.timezone }})</dd>
+        <dt>{% trans "Place" %}</dt>
+        <dd>{{ event.venue_name }} {{ event.address }} {{ event.city }} {{ event.region }} {{ event.country }}</dd>
+        {% if event.online_url %}
+            <dt>{% trans "Online link" %}</dt>
+            <dd>{{ event.online_url }}</dd>
+        {% endif %}
+        {% if event.external_url %}
+            <dt>{% trans "Website" %}</dt>
+            <dd>{{ event.external_url }}</dd>
+        {% endif %}
+        <dt>{% trans "Description" %}</dt>
+        <dd>{{ event.description|linebreaksbr }}</dd>
+    </dl>
+    {% if event.cover %}
+        {% image event.cover max-400x300 class="events-cover" alt="" %}
+    {% endif %}
+    {% if remove_url %}
+        <p><a class="button no" href="{{ remove_url }}">{% trans "Remove event" %}</a></p>
+    {% endif %}
+{% endblock %}

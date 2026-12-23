@@ -1,8 +1,6 @@
 """The shapes the API takes and returns."""
 
 import logging
-from datetime import date, datetime, time, timedelta
-from typing import Any
 from zoneinfo import ZoneInfo
 
 from django.core.validators import slug_re
@@ -13,10 +11,9 @@ from rest_framework import serializers
 from wagtail.images.models import SourceImageIOError
 
 from ..conf import resolve_callable
+from ..form_mapping import form_values  # noqa: F401  (also imported from here)
 from ..images import COVER_FILTER
 from ..models import Event, EventCategory, EventDate
-from ..recurrence import RepeatRule
-from ..services import DETAIL_FIELDS, EventData, EventError
 
 logger = logging.getLogger("wagtail_events")
 
@@ -409,77 +406,3 @@ class EventErrorSerializer(serializers.Serializer):
     )
     errors = serializers.DictField(required=False, help_text="Messages by input name.")
     status_code = serializers.IntegerField()
-
-
-# --- The edit form ----------------------------------------------------------
-
-
-def form_values(event: Event) -> dict[str, Any]:
-    """The event's own start and end as the form holds them. The inverse of the
-    dates and times in ``event_data``."""
-    start = datetime.fromisoformat(event.first_start)
-    end = datetime.fromisoformat(event.first_end)
-    if event.all_day:
-        # Stored to midnight after the last day; a minute back is that day.
-        end -= timedelta(minutes=1)
-    return {
-        "start_date": start.date(),
-        "start_time": None if event.all_day else start.time(),
-        "end_date": end.date(),
-        "end_time": None if event.all_day else end.time(),
-    }
-
-
-def stored_values(event: Event) -> dict[str, Any]:
-    """A saved event in the shape of a validated ``EventInputSerializer``."""
-    repeat = None
-    if event.repeat_interval:
-        repeat = {
-            "interval": event.repeat_interval,
-            "weekdays": event.repeat_weekdays,
-            "until": event.repeat_until,
-        }
-    return {
-        **{name: getattr(event, name) for name in DETAIL_FIELDS},
-        "category": event.category,
-        "timezone": event.timezone,
-        "repeat": repeat,
-        **form_values(event),
-    }
-
-
-def event_data(values: dict[str, Any]) -> EventData:
-    """What the services take, from the form's values."""
-    start_date, end_date = values["start_date"], values["end_date"]
-    if values.get("all_day"):
-        if end_date == date.max:  # There is no midnight after it.
-            raise EventError("too_far_ahead", "end")
-        start = datetime.combine(start_date, time.min)
-        end = datetime.combine(end_date + timedelta(days=1), time.min)
-    else:
-        for name in ("start_time", "end_time"):
-            if values.get(name) is None:
-                raise EventError("required", name)
-        start = datetime.combine(start_date, values["start_time"])
-        end = datetime.combine(end_date, values["end_time"])
-
-    rule = None
-    repeat = values.get("repeat")
-    if repeat is not None:
-        rule = RepeatRule(
-            repeat["interval"],
-            tuple(repeat["weekdays"]),
-            repeat.get("until"),
-        )
-    return EventData(
-        category=values["category"],
-        timezone=values["timezone"],
-        start=start,
-        end=end,
-        rule=rule,
-        **{
-            name: values[name]
-            for name in DETAIL_FIELDS
-            if name in values and name != "category"
-        },
-    )
