@@ -75,5 +75,5 @@ Each is read as `WAGTAILEVENTS_<NAME>`. A callable is given as a dotted path.
 | `IMAGE_ALLOWED_EXTENSIONS` | jpg, jpeg, png, gif, webp | Accepted upload extensions |
 | `IMAGE_ALLOWED_MIME_TYPES` | the matching `image/*` types | Accepted upload MIME types |
 | `IMAGE_MAX_SIZE_BYTES` | 10 MB | Largest upload |
-| `IMAGE_MAX_PIXELS` | 100,000,000 | Decompression-bomb threshold |
-| `IMAGE_MAX_WIDTH` / `IMAGE_MAX_HEIGHT` | 5000 | Largest dimensions |
+| `IMAGE_MAX_PIXELS` | 25,000,000 | Most pixels, checked before decoding |
+| `IMAGE_MAX_WIDTH` / `IMAGE_MAX_HEIGHT` | 10000 | Largest dimensions |

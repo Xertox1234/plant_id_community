@@ -108,9 +108,15 @@ def _load_zone(name: str) -> ZoneInfo:
         raise ScheduleError("unknown_timezone") from error
 
 
+def wall_to_utc(wall: datetime, zone: ZoneInfo) -> datetime:
+    """A naive wall time as it is stored. A doubled time is its first; one a
+    clock change skips lands as much later as was skipped."""
+    return wall.replace(tzinfo=zone, fold=0).astimezone(timezone.utc)
+
+
 def _to_utc(start: datetime, end: datetime, zone: ZoneInfo) -> Occurrence:
-    starts_at = start.replace(tzinfo=zone, fold=0).astimezone(timezone.utc)
-    ends_at = end.replace(tzinfo=zone, fold=0).astimezone(timezone.utc)
+    starts_at = wall_to_utc(start, zone)
+    ends_at = wall_to_utc(end, zone)
     # A start skipped by a spring clock change lands later than it reads, and
     # can reach or pass the end.
     if ends_at <= starts_at:

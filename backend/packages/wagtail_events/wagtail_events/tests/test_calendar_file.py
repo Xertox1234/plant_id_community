@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from wagtail_events.api.serializers import form_values
 from wagtail_events.calendar_file import build
 from wagtail_events.recurrence import RepeatRule
 from wagtail_events.tests.factories import make_event
@@ -124,6 +125,27 @@ def test_all_day_uses_date_values(clock, zone):
 
     assert "DTSTART;VALUE=DATE:20270501" in lines
     assert "DTEND;VALUE=DATE:20270503" in lines  # The day after the last.
+
+
+@pytest.mark.parametrize(
+    "zone,day,after",
+    [
+        # Midnight does not exist at the end of these days.
+        ("Africa/Cairo", "2027-04-29", "20270430"),
+        ("America/Santiago", "2027-09-04", "20270905"),
+        # Nor at the start of this one.
+        ("America/Santiago", "2027-09-05", "20270906"),
+    ],
+)
+def test_all_day_next_to_a_skipped_midnight(clock, zone, day, after):
+    event = make_event(start=f"{day}T00:00", hours=24, tz=zone, all_day=True)
+
+    lines = lines_of(event)
+
+    assert f"DTSTART;VALUE=DATE:{day.replace('-', '')}" in lines
+    assert f"DTEND;VALUE=DATE:{after}" in lines
+    # The edit form reads the wall time as typed, so it has no such error.
+    assert form_values(event)["end_date"] == date.fromisoformat(day)
 
 
 def test_an_old_timed_date_of_an_all_day_event_still_ends_after_it_starts(clock):

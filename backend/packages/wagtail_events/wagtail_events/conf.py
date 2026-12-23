@@ -21,7 +21,7 @@ DEFAULTS: dict[str, Any] = {
     # An event's public URL, containing "{slug}".
     "EVENT_URL_TEMPLATE": "",
     # Cover-image upload: the collection uploads land in and the validation
-    # limits, the same values as the forum package's.
+    # limits.
     "IMAGE_COLLECTION_NAME": "Event covers",
     "IMAGE_ALLOWED_EXTENSIONS": ["jpg", "jpeg", "png", "gif", "webp"],
     "IMAGE_ALLOWED_MIME_TYPES": [
@@ -31,9 +31,11 @@ DEFAULTS: dict[str, Any] = {
         "image/webp",
     ],
     "IMAGE_MAX_SIZE_BYTES": 10 * 1024 * 1024,  # 10MB — DoS guard
-    "IMAGE_MAX_PIXELS": 100_000_000,  # PIL decompression-bomb threshold
-    "IMAGE_MAX_WIDTH": 5000,
-    "IMAGE_MAX_HEIGHT": 5000,
+    # Read from the file's header before decoding. Large enough for a phone's
+    # 24 MP photo either way up, unlike the forum's.
+    "IMAGE_MAX_PIXELS": 25_000_000,
+    "IMAGE_MAX_WIDTH": 10_000,
+    "IMAGE_MAX_HEIGHT": 10_000,
 }
 
 

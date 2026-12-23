@@ -1,10 +1,8 @@
 import pytest
-from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from PIL import Image
 from wagtail.images import get_image_model
-from wagtail.models import Collection
 from wagtail_events.images import get_cover_collection
 from wagtail_events.tests import image_files as files
 from wagtail_events.tests.api.conftest import refused, url, with_cover
@@ -151,7 +149,7 @@ def test_only_host_or_staff(client_for, host, member, staff, event):
 
 
 def test_delete_takes_the_cover_off(client_for, host, event, sent):
-    with_cover(event)
+    put(client_for(host), event, files.jpeg())
 
     response = delete(client_for(host), event)
 
@@ -192,30 +190,37 @@ def test_a_removed_event_is_404(client_for, host, member, event):
         assert delete(client_for(user), event).status_code == 404
 
 
-# A real commit: the old files go in an on_commit callback. See the note on
-# the transactional test in tests/test_images.py.
-@pytest.fixture
-def committed_host(transactional_db):
-    if Collection.get_first_root_node() is None:
-        Collection.add_root(name="Root")
-    return get_user_model().objects.create_user(username="committer")
-
-
 def test_replacing_deletes_the_old_file(
-    committed_host, client_for, clock, settings, tmp_path
+    client_for, host, event, tmp_path, django_capture_on_commit_callbacks
 ):
-    event = make_event(committed_host)
-    client = client_for(committed_host)
+    client = client_for(host)
     assert put(client, event, files.jpeg()).status_code == 200
     first = stored(tmp_path)
     assert len(first) == 2  # The original and its rendition.
 
-    assert put(client, event, files.jpeg(color=files.BLUE)).status_code == 200
+    with django_capture_on_commit_callbacks(execute=False):
+        assert put(client, event, files.jpeg(color=files.BLUE)).status_code == 200
+    assert set(first) <= set(stored(tmp_path))  # Not before the commit.
 
-    second = stored(tmp_path)
-    assert len(second) == 2 and not set(first) & set(second)
+    second = [name for name in stored(tmp_path) if name not in first]
+    with django_capture_on_commit_callbacks(execute=True):
+        assert put(client, event, files.jpeg()).status_code == 200
+    assert not set(second) & set(stored(tmp_path))
     assert get_image_model().objects.count() == 1
 
-    assert delete(client, event).status_code == 200
+
+def test_removing_deletes_the_file_after_the_commit(
+    client_for, host, event, tmp_path, django_capture_on_commit_callbacks
+):
+    client = client_for(host)
+    assert put(client, event, files.jpeg()).status_code == 200
+    first = stored(tmp_path)
+
+    with django_capture_on_commit_callbacks(execute=False) as callbacks:
+        assert delete(client, event).status_code == 200
+    assert stored(tmp_path) == first
+
+    for callback in callbacks:
+        callback()
     assert stored(tmp_path) == []
     assert not get_image_model().objects.exists()

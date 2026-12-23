@@ -1,15 +1,20 @@
 import io
 import logging
+from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
-from django.contrib.auth import get_user_model
-from django.db import IntegrityError
+from django.db import transaction
+from django.db.models.signals import post_save
 from PIL import Image, ImageCms
+from PIL.JpegImagePlugin import JpegImageFile
 from wagtail.images import get_image_model
 from wagtail.models import Collection
 from wagtail_events import images
+from wagtail_events.conf import get_setting
 from wagtail_events.images import clean_cover, get_cover_collection, replace_cover
 from wagtail_events.inputs import EventError
+from wagtail_events.models import Event
 from wagtail_events.tests import image_files as files
 from wagtail_events.tests.factories import make_event
 
@@ -333,33 +338,230 @@ def test_a_bad_file_is_refused_before_anything_is_locked(event, host, monkeypatc
     assert refusal.value.code == "invalid"
 
 
-# Real commits are needed: the replaced file is deleted by an on_commit
-# callback, and the failure below happens at COMMIT itself. docs/rules/testing.md
-# bans transaction=True because its teardown flush deletes Wagtail's seeded
-# rows; pytest-django runs these after every ordinary test, and the fixture
-# below puts back the one row they need.
-@pytest.fixture
-def committed_event(transactional_db, clock):
-    if Collection.get_first_root_node() is None:
-        Collection.add_root(name="Root")
-    host = get_user_model().objects.create_user(username="committer")
-    return make_event(host)
-
-
-def test_a_commit_that_fails_keeps_the_old_cover_and_drops_the_new_file(
-    committed_event, media
+def test_a_failure_after_the_image_is_saved_keeps_the_old_cover(
+    event, host, media, django_capture_on_commit_callbacks
 ):
-    host = committed_event.host
-    replace_cover(committed_event, files.jpeg(), host)
-    committed_event.refresh_from_db()
-    old, before = committed_event.cover, stored(media)
-    # No such user: the deferred foreign key fails when the transaction commits.
-    ghost = get_user_model()(pk=host.pk + 1000, username="ghost")
+    replace_cover(event, files.jpeg(), host)
+    event.refresh_from_db()
+    old, before = event.cover, stored(media)
+    saved = []
 
-    with pytest.raises(IntegrityError):
-        replace_cover(committed_event, files.jpeg(color=files.BLUE), ghost)
+    def fail(sender, instance, **kwargs):
+        saved.extend(stored(media))
+        raise RuntimeError("after the image was saved")
 
-    committed_event.refresh_from_db()
-    assert committed_event.cover == old
+    post_save.connect(fail, sender=Event)
+    try:
+        with django_capture_on_commit_callbacks(execute=True):
+            with pytest.raises(RuntimeError):
+                replace_cover(event, files.jpeg(color=files.BLUE), host)
+    finally:
+        post_save.disconnect(fail, sender=Event)
+
+    assert len(saved) == len(before) + 1  # The new file had been written.
+    event.refresh_from_db()
+    assert event.cover == old
     assert list(get_image_model().objects.all()) == [old]
     assert stored(media) == before
+
+
+def test_a_failure_after_the_commit_keeps_the_live_file(
+    event, host, media, monkeypatch, django_capture_on_commit_callbacks
+):
+    """A test never really commits, so ``atomic`` here ends as an outermost one
+    does: the block, then its on_commit callbacks, in order."""
+
+    @contextmanager
+    def atomic_that_commits():
+        with django_capture_on_commit_callbacks() as callbacks:
+            with transaction.atomic():
+                yield
+        for callback in callbacks:
+            callback()
+
+    def fail():
+        raise RuntimeError("a receiver's callback")
+
+    def queue_failure(sender, instance, **kwargs):
+        transaction.on_commit(fail)
+
+    get_cover_collection()
+    monkeypatch.setattr(
+        images,
+        "transaction",
+        SimpleNamespace(atomic=atomic_that_commits, on_commit=transaction.on_commit),
+    )
+    post_save.connect(queue_failure, sender=Event)
+    try:
+        with pytest.raises(RuntimeError, match="receiver"):
+            replace_cover(event, files.jpeg(), host)
+    finally:
+        post_save.disconnect(queue_failure, sender=Event)
+
+    event.refresh_from_db()
+    with event.cover.file.open("rb") as saved:
+        assert saved.read()
+
+
+def originals(media):
+    return [name for name in stored(media) if name.startswith("original_images")]
+
+
+def test_a_stale_copy_of_the_event_still_replaces_the_real_cover(
+    event, host, media, django_capture_on_commit_callbacks
+):
+    first = Event.objects.get(pk=event.pk)
+    second = Event.objects.get(pk=event.pk)
+    assert first.cover is None and second.cover is None  # Both now cached.
+
+    with django_capture_on_commit_callbacks(execute=True):
+        replace_cover(first, files.jpeg(), host)
+        replace_cover(second, files.jpeg(color=files.BLUE), host)
+
+    assert get_image_model().objects.count() == 1
+    assert len(originals(media)) == 1
+
+
+@pytest.mark.parametrize("new", [True, False], ids=["replace", "remove"])
+@pytest.mark.parametrize("why", ["library", "shared"])
+def test_an_image_that_is_not_the_events_alone_is_only_unlinked(
+    event, host, media, django_capture_on_commit_callbacks, why, new
+):
+    replace_cover(event, files.jpeg(), host)
+    event.refresh_from_db()
+    old = event.cover
+    other = make_event(host)
+    if why == "shared":
+        other.cover = old
+        other.save(update_fields=["cover"])
+    else:
+        old.collection = Collection.get_first_root_node()
+        old.save(update_fields=["collection"])
+    before = originals(media)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        replace_cover(event, files.jpeg(color=files.BLUE) if new else None, host)
+
+    event.refresh_from_db()
+    assert event.cover != old
+    assert get_image_model().objects.filter(pk=old.pk).exists()
+    assert set(before) <= set(originals(media))
+    other.refresh_from_db()
+    assert other.cover == (old if why == "shared" else None)
+
+
+# --- Size -------------------------------------------------------------------
+
+
+def test_the_default_limits():
+    assert get_setting("IMAGE_MAX_PIXELS") == 25_000_000
+    assert get_setting("IMAGE_MAX_WIDTH") == 10_000
+    assert get_setting("IMAGE_MAX_HEIGHT") == 10_000
+
+
+@pytest.mark.parametrize(
+    "size,kept",
+    [
+        ((5712, 4284), (2400, 1800)),
+        ((4284, 5712), (1800, 2400)),
+        ((10_000, 2500), (2400, 600)),
+        ((2400, 100), (2400, 100)),
+        ((2401, 2401), (2400, 2400)),
+    ],
+)
+def test_a_large_photo_is_accepted_and_shrunk(size, kept):
+    assert cleaned_image(files.jpeg(size)).size == kept
+
+
+@pytest.mark.parametrize("size", [(5001, 5000), (10_001, 10), (10, 10_001)])
+def test_beyond_the_default_limits_is_refused(size):
+    with pytest.raises(EventError):
+        clean_cover(files.jpeg(size))
+
+
+def test_a_jpeg_is_decoded_at_a_smaller_scale(monkeypatch):
+    decoded = []
+    load = JpegImageFile.load
+
+    def watch(image):
+        decoded.append(image.size)
+        return load(image)
+
+    monkeypatch.setattr(JpegImageFile, "load", watch)
+
+    clean_cover(files.jpeg((5712, 4284)))
+
+    assert decoded and max(decoded) == (2856, 2142)
+
+
+def test_a_large_sideways_photo_is_shrunk_upright():
+    data = files.encode(files.halves((4800, 3600)), exif=files.phone_exif())
+
+    image = cleaned_image(files.upload(data))
+
+    assert image.size == (1800, 2400)
+    assert files.close_to(image.getpixel((900, 100)), files.RED)
+    assert files.close_to(image.getpixel((900, 2300)), files.BLUE)
+
+
+def test_a_large_multi_frame_photo_is_shrunk():
+    frames = [Image.new("RGB", (4800, 3600), c) for c in (files.RED, files.BLUE)]
+    data = files.encode(frames[0], "MPO", save_all=True, append_images=frames[1:])
+
+    image = cleaned_image(files.upload(data))
+
+    assert image.size == (2400, 1800)
+    assert files.close_to(image.getpixel((5, 5)), files.RED)
+
+
+def large(mode, color, clear):
+    """4801 wide, so that shrinking puts pixels across the clear edge. A 16-bit
+    ``clear`` must be 0, the one value paste() writes faithfully."""
+    image = Image.new(mode, (4801, 40), color)
+    image.paste(clear, (0, 0, 2401, 40))
+    return image
+
+
+def large_palette_png():
+    image = Image.new("P", (4801, 40), 1)
+    image.putpalette([0, 0, 0, 255, 255, 255])
+    image.paste(0, (0, 0, 2401, 40))
+    return files.png(image, transparency=0)
+
+
+@pytest.mark.parametrize(
+    "uploaded",
+    [
+        lambda: files.png(large("RGBA", (255, 255, 255, 255), (0, 0, 0, 0))),
+        lambda: files.png(large("LA", (255, 255), (0, 0))),
+        lambda: files.png(large("L", 255, 0), transparency=0),
+        lambda: files.png(
+            large("RGB", (255, 255, 255), (0, 0, 0)), transparency=(0, 0, 0)
+        ),
+        lambda: files.png(large("I;16", 65535, 0), transparency=0),
+        large_palette_png,
+    ],
+    ids=["rgba", "grey-alpha", "grey-key", "rgb-key", "grey16-key", "palette"],
+)
+def test_shrinking_leaves_no_dark_fringe(uploaded):
+    image = cleaned_image(uploaded())
+
+    assert image.size == (2400, 20)
+    # White on white: anything darker leaked from under the clear pixels.
+    assert min(low for low, _high in image.getextrema()) > 245
+
+
+def test_only_the_keyed_value_of_16_bit_grey_is_clear():
+    # The key, then a value sharing its high byte, then one sharing its low.
+    # From bytes: paste() does not write 16-bit values faithfully.
+    row = b"".join(
+        value.to_bytes(2, "little") * 10 for value in (0x1234, 0x1200, 0x0034)
+    )
+    image = Image.frombytes("I;16", (30, 10), row * 10)
+    assert [image.getpixel((x, 5)) for x in (5, 15, 25)] == [0x1234, 0x1200, 0x34]
+
+    cleaned = cleaned_image(files.png(image, transparency=0x1234))
+
+    assert files.close_to(cleaned.getpixel((5, 5)), WHITE, 3)
+    assert cleaned.getpixel((15, 5))[0] < 40
+    assert cleaned.getpixel((25, 5))[0] < 10

@@ -9,6 +9,7 @@ from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from .models import Event, EventDate
+from .recurrence import wall_to_utc
 
 LINE_BYTES = 75
 
@@ -54,13 +55,14 @@ def _times(event: Event, row: EventDate) -> list[str]:
     zone = ZoneInfo(event.timezone)
     start = row.starts_at.astimezone(zone)
     end = row.ends_at.astimezone(zone)
-    # DTEND is the day after the last. A date that ran before the event became
-    # all-day keeps its hours and ends during its last day.
-    last = end.date() if end.time() != time.min else end.date() - timedelta(days=1)
-    return [
-        f"DTSTART;VALUE=DATE:{start:%Y%m%d}",
-        f"DTEND;VALUE=DATE:{last + timedelta(days=1):%Y%m%d}",
-    ]
+    # DTEND is the day after the last: the date of the midnight the event ends
+    # at, which where a clock change skips it reads as a later time. A date
+    # that ran before the event became all-day keeps its hours and ends during
+    # its last day.
+    after = end.date()
+    if row.ends_at != wall_to_utc(datetime.combine(after, time.min), zone):
+        after += timedelta(days=1)
+    return [f"DTSTART;VALUE=DATE:{start:%Y%m%d}", f"DTEND;VALUE=DATE:{after:%Y%m%d}"]
 
 
 def _utc(moment: datetime) -> str:
