@@ -127,6 +127,8 @@ def test_a_year_from_29_february_is_28_february():
 @pytest.mark.parametrize(
     "start, end, zone, rule, code",
     [
+        (NINE, NINE + timedelta(days=61), TORONTO, None, "too_long"),
+        (NINE, TEN, TORONTO, weekly(date(2028, 5, 6)), "repeat_too_long"),
         (TEN, NINE, TORONTO, None, "end_before_start"),
         (NINE, NINE, TORONTO, None, "end_before_start"),
         (NINE, NINE, TORONTO, weekly(date(2027, 5, 12)), "end_before_start"),

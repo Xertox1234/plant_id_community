@@ -67,7 +67,7 @@ def _check_length(start: datetime, end: datetime, limit: timedelta) -> None:
 
 
 def _check_rule(first: date, rule: RepeatRule) -> None:
-    # A form can't send these two, so they are not ScheduleErrors.
+    # A programming error or an unvalidated caller, so plain ValueError.
     if rule.interval not in (1, 2):
         raise ValueError(f"interval must be 1 or 2, not {rule.interval!r}")
     if not rule.weekdays or not set(rule.weekdays) <= set(range(7)):
