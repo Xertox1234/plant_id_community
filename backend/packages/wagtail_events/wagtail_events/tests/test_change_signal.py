@@ -221,7 +221,7 @@ def test_cancel_and_remove_each_send_their_kind_once(
 ):
     clock.move_to("2027-05-01 16:00:00")  # the first date is running
     cancel_event(weekly_saturday, actor=host)
-    assert [kinds(change) for change in sent] == [[ChangeKind.CANCELLED] * 4]
+    assert [kinds(change) for change in sent] == [[ChangeKind.CANCELLED] * 5]
     assert not (sent[0].time_changed or sent[0].place_changed)
 
     # Every date is already cancelled, so there is nobody left to tell.
@@ -230,6 +230,27 @@ def test_cancel_and_remove_each_send_their_kind_once(
 
     remove_event(make_event(host, start="2027-06-05T09:00"), actor=host)
     assert kinds(sent[1]) == [ChangeKind.REMOVED]
+
+
+@pytest.mark.parametrize(
+    "end_event, kind",
+    [(cancel_event, ChangeKind.CANCELLED), (remove_event, ChangeKind.REMOVED)],
+)
+def test_ending_a_multi_day_event_in_progress_tells_its_attendees(
+    clock, host, attendee, sent, end_event, kind
+):
+    promo = make_event(host, hours=24 * 30)
+    row = promo.dates.get()
+    make_attendance(row, attendee)
+    clock.move_to("2027-05-10")
+
+    end_event(promo, actor=host)
+
+    [change] = sent
+    [ended] = change.dates
+    assert (ended.kind, ended.attending_user_ids) == (kind, (attendee.pk,))
+    row.refresh_from_db()
+    assert row.cancelled_at is not None
 
 
 @pytest.mark.parametrize(

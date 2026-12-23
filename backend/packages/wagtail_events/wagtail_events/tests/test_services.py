@@ -298,20 +298,20 @@ def test_an_event_already_running_can_be_created(host):
 # --- Cancelling and removing ------------------------------------------------
 
 
-def test_cancel_event_cancels_dates_that_have_not_started(weekly_saturday, clock):
+def test_cancel_event_cancels_dates_that_have_not_ended(weekly_saturday, clock):
     clock.move_to("2027-05-08 16:00:00")  # during the second date
 
     event = cancel_event(weekly_saturday, actor=weekly_saturday.host)
 
     assert event.status == Event.CANCELLED
     rows = event.dates.order_by("starts_at")
-    assert [bool(row.cancelled_at) for row in rows] == [False, False, True, True, True]
+    assert [bool(row.cancelled_at) for row in rows] == [False, True, True, True, True]
     assert not any(row.cancelled_by_rule for row in rows)
 
 
 def test_remove_event_resolves_open_reports(weekly_saturday, attendee, staff):
-    report = file_report(weekly_saturday, attendee, reason="spam", detail="")
-    closed = file_report(weekly_saturday, staff, reason="spam", detail="")
+    report, _ = file_report(weekly_saturday, attendee, reason="spam", detail="")
+    closed, _ = file_report(weekly_saturday, staff, reason="spam", detail="")
     dismiss_report(closed, actor=staff)
 
     event = remove_event(weekly_saturday, actor=staff)
@@ -325,10 +325,10 @@ def test_remove_event_resolves_open_reports(weekly_saturday, attendee, staff):
     assert closed.status == EventReport.DISMISSED
 
 
-def test_remove_event_leaves_started_dates(weekly_saturday, staff, clock):
-    clock.move_to("2027-05-01 16:00:00")
+def test_remove_event_leaves_ended_dates(weekly_saturday, staff, clock):
+    clock.move_to("2027-05-01 19:00:00")
     event = remove_event(weekly_saturday, actor=staff)
-    assert event.dates.filter(cancelled_at=None).count() == 1
+    assert event.dates.get(cancelled_at=None).local_date == date(2027, 5, 1)
 
 
 @pytest.mark.parametrize("end_event", [cancel_event, remove_event])
@@ -396,14 +396,18 @@ def test_unknown_reply_is_refused(single, attendee, status):
 
 
 def test_second_open_report_returns_the_first_unchanged(single, attendee, staff):
-    first = file_report(single, attendee, reason="spam", detail=" Looks fake. ")
-    again = file_report(single, attendee, reason="unsafe", detail="Other")
+    first, created = file_report(
+        single, attendee, reason="spam", detail=" Looks fake. "
+    )
+    assert created
+    again, created = file_report(single, attendee, reason="unsafe", detail="Other")
 
-    assert again == first
+    assert (again, created) == (first, False)
     assert (again.reason, again.detail) == ("spam", "Looks fake.")
 
     dismiss_report(first, actor=staff)
-    assert file_report(single, attendee, reason="unsafe", detail="") != first
+    second, created = file_report(single, attendee, reason="unsafe", detail="")
+    assert created and second != first
 
 
 def test_report_works_on_a_cancelled_event_but_not_a_removed_one(
@@ -431,7 +435,7 @@ def test_bad_report_is_refused(single, attendee, reason, detail, field):
 
 
 def test_dismiss_works_whatever_the_event_status(single, attendee, staff):
-    report = file_report(single, attendee, reason="spam", detail="")
+    report, _ = file_report(single, attendee, reason="spam", detail="")
     cancel_event(single, actor=staff)
     dismiss_report(report, actor=staff)
     report.refresh_from_db()
@@ -440,7 +444,7 @@ def test_dismiss_works_whatever_the_event_status(single, attendee, staff):
 
 
 def test_dismiss_leaves_a_resolved_report_alone(single, attendee, staff):
-    report = file_report(single, attendee, reason="spam", detail="")
+    report, _ = file_report(single, attendee, reason="spam", detail="")
     remove_event(single, actor=staff)
     dismiss_report(report, actor=attendee)
     report.refresh_from_db()
@@ -484,7 +488,7 @@ def test_every_write_locks_the_event_first(
 
 
 def test_dismiss_locks_the_event_first(single, attendee, staff):
-    report = file_report(single, attendee, reason="spam", detail="")
+    report, _ = file_report(single, attendee, reason="spam", detail="")
     with CaptureQueriesContext(connection) as queries:
         dismiss_report(report, actor=staff)
     reads = [q["sql"] for q in queries if "wagtail_events" in q["sql"]]

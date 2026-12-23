@@ -8,8 +8,9 @@ model's ``DoesNotExist``.
 Whoever calls these has already checked permission. ``actor`` is recorded, not
 checked.
 
-"Upcoming" means a date that has not ended. A date that has started is never
-moved, cancelled, revived or deleted by a change to a repeating event.
+"Upcoming" means a date that has not ended. ``update_event`` never moves,
+cancels, revives or deletes a started date of a repeating event; cancelling
+and removing reach every upcoming date.
 """
 
 import uuid
@@ -226,14 +227,14 @@ def cancel_date(event_date: EventDate, *, actor) -> EventDate:
     now = timezone.now()
     if row.cancelled_at is not None:
         raise EventError("date_cancelled")
-    # An event that used to repeat still has its past dates. They are not the
-    # event's own date, so they fall through and are refused as started.
+    if row.ends_at <= now:
+        raise EventError("date_over")
+    # An event that used to repeat may still have an older date under way,
+    # which is not the event's own.
     if not event.repeat_interval and row.local_date == _first_start(event).date():
         _cancel_event(event, actor)
         row.refresh_from_db()
         return row
-    if row.starts_at <= now:
-        raise EventError("already_started")
     _cancel_dates(event, [row], ChangeKind.CANCELLED, actor, now)
     return row
 
@@ -262,15 +263,18 @@ def clear_attendance(event_date: EventDate, user) -> None:
 
 
 @transaction.atomic
-def file_report(event: Event, reporter, *, reason: str, detail: str) -> EventReport:
-    """The member's open report on this event: the one they already have,
-    unchanged, or a new one. Works on a cancelled event too."""
+def file_report(
+    event: Event, reporter, *, reason: str, detail: str
+) -> tuple[EventReport, bool]:
+    """The member's open report on this event and whether this call created it.
+    One they already have is returned unchanged. Works on a cancelled event
+    too."""
     event = _lock_event(event.pk)
     if event.status == Event.REMOVED:
         raise EventError("not_live")
     existing = event.reports.filter(reporter=reporter, status=EventReport.OPEN).first()
     if existing is not None:
-        return existing
+        return existing, False
     report = EventReport(
         event=event,
         reporter=reporter,
@@ -279,7 +283,7 @@ def file_report(event: Event, reporter, *, reason: str, detail: str) -> EventRep
     )
     _check_fields(report, ("reason", "detail"))
     report.save()
-    return report
+    return report, True
 
 
 @transaction.atomic
@@ -453,7 +457,9 @@ def _set_schedule(event: Event, data: EventData) -> None:
     event.repeat_until = data.rule.until if data.rule else None
 
 
-def _occurrences(data: EventData, now: datetime) -> list[Occurrence]:
+def _occurrences(
+    data: EventData, now: datetime, *, may_be_over: bool = False
+) -> list[Occurrence]:
     """Every occurrence of a normalised schedule that is within bounds."""
     # Computed on 28 February when today is 29 February.
     latest_day = min(now.day, 28) if now.month == 2 else now.day
@@ -469,7 +475,7 @@ def _occurrences(data: EventData, now: datetime) -> list[Occurrence]:
         raise EventError(error.code, _schedule_field(error.code, data)) from error
     if occurrences[0].starts_at > latest:
         raise EventError("too_far_ahead", "start")
-    if occurrences[-1].ends_at <= now:
+    if occurrences[-1].ends_at <= now and not may_be_over:
         raise EventError("in_past", "until" if data.rule else "end")
     return occurrences
 
@@ -519,7 +525,9 @@ def _reschedule(
         if data.timezone != event.timezone:
             raise EventError("already_started", "timezone")
 
-    occurrences = _occurrences(data, now)
+    start_changed = (data.start, data.timezone) != (_first_start(event), event.timezone)
+    # A host may end an event early, but not move it into the past.
+    occurrences = _occurrences(data, now, may_be_over=not start_changed)
     _set_schedule(event, data)
     # Dates left over from a repeat rule may hold the new day. Then the days
     # are matched up as for a repeating event.
@@ -530,11 +538,16 @@ def _reschedule(
         return _move_single_date(own_row, occurrences[0])
     if data.rule is None:
         _check_single_day(rows, occurrences[0], now)
-    elif not any(new.starts_at > now for new in occurrences) and not (
-        {row.local_date for row in rows} & {new.local_date for new in occurrences}
-    ):
-        # Dates that have started are never created, so none would be left.
-        raise EventError("in_past", "until")
+    elif not any(new.starts_at > now for new in occurrences):
+        # Dates that have started are never created, so there must be one here
+        # already: on a day of the new rule or, when a series is only ended
+        # early, any that has started.
+        days = {new.local_date for new in occurrences}
+        if not any(
+            row.local_date in days or (row.starts_at <= now and not start_changed)
+            for row in rows
+        ):
+            raise EventError("in_past", "until")
     return _match_dates(event, rows, occurrences, now)
 
 
@@ -597,12 +610,18 @@ def _match_dates(
         if row.cancelled_at is not None and not row.cancelled_by_rule:
             continue
         old_times = (row.starts_at, row.ends_at)
+        cleared = row.time_overridden and not event.repeat_interval
+        if cleared:
+            # The one date of a single event has the event's own times.
+            row.time_overridden = False
         times = old_times if row.time_overridden else (new.starts_at, new.ends_at)
         if times[0] <= now:
             # Today's date is still to come and the new time has passed.
             continue
         restored = row.cancelled_at is not None
         if times == old_times and not restored:
+            if cleared:
+                to_save.append(row)
             continue
         time_changed = time_changed or times != old_times
         row.starts_at, row.ends_at = times
@@ -614,7 +633,14 @@ def _match_dates(
 
     EventDate.objects.filter(pk__in=to_delete).delete()
     EventDate.objects.bulk_update(
-        to_save, ["starts_at", "ends_at", "cancelled_at", "cancelled_by_rule"]
+        to_save,
+        [
+            "starts_at",
+            "ends_at",
+            "time_overridden",
+            "cancelled_at",
+            "cancelled_by_rule",
+        ],
     )
     _create_dates(event, (new for new in unmatched.values() if new.starts_at > now))
     return changes, time_changed
@@ -633,7 +659,7 @@ def _cancel_event(event: Event, actor) -> Event:
 def _cancel_upcoming_dates(
     event: Event, kind: ChangeKind, actor, now: datetime
 ) -> None:
-    rows = _lock_dates(event, starts_at__gt=now, cancelled_at=None)
+    rows = _lock_dates(event, ends_at__gt=now, cancelled_at=None)
     _cancel_dates(event, rows, kind, actor, now)
 
 
