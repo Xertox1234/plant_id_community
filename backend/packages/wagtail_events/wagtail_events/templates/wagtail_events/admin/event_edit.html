@@ -2,7 +2,9 @@
 {% load i18n wagtailimages_tags %}
 
 {% block before_form %}
-    <p>{% blocktranslate with zone=form.timezone.value %}All times are in {{ zone }}.{% endblocktranslate %}</p>
+    {% if form.timezone.value %}
+        <p>{% blocktranslate with zone=form.timezone.value %}All times are in {{ zone }}.{% endblocktranslate %}</p>
+    {% endif %}
     {% if object.cover %}
         <p>{% trans "Cover photo (it cannot be changed here):" %}</p>
         {% trans "Cover photo" as cover_alt %}

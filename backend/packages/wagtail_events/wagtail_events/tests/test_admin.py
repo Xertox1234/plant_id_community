@@ -501,9 +501,22 @@ def past(data):
     return {**data, "start_date": "2027-04-01", "end_date": "2027-04-01"}
 
 
+def sent_token(response):
+    """The token as the browser gets it: in the page, not just on the form."""
+    found = re.search(
+        r'<input type="hidden" name="version" value="([0-9a-f]+)"',
+        response.content.decode(),
+    )
+    assert found, "the page has no version token"
+    return found[1]
+
+
 def test_a_refused_save_corrected_and_saved_again(admin, single, sent):
-    data = submitted_by(admin.get(events_url("edit", single.pk)))
+    page = admin.get(events_url("edit", single.pk))
+    data = submitted_by(page)
+    assert sent_token(page) == data["version"]
     refused = admin.post(events_url("edit", single.pk), past(data))
+    assert sent_token(refused) == data["version"]
     assert "end_date" in refused.context_data["form"].errors
     again = submitted_by(refused)
     assert again["version"] == data["version"]
@@ -613,6 +626,10 @@ def test_the_time_zone_line_follows_the_form(admin, single):
 
     assert response.status_code == 200
     assert "All times are in America/Halifax." in response.content.decode()
+
+    response = admin.post(events_url("edit", single.pk), {**data, "timezone": ""})
+
+    assert "All times are in" not in response.content.decode()
 
 
 def test_a_region_without_a_country_asks_for_the_country(admin, host):
