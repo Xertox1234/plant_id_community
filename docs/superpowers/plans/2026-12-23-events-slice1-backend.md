@@ -26,7 +26,7 @@
 - `LEGAL_POLICY_VERSION` does not change.
 - Never `user.delete()` directly in app code. No f-strings for table or column names in raw SQL. Every endpoint has `@extend_schema`.
 - `docs/` is public: no personal details, no Luma screenshots.
-- Commits end with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
+- Commits end with the attribution trailer the session supplies.
 
 **Running things.** All commands run from this worktree's `backend/`, using the main checkout's venv:
 
@@ -52,6 +52,8 @@ export PATH="$PWD/../../../../backend/venv/bin:$PATH"
 - A repeating event's first date must fall on one of its chosen weekdays.
 - "Change one date" changes its times on the same day. Moving to another day means cancelling it.
 - Cancelling is final. Only dates removed by a repeat-rule edit can come back, and people attending are told.
+- Push means the phone app and the browser. A time or place change sends push only, as the spec says, so a member with push off hears about cancellations by email but not about changes.
+- The API sends each date's local time as well as UTC, and production switches to the project's pinned time zone data. The second one affects every time the server handles, not only events. Both are there because Alberta stopped changing its clocks, and older servers, browsers and phones don't know it.
 - A time or place change also ignores quiet hours when the date starts before those hours end; otherwise the notice would arrive too late.
 
 ## File Structure
@@ -88,7 +90,7 @@ backend/apps/events_host/
 **Files:**
 
 - Create: `packages/wagtail_events/{pyproject.toml,README.md}`, `wagtail_events/{__init__,apps,conf}.py`, `wagtail_events/tests/{__init__,test_reusability,test_conf}.py`
-- Modify: `requirements.in`, `requirements.txt`, `requirements-dev.txt`, `Dockerfile`, `plant_community_backend/settings.py:282`, `pytest.ini`, `pyproject.toml` (mypy `files` and the tests override), `bin/test-mypy-gate.sh`, `bin/check_wagtail_forum_floor.py`, `../.github/workflows/backend-ci.yml:131-161`, `../.github/workflows/security-scan.yml:399`, `../scripts/{mypy_staged.py,test-staged.sh,test_staged_hooks_venv.py}`, `../scripts/todos/slot_env.py`, `../docs/rules/routing.json`, `../.claude/hooks/test-inject-patterns.sh`
+- Modify: `requirements.in`, `requirements.txt`, `requirements-dev.txt`, `Dockerfile`, `plant_community_backend/settings.py:282`, `pytest.ini`, `pyproject.toml` (mypy `files` and the tests override), `bin/test-mypy-gate.sh`, `bin/check_wagtail_forum_floor.py`, `../.github/workflows/backend-ci.yml:43,131-161,212`, `../.github/workflows/security-scan.yml:399`, `../scripts/{mypy_staged.py,test-staged.sh,test_staged_hooks_venv.py}`, `../scripts/todos/slot_env.py`, `../docs/rules/routing.json`, `../.claude/hooks/test-inject-patterns.sh`
 
 **Interfaces:**
 
@@ -101,12 +103,12 @@ backend/apps/events_host/
 - [ ] **Step 2: Run** `pytest packages/wagtail_events -v`. Expected: FAIL, no module `wagtail_events`.
 - [ ] **Step 3: Create the package.** Copy `packages/wagtail_forum/pyproject.toml`'s shape: name `wagtail-events`, `Django>=4.2`, `Wagtail>=8.1.1`, extra `api = ["djangorestframework>=3.14"]`, package data for `templates/**/*`. Add `"wagtail_events"` to `INSTALLED_APPS` right after `"wagtail_forum"`.
 - [ ] **Step 4: Wire it everywhere `wagtail_forum` is named.** Add `-e ./packages/wagtail_events` to `requirements.in`, then run `bash bin/compile-requirements.sh`. The four `scripts/` files put both package paths on `PYTHONPATH`. `bin/check_wagtail_forum_floor.py` checks both packages and exits non-zero if their declared Wagtail floors differ. `routing.json` gets a rule for `backend/apps/events_host/*` and `backend/packages/wagtail_events/*` with domains `wagtail`, `api`, `security`.
-- [ ] **Step 5: Use the pinned time zone data in production.** Add `PYTHONTZPATH=""` to the `ENV` block in `Dockerfile`. Python otherwise prefers the base image's copy over the pinned `tzdata` package, and an old copy puts every Alberta event an hour out from November to March.
+- [ ] **Step 5: Use the pinned time zone data in production.** Add `PYTHONTZPATH=""` to the `ENV` block in `Dockerfile`. Python otherwise prefers the base image's copy over the pinned `tzdata` package, and an old copy puts every Alberta event an hour out from November to March. Set the same variable in the `env` of both `backend-ci.yml` jobs, so the tests read the same data. Add `tzdata` to `requirements.in` as a direct dependency, because with an empty path a dropped package would mean no time zones at all.
 - [ ] **Step 6: Verify.**
   - `pytest packages/wagtail_events -v` passes.
   - `PYTHONTZPATH="" python -c "import zoneinfo; print(zoneinfo.TZPATH, zoneinfo.ZoneInfo('America/Edmonton'))"` prints `() America/Edmonton`.
   - `python manage.py check` reports no issues.
-  - `git diff requirements.txt` shows only the new `-e` line and `# via` comments.
+  - `git diff requirements.txt` shows only the new `-e` line and `# via` comments (`tzdata` keeps its version).
   - `python -m mypy` exits 0 and `bash bin/test-mypy-gate.sh` exits 0.
   - `python ../scripts/test_staged_hooks_venv.py` and `bash ../.claude/hooks/test-inject-patterns.sh` pass.
 - [ ] **Step 7: Commit** `feat(events): wagtail_events package skeleton and wiring`.
@@ -411,7 +413,7 @@ def test_text_cannot_add_calendar_lines(event):
 
 - [ ] **Step 1: Write the failing tests.** `test_premium_member_and_staff_can_create`, `test_free_member_cannot_create`, `test_members_i_blocked_are_hidden`, `test_every_package_route_is_mounted` (compare URL names in the package and host urlconfs), `test_every_write_method_is_throttled` (walk the host views; each POST, PATCH, PUT and DELETE has a rate), `test_throttled_request_is_429_with_retry_after`, `test_four_categories_seeded_in_order`, `test_seed_keeps_an_existing_category`, `test_user_admin_form_can_set_is_premium`.
 - [ ] **Step 2: Run** `pytest apps/events_host apps/users/tests/test_admin_premium_field.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Reuse the `_throttled` pattern from `apps/forum_host/api.py:41-62`, so the schema documents each 429. Add `is_premium` to the user admin's fieldset beside the notification switches.
+- [ ] **Step 3: Implement.** Reuse the `_throttled` pattern from `apps/forum_host/api.py:41-62`, so the schema documents each 429 (`plant_community_backend/api_schema.py:94` reads the marker on any view, and `test_openapi_rate_limit_429.py` fails if one is missing). Add `is_premium` to the user admin's fieldset beside the notification switches.
 - [ ] **Step 4: Verify.** The tests pass, and `python manage.py spectacular --file /dev/null --validate --fail-on-warn` exits 0.
 - [ ] **Step 5: Commit** `feat(events): premium gate, throttles, categories and admin switch`.
 
@@ -469,11 +471,13 @@ Start from `main` once PR 1 has merged.
 
 - Consumes: `event_changed` and `EventChange` (Task 4); `delivery.record_batch`, `claim_batch`, `mark_sent`, `mark_suppressed`, `mark_failed`, `mark_retry`, `mark_held`; `device_tokens_for_users`; `send_fcm_message`; `pacing.quiet_releases`.
 - Produces:
-  - `DeliveryIntent.Kind.EVENT_PUSH = "event_push"` and `EVENT_EMAIL = "event_email"`, with a unique constraint `uniq_core_event_delivery` on `(kind, subject_key, recipient)` for those kinds. `subject_key` is `str(change.change_id)`.
+  - `DeliveryIntent.Kind.EVENT_PUSH = "event_push"`, `EVENT_WEB_PUSH = "event_web_push"` and `EVENT_EMAIL = "event_email"`, with a unique constraint `uniq_core_event_delivery` on `(kind, subject_key, recipient)` for those kinds. `subject_key` is `str(change.change_id)`.
   - `notices.on_event_changed(sender, change, **kwargs)` writes the rows in the caller's transaction and queues the tasks on commit.
-  - `notices.compose(change, user_id) -> Notice | None`. The payload carries everything needed to send, because the event may be deleted before the worker runs: `{slug, kind, title, body, urgent, starts_at}`. No address, email or token.
-  - Tasks `send_event_push_batch(recipient_ids, batch_id)`, `send_event_email_batch(recipient_ids, batch_id)` and `redrive_event_deliveries(rows)`.
-  - Push data `{"type": "event_notice", "event_slug": slug, "kind": kind}`, collapse key `event_notice`.
+  - `notices.compose(change, user_id) -> Notice | None`, a frozen dataclass whose fields are the payload: `{slug, kind, title, body, urgent, starts_at}`. No address, email or token.
+  - `record_batch` stores one payload for all its recipients, so group people by equal `Notice` and call it once per group and channel. One change can therefore have several batch ids, all with the same `subject_key`.
+  - The payload holds the finished text because the event may be deleted before the worker runs. `DeliveryIntent`'s docstring says a payload never holds a message body; amend it to name this exception. The text is the event's public title, dates and venue, and rows are pruned after `DELIVERY_RETENTION_DAYS` (14).
+  - Tasks `send_event_push_batch`, `send_event_web_push_batch` and `send_event_email_batch`, each `(recipient_ids: list[int], batch_id: str)`, reading the payload from the claimed rows; and `redrive_event_deliveries(rows)`, which groups by `(kind, batch_id)`.
+  - Push data `{"type": "event_notice", "event_slug": slug, "kind": kind}`, collapse key `event_notice`. Browser push follows `send_forum_web_push_batch` and opens `/events/{slug}`; the push switch covers both.
 
 **Copy** (dates in the event's zone, like "Sat, May 1, 9:00 AM"). When a person has several kinds in one edit, the first in this order wins: removed, cancelled, changed, restored.
 
@@ -489,7 +493,7 @@ Start from `main` once PR 1 has merged.
   - Who and what: `test_one_notice_per_person_for_many_dates`, `test_each_person_hears_only_about_their_dates`, `test_not_attending_members_hear_nothing`, `test_host_and_the_person_who_edited_hear_nothing`, `test_changes_push_only_cancellations_also_email`, `test_cancelled_wins_over_changed`, `test_copy_for_each_row` (parametrized from the table), `test_online_event_place_change_says_online`.
   - Preferences: `test_forum_mute_does_not_silence_event_notices`, `test_push_off_and_email_off_are_separate`.
   - Quiet hours: `test_cancellation_within_24_hours_ignores_quiet_hours`, `test_later_cancellation_waits_for_quiet_hours_to_end`, `test_change_goes_now_when_the_date_starts_before_quiet_hours_end`.
-  - Delivery: `test_rolled_back_edit_leaves_no_rows`, `test_same_change_twice_sends_once`, `test_notice_sends_after_the_event_is_deleted`, `test_dead_device_token_is_forgotten`, `test_one_failing_device_does_not_resend_to_the_other`, `test_reconcile_redrives_a_lost_task`, `test_push_disabled_marks_rows_suppressed`, `test_email_for_a_deleted_event_has_no_link`, `test_changing_quiet_hours_moves_held_event_notices`.
+  - Delivery: `test_rolled_back_edit_leaves_no_rows`, `test_same_change_twice_sends_once`, `test_notice_sends_after_the_event_is_deleted`, `test_dead_device_token_is_forgotten`, `test_one_failing_device_does_not_resend_to_the_other`, `test_reconcile_redrives_a_lost_task`, `test_two_people_with_different_dates_get_their_own_text`, `test_browser_push_reaches_a_member_with_no_phone`, `test_push_disabled_marks_rows_suppressed`, `test_email_for_a_deleted_event_has_no_link`, `test_changing_quiet_hours_moves_held_event_notices`.
 - [ ] **Step 2: Run** `pytest apps/events_host -v`. Expected: the new files FAIL.
 - [ ] **Step 3: Implement**, following `apps/forum_host/tasks.py`'s claim, recheck, send and mark order, and splitting recipients with its `recipient_chunks`. The email template includes the sender footer and the unsubscribe headers, and links to the event only while its page still exists. Add the event kinds to `pacing.reschedule_quiet_holds`, so changing quiet hours also moves held event notices. Record the kinds, copy rules and quiet-hours exception in `notification-baseline.md`.
 - [ ] **Step 4: Run** `pytest apps/events_host apps/core apps/forum_host -q`. Expected: PASS, including `test_email_template_sender_footer.py`.
@@ -511,7 +515,7 @@ Start from `main` once PR 1 has merged.
   - `retention.py` gains the entry `("held_events", ...)`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `test_attendees_are_told_then_the_event_is_gone` (host deletion through `erase_django_data`; one push row and one email row per attendee survive, the event and cover file do not).
+  - `test_attendees_are_told_then_the_event_is_gone` (host deletion through `erase_django_data`; one row per channel per attendee survives, the event and cover file do not).
   - `test_past_events_are_deleted_without_a_notice`, `test_reported_event_is_hidden_and_held_with_its_cover`, `test_under_13_events_are_never_held`, `test_under_13_report_details_are_blanked`.
   - `test_own_attendance_elsewhere_is_deleted`, `test_filed_reports_survive_without_a_name`.
   - `test_crash_after_the_events_step_does_not_notify_twice`, `test_steps_done_lists_events_first`.
@@ -527,7 +531,7 @@ Start from `main` once PR 1 has merged.
 
 - Modify: `../docs/legal/data-inventory.md:28`, `../web/src/content/legal/privacy.{en,es,fr}.md`
 
-- [ ] **Step 1: Update the data inventory.** Add "Events" beside the existing "Community events" entry, which stays until slice 5: what a host enters (venue and address are always public), attendance and who sees it, reports, covers stored without metadata, and the hold for reported events.
+- [ ] **Step 1: Update the data inventory.** Add "Events" beside the existing "Community events" entry, which stays until slice 5: what a host enters (venue and address are always public), attendance and who sees it, reports, covers stored without metadata, the hold for reported events, and notice text (event title, date, venue) kept for 14 days after sending.
 - [ ] **Step 2: Update the privacy policy in all three languages**, under "What we collect and why", "How long it is kept" and "When you delete your account". State that:
   - an event's address is public to everyone, so a host shouldn't use a home address;
   - signed-in members can see who is attending, while "not attending" is private;
