@@ -172,6 +172,13 @@ def test_javascript_url_400(client_for, host, field):
             "end_date",
         ),
         ({"end_time": "08:00"}, "end_before_start", "end_time"),
+        # 06:00 in Edmonton, so 01:00 to 05:00 today is over.
+        (
+            {"start_date": "2027-04-20", "end_date": "2027-04-20",
+             "start_time": "01:00", "end_time": "05:00"},
+            "in_past",
+            "end_time",
+        ),
         ({"end_date": "2027-04-30"}, "end_before_start", "end_date"),
         ({"end_date": "2027-08-01"}, "too_long", "end_date"),
         ({"end_date": "9999-12-31"}, "too_long", "end_date"),

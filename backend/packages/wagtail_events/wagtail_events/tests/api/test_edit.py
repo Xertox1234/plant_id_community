@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 from wagtail_events.models import Event, EventDate
 from wagtail_events.recurrence import RepeatRule
-from wagtail_events.services import EventError
+from wagtail_events.services import EventError, update_event
 from wagtail_events.tests.api.conftest import (
     CAN_CREATE,
     cancel,
@@ -116,9 +116,11 @@ def test_only_staff_edit_an_event_with_no_host(client_for, member, staff):
 
 def test_signed_out_401(client_for, host):
     event = make_event(host)
+    before = state(event)
 
     for response in writes(client_for(), event, first_date(event)):
         assert response.status_code == 401
+    assert state(event) == before
 
 
 @pytest.mark.parametrize("who", ["host", "staff", "member"])
@@ -213,18 +215,34 @@ def test_repeat_null_stops_the_repeat(client_for, host):
 
 
 @pytest.mark.parametrize(
-    ("repeat", "code", "field"),
+    ("repeat", "missing"),
     [
-        ({"interval": 2}, "invalid", "repeat.weekdays"),
-        ({"weekdays": [5]}, "invalid", "repeat.interval"),
-        ({"interval": 1, "weekdays": [5]}, "repeat_end_missing", "repeat.until"),
-        ({}, "invalid", "repeat.interval"),
+        ({"interval": 2}, ["weekdays"]),
+        ({"weekdays": [5]}, ["interval"]),
+        ({}, ["interval", "weekdays"]),
     ],
 )
-def test_part_of_a_repeat_rule_400(client_for, host, repeat, code, field):
+def test_part_of_a_repeat_rule_400(client_for, host, repeat, missing):
+    event = make_event(host, rule=SATURDAYS)
+    client = client_for(host)
+
+    patched = edit(client, event, {"repeat": repeat})
+    created = client.post(url("event-list"), form(repeat=repeat), format="json")
+
+    expected = {"repeat": {name: ["This field is required."] for name in missing}}
+    for response in (patched, created):
+        assert response.status_code == 400, response.content
+        assert response.json()["errors"] == expected
+
+
+def test_a_repeat_rule_without_an_end_400(client_for, host):
     event = make_event(host, rule=SATURDAYS)
 
-    refused(edit(client_for(host), event, {"repeat": repeat}), 400, code, field)
+    response = edit(
+        client_for(host), event, {"repeat": {"interval": 1, "weekdays": [5]}}
+    )
+
+    refused(response, 400, "repeat_end_missing", "repeat.until")
 
 
 @pytest.mark.parametrize(
@@ -422,3 +440,96 @@ def test_edit_invalid_time_400(client_for, host):
     event = make_event(host)
 
     invalid_shape(edit(client_for(host), event, {"start_time": "25:00"}), "start_time")
+
+
+ALL_DAY_SERIES = {"all_day": True, "start": "2027-05-01T00:00", "hours": 24}
+
+
+@pytest.mark.parametrize("name", ["start_time", "end_time"])
+def test_a_date_of_an_all_day_event_takes_no_times(client_for, host, sent, name):
+    event = make_event(host, rule=SATURDAYS, **ALL_DAY_SERIES)
+    row = first_date(event)
+    client = client_for(host)
+    before = state(event)
+
+    response = edit_date(client, event, row, {name: "12:00"})
+
+    refused(response, 409, "all_day_event", name)
+    assert state(event) == before
+    assert sent == []
+    assert edit_date(client, event, row, {"note": "Gate B"}).status_code == 200
+
+
+def test_turning_all_day_on_drops_a_dates_own_times(client_for, host):
+    event = make_event(host, rule=SATURDAYS)
+    client = client_for(host)
+    edit_date(client, event, first_date(event), {"start_time": "11:00"})
+
+    response = edit(client, event, {"all_day": True})
+
+    assert response.status_code == 200, response.content
+    first = response.json()["upcoming_dates"][0]
+    assert (first["local_start"], first["local_end"]) == (
+        "2027-05-01T00:00",
+        "2027-05-02T00:00",
+    )
+    assert not first_date(event).time_overridden
+
+
+@pytest.mark.parametrize("name", ["start_time", "end_time"])
+def test_one_time_that_crosses_midnight_400(client_for, host, name):
+    event = make_event(host, rule=SATURDAYS)
+    value = {"start_time": "14:00", "end_time": "08:00"}[name]
+
+    response = edit_date(client_for(host), event, first_date(event), {name: value})
+
+    refused(response, 400, "end_before_start", name)
+
+
+# 2027-05-01 09:00 to 13:00 in Edmonton; 16:00 UTC is 10:00 there.
+@pytest.mark.parametrize(
+    ("now", "body", "code", "field"),
+    [
+        ("2027-05-01 16:00", {"start_time": "11:00"}, "already_started", "start_time"),
+        ("2027-05-01 16:00", {"start_date": "2027-05-02",
+         "end_date": "2027-05-02"}, "already_started", "start_date"),
+        ("2027-05-01 16:00", {"all_day": True}, "already_started", "all_day"),
+        ("2027-04-20 12:00", {"start_time": "14:00"}, "end_before_start",
+         "start_time"),
+        ("2027-04-20 12:00", {"end_time": "08:00"}, "end_before_start", "end_time"),
+        ("2027-04-20 12:00", {"start_date": "2027-05-02"}, "end_before_start",
+         "start_date"),
+        ("2027-04-20 12:00", {"end_date": "2027-04-30"}, "end_before_start",
+         "end_date"),
+        ("2027-04-20 12:00", {"start_date": "2027-01-01"}, "too_long",
+         "start_date"),
+    ],
+)  # fmt: skip
+def test_an_edit_names_the_input_that_is_wrong(
+    client_for, host, clock, now, body, code, field
+):
+    event = make_event(host)
+    clock.move_to(now)
+
+    response = edit(client_for(host), event, body)
+
+    status = 409 if code == "already_started" else 400
+    refused(response, status, code, field)
+
+
+def test_the_edit_keeps_what_was_saved_after_the_view_read_the_event(
+    client_for, host, monkeypatch
+):
+    event = make_event(host)
+
+    def meanwhile(stale, data, *, actor):
+        Event.objects.filter(pk=stale.pk).update(description="Written meanwhile")
+        return update_event(stale, data, actor=actor)
+
+    monkeypatch.setattr("wagtail_events.api.views.update_event", meanwhile)
+
+    response = edit(client_for(host), event, {"title": "New title"})
+
+    assert response.status_code == 200, response.content
+    event.refresh_from_db()
+    assert (event.title, event.description) == ("New title", "Written meanwhile")

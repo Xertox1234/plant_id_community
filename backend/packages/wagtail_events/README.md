@@ -51,6 +51,14 @@ When the event rules refuse a write, the body is `{error, message, code, field,
 status_code}`, with `errors` when there is a field: 409 when the event is no
 longer in the state the write needs, 429 for `daily_limit`, else 400. A body of
 the wrong shape is DRF's own validation error, in your exception handler's form.
+A `repeat` object is always a whole rule: one without `interval` or `weekdays`
+is such an error, nested as `errors.repeat.<name>`, on create and edit alike. A
+rule with values the event rules refuse names a dotted `field`, for example
+`repeat.until`.
+
+A date of an all-day event takes a note but no times (409 `all_day_event`), and
+making an event all-day drops the times set on single dates. One time sent alone
+for a date may not push it over midnight (400 `end_before_start`).
 
 ## Settings
 

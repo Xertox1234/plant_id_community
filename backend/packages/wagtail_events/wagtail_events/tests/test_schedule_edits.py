@@ -649,3 +649,136 @@ def test_date_of_a_former_series_does_not_cancel_the_event(weekly_saturday, cloc
     weekly_saturday.refresh_from_db()
     assert weekly_saturday.status == Event.LIVE
     assert days(weekly_saturday, cancelled_at=None) == [1, 15]
+
+
+# --- All-day events have no clock times of their own -------------------------
+
+MIDNIGHT = datetime(2027, 5, 1)
+
+
+def all_day(event, weekdays=(5,), **changes):
+    data = series(event, first=MIDNIGHT, weekdays=weekdays, hours=24)
+    return replace(data, all_day=True, **changes)
+
+
+def clock_times(row):
+    zone = ZoneInfo(row.event.timezone)
+    start, end = (moment.astimezone(zone) for moment in (row.starts_at, row.ends_at))
+    return (start.time(), end.time(), row.time_overridden)
+
+
+WHOLE_DAY = (time(0), time(0), False)
+
+
+@pytest.mark.parametrize(
+    ("times", "field"),
+    [((None, time(12)), "end_time"), ((time(9), None), "start_time")],
+)
+def test_a_date_of_an_all_day_event_takes_no_times(weekly_saturday, times, field):
+    event = save(weekly_saturday, all_day(weekly_saturday))
+    row = day(event, 8)
+
+    refused("all_day_event", field, set_times, row, *times)
+
+    assert clock_times(day(event, 8)) == WHOLE_DAY
+
+
+def test_a_date_of_an_all_day_event_still_takes_a_note(weekly_saturday):
+    event = save(weekly_saturday, all_day(weekly_saturday))
+
+    row = set_times(day(event, 8), time(0), time(0), note="Indoors")
+
+    assert (row.note, row.time_overridden) == ("Indoors", False)
+
+
+def test_turning_all_day_on_drops_times_set_by_hand(weekly_saturday, attendee, sent):
+    row = day(weekly_saturday, 8)
+    make_attendance(row, attendee)
+    set_times(row, time(17), time(19))
+    set_times(day(weekly_saturday, 15), time(17), time(19))
+    cancel_date(day(weekly_saturday, 15), actor=None)
+    sent.clear()
+
+    event = save(weekly_saturday, all_day(weekly_saturday))
+
+    assert clock_times(day(event, 8)) == WHOLE_DAY
+    assert clock_times(day(event, 15)) == WHOLE_DAY
+    assert day(event, 15).cancelled_at is not None
+    assert [change.pk for change in event.dates.filter(time_overridden=True)] == []
+    (signal,) = sent
+    assert row.pk in [change.date_id for change in signal.dates]
+
+
+def test_a_dropped_day_comes_back_without_its_hand_set_time(weekly_saturday, attendee):
+    row = day(weekly_saturday, 8)
+    make_attendance(row, attendee)
+    set_times(row, time(17), time(19))
+    once_a_fortnight = all_day(
+        weekly_saturday, rule=RepeatRule(2, (5,), date(2027, 5, 29))
+    )
+    event = save(weekly_saturday, once_a_fortnight)
+    assert day(event, 8).cancelled_by_rule
+    assert clock_times(day(event, 8)) == WHOLE_DAY
+
+    event = save(event, all_day(event))
+
+    assert day(event, 8).cancelled_at is None
+    assert clock_times(day(event, 8)) == WHOLE_DAY
+
+
+def test_all_day_drops_times_even_when_the_schedule_is_the_same(clock, host):
+    # Midnight to midnight already, so only the flag changes.
+    event = make_event(
+        host, start="2027-05-01T00:00", hours=24, rule=RepeatRule(1, (5,), UNTIL)
+    )
+    set_times(day(event, 8), time(17), time(19))
+
+    event = save(event, event_data(event, all_day=True))
+
+    assert clock_times(day(event, 8)) == WHOLE_DAY
+
+
+def test_all_day_leaves_a_started_date_alone(weekly_saturday, clock):
+    set_times(day(weekly_saturday, 1), time(17), time(19))
+    clock.move_to("2027-05-02 00:00")
+
+    event = save(weekly_saturday, all_day(weekly_saturday))
+
+    assert clock_times(day(event, 1)) == (time(17), time(19), True)
+
+
+def test_all_day_from_today_keeps_todays_times_but_not_as_hand_set(
+    weekly_saturday, clock
+):
+    set_times(day(weekly_saturday, 1), time(17), time(19))
+
+    # 06:00 in Edmonton: today's date is still to come, its midnight is not.
+    clock.move_to("2027-05-01 12:00")
+    event = save(weekly_saturday, all_day(weekly_saturday))
+
+    assert clock_times(day(event, 1)) == (time(17), time(19), False)
+
+
+# --- One time of one date ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("times", "field"),
+    [((time(14), None), "start_time"), ((None, time(8)), "end_time")],
+)
+def test_one_time_may_not_push_a_date_over_midnight(weekly_saturday, times, field):
+    row = day(weekly_saturday, 8)
+
+    refused("end_before_start", field, set_times, row, *times)
+
+    assert clock_times(day(weekly_saturday, 8)) == (time(9), time(13), False)
+
+
+def test_both_times_may_run_over_midnight_and_then_change_one_at_a_time(
+    weekly_saturday,
+):
+    row = set_times(day(weekly_saturday, 8), time(22), time(2))
+    assert clock_times(row) == (time(22), time(2), True)
+
+    assert clock_times(set_times(row, time(21), None))[:2] == (time(21), time(2))
+    assert clock_times(set_times(row, None, time(3)))[:2] == (time(21), time(3))

@@ -231,6 +231,16 @@ def _hand_set_times(
     return moved.starts_at, moved.ends_at
 
 
+def _take_event_times(row: EventDate, event: Event) -> None:
+    """Give ``row`` the event's own times on its day, in place of hand-set
+    ones."""
+    length = datetime.fromisoformat(event.first_end) - first_start(event)
+    start = datetime.combine(row.local_date, first_start(event).time())
+    own = occurrence(start, start + length, event.timezone)
+    row.starts_at, row.ends_at = own.starts_at, own.ends_at
+    row.time_overridden = False
+
+
 def _match_dates(
     event: Event,
     rows: list[EventDate],
@@ -250,9 +260,14 @@ def _match_dates(
         new = unmatched.pop(row.local_date, None)
         if row.starts_at <= now:
             continue
+        # An all-day event has no clock times of its own for one date.
+        drop_times = row.time_overridden and event.all_day
         if row.cancelled_at is not None and not row.cancelled_by_rule:
-            # Kept as it is, so a day the host cancelled stays cancelled if a
+            # Kept cancelled, so a day the host cancelled stays cancelled if a
             # later rule brings it back.
+            if drop_times:
+                _take_event_times(row, event)
+                to_save.append(row)
             continue
         old_times = (row.starts_at, row.ends_at)
         if new is None:
@@ -265,7 +280,9 @@ def _match_dates(
                 changes.append(
                     date_change(row, ChangeKind.CANCELLED, row.starts_at, attending)
                 )
-            if row.time_overridden:
+            if drop_times:
+                _take_event_times(row, event)
+            elif row.time_overridden:
                 # Should the day return, it returns at the time the host set.
                 row.starts_at, row.ends_at = _hand_set_times(
                     row, old_zone, event.timezone
@@ -273,9 +290,9 @@ def _match_dates(
             to_save.append(row)
             continue
 
-        cleared = row.time_overridden and not event.repeat_interval
+        cleared = drop_times or (row.time_overridden and not event.repeat_interval)
         if cleared:
-            # The one date of a single event has the event's own times.
+            # The one date of a single event has the event's own times too.
             row.time_overridden = False
         times = (
             _hand_set_times(row, old_zone, event.timezone)
@@ -284,6 +301,8 @@ def _match_dates(
         )
         if times[0] <= now:
             # Today's date is still to come and the new time has passed.
+            if cleared:
+                to_save.append(row)
             continue
         restored = row.cancelled_at is not None
         if times == old_times and not restored:

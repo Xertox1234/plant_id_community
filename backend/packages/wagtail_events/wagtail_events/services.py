@@ -109,7 +109,11 @@ def update_event(
 
     changes: list[DateChange] = []
     time_changed = False
-    if schedule_changed(event, data):
+    # A series already from midnight to midnight keeps its schedule when it
+    # becomes all-day, and may still hold times set by hand.
+    if schedule_changed(event, data) or (
+        event.all_day and lock_dates(event, time_overridden=True, starts_at__gt=now)
+    ):
         changes, time_changed = reschedule(event, data, now)
     event.save()
 
@@ -160,7 +164,8 @@ def update_date(
 ) -> EventDate:
     """Change the local times or the note of one date. ``None`` leaves a value
     as it is, and so do times equal to the current ones. An end at or before
-    the start is on the next day."""
+    the start is on the next day, but one time sent alone may not newly push
+    the date over midnight. A date of an all-day event takes no times."""
     event, row = _lock_event_and_date(event_date)
     now = timezone.now()
     if row.cancelled_at is not None:
@@ -175,6 +180,8 @@ def update_date(
     old_starts_at = row.starts_at
     if time_changed:
         field = "start_time" if new_start != old_start else "end_time"
+        if event.all_day:
+            raise EventError("all_day_event", field)
         if not event.repeat_interval:
             raise EventError("edit_event_instead", field)
         if row.starts_at <= now:
@@ -182,6 +189,10 @@ def update_date(
         start = datetime.combine(row.local_date, new_start)
         end = datetime.combine(row.local_date, new_end)
         if end <= start:
+            one_time = start_time is None or end_time is None
+            if one_time and old_end > old_start:
+                sent = "end_time" if start_time is None else "start_time"
+                raise EventError("end_before_start", sent)
             end += timedelta(days=1)
         moved = occurrence(start, end, event.timezone)
         if moved.ends_at <= now:

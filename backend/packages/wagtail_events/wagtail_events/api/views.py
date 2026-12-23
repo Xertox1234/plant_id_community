@@ -3,7 +3,9 @@ caller's permission, then makes one service call; the rules are in
 ``services``."""
 
 import uuid
+from datetime import timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from django.core.validators import slug_re
 from django.shortcuts import get_object_or_404
@@ -114,6 +116,7 @@ CONFLICTS = frozenset(
         "date_cancelled",
         "date_over",
         "edit_event_instead",
+        "all_day_event",
     }
 )
 # What a member is shown for each code.
@@ -134,12 +137,15 @@ MESSAGES = {
     "date_cancelled": _("This date is cancelled."),
     "date_over": _("This date is over."),
     "edit_event_instead": _("Change the event's own times instead."),
+    "all_day_event": _("An all-day event has no times to change."),
     "daily_limit": _("You have created too many events today."),
     "own_event": _("You cannot report your own event."),
 }
-# The services' field names that the API's inputs spell differently.
+# The services' field names that the API's inputs spell differently. ``start``
+# and ``end`` each stand for two inputs; see ``input_name``.
 INPUT_NAMES = {
     "start": "start_date",
+    "end": "end_date",
     "until": "repeat.until",
     "interval": "repeat.interval",
     "weekdays": "repeat.weekdays",
@@ -147,20 +153,50 @@ INPUT_NAMES = {
 EVENT_ERRORS = {code: EventErrorSerializer for code in (400, 401, 403, 404, 409)}
 
 
-def input_name(error: EventError, data: EventData | None) -> str | None:
-    if error.field == "end":
-        # An end that is too early on the right day is a wrong time.
-        same_day = (
-            data is not None
-            and not data.all_day
-            and data.start.date() == data.end.date()
-        )
-        if same_day and error.code == "end_before_start":
-            return "end_time"
-        return "end_date"
+def input_name(
+    error: EventError, data: EventData | None, stored: dict[str, Any] | None
+) -> str | None:
+    """The API's name for the input to correct. ``data`` is the form that was
+    judged and ``stored``, for an edit, the values it replaces."""
     if error.field is None:
         return None
-    return INPUT_NAMES.get(error.field, error.field)
+    if data is None or error.field not in ("start", "end"):
+        return INPUT_NAMES.get(error.field, error.field)
+    part = error.field
+    if stored is not None:
+        dates, times = _changed(data, stored)
+        if part == "end" and "end" not in dates | times:
+            part = "start"  # The end stayed; the start ran into it.
+        if part in times and part not in dates:
+            return f"{part}_time"
+        if part in dates and part not in times:
+            return f"{part}_date"
+        if part == "start" and not dates | times and data.all_day != stored["all_day"]:
+            return "all_day"
+    if part == "end" and not data.all_day:
+        # Which of the two is wrong on a new form, or when both changed.
+        same_day = data.start.date() == data.end.date()
+        today = timezone.now().astimezone(ZoneInfo(data.timezone)).date()
+        if (error.code == "end_before_start" and same_day) or (
+            error.code == "in_past" and data.end.date() == today
+        ):
+            return "end_time"
+    return f"{part}_date"
+
+
+def _changed(data: EventData, stored: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """Which of "start" and "end" have another date, and which another time."""
+    dates, times = set(), set()
+    for part, moment in (("start", data.start), ("end", data.end)):
+        if data.all_day and part == "end":
+            moment -= timedelta(minutes=1)  # As ``form_values`` reads it.
+        if moment.date() != stored[f"{part}_date"]:
+            dates.add(part)
+        # An all-day form has no times.
+        minute = moment.time().replace(second=0, microsecond=0)
+        if not data.all_day and minute != stored[f"{part}_time"]:
+            times.add(part)
+    return dates, times
 
 
 class JSONBodyParser(JSONParser):
@@ -186,8 +222,10 @@ class EventsAPIMixin:
     parser_classes = [JSONBodyParser]
     # Added to the view's own permissions for a method that writes.
     write_permissions: tuple = ()
-    # The form a create or an edit was judged on, for naming its fields.
+    # The form a create or an edit was judged on and the values an edit
+    # replaces, for naming its fields.
     submitted: EventData | None = None
+    stored: dict[str, Any] | None = None
 
     def get_permissions(self):
         # A mixin: the APIView it is mixed into supplies these methods.
@@ -206,7 +244,7 @@ class EventsAPIMixin:
             status = 429
         else:
             status = 409 if exc.code in CONFLICTS else 400
-        field = input_name(exc, self.submitted)
+        field = input_name(exc, self.submitted, self.stored)
         message = str(MESSAGES.get(exc.code, MESSAGES["invalid"]))
         # The keys of the host's usual envelope, plus ``field``.
         body = {
@@ -459,8 +497,9 @@ class EventDetailView(EventRouteMixin, generics.RetrieveAPIView):
         event = self.get_event()
         changes = validated(EventInputSerializer, request, partial=True)
 
-        def form(stored: Event) -> EventData:
-            self.submitted = event_data({**stored_values(stored), **changes})
+        def form(locked: Event) -> EventData:
+            self.stored = stored_values(locked)
+            self.submitted = event_data({**self.stored, **changes})
             return self.submitted
 
         update_event(event, form, actor=request.user)

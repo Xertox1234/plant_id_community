@@ -320,6 +320,18 @@ class EventRepeatInputSerializer(serializers.Serializer):
     weekdays = WeekdaysField(help_text="Monday is 0.")
     until = serializers.DateField(required=False, allow_null=True)
 
+    def validate(self, attrs):
+        # A partial edit of the event skips required fields all the way down,
+        # but a rule is only ever replaced whole.
+        missing = {
+            name: [self.fields[name].error_messages["required"]]
+            for name in ("interval", "weekdays")
+            if name not in attrs
+        }
+        if missing:
+            raise serializers.ValidationError(missing)
+        return attrs
+
 
 def _text(**kwargs):
     return serializers.CharField(allow_blank=True, **kwargs)
@@ -430,8 +442,7 @@ def stored_values(event: Event) -> dict[str, Any]:
 
 
 def event_data(values: dict[str, Any]) -> EventData:
-    """What the services take, from the form's values. A missing part of a
-    repeat rule is left for them to refuse."""
+    """What the services take, from the form's values."""
     start_date, end_date = values["start_date"], values["end_date"]
     if values.get("all_day"):
         if end_date == date.max:  # There is no midnight after it.
@@ -449,8 +460,8 @@ def event_data(values: dict[str, Any]) -> EventData:
     repeat = values.get("repeat")
     if repeat is not None:
         rule = RepeatRule(
-            repeat.get("interval"),
-            tuple(repeat.get("weekdays", ())),
+            repeat["interval"],
+            tuple(repeat["weekdays"]),
             repeat.get("until"),
         )
     return EventData(
