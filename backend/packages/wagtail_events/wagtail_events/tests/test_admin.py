@@ -687,10 +687,19 @@ def test_the_read_only_page_tells_the_whole_event(admin, host, clock):
 
     content = admin.get(events_url("edit", event.pk)).content.decode()
 
-    assert "Riverside Park, 100 River Rd, Calgary, AB, CA" in content
+    assert "Riverside Park, 100 River Rd, Calgary, Alberta, Canada" in content
     assert "All day" in content
     assert "Every week on Saturday until May 29, 2027" in content
     assert 'alt="Cover photo"' in content
+
+
+def test_a_place_no_longer_on_the_lists_is_shown_by_its_codes(admin, host):
+    event = make_event(host, status=Event.CANCELLED)
+    Event.objects.filter(pk=event.pk).update(region="ZZ", country="CA")
+    assert "ZZ, Canada" in admin.get(events_url("edit", event.pk)).content.decode()
+
+    Event.objects.filter(pk=event.pk).update(country="QQ")
+    assert "ZZ, QQ" in admin.get(events_url("edit", event.pk)).content.decode()
 
 
 def test_the_edit_pages_cover_has_alt_text(admin, single):
@@ -967,7 +976,13 @@ def test_the_reports_table_names_its_columns_and_buttons(admin, single):
 
     content = admin.get(reports_url()).content.decode()
 
-    table = content[content.index('<table class="listing') :]
+    # On a phone the table scrolls sideways and the detail stays readable.
+    wrapper = content.index('<div class="w-overflow-x-auto">')
+    start = content.index('<table class="listing')
+    assert content[wrapper:start].count("<") == 1
+    assert '<div class="w-w-52">Not a real market</div>' in content
+
+    table = content[start:]
     table = table[: table.index("</table>")]
     assert table.count("<th ") == table.count('scope="col"') == 5
     # ``title`` lets Wagtail break a word anywhere.

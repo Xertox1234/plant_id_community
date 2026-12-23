@@ -40,6 +40,7 @@ from wagtail.permissions import policy_registry
 from .admin_forms import Stale, Unchanged
 from .form_mapping import MESSAGES, form_values
 from .models import Event, EventDate, EventReport
+from .places import COUNTRIES, REGIONS
 from .services import EventError, dismiss_report, remove_event
 
 REMOVE_ACTION = "wagtail_events.remove"
@@ -229,8 +230,8 @@ class EventEditView(EventFormMixin, generic.EditView):
                         event.venue_name,
                         event.address,
                         event.city,
-                        event.region,
-                        event.country,
+                        REGIONS.get(event.country, {}).get(event.region, event.region),
+                        COUNTRIES.get(event.country, event.country),
                     ],
                 )
             ),

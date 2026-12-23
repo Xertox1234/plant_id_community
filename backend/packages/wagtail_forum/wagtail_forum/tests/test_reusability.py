@@ -43,12 +43,15 @@ def host_import_lines(source):
 def test_package_never_imports_host_apps_namespace():
     root = pathlib.Path(wagtail_forum.__file__).resolve().parent
     offenders = []
+    scanned = 0
     for py in root.rglob("*.py"):
         if "tests" in py.parts or "migrations" in py.parts:
             continue
+        scanned += 1
         rel = py.relative_to(root)
         for line in host_import_lines(py.read_text(encoding="utf-8")):
             offenders.append(f"{rel}:{line}")
+    assert scanned, "no files found, so nothing was checked"
     assert offenders == [], (
         "package imports host 'apps.*' (an import statement, or a quoted "
         f"'apps.' dotted path, which counts too): {offenders}"
@@ -64,13 +67,42 @@ EVENTS_IMPORT = re.compile(
 
 def test_package_never_imports_wagtail_events():
     root = pathlib.Path(wagtail_forum.__file__).resolve().parent
+    scanned = [
+        py for py in root.rglob("*.py") if "tests" not in py.relative_to(root).parts
+    ]
+    assert scanned, "no files found, so nothing was checked"
     offenders = [
         str(py.relative_to(root))
-        for py in root.rglob("*.py")
-        if "tests" not in py.relative_to(root).parts
-        and EVENTS_IMPORT.search(py.read_text(encoding="utf-8"))
+        for py in scanned
+        if EVENTS_IMPORT.search(py.read_text(encoding="utf-8"))
     ]
     assert offenders == [], f"forum imports wagtail_events: {offenders}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from wagtail_events.models import Event",
+        "import wagtail_events",
+        "import pytest\n\nfrom wagtail_events import services\n",
+        'import_string("wagtail_events.services.create_event")',
+    ],
+)
+def test_events_import_flags_imports_and_quoted_paths(source):
+    assert EVENTS_IMPORT.search(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from wagtail_events_calendar import x",
+        "from wagtail_forum.models import Topic",
+        'label = "my_wagtail_events.thing"',
+        'name = "wagtail_events"',
+    ],
+)
+def test_events_import_ignores_its_near_neighbours(source):
+    assert not EVENTS_IMPORT.search(source)
 
 
 @pytest.mark.parametrize(

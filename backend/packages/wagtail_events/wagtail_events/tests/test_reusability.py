@@ -3,6 +3,7 @@ import pathlib
 import pkgutil
 import re
 
+import pytest
 import wagtail_events
 from django.conf import settings
 from wagtail.images import get_image_model_string
@@ -22,13 +23,44 @@ FORBIDDEN_IMPORT = re.compile(
 def test_package_never_imports_host_or_forum():
     root = pathlib.Path(wagtail_events.__file__).resolve().parent
     offenders = []
+    scanned = 0
     for py in root.rglob("*.py"):
         rel = py.relative_to(root)
         if "tests" in rel.parts or "migrations" in rel.parts:
             continue
+        scanned += 1
         if FORBIDDEN_IMPORT.search(py.read_text(encoding="utf-8")):
             offenders.append(str(rel))
+    assert scanned, "no files found, so nothing was checked"
     assert offenders == [], f"package imports the host or the forum: {offenders}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from apps.events_host import hooks",
+        "import wagtail_forum",
+        "import uuid\n\n    from wagtail_forum.models import UserBlock\n",
+        'import_string("apps.events_host.hooks.can_create")',
+        "import_string('wagtail_forum.conf.get_setting')",
+    ],
+)
+def test_the_guard_catches_a_forbidden_import(source):
+    assert FORBIDDEN_IMPORT.search(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from django.apps import apps",
+        "from wagtail_forums import x",
+        "from wagtail_events.models import Event",
+        'label = "myapps.thing"',
+        'name = "wagtail_forum"',
+    ],
+)
+def test_the_guard_leaves_its_near_neighbours_alone(source):
+    assert not FORBIDDEN_IMPORT.search(source)
 
 
 # What a migration here may depend on: itself and what Django and Wagtail ship.

@@ -3,6 +3,7 @@
 
 {% block main_content %}
     {% if object_list %}
+        <div class="w-overflow-x-auto">
         <table class="listing">
             <thead>
                 <tr>
@@ -27,7 +28,8 @@
                             </strong>
                             <div>{{ report.get_reason_display }}</div>
                         </td>
-                        <td class="wrap-anywhere">{{ report.detail|linebreaksbr }}</td>
+                        {# The fixed width keeps the detail readable on a phone; the table scrolls. #}
+                        <td class="wrap-anywhere"><div class="w-w-52">{{ report.detail|linebreaksbr }}</div></td>
                         <td>
                             <div>{% if report.reporter %}{{ report.reporter.get_username }}{% else %}{% trans "Deleted account" %}{% endif %}</div>
                             <div>{{ report.created_at }}</div>
@@ -54,6 +56,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
         {% include "wagtailadmin/shared/pagination_nav.html" with items=page_obj linkurl=index_url %}
     {% else %}
         <p>{% trans "There are no reports." %}</p>
