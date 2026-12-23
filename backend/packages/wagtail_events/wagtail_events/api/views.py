@@ -63,6 +63,7 @@ from .queries import (
     cover_prefetch,
     date_cards,
     hidden_user_ids,
+    member_relations,
     visible_events,
 )
 from .serializers import (
@@ -318,7 +319,7 @@ class EventRouteMixin(EventsAPIMixin):
 def page_events():
     return (
         visible_events()
-        .select_related("category", "host")
+        .select_related("category", *member_relations("host"))
         .prefetch_related(cover_prefetch("cover"))
     )
 
@@ -448,9 +449,9 @@ class EventListView(EventsAPIMixin, generics.ListAPIView):
             rows = rows.filter(cancelled_at=None).exclude(
                 event__host_id__in=hidden_user_ids(viewer)
             )
-        return rows.select_related("event__category", "event__host").prefetch_related(
-            cover_prefetch("event__cover")
-        )
+        return rows.select_related(
+            "event__category", *member_relations("event__host")
+        ).prefetch_related(cover_prefetch("event__cover"))
 
     def post(self, request):
         key = idempotency_key(request)
@@ -777,7 +778,7 @@ class EventDateAttendeesView(EventsAPIMixin, generics.ListAPIView):
         return (
             row.attendances.filter(status=Attendance.ATTENDING)
             .exclude(user_id__in=hidden_user_ids(self.request.user))
-            .select_related("user")
+            .select_related(*member_relations("user"))
         )
 
     def list(self, request, *args, **kwargs):

@@ -17,6 +17,9 @@ DEFAULTS: dict[str, Any] = {
     # member; user is None for a deleted account. None = {"username",
     # "display_name", "avatar_url": None}.
     "MEMBER_CARD": None,
+    # Relation paths from the user that the MEMBER_CARD hook reads, joined
+    # wherever hosts or attendees are loaded, so no card costs its own query.
+    "MEMBER_SELECT_RELATED": [],
     "CREATE_DAILY_LIMIT": 10,
     # An event's public URL, containing "{slug}".
     "EVENT_URL_TEMPLATE": "",

@@ -69,6 +69,7 @@ Each is read as `WAGTAILEVENTS_<NAME>`. A callable is given as a dotted path.
 | `CAN_CREATE` | `None` | `(user) -> bool`; `None` = any signed-in member |
 | `HIDDEN_USER_IDS` | `None` | `(viewer) -> set[int]` of users to hide from that viewer; asked for signed-in viewers only |
 | `MEMBER_CARD` | `None` | `(user, request) -> dict`; `user` is `None` for a deleted account. `None` = `{"username", "display_name", "avatar_url": None}` |
+| `MEMBER_SELECT_RELATED` | `[]` | Relation paths from the user that `MEMBER_CARD` reads (`select_related`), so cards cost no query per member |
 | `CREATE_DAILY_LIMIT` | `10` | Daily limit on creating events |
 | `EVENT_URL_TEMPLATE` | `""` | An event's public URL, with `{slug}` |
 | `IMAGE_COLLECTION_NAME` | `"Event covers"` | Wagtail collection for cover images |

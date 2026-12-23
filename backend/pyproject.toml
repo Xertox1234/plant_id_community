@@ -17,6 +17,7 @@ plugins = ["mypy_django_plugin.main"]
 files = [
     "apps/users",
     "apps/forum_host",
+    "apps/events_host",
     "apps/blog",
     "apps/core",
     "apps/garden_calendar",

@@ -15,7 +15,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from wagtail.images import get_image_model
 
-from ..conf import resolve_callable
+from ..conf import get_setting, resolve_callable
 from ..images import COVER_FILTER
 from ..models import Attendance, Event, EventDate
 
@@ -57,6 +57,13 @@ def cover_prefetch(lookup: str) -> Prefetch:
     are."""
     images = get_image_model().objects.prefetch_renditions(COVER_FILTER)
     return Prefetch(lookup, queryset=images)
+
+
+def member_relations(path: str) -> list[str]:
+    """For ``select_related``: the member at ``path``, with what the host's
+    card reads of them."""
+    extra = get_setting("MEMBER_SELECT_RELATED")
+    return [path, *(f"{path}__{relation}" for relation in extra)]
 
 
 def hidden_user_ids(viewer) -> set[int]:
