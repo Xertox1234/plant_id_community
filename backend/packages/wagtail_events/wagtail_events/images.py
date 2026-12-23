@@ -195,11 +195,13 @@ def replace_cover(event: Event, upload, user) -> None:
     """Give ``event`` the cover in ``upload``, or none when it is None, and
     delete the image it replaces. Raises ``EventError`` for a bad file or an
     event that is not live. Permission is the caller's to check."""
-    collection = get_cover_collection()
-    image = None
+    image = cleaned = None
     if upload is not None:
-        # All the slow work on the file is done before any row is locked.
+        # All the slow work on the file is done before any row is locked, and
+        # a refused file leaves nothing behind, not even the collection.
         cleaned = clean_cover(upload)
+    collection = get_cover_collection()
+    if cleaned is not None:
         image = get_image_model()(
             file=cleaned,
             collection=collection,

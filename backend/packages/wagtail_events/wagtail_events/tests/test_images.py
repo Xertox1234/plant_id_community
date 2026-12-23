@@ -331,6 +331,7 @@ def test_a_dead_event_takes_no_cover_and_keeps_no_file(event, host, media, statu
 
 def test_a_bad_file_is_refused_before_anything_is_locked(event, host, monkeypatch):
     monkeypatch.setattr(images, "lock_live_event", pytest.fail)
+    monkeypatch.setattr(images, "get_cover_collection", pytest.fail)
 
     with pytest.raises(EventError) as refusal:
         replace_cover(event, files.upload(b"junk"), host)
