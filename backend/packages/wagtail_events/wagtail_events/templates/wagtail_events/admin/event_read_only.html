@@ -10,12 +10,20 @@
         <dd>{{ host_name }}</dd>
         <dt>{% trans "Category" %}</dt>
         <dd>{{ event.category }}</dd>
+        {% if event.all_day %}
+            <dt>{% trans "Time" %}</dt>
+            <dd>{% trans "All day" %}</dd>
+        {% endif %}
+        {% if repeats %}
+            <dt>{% trans "Repeats" %}</dt>
+            <dd>{{ repeats }}</dd>
+        {% endif %}
         <dt>{% trans "Starts" %}</dt>
         <dd>{{ dates.start_date }} {{ dates.start_time|time:"H:i" }} ({{ event.timezone }})</dd>
         <dt>{% trans "Ends" %}</dt>
         <dd>{{ dates.end_date }} {{ dates.end_time|time:"H:i" }} ({{ event.timezone }})</dd>
         <dt>{% trans "Place" %}</dt>
-        <dd>{{ event.venue_name }} {{ event.address }} {{ event.city }} {{ event.region }} {{ event.country }}</dd>
+        <dd>{{ place }}</dd>
         {% if event.online_url %}
             <dt>{% trans "Online link" %}</dt>
             <dd>{{ event.online_url }}</dd>
@@ -28,7 +36,8 @@
         <dd>{{ event.description|linebreaksbr }}</dd>
     </dl>
     {% if event.cover %}
-        {% image event.cover max-400x300 class="events-cover" alt="" %}
+        {% trans "Cover photo" as cover_alt %}
+        {% image event.cover max-400x300 class="events-cover" alt=cover_alt %}
     {% endif %}
     {% if remove_url %}
         <p><a class="button no" href="{{ remove_url }}">{% trans "Remove event" %}</a></p>

@@ -2,7 +2,7 @@
 ``conftest``), so log in only after the ``clock`` fixture."""
 
 import re
-from datetime import timedelta
+from datetime import date, time, timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -15,7 +15,11 @@ from wagtail.images import get_image_model
 from wagtail.images.tests.utils import get_test_image_file
 from wagtail.log_actions import registry as log_registry
 from wagtail.models import ModelLogEntry
+from wagtail_events import admin_forms
+from wagtail_events.form_mapping import event_data, stored_values
 from wagtail_events.models import Event, EventCategory, EventReport
+from wagtail_events.recurrence import RepeatRule
+from wagtail_events.services import update_event
 from wagtail_events.tests.conftest import SATURDAYS
 from wagtail_events.tests.factories import make_attendance, make_category, make_event
 
@@ -297,6 +301,8 @@ def test_staff_edit_moves_dates_and_sends_the_signal(
         {},
         {"rule": "weekly"},
         {"all_day": True, "start": "2027-05-01T00:00", "hours": 48},
+        {"start": "2027-05-01T22:00", "hours": 4},
+        {"rule": "two-weekly"},
         {
             "venue_name": "",
             "city": "",
@@ -307,12 +313,22 @@ def test_staff_edit_moves_dates_and_sends_the_signal(
         # As an API client may have stored them.
         {"description": "One\nTwo\r\nThree", "title": "Two\nlines"},
     ],
-    ids=["single", "weekly", "all-day", "online", "line-breaks"],
+    ids=[
+        "single",
+        "weekly",
+        "all-day",
+        "over-midnight",
+        "two-weekly",
+        "online",
+        "line-breaks",
+    ],
 )
 def test_saving_an_unchanged_form_changes_nothing(admin, host, attendee, sent, fields):
     fields = {**fields}
     if fields.get("rule") == "weekly":
         fields["rule"] = SATURDAYS
+    elif fields.get("rule") == "two-weekly":
+        fields["rule"] = RepeatRule(2, (5,), date(2027, 5, 29))
     event = make_event(host, **fields)
     make_attendance(event.dates.order_by("starts_at").first(), attendee)
     before = snapshot(event)
@@ -426,6 +442,222 @@ def test_an_event_that_is_not_live_is_read_only(admin, single, sent, status):
     assert not logs("wagtail.edit").exists()
 
 
+STALE = (
+    "This event was changed since you opened it. Reload the page to see the "
+    "latest version."
+)
+
+
+def moved_by_the_host(event):
+    """The host's own edit, made after staff opened the form."""
+
+    def edit(locked):
+        values = stored_values(locked)
+        values.update(start_time=time(11), end_time=time(15), venue_name="Barn")
+        return event_data(values)
+
+    update_event(event, edit, actor=event.host)
+
+
+def assert_stale(response, event, before, sent):
+    assert response.status_code == 200
+    assert response.context_data["form"].non_field_errors() == [STALE]
+    assert "was changed since you opened it" in response.content.decode()
+    assert snapshot(event) == before
+    assert sent == []
+    assert not logs("wagtail.edit").exists()
+
+
+@pytest.mark.parametrize("changes", [{}, {"title": "Renamed"}], ids=["none", "one"])
+def test_a_stale_form_undoes_nothing(admin, single, sent, changes):
+    data = submitted_by(admin.get(events_url("edit", single.pk)))
+    moved_by_the_host(single)
+    sent.clear()
+    before = snapshot(single)
+
+    response = admin.post(events_url("edit", single.pk), {**data, **changes})
+
+    assert_stale(response, single, before, sent)
+
+
+@pytest.mark.parametrize(
+    "token",
+    [None, "", "nonsense", "a\x00b", "\N{SNOWMAN}" * 100],
+    ids=["missing", "empty", "wrong", "nul", "not-ascii"],
+)
+def test_a_bad_version_token_saves_nothing(admin, single, sent, token):
+    data = submitted_by(admin.get(events_url("edit", single.pk)))
+    assert data.pop("version")
+    if token is not None:
+        data["version"] = token
+    before = snapshot(single)
+
+    response = admin.post(events_url("edit", single.pk), {**data, "title": "Renamed"})
+
+    assert_stale(response, single, before, sent)
+
+
+def past(data):
+    return {**data, "start_date": "2027-04-01", "end_date": "2027-04-01"}
+
+
+def test_a_refused_save_corrected_and_saved_again(admin, single, sent):
+    data = submitted_by(admin.get(events_url("edit", single.pk)))
+    refused = admin.post(events_url("edit", single.pk), past(data))
+    assert "end_date" in refused.context_data["form"].errors
+    again = submitted_by(refused)
+    assert again["version"] == data["version"]
+
+    response = admin.post(
+        events_url("edit", single.pk),
+        {**again, "start_date": "2027-05-02", "end_date": "2027-05-02"},
+    )
+
+    assert response.status_code == 302, response.context_data["form"].errors
+    single.refresh_from_db()
+    assert single.first_start.startswith("2027-05-02")
+    assert len(sent) == 1
+
+
+def test_a_refused_save_does_not_take_a_newer_token(admin, single, sent):
+    data = submitted_by(admin.get(events_url("edit", single.pk)))
+    moved_by_the_host(single)
+    sent.clear()
+    before = snapshot(single)
+
+    # Refused for the title, before the version is looked at.
+    refused = admin.post(events_url("edit", single.pk), {**data, "title": ""})
+    again = submitted_by(refused)
+    assert again["version"] == data["version"]
+    response = admin.post(events_url("edit", single.pk), {**again, "title": "Renamed"})
+
+    assert_stale(response, single, before, sent)
+
+
+def test_an_event_cancelled_while_it_is_being_saved(admin, single, sent, monkeypatch):
+    data = submitted_by(admin.get(events_url("edit", single.pk)))
+    clean = admin_forms.EventAdminForm.clean
+
+    def cancel_after_the_view_has_looked(form):
+        Event.objects.filter(pk=single.pk).update(status=Event.CANCELLED)
+        return clean(form)
+
+    monkeypatch.setattr(
+        admin_forms.EventAdminForm, "clean", cancel_after_the_view_has_looked
+    )
+
+    response = admin.post(events_url("edit", single.pk), {**data, "title": "Renamed"})
+
+    assert response.status_code == 200
+    assert response.context_data["form"].non_field_errors() == [
+        "This event has been cancelled or removed."
+    ]
+    single.refresh_from_db()
+    assert single.title != "Renamed"
+    assert sent == []
+    assert not logs("wagtail.edit").exists()
+
+
+# --- The time zone -----------------------------------------------------------
+
+
+@pytest.fixture
+def few_zones(monkeypatch):
+    monkeypatch.setattr(admin_forms, "_zone_names", lambda: ["Asia/Tokyo", "UTC"])
+
+
+def chosen(response):
+    return response.context_data["form"]["timezone"].value()
+
+
+def test_the_time_zone_is_chosen_from_a_list(admin, settings):
+    settings.TIME_ZONE = "America/Halifax"
+
+    response = admin.get(events_url("add"))
+
+    assert chosen(response) == "America/Halifax"
+    content = response.content.decode()
+    assert re.search(r'<select name="timezone"', content)
+    assert '<option value="America/Edmonton">' in content
+    assert '<option value="localtime">' not in content
+
+
+def test_an_unlisted_site_zone_is_not_preselected(admin, settings, few_zones):
+    settings.TIME_ZONE = "America/Halifax"
+
+    assert not chosen(admin.get(events_url("add")))
+
+
+def test_a_stored_zone_missing_from_the_list_still_saves(admin, single, few_zones):
+    page = admin.get(events_url("edit", single.pk))
+    assert chosen(page) == "America/Edmonton"
+    assert '<option value="America/Edmonton" selected>' in page.content.decode()
+    data = submitted_by(page)
+
+    same = admin.post(events_url("edit", single.pk), data, follow=True)
+    assert "Nothing was changed." in shown_messages(same)
+
+    response = admin.post(events_url("edit", single.pk), {**data, "title": "Renamed"})
+
+    assert response.status_code == 302, response.context_data["form"].errors
+    single.refresh_from_db()
+    assert (single.title, single.timezone) == ("Renamed", "America/Edmonton")
+
+
+def test_the_time_zone_line_follows_the_form(admin, single):
+    data = submitted_by(admin.get(events_url("edit", single.pk)))
+
+    response = admin.post(
+        events_url("edit", single.pk), {**past(data), "timezone": "America/Halifax"}
+    )
+
+    assert response.status_code == 200
+    assert "All times are in America/Halifax." in response.content.decode()
+
+
+def test_a_region_without_a_country_asks_for_the_country(admin, host):
+    response = admin.post(events_url("add"), form_data(country=""))
+
+    errors = response.context_data["form"].errors
+    assert errors["country"] == ["Choose the country of this province or state."]
+    assert "region" not in errors
+    assert not Event.objects.exists()
+
+
+# --- The read-only page ------------------------------------------------------
+
+
+def test_the_read_only_page_tells_the_whole_event(admin, host, clock):
+    image = get_image_model().objects.create(title="c", file=get_test_image_file())
+    event = make_event(
+        host,
+        start="2027-05-01T00:00",
+        hours=24,
+        rule=SATURDAYS,
+        all_day=True,
+        venue_name="Riverside Park",
+        address="100 River Rd",
+        status=Event.CANCELLED,
+    )
+    Event.objects.filter(pk=event.pk).update(cover=image)
+
+    content = admin.get(events_url("edit", event.pk)).content.decode()
+
+    assert "Riverside Park, 100 River Rd, Calgary, AB, CA" in content
+    assert "All day" in content
+    assert "Every week on Saturday until May 29, 2027" in content
+    assert 'alt="Cover photo"' in content
+
+
+def test_the_edit_pages_cover_has_alt_text(admin, single):
+    image = get_image_model().objects.create(title="c", file=get_test_image_file())
+    Event.objects.filter(pk=single.pk).update(cover=image)
+
+    content = admin.get(events_url("edit", single.pk)).content.decode()
+
+    assert 'alt="Cover photo"' in content
+
+
 # --- The list ----------------------------------------------------------------
 
 
@@ -447,6 +679,22 @@ def test_the_list_shows_each_events_details(admin, host, clock):
     for text in ["Seed swap", "host", "Market", "Live", "America/Edmonton"]:
         assert text in content
     assert events_url("edit", event.pk) in content
+
+
+@pytest.mark.parametrize("may_see", [True, False])
+def test_open_reports_show_only_to_who_may_see_reports(clock, client, single, may_see):
+    file_report(single)
+    held = ["change_event", *(["view_eventreport"] if may_see else [])]
+    staff = staff_with(client, *held)
+
+    for url in [events_url("index"), events_url("index_results")]:
+        with CaptureQueriesContext(connection) as queries:
+            response = staff.get(url, {"ordering": "open_reports"})
+
+        assert response.status_code == 200
+        assert ("Open reports" in response.content.decode()) is may_see
+        counted = any("wagtail_events_eventreport" in q["sql"] for q in queries)
+        assert counted is may_see
 
 
 def test_the_list_is_newest_first_and_keeps_every_status(admin, host, clock):
@@ -647,6 +895,45 @@ def test_dismiss_keeps_the_event(admin, single, sent):
     assert logs("wagtail_events.dismiss").count() == 1
 
 
+def test_the_dismiss_log_says_which_report(admin, single):
+    report = file_report(single, detail="private words")
+
+    admin.post(reports_url("dismiss", report.pk))
+
+    entry = logs("wagtail_events.dismiss").get()
+    assert entry.data == {"report_id": report.pk}
+
+
+@pytest.mark.parametrize("may_see", [True, False])
+def test_dismiss_leads_only_where_the_user_may_go(clock, client, single, may_see):
+    report = file_report(single)
+    held = ["change_eventreport", *(["view_eventreport"] if may_see else [])]
+    staff = staff_with(client, *held)
+
+    response = staff.post(reports_url("dismiss", report.pk))
+
+    expected = reports_url() if may_see else reverse("wagtailadmin_home")
+    assert response["Location"] == expected
+    report.refresh_from_db()
+    assert report.status == EventReport.DISMISSED
+
+
+def test_the_reports_table_names_its_columns_and_buttons(admin, single):
+    file_report(single, detail="Not a real market")
+
+    content = admin.get(reports_url()).content.decode()
+
+    table = content[content.index('<table class="listing') :]
+    table = table[: table.index("</table>")]
+    assert table.count("<th ") == table.count('scope="col"') == 5
+    # ``title`` lets Wagtail break a word anywhere.
+    assert 'class="title"' not in table
+    assert 'aria-label="Dismiss report on Spring plant market"' in table
+    assert 'aria-label="Remove event Spring plant market"' in table
+    for text in ["Not a real market", "Spam", "reporter", "Open"]:
+        assert text in table
+
+
 def test_dismiss_by_get_changes_nothing(admin, single):
     report = file_report(single)
 
@@ -840,6 +1127,27 @@ def pages(event, report):
             {"change_eventreport"},
         ),
         "category add": ("get", categories_url("add"), {"add_eventcategory"}),
+        "category add post": ("post", categories_url("add"), {"add_eventcategory"}),
+        "category edit post": (
+            "post",
+            categories_url("edit", event.category_id),
+            {"change_eventcategory"},
+        ),
+        "category delete post": (
+            "post",
+            categories_url("delete", event.category_id),
+            {"delete_eventcategory"},
+        ),
+        "category index": (
+            "get",
+            categories_url("index"),
+            {"add_eventcategory", "change_eventcategory", "delete_eventcategory"},
+        ),
+        "category history": (
+            "get",
+            categories_url("history", event.category_id),
+            {"add_eventcategory", "change_eventcategory", "delete_eventcategory"},
+        ),
         "category edit": (
             "get",
             categories_url("edit", event.category_id),
@@ -873,7 +1181,11 @@ def test_each_page_checks_its_own_permission(clock, client, single, held):
         response = getattr(staff, method)(url)
         if held not in needed:
             assert_refused(response)
-        elif name == "category delete":
+        elif name == "dismiss" and held == "change_eventreport":
+            # Let in, but with no reports page to go back to.
+            report.refresh_from_db()
+            assert report.status == EventReport.DISMISSED
+        elif name.startswith("category delete"):
             # Let in, then refused because the category has events.
             assert response["Location"] == categories_url("index")
         else:
@@ -987,3 +1299,14 @@ def test_a_category_with_events_is_not_deleted(admin, single):
         assert response.redirect_chain[-1][0] == categories_url("index")
         assert "has events" in shown_messages(response)
     assert EventCategory.objects.filter(pk=single.category_id).exists()
+
+
+def test_a_category_claims_no_usage(admin, single):
+    pk = single.category_id
+    usage = f"{categories_url('index')}usage/{pk}/"
+
+    for url in [categories_url("edit", pk), categories_url("index")]:
+        content = admin.get(url).content.decode()
+        assert usage not in content
+        assert "0 times" not in content
+    assert admin.get(usage).status_code == 404

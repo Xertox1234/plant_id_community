@@ -21,6 +21,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dates import WEEKDAYS
 from django.utils.formats import date_format
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
@@ -36,7 +37,7 @@ from wagtail.admin.widgets.button import Button
 from wagtail.log_actions import log
 from wagtail.permissions import policy_registry
 
-from .admin_forms import Unchanged
+from .admin_forms import Stale, Unchanged
 from .form_mapping import MESSAGES, form_values
 from .models import Event, EventDate, EventReport
 from .services import EventError, dismiss_report, remove_event
@@ -64,6 +65,22 @@ def _next_date(event: Any) -> str:
     return f"{date_format(local, wanted)} ({event.timezone})"
 
 
+def may_see_reports(user) -> bool:
+    policy = policy_registry.get_by_type(EventReport)
+    return bool(policy.user_has_permission(user, "view"))
+
+
+def _repeat_rule(event: Event) -> str:
+    # A repeating event always has an end; the column is null only without one.
+    if not event.repeat_interval or event.repeat_until is None:
+        return ""
+    return gettext("%(how_often)s on %(days)s until %(until)s") % {
+        "how_often": event.get_repeat_interval_display(),
+        "days": ", ".join(str(WEEKDAYS[day]) for day in event.repeat_weekdays),
+        "until": date_format(event.repeat_until, "DATE_FORMAT"),
+    }
+
+
 class EventIndexView(generic.IndexView):
     # Not "view": no view permission is offered for events.
     any_permission_required = ["add", "change"]
@@ -75,28 +92,34 @@ class EventIndexView(generic.IndexView):
 
     @property
     def list_display(self):
-        return [
+        columns = [
             "title",
             Column("host", label=_("Host"), accessor=_host_name),
             "category",
             Column("next_date", label=_("Next date"), accessor=_next_date),
             "status",
-            Column("open_reports", label=_("Open reports")),
         ]
+        if may_see_reports(self.request.user):
+            columns.append(Column("open_reports", label=_("Open reports")))
+        return columns
 
     def get_base_queryset(self):
         upcoming = EventDate.objects.filter(
             event=OuterRef("pk"), ends_at__gt=timezone.now(), cancelled_at=None
         ).order_by("starts_at")
+        queryset = Event.objects.select_related("host", "category").annotate(
+            next_date=Subquery(upcoming.values("starts_at")[:1])
+        )
+        if not may_see_reports(self.request.user):
+            return queryset
         open_reports = (
             EventReport.objects.filter(event=OuterRef("pk"), status=EventReport.OPEN)
             .order_by()
             .values("event")
             .annotate(total=Count("pk"))
         )
-        return Event.objects.select_related("host", "category").annotate(
-            next_date=Subquery(upcoming.values("starts_at")[:1]),
-            open_reports=Coalesce(Subquery(open_reports.values("total")), 0),
+        return queryset.annotate(
+            open_reports=Coalesce(Subquery(open_reports.values("total")), 0)
         )
 
     def order_queryset(self, queryset):
@@ -122,8 +145,16 @@ class EventFormMixin:
             return super().form_valid(form)  # type: ignore[misc]
         except EventError as error:
             form.add_service_error(error)
-            self.produced_error_message = self.get_error_message()  # type: ignore[attr-defined]
-            return self.form_invalid(form)  # type: ignore[attr-defined]
+        except Stale:
+            form.add_error(
+                None,
+                _(
+                    "This event was changed since you opened it. Reload the page "
+                    "to see the latest version."
+                ),
+            )
+        self.produced_error_message = self.get_error_message()  # type: ignore[attr-defined]
+        return self.form_invalid(form)  # type: ignore[attr-defined]
 
 
 class EventCreateView(EventFormMixin, generic.CreateView):
@@ -191,6 +222,19 @@ class EventEditView(EventFormMixin, generic.EditView):
             "event": event,
             "host_name": _host_name(event),
             "dates": form_values(event),
+            "place": ", ".join(
+                filter(
+                    None,
+                    [
+                        event.venue_name,
+                        event.address,
+                        event.city,
+                        event.region,
+                        event.country,
+                    ],
+                )
+            ),
+            "repeats": _repeat_rule(event),
             "remove_url": remove_url,
         }
         return TemplateResponse(
@@ -263,10 +307,17 @@ class DismissReportView(PermissionCheckedMixin, View):
             report.refresh_from_db(fields=["status"])
             if report.status == EventReport.OPEN:
                 dismiss_report(report, actor=request.user)
-                log(instance=event, action=DISMISS_ACTION, user=request.user)
+                log(
+                    instance=event,
+                    action=DISMISS_ACTION,
+                    user=request.user,
+                    data={"report_id": report.pk},
+                )
                 messages.success(request, gettext("Report dismissed."))
             else:
                 messages.info(request, gettext("This report is already resolved."))
+        if not may_see_reports(request.user):
+            return redirect("wagtailadmin_home")
         return redirect(
             get_valid_next_url_from_request(request) or reverse(f"{REPORTS}:index")
         )

@@ -1,10 +1,15 @@
 """The admin's event form. It has no model fields: it maps to ``EventData``
 and writes through ``services``, so the admin follows the API's rules."""
 
+import hashlib
+import json
 from dataclasses import replace
+from functools import cache
 from typing import Any
+from zoneinfo import available_timezones
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.validators import MaxLengthValidator
 from django.utils.dates import WEEKDAYS
@@ -25,6 +30,28 @@ from .services import (
 
 class Unchanged(Exception):
     """The form holds what is stored, so there is nothing to write."""
+
+
+class Stale(Exception):
+    """The event was changed after the form was loaded from it."""
+
+
+def _version(stored: dict[str, Any]) -> str:
+    """A token for the values a form was loaded from. ``updated_at`` would not
+    do: it also moves for writes the form neither shows nor replaces."""
+    values = {**stored, "category": stored["category"].pk}
+    text = json.dumps(values, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@cache
+def _zone_names() -> list[str]:
+    # "localtime" and "Factory" are of the server's own files, not places.
+    return sorted(available_timezones() - {"localtime", "Factory"})
+
+
+def _zone_choices(names: list[str]) -> list:
+    return [("", "---------"), *((name, name) for name in names)]
 
 
 def _model_length(name: str) -> int:
@@ -94,13 +121,9 @@ class EventAdminForm(forms.Form):
     )
     online_url = _line("online_url", _("Online link"), required=False)
     external_url = _line("external_url", _("Website"), required=False)
-    timezone = _line(
-        "timezone",
-        _("Time zone"),
-        help_text=_(
-            "An IANA name such as America/Edmonton. The dates and times below "
-            "are in this zone."
-        ),
+    timezone = forms.ChoiceField(
+        label=_("Time zone"),
+        help_text=_("The dates and times below are in this zone."),
     )
     all_day = forms.BooleanField(
         label=_("All day"), required=False, help_text=_("Times are then ignored.")
@@ -120,6 +143,8 @@ class EventAdminForm(forms.Form):
         widget=forms.CheckboxSelectMultiple,
     )
     repeat_until = _day(_("Repeats until"), required=False)
+    # Not a CharField: whatever is posted must reach the comparison.
+    version = forms.Field(widget=forms.HiddenInput, required=False)
 
     def __init__(self, *args, instance: Event | None = None, actor, **kwargs):
         super().__init__(*args, **kwargs)
@@ -129,11 +154,20 @@ class EventAdminForm(forms.Form):
         # naming the input of a refusal.
         self.submitted: EventData | None = None
         self.stored: dict[str, Any] | None = None
-        if instance is not None:
+        zones = _zone_names()
+        if instance is None:
+            if settings.TIME_ZONE in zones:
+                self.initial.setdefault("timezone", settings.TIME_ZONE)
+        else:
             self._show(instance)
+            if instance.timezone not in zones:
+                zones = [*zones, instance.timezone]
+        zone_field: forms.ChoiceField = self.fields["timezone"]  # type: ignore[assignment]
+        zone_field.choices = _zone_choices(zones)
 
     def _show(self, event: Event) -> None:
         values = stored_values(event)
+        self.initial["version"] = _version(values)
         repeat = values.pop("repeat")
         self.initial.update(values)
         self.initial["category"] = event.category_id
@@ -168,9 +202,19 @@ class EventAdminForm(forms.Form):
         MaxLengthValidator(limit)(value)
         return value
 
+    def clean(self):
+        super().clean()
+        values = self.cleaned_data
+        if values.get("region") and values.get("country") == "":
+            self.add_error(
+                "country", _("Choose the country of this province or state.")
+            )
+        return values
+
     def save(self) -> Event:
         """Create or edit through the services. Raises ``EventError`` when they
-        refuse and ``Unchanged`` when an edit changes nothing."""
+        refuse, ``Stale`` when the event changed since the form was loaded and
+        ``Unchanged`` when an edit changes nothing."""
         if self.instance is None:
             event, _created = create_event(self.cleaned_data["host"], self._data)
             return event
@@ -188,6 +232,9 @@ class EventAdminForm(forms.Form):
 
     def _edit(self, locked: Event) -> EventData:
         self.stored = stored_values(locked)
+        # On the locked row, so that no edit can slip in after the comparison.
+        if self.cleaned_data["version"] != _version(self.stored):
+            raise Stale
         data = self._data()
         if _comparable(data) == _comparable(event_data(self.stored)):
             raise Unchanged

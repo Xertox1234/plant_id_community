@@ -8,7 +8,6 @@ from wagtail.admin.menu import MenuItem
 from wagtail.admin.ui.sidebar import LinkMenuItem
 from wagtail.admin.viewsets.base import ViewSet, ViewSetGroup
 from wagtail.admin.viewsets.model import ModelViewSet
-from wagtail.permissions import policy_registry
 
 from .admin_forms import EventAdminForm
 from .admin_views import (
@@ -23,6 +22,7 @@ from .admin_views import (
     EventIndexView,
     RemoveEventView,
     ReportListView,
+    may_see_reports,
 )
 from .models import Event, EventCategory, EventReport
 
@@ -84,10 +84,13 @@ class CategoryViewSet(ModelViewSet):
     delete_view_class = CategoryDeleteView
     copy_view_enabled = False
 
+    # No usage page: it reads the reference index, which events stay out of, so
+    # a category in use would claim to have none.
+    def get_common_view_kwargs(self, **kwargs):
+        return super().get_common_view_kwargs(**{**kwargs, "usage_url_name": None})
 
-def _may_see_reports(user) -> bool:
-    policy = policy_registry.get_by_type(EventReport)
-    return bool(policy.user_has_permission(user, "view"))
+    def get_urlpatterns(self):
+        return [url for url in super().get_urlpatterns() if url.name != "usage"]
 
 
 class ReportsMenuItem(MenuItem):
@@ -95,7 +98,7 @@ class ReportsMenuItem(MenuItem):
     built once per process."""
 
     def is_shown(self, request):
-        return _may_see_reports(request.user)
+        return may_see_reports(request.user)
 
     def render_component(self, request):
         label = self.label

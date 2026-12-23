@@ -35,7 +35,8 @@ and dismiss a report; nothing deletes an event or a report. Each page asks for a
 Django model permission, which you give to a group: `add_event` to create,
 `change_event` to edit or remove, `view_eventreport` to read reports,
 `change_eventreport` to dismiss them, and the add, change and delete ones for
-categories. A host's `CREATE_DAILY_LIMIT` applies; `CAN_CREATE` does not.
+categories. Saving an edit form is refused if the event changed after the form
+was opened. A host's `CREATE_DAILY_LIMIT` applies; `CAN_CREATE` does not.
 
 ## API
 

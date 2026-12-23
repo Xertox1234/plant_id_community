@@ -6,43 +6,47 @@
         <table class="listing">
             <thead>
                 <tr>
-                    <th>{% trans "Event" %}</th>
-                    <th>{% trans "Reason" %}</th>
-                    <th>{% trans "Detail" %}</th>
-                    <th>{% trans "Reporter" %}</th>
-                    <th>{% trans "Reported" %}</th>
-                    <th>{% trans "Status" %}</th>
-                    <th>{% trans "Resolved by" %}</th>
-                    <th>{% trans "Actions" %}</th>
+                    <th scope="col">{% trans "Event" %}</th>
+                    <th scope="col" class="w-w-1/2">{% trans "Detail" %}</th>
+                    <th scope="col">{% trans "Reported" %}</th>
+                    <th scope="col">{% trans "Status" %}</th>
+                    <th scope="col">{% trans "Actions" %}</th>
                 </tr>
             </thead>
             <tbody>
                 {% for report in object_list %}
                     <tr>
-                        <td class="title">
-                            {% if can_open_events %}
-                                <a href="{% url 'wagtail_events:edit' report.event.pk %}">{{ report.event.title }}</a>
-                            {% else %}
-                                {{ report.event.title }}
-                            {% endif %}
+                        {# Not class "title": Wagtail lets it break a word anywhere. #}
+                        <td>
+                            <strong>
+                                {% if can_open_events %}
+                                    <a href="{% url 'wagtail_events:edit' report.event.pk %}">{{ report.event.title }}</a>
+                                {% else %}
+                                    {{ report.event.title }}
+                                {% endif %}
+                            </strong>
+                            <div>{{ report.get_reason_display }}</div>
                         </td>
-                        <td>{{ report.get_reason_display }}</td>
-                        <td>{{ report.detail|linebreaksbr }}</td>
-                        <td>{% if report.reporter %}{{ report.reporter.get_username }}{% else %}{% trans "Deleted account" %}{% endif %}</td>
-                        <td>{{ report.created_at }}</td>
-                        <td>{{ report.get_status_display }}</td>
-                        <td>{{ report.resolved_by.get_username|default:"" }}</td>
+                        <td class="wrap-anywhere">{{ report.detail|linebreaksbr }}</td>
+                        <td>
+                            <div>{% if report.reporter %}{{ report.reporter.get_username }}{% else %}{% trans "Deleted account" %}{% endif %}</div>
+                            <div>{{ report.created_at }}</div>
+                        </td>
+                        <td>
+                            <div>{{ report.get_status_display }}</div>
+                            <div>{{ report.resolved_by.get_username|default:"" }}</div>
+                        </td>
                         <td>
                             {% if report.status == "open" %}
                                 {% if can_dismiss %}
                                     <form action="{% url 'wagtail_events_reports:dismiss' report.pk %}" method="post">
                                         {% csrf_token %}
                                         <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                                        <button type="submit" class="button button-small button-secondary">{% trans "Dismiss" %}</button>
+                                        <button type="submit" class="button button-small button-secondary" aria-label="{% blocktranslate with title=report.event.title %}Dismiss report on {{ title }}{% endblocktranslate %}">{% trans "Dismiss" %}</button>
                                     </form>
                                 {% endif %}
                                 {% if can_open_events %}
-                                    <a class="button button-small no" href="{% url 'wagtail_events:remove' report.event.pk %}?next={{ request.get_full_path|urlencode }}">{% trans "Remove event" %}</a>
+                                    <a class="button button-small no" href="{% url 'wagtail_events:remove' report.event.pk %}?next={{ request.get_full_path|urlencode }}" aria-label="{% blocktranslate with title=report.event.title %}Remove event {{ title }}{% endblocktranslate %}">{% trans "Remove event" %}</a>
                                 {% endif %}
                             {% endif %}
                         </td>
