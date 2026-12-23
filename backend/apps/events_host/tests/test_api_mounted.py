@@ -4,7 +4,7 @@ import pytest
 from apps.events_host import api_urls
 from apps.users.consent import record_policy_acceptance
 from django.test import override_settings
-from django.urls import resolve
+from django.urls import include, path, resolve
 from drf_spectacular.generators import SchemaGenerator
 from wagtail.images import get_image_model
 from wagtail.images.tests.utils import get_test_image_file
@@ -283,3 +283,13 @@ def test_the_schema_documents_the_other_limits(path, method):
 
     assert "Retry-After" in paths[path][method]["responses"]["429"]["headers"]
     assert "429" not in paths["/events/{slug}/"]["get"]["responses"]
+
+
+def test_the_host_annotation_leaves_the_package_schema_alone():
+    """The host's Retry-After header is declared on its subclass only."""
+    patterns = [path("api/v1/", include("wagtail_events.api.urls"))]
+    paths = SchemaGenerator(patterns=patterns).get_schema(request=None, public=True)[
+        "paths"
+    ]
+
+    assert "headers" not in paths["/events/"]["post"]["responses"]["429"]

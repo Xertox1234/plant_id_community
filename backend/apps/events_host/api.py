@@ -48,6 +48,9 @@ def _throttled(rate_name, http_method, *, key="user"):
 
 # The package already documents a 429 on create (its daily limit), so the schema
 # hook leaves that one alone: the header the rate limit sends is declared here.
+# The throttle goes on last: under ``extend_schema_view`` its wrapper would share
+# the package view's schema, and the header would be written there too.
+@_throttled("create", "POST")
 @extend_schema_view(
     post=extend_schema(
         parameters=[
@@ -65,7 +68,6 @@ def _throttled(rate_name, http_method, *, key="user"):
         ]
     )
 )
-@_throttled("create", "POST")
 class EventListView(event_views.EventListView):
     pass
 
