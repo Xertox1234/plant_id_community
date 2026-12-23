@@ -213,8 +213,8 @@ def _check_single_day(
     row = next((row for row in rows if row.local_date == new.local_date), None)
     if row is None and new.ends_at <= now and not start_changed:
         # A series published after its first date, which was then never stored.
-        # Once any of its dates has started, it can be ended early.
-        if any(row.starts_at <= now for row in rows):
+        # Once one of its dates has started and is still on, it can be ended early.
+        if any(row.starts_at <= now and row.cancelled_at is None for row in rows):
             return
     if row is not None and row.cancelled_at is not None:
         if not row.cancelled_by_rule or row.starts_at <= now:

@@ -391,6 +391,16 @@ def test_a_series_published_late_can_be_ended_once_it_has_run(
     assert event.status == Event.LIVE
 
 
+def test_a_series_published_late_is_not_ended_with_only_a_cancelled_date(
+    published_late, clock
+):
+    cancel_date(published_late.dates.get(local_date=date(2027, 4, 24)), actor=None)
+    clock.move_to("2027-04-26")
+    ended = event_data(published_late, rule=None)
+
+    refused("already_started", "start", save, published_late, ended)
+
+
 def test_a_series_published_late_does_not_become_an_event_with_no_date(clock, host):
     """Its first date, stretched past now, would be under way without a row."""
     first = datetime(2027, 4, 10, 9)

@@ -259,6 +259,25 @@ def test_all_day_event_covers_the_last_day(client_for, host, times):
     assert first_date(event).local_date == date(2027, 5, 1)
 
 
+def test_an_old_series_has_no_past_dates(client_for, host):
+    """Every Saturday since ten weeks ago: nobody came to those."""
+    client = client_for(host)
+    repeat = {"interval": 1, "weekdays": [5], "until": "2027-05-08"}
+    body = form(start_date="2027-02-06", end_date="2027-02-06", repeat=repeat)
+
+    page = create(client, body)
+
+    assert page.status_code == 201, page.content
+    page = page.json()
+    assert page["past_dates"] == []
+    assert client.get(url("event-list"), {"when": "past"}).json()["results"] == []
+    upcoming = client.get(url("event-list")).json()["results"]
+    days = ["2027-04-24", "2027-05-01", "2027-05-08"]
+    assert [card["local_date"] for card in upcoming] == days
+    assert [row["local_date"] for row in page["upcoming_dates"]] == days
+    assert page["start_date"] == "2027-02-06"
+
+
 def test_all_day_ignores_times(client_for, host):
     response = create(client_for(host), form(all_day=True))
 
