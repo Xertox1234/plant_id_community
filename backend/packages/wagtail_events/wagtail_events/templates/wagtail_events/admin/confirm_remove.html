@@ -4,6 +4,9 @@
 {% block main_content %}
     <p>{% blocktranslate with title=event.title %}Remove "{{ title }}"?{% endblocktranslate %}</p>
     <p>{% trans "It disappears for everyone and its open reports are resolved. This cannot be undone." %}</p>
+    {% if event.cover_id %}
+        <p>{% trans "Its cover photo is deleted unless something else uses it." %}</p>
+    {% endif %}
     <form action="{% url 'wagtail_events:remove' event.pk %}" method="post">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next_url }}">

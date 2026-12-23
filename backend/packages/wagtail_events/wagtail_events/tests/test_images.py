@@ -17,6 +17,8 @@ from wagtail_events.conf import get_setting
 from wagtail_events.images import clean_cover, get_cover_collection, replace_cover
 from wagtail_events.inputs import EventError
 from wagtail_events.models import Event
+from wagtail_events.services import remove_event
+from wagtail_events.signals import event_changed
 from wagtail_events.tests import image_files as files
 from wagtail_events.tests.factories import make_event
 
@@ -478,6 +480,79 @@ def test_a_cover_something_else_uses_is_kept(
         replace_cover(event, None, host)
 
     assert get_image_model().objects.filter(pk=old.pk).exists() is used
+
+
+# --- Removing the event -----------------------------------------------------
+
+
+def test_removing_an_event_deletes_its_cover_on_commit(
+    event, host, media, django_capture_on_commit_callbacks
+):
+    replace_cover(event, files.jpeg(), host)
+    before = stored(media)
+    assert len(before) == 2  # The original and its rendition.
+
+    with django_capture_on_commit_callbacks() as callbacks:
+        # ``event`` does not know of the cover: the locked row decides.
+        removed = remove_event(event, actor=host)
+    assert removed.cover is None
+    assert not get_image_model().objects.exists()
+    assert stored(media) == before
+    for callback in callbacks:
+        callback()
+
+    assert stored(media) == []
+    event.refresh_from_db()
+    assert event.cover_id is None
+    assert remove_event(event, actor=host).status == Event.REMOVED
+
+
+def test_a_removal_that_fails_keeps_the_cover(
+    event, host, media, django_capture_on_commit_callbacks
+):
+    replace_cover(event, files.jpeg(), host)
+    before = stored(media)
+
+    def fail(**kwargs):
+        raise RuntimeError("a receiver")
+
+    event_changed.connect(fail)
+    try:
+        with django_capture_on_commit_callbacks(execute=True):
+            with pytest.raises(RuntimeError):
+                remove_event(event, actor=host)
+    finally:
+        event_changed.disconnect(fail)
+
+    event.refresh_from_db()
+    assert (event.status, event.cover is None) == (Event.LIVE, False)
+    assert stored(media) == before
+
+
+@pytest.mark.parametrize("why", ["library", "shared", "no collection"])
+def test_removing_an_event_keeps_a_cover_that_is_not_its_alone(
+    event, host, media, django_capture_on_commit_callbacks, why, settings
+):
+    replace_cover(event, files.jpeg(), host)
+    event.refresh_from_db()
+    old = event.cover
+    if why == "shared":
+        Event.objects.filter(pk=make_event(host).pk).update(cover=old)
+    elif why == "library":
+        old.collection = Collection.get_first_root_node()
+        old.save(update_fields=["collection"])
+    else:
+        settings.WAGTAILEVENTS_IMAGE_COLLECTION_NAME = "Renamed since"
+    before, collections = stored(media), Collection.objects.count()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        remove_event(event, actor=host)
+
+    event.refresh_from_db()
+    assert event.cover_id is None
+    assert get_image_model().objects.filter(pk=old.pk).exists()
+    assert stored(media) == before
+    assert Collection.objects.count() == collections
 
 
 # --- Size -------------------------------------------------------------------

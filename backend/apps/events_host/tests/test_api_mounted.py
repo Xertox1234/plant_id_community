@@ -11,6 +11,7 @@ from wagtail.images import get_image_model
 from wagtail.images.tests.utils import get_test_image_file
 from wagtail.models import Site
 from wagtail_events.api import urls as package_urls
+from wagtail_events.services import remove_event
 from wagtail_events.tests import image_files as files
 from wagtail_events.tests.factories import make_attendance, make_event
 from wagtail_forum.models import ForumProfile, UserBlock
@@ -215,7 +216,8 @@ def cover_used_by(use, image, make_user):
 
 
 @pytest.mark.parametrize("use", ["page text", "snippet", "avatar", None])
-def test_removing_a_cover_deletes_only_an_unused_image(use, make_user, client_for):
+@pytest.mark.parametrize("remove", ["cover", "event"])
+def test_only_an_unused_image_goes_with_its_cover(remove, use, make_user, client_for):
     host = make_user("host")
     event = make_event(host)
     client = client_for(host)
@@ -226,8 +228,13 @@ def test_removing_a_cover_deletes_only_an_unused_image(use, make_user, client_fo
     old = event.cover
     cover_used_by(use, old, make_user)
 
-    assert client.delete(path).status_code == 200
+    if remove == "event":
+        remove_event(event, actor=make_user("staff", is_staff=True))
+    else:
+        assert client.delete(path).status_code == 200
 
+    event.refresh_from_db()
+    assert event.cover_id is None
     assert get_image_model().objects.filter(pk=old.pk).exists() is (use is not None)
 
 

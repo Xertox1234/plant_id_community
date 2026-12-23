@@ -15,13 +15,11 @@ import uuid
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
 from django.db import transaction
-from django.db.models import ForeignObjectRel
 from PIL import Image, ImageCms, ImageMath, ImageOps
 from wagtail.images import get_image_model
-from wagtail.images.models import AbstractImage
-from wagtail.models import Collection, ReferenceIndex
 
 from .conf import get_setting
+from .covers import delete_unused_cover, get_cover_collection
 from .inputs import EventError
 from .models import Event
 from .services import lock_live_event
@@ -175,48 +173,6 @@ def _flattened(image: Image.Image) -> Image.Image:
     return backdrop
 
 
-def get_cover_collection() -> Collection:
-    """The cover collection, made under the root if absent.
-
-    ``Collection.name`` is not unique, so two first uploads could each make
-    one. The usual read takes no lock; only creating locks the root row.
-    """
-    name = get_setting("IMAGE_COLLECTION_NAME")
-    root = Collection.get_first_root_node()
-    existing = root.get_children().filter(name=name).first()
-    if existing is not None:
-        return existing
-    with transaction.atomic():
-        locked_root = Collection.objects.select_for_update().get(pk=root.pk)
-        existing = locked_root.get_children().filter(name=name).first()
-        if existing is not None:
-            return existing
-        return locked_root.add_child(name=name)
-
-
-def _is_used(image: AbstractImage) -> bool:
-    """Whether anything still refers to ``image``. Wagtail's reference index
-    knows the images inside pages and snippets, their text included. It does
-    not follow a foreign key of any other model, this package's among them, so
-    every relation to the image model is asked too. The index is current only
-    while its updates run inside ``save()``, as they do by default."""
-    if ReferenceIndex.get_references_to(image).exists():
-        return True
-    # Whose rows belong to the image rather than use it.
-    renditions = type(image).get_rendition_model()
-    for relation in image._meta.get_fields(include_hidden=True):
-        if (
-            isinstance(relation, ForeignObjectRel)
-            and relation.related_model is not renditions
-            and not getattr(relation, "parent_link", False)
-            and relation.related_model._base_manager.filter(
-                **{relation.field.name: image}
-            ).exists()
-        ):
-            return True
-    return False
-
-
 def replace_cover(
     event: Event, upload: UploadedFile | None, user: AbstractBaseUser
 ) -> None:
@@ -251,15 +207,8 @@ def replace_cover(
                 image.save()
             locked.cover = image
             locked.save(update_fields=["cover", "updated_at"])
-            # An image from the library, or in use anywhere else, is only
-            # unlinked.
-            if (
-                old is not None
-                and old.collection_id == collection.pk
-                and not _is_used(old)
-            ):
-                # Wagtail deletes its files, and its renditions', on commit.
-                old.delete()
+            if old is not None:
+                delete_unused_cover(old)
     except Exception:
         # A rollback does not reach the storage. (An outer transaction that
         # rolls back after this returns does leave the new file behind.)

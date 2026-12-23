@@ -2,9 +2,10 @@
 ``conftest``), so log in only after the ``clock`` fixture."""
 
 import re
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
+from bs4 import BeautifulSoup, Comment
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.db import connection
@@ -17,10 +18,13 @@ from wagtail.log_actions import registry as log_registry
 from wagtail.models import ModelLogEntry
 from wagtail_events import admin_forms
 from wagtail_events.form_mapping import event_data, stored_values
+from wagtail_events.images import replace_cover
 from wagtail_events.models import Event, EventCategory, EventReport
 from wagtail_events.recurrence import RepeatRule
-from wagtail_events.services import update_event
+from wagtail_events.services import create_event, update_event
+from wagtail_events.tests import image_files
 from wagtail_events.tests.conftest import SATURDAYS
+from wagtail_events.tests.factories import event_data as event_details
 from wagtail_events.tests.factories import make_attendance, make_category, make_event
 
 User = get_user_model()
@@ -880,6 +884,52 @@ def test_remove_resolves_open_reports_and_hides_the_event(
     assert logs("wagtail_events.remove").get().user == admin.user
 
 
+def test_removing_an_event_takes_its_cover_down(admin, single, tmp_path):
+    question = "cover photo is deleted unless"
+    assert question not in admin.get(events_url("remove", single.pk)).content.decode()
+    replace_cover(single, image_files.jpeg(), admin.user)
+    assert question in admin.get(events_url("remove", single.pk)).content.decode()
+
+    admin.post(events_url("remove", single.pk))
+
+    assert not get_image_model().objects.exists()
+    page = admin.get(events_url("edit", single.pk))
+    assert page.status_code == 200
+    assert "Cover photo" not in page.content.decode()
+    assert "Spring plant market" in page.content.decode()
+
+
+def test_an_edit_form_cannot_change_the_times_of_a_series_that_ended(
+    admin, host, clock, sent
+):
+    """It was published after its first date, whose times the form shows."""
+    first = datetime(2027, 2, 6, 9)
+    rule = RepeatRule(1, (5,), date(2027, 5, 29))
+    end = first + timedelta(hours=4)
+    data = event_details(make_event(host), start=first, end=end, rule=rule)
+    event, _ = create_event(host, data)
+    clock.move_to("2027-04-24 16:00:00")  # Its one stored date is under way.
+    update_event(event, event_details(event, rule=None), actor=host)
+    sent.clear()
+    admin.force_login(admin.user)
+    url = events_url("edit", event.pk)
+    unchanged = submitted_by(admin.get(url))
+    before = list(event.dates.values())
+
+    assert admin.post(url, unchanged).status_code == 302
+    page = submitted_by(admin.get(url))
+    assert admin.post(url, {**page, "title": "Thanks"}).status_code == 302
+    page = submitted_by(admin.get(url))
+    refusal = admin.post(url, {**page, "end_time": "14:00"})
+
+    assert refusal.status_code == 200
+    assert "This event is over." in refusal.content.decode()
+    event.refresh_from_db()
+    assert (event.title, event.first_end) == ("Thanks", "2027-02-06T13:00")
+    assert list(event.dates.values()) == before
+    assert sent == []
+
+
 def test_removing_twice_is_a_message(admin, single):
     admin.post(events_url("remove", single.pk))
 
@@ -1083,10 +1133,8 @@ def menu(client):
     """The admin's sidebar, as the page's data holds it."""
     page = client.get(reverse("wagtailadmin_home"))
     assert page.status_code == 200
-    content = page.content.decode()
-    return re.search(r'id="wagtail-sidebar-props"[^>]*>(.*?)</script>', content, re.S)[
-        1
-    ]
+    soup = BeautifulSoup(page.content, "html.parser")
+    return soup.find(id="wagtail-sidebar-props").string
 
 
 def test_the_menu_shows_the_open_report_count(admin, single):
@@ -1309,12 +1357,24 @@ def test_a_creator_without_change_is_offered_no_edit_link(clock, client, host):
 # --- No delete ----------------------------------------------------------------
 
 
+def shown_words(content):
+    """The page's text and the labels its links and buttons carry."""
+    soup = BeautifulSoup(content, "html.parser")
+    for element in soup.find_all(["script", "style"]):
+        element.decompose()
+    # Not get_text(), which leaves out a <template>, where a menu may wait.
+    words = [text for text in soup.find_all(string=True) if type(text) is not Comment]
+    for control in soup.find_all(["a", "button", "input"]):
+        words += [control.get(name, "") for name in ("aria-label", "title", "value")]
+    return words
+
+
 def test_there_is_no_delete_button(admin, single):
     for url in [events_url("index"), events_url("edit", single.pk)]:
         content = admin.get(url).content.decode()
         assert events_url("index") + "delete/" not in content
         assert events_url("index") + "copy/" not in content
-        assert "Delete" not in re.sub(r"<script.*?</script>", "", content, flags=re.S)
+        assert [words for words in shown_words(content) if "Delete" in words] == []
 
 
 @pytest.mark.parametrize("name", ["delete", "copy", "usage", "inspect"])

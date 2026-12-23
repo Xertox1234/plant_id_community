@@ -27,6 +27,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from .conf import get_setting
+from .covers import delete_unused_cover
 from .inputs import DailyLimitReached, EventData, EventError
 from .models import Attendance, Event, EventDate, EventReport
 from .places import COUNTRIES, REGIONS
@@ -154,11 +155,16 @@ def cancel_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
 @transaction.atomic
 def remove_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     """Staff take an event down, whatever its status. Its open reports are
-    resolved as "removed"."""
+    resolved as "removed", and its cover is taken off it and deleted unless
+    something else uses it: a photo keeps its public address while it exists."""
     event = _lock_event(event.pk)
     now = timezone.now()
+    cover = event.cover
     event.status = Event.REMOVED
-    event.save(update_fields=["status", "updated_at"])
+    event.cover = None
+    event.save(update_fields=["status", "cover", "updated_at"])
+    if cover is not None:
+        delete_unused_cover(cover)
     event.reports.filter(status=EventReport.OPEN).update(
         status=EventReport.REMOVED, resolved_by=actor, resolved_at=now
     )

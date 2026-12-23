@@ -41,8 +41,9 @@ was opened. A host's `CREATE_DAILY_LIMIT` applies; `CAN_CREATE` does not.
 Covers are ordinary images in the Images library, in the `IMAGE_COLLECTION_NAME`
 collection. Deleting one there takes it off its event, and the library does not
 list events among an image's users, so look before you delete. Replacing or
-removing a cover through the API deletes the old image only if it is in that
-collection and nothing else uses it.
+removing a cover through the API, or removing the event, deletes the image only
+if it is in that collection and nothing else uses it; otherwise it is only taken
+off the event.
 
 ## API
 
