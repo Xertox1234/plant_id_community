@@ -18,7 +18,12 @@ from rest_framework.exceptions import (
     ValidationError,
 )
 from rest_framework.parsers import JSONParser
-from rest_framework.permissions import SAFE_METHODS, AllowAny, IsAuthenticated
+from rest_framework.permissions import (
+    SAFE_METHODS,
+    AllowAny,
+    IsAuthenticated,
+    IsAuthenticatedOrReadOnly,
+)
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -202,7 +207,7 @@ class EventsAPIMixin:
         else:
             status = 409 if exc.code in CONFLICTS else 400
         field = input_name(exc, self.submitted)
-        message = str(MESSAGES[exc.code])
+        message = str(MESSAGES.get(exc.code, MESSAGES["invalid"]))
         # The keys of the host's usual envelope, plus ``field``.
         body = {
             "error": True,
@@ -325,8 +330,8 @@ def idempotency_key(request) -> uuid.UUID | None:
     ),
 )
 class EventListView(EventsAPIMixin, generics.ListAPIView):
-    permission_classes = [AllowAny]
-    write_permissions = (IsAuthenticated, CanCreateEvent)
+    permission_classes = [IsAuthenticatedOrReadOnly]
+    write_permissions = (CanCreateEvent,)
     pagination_class = DatePagination
     serializer_class = DateCardSerializer
     filter_backends: list = []
@@ -439,8 +444,8 @@ class EventOptionsView(EventsAPIMixin, APIView):
     ),
 )
 class EventDetailView(EventRouteMixin, generics.RetrieveAPIView):
-    permission_classes = [AllowAny]
-    write_permissions = (IsAuthenticated, IsHostOrStaff)
+    permission_classes = [IsAuthenticatedOrReadOnly]
+    write_permissions = (IsHostOrStaff,)
     serializer_class = EventDetailSerializer
     lookup_field = "slug"
 

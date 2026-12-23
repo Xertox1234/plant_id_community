@@ -4,7 +4,7 @@ import json
 from datetime import date
 
 import pytest
-from wagtail_events.models import Event
+from wagtail_events.models import Event, EventReport
 from wagtail_events.recurrence import RepeatRule
 from wagtail_events.tests.api.conftest import first_date, form, url
 from wagtail_events.tests.factories import make_event
@@ -59,8 +59,13 @@ BODIES = [
 
 
 def send(client, method, path, body):
+    """Every one of these must be read and then accepted or refused: a 404, 405
+    or 415 would mean the input was never looked at."""
     response = getattr(client, method)(path, body, content_type="application/json")
-    assert response.status_code < 500, (body[:200], response.content[:500])
+    assert response.status_code in {200, 201, 400, 409}, (
+        body[:200],
+        response.content[:500],
+    )
     return response
 
 
@@ -110,6 +115,8 @@ def test_other_writes(client_for, host, member, event):
         send(client, "put", url("event-date-attendance", event.slug, row.uuid),
              with_field({}, "status", value))  # fmt: skip
         for name in ("reason", "detail"):
+            # An open report would answer before the next input is read.
+            EventReport.objects.all().delete()
             send(client, "post", url("event-report", event.slug),
                  with_field({"reason": "spam"}, name, value))  # fmt: skip
 

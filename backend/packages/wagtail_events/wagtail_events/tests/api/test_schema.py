@@ -24,6 +24,24 @@ def test_every_returned_field_is_always_present(components, name):
     assert [key for key, value in properties.items() if "oneOf" in value] == []
 
 
+def test_no_write_is_documented_as_open_to_anonymous_callers():
+    from drf_spectacular.generators import SchemaGenerator
+
+    patterns = [path("api/v1/", include("wagtail_events.api.urls"))]
+    paths = SchemaGenerator(patterns=patterns).get_schema(request=None, public=True)[
+        "paths"
+    ]
+    open_writes = [
+        operation["operationId"]
+        for methods in paths.values()
+        for method, operation in methods.items()
+        if method in ("post", "put", "patch", "delete")
+        and {} in operation.get("security", [{}])
+    ]
+
+    assert open_writes == []
+
+
 def test_every_write_is_documented_with_its_refusals():
     from drf_spectacular.generators import SchemaGenerator
 

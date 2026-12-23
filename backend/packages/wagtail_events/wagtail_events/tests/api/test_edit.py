@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 from wagtail_events.models import Event, EventDate
 from wagtail_events.recurrence import RepeatRule
+from wagtail_events.services import EventError
 from wagtail_events.tests.api.conftest import (
     CAN_CREATE,
     cancel,
@@ -394,6 +395,19 @@ def test_date_deleted_while_it_is_being_edited_404(client_for, host, monkeypatch
     path = url("event-date-cancel", event.slug, first_date(event).uuid)
 
     assert client_for(host).post(path).status_code == 404
+
+
+def test_a_code_with_no_message_is_still_a_400(client_for, host, monkeypatch):
+    event = make_event(host)
+
+    def refuse(event, **kwargs):
+        raise EventError("brand_new")
+
+    monkeypatch.setattr("wagtail_events.api.views.cancel_event", refuse)
+
+    response = client_for(host).post(url("event-cancel", event.slug))
+
+    refused(response, 400, "brand_new")
 
 
 def test_bad_date_uuid_404(client_for, host):
