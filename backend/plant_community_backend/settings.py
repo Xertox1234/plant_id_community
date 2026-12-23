@@ -280,6 +280,7 @@ LOCAL_APPS = [
     "apps.core",
     "apps.garden_calendar",
     "wagtail_forum",
+    "wagtail_events",
     # MUST stay after "wagtail_forum": its post_migrate bootstrap filters
     # wagtail_forum permissions, which only exist once wagtail_forum's own
     # post_migrate (create_permissions) has run — registry order decides that.

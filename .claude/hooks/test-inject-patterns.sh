@@ -72,6 +72,15 @@ check "forum_host app → wagtail rules" \
   '{"tool_name":"Edit","tool_input":{"file_path":"backend/apps/forum_host/settings.py"}}' \
   "RULES — wagtail"
 
+# events (package + host app) → wagtail + api + security
+check "wagtail_events package → wagtail rules" \
+  '{"tool_name":"Edit","tool_input":{"file_path":"backend/packages/wagtail_events/wagtail_events/conf.py"}}' \
+  "RULES — wagtail"
+
+check "events_host app → wagtail rules" \
+  '{"tool_name":"Edit","tool_input":{"file_path":"backend/apps/events_host/settings.py"}}' \
+  "RULES — wagtail"
+
 # migrations → database + security
 check "migration → database rules" \
   '{"tool_name":"Edit","tool_input":{"file_path":"backend/apps/plant_identification/migrations/0001_initial.py"}}' \

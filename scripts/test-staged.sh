@@ -14,8 +14,9 @@
 # Backend: the interpreter is this checkout's backend/venv, or, in a git
 # worktree (no venv: it is gitignored), the main checkout's backend/venv
 # (todo 687; scripts/mypy_staged.py resolves it the same way). Either way this
-# checkout's backend/packages/wagtail_forum goes first on PYTHONPATH, because
-# the main venv's editable install points at the MAIN checkout's copy.
+# checkout's backend/packages/wagtail_forum and wagtail_events go first on
+# PYTHONPATH, because the main venv's editable installs point at the MAIN
+# checkout's copies.
 #
 # Fail-closed: a missing toolchain fails the commit with a message rather than
 # passing by emptiness. Bypass one commit with SKIP=<hook-id> (for example when
@@ -48,7 +49,8 @@ case "$platform" in
       echo "test-staged: backend/venv/bin/python is missing here and in the main checkout; create the venv or commit with SKIP=pytest-staged" >&2
       exit 1
     fi
-    export PYTHONPATH="$root/backend/packages/wagtail_forum${PYTHONPATH:+:$PYTHONPATH}"
+    packages="$root/backend/packages"
+    export PYTHONPATH="$packages/wagtail_forum:$packages/wagtail_events${PYTHONPATH:+:$PYTHONPATH}"
     mapfile -t files < <(strip_prefix "backend/" "$@")
     "$python" -m pytest -q -p no:cacheprovider "${files[@]}"; rc=$?
     # 5 = nothing collected: a staged conftest.py, tests/__init__.py or one of

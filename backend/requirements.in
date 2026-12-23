@@ -2,7 +2,7 @@
 #
 # requirements.txt is COMPILED from this file (pip-tools, todo 708; owner
 # decision 2026-11-17: pip-compile, no hashes, because the editable
-# wagtail_forum line below cannot be hashed). Never edit requirements.txt by
+# local package lines below cannot be hashed). Never edit requirements.txt by
 # hand. Change this file, then run `bash bin/compile-requirements.sh` from
 # backend/, which rewrites both locks. CI (backend-checks) fails when a lock is
 # not what its .in compiles to.
@@ -16,7 +16,8 @@
 # `# via` line naming the parent, so Dependabot never proposes a bump the
 # parent forbids.
 
-# The reusable forum package; its pyproject asks for Django and Wagtail.
+# The reusable packages; their pyprojects ask for Django and Wagtail.
+-e ./packages/wagtail_events
 -e ./packages/wagtail_forum
 
 # Framework
@@ -62,7 +63,8 @@ psycopg2-binary
 dj-database-url
 python-decouple
 python-dotenv
-# zoneinfo's data on an image without the system tz database.
+# zoneinfo's only data source: the image and CI set PYTHONTZPATH="", so keep
+# this a direct dependency.
 tzdata
 
 # Services the code calls

@@ -101,12 +101,12 @@ def main(argv: list[str]) -> int:
         print("mypy-staged: [tool.mypy] files is empty in backend/pyproject.toml; nothing is gated", file=sys.stderr)
         return 1
 
-    # As in test-staged.sh: this checkout's forum package goes first, so a
-    # worktree using the main checkout's venv is not typed against main's
-    # editable wagtail_forum install.
+    # As in test-staged.sh: this checkout's packages go first, so a worktree
+    # using the main checkout's venv is not typed against main's editable
+    # installs.
     env = dict(os.environ)
-    forum = str(BACKEND / "packages" / "wagtail_forum")
-    env["PYTHONPATH"] = forum + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    packages = os.pathsep.join(str(BACKEND / "packages" / n) for n in ("wagtail_forum", "wagtail_events"))
+    env["PYTHONPATH"] = packages + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     proc = subprocess.run(
         [str(python), "-m", "mypy", "--no-error-summary", "--no-pretty", *staged],
         cwd=BACKEND,

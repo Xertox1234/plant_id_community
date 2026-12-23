@@ -50,6 +50,18 @@
     },
     {
       "globs": [
+        "backend/apps/events_host/*",
+        "backend/packages/wagtail_events/*"
+      ],
+      "domains": [
+        "wagtail",
+        "api",
+        "security"
+      ],
+      "mode": "additive"
+    },
+    {
+      "globs": [
         "*/migrations/*"
       ],
       "domains": [

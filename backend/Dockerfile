@@ -6,10 +6,11 @@
 #      NONE, so no app secrets are passed into the build — nothing is baked into
 #      image layers (NIXPACKS emitted `ENV SECRET_KEY=...` etc. and tripped the
 #      BuildKit `SecretsUsedInArgOrEnv` lint).
-#   2. Editable local package: `requirements.txt` installs `-e ./packages/
-#      wagtail_forum`. RAILPACK copies only requirements.txt before `pip install`
-#      and fails ("not a valid editable requirement"). Here we `COPY . .` first,
-#      so the local package path exists at install time.
+#   2. Editable local packages: `requirements.txt` installs `-e ./packages/
+#      wagtail_forum` and `-e ./packages/wagtail_events`. RAILPACK copies only
+#      requirements.txt before `pip install` and fails ("not a valid editable
+#      requirement"). Here we `COPY . .` first, so the local package paths exist
+#      at install time.
 #
 # Pinned to a patch (todo 709, owner decision 2026-11-17: stay on 3.13), so a
 # deploy never changes Python on its own and Dependabot proposes patch bumps.
@@ -26,15 +27,19 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential libpq-dev gettext \
     && rm -rf /var/lib/apt/lists/*
 
-ENV PYTHONUNBUFFERED=1 \
+# PYTHONTZPATH="" makes zoneinfo read the pinned `tzdata` package. Python
+# otherwise prefers the base image's copy, and an old one puts every Alberta
+# event an hour out from November to March.
+ENV PYTHONTZPATH="" \
+    PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
 
-# Copy the full build context BEFORE installing so `-e ./packages/wagtail_forum`
-# resolves. No secret ARG/ENV above this line → no secrets in image layers.
+# Copy the full build context BEFORE installing so the `-e ./packages/...` lines
+# resolve. No secret ARG/ENV above this line → no secrets in image layers.
 COPY . .
 
 # requirements.txt is the production lock only (todo 708): the dev and test
