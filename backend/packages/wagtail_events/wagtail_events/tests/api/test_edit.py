@@ -336,6 +336,48 @@ def test_cancel_returns_the_page_and_twice_is_409(client_for, host):
     refused(client.post(url("event-cancel", event.slug)), 409, "not_live")
 
 
+def test_a_moved_series_is_ended_and_then_keeps_its_times(client_for, host, clock):
+    event = make_event(host, rule=SATURDAYS)
+    client = client_for(host)
+    clock.move_to("2027-05-03")
+    moved = {"start_time": "10:00", "end_time": "14:00"}
+    assert edit(client, event, moved).status_code == 200
+    clock.move_to("2027-05-10")
+
+    response = edit(client, event, {"repeat": None})
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert (body["repeat"], body["upcoming_dates"]) == (None, [])
+    starts = [row["local_start"] for row in body["past_dates"]]
+    assert starts == ["2027-05-08T10:00", "2027-05-01T09:00"]
+
+
+def test_an_ended_series_published_late_takes_text_but_no_times(
+    client_for, host, clock
+):
+    client = client_for(host)
+    repeat = {"interval": 1, "weekdays": [5], "until": "2027-05-29"}
+    body = form(start_date="2027-02-06", end_date="2027-02-06", repeat=repeat)
+    slug = client.post(url("event-list"), body, format="json").json()["slug"]
+    event = Event.objects.get(slug=slug)
+    clock.move_to("2027-04-24 16:00:00")
+    both = edit(client, event, {"repeat": None, "end_time": "14:00"})
+    refused(both, 409, "already_started", both.json()["field"])
+    assert edit(client, event, {"repeat": None}).status_code == 200
+
+    refused(edit(client, event, {"end_time": "14:00"}), 409, "event_over")
+
+    for text in (
+        {"title": "Thanks"},
+        {"venue_name": "Old hall"},
+        {"description": "It was fun."},
+    ):
+        response = edit(client, event, text)
+        assert response.status_code == 200, response.content
+        assert response.json().items() >= text.items()
+
+
 def test_cancelling_an_event_that_is_over_409(client_for, host, clock):
     event = make_event(host, rule=SATURDAYS)
     client = client_for(host)

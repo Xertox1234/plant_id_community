@@ -401,6 +401,86 @@ def test_a_series_published_late_is_not_ended_with_only_a_cancelled_date(
     refused("already_started", "start", save, published_late, ended)
 
 
+@pytest.mark.parametrize("first", ["moved", "set by hand", "cancelled"])
+def test_repeat_off_after_a_first_date_that_differs_from_the_rule(
+    weekly_saturday, attendee, clock, sent, first
+):
+    """The host changed neither the start nor the end in this edit."""
+    if first == "set by hand":
+        set_times(day(weekly_saturday, 1), time(11), time(12))
+    elif first == "cancelled":
+        cancel_date(day(weekly_saturday, 1), actor=None)
+    make_attendance(day(weekly_saturday, 22), attendee)
+    clock.move_to("2027-05-03")
+    if first == "moved":
+        later = SATURDAY + timedelta(hours=1)
+        save(weekly_saturday, on_saturdays(weekly_saturday, first=later))
+        weekly_saturday.refresh_from_db()
+    clock.move_to("2027-05-10")
+    sent.clear()
+    started = weekly_saturday.dates.filter(local_date__lte=date(2027, 5, 8))
+    before = list(started.order_by("pk").values())
+
+    event = save(weekly_saturday, event_data(weekly_saturday, rule=None))
+
+    assert event.repeat_interval == 0
+    assert list(started.order_by("pk").values()) == before
+    assert days(event) == [1, 8, 22]
+    [change] = sent
+    [dropped] = change.dates
+    assert dropped.date_id == day(event, 22).pk
+    assert (dropped.kind, dropped.attending_user_ids) == (
+        ChangeKind.CANCELLED,
+        (attendee.pk,),
+    )
+
+
+def test_repeat_off_needs_a_started_date_that_is_still_on(weekly_saturday, clock):
+    cancel_date(day(weekly_saturday, 1), actor=None)
+    clock.move_to("2027-05-03")
+
+    ended = event_data(weekly_saturday, rule=None)
+
+    refused("date_cancelled", "start", save, weekly_saturday, ended)
+    assert days(weekly_saturday, cancelled_at=None) == [8, 15, 22, 29]
+
+
+def test_repeat_off_waits_for_a_first_date_set_to_end_later(weekly_saturday, clock):
+    """Over by the rule, but not yet by the hours the host set."""
+    set_times(day(weekly_saturday, 1), time(11), time(17))
+    clock.move_to("2027-05-01 20:00:00")
+    ended = event_data(weekly_saturday, rule=None)
+
+    refused("already_started", "start", save, weekly_saturday, ended)
+
+    clock.move_to("2027-05-01 23:00:00")
+    assert days(save(weekly_saturday, ended)) == [1]
+
+
+@pytest.mark.parametrize("late", [True, False], ids=["late", "ordinary"])
+def test_an_end_change_that_reaches_no_date_is_refused(request, clock, sent, late):
+    event = request.getfixturevalue("published_late" if late else "weekly_saturday")
+    # The one stored date that has started is under way.
+    clock.move_to("2027-04-24 16:00:00" if late else "2027-05-08 16:00:00")
+    longer = datetime.fromisoformat(event.first_end) + timedelta(hours=1)
+    both = event_data(event, rule=None, end=longer)
+    refused("already_started", "start", save, event, both)
+    event = save(event, event_data(event, rule=None))
+    sent.clear()
+    before = list(event.dates.order_by("pk").values())
+
+    for change in (
+        {"end": longer},
+        {"timezone": "America/Toronto"},
+        {"start": datetime(2027, 6, 5, 9), "end": datetime(2027, 6, 5, 13)},
+    ):
+        refused("event_over", None, save, event, event_data(event, **change))
+
+    assert list(event.dates.order_by("pk").values()) == before
+    assert sent == []
+    assert save(event, event_data(event, title="Thanks")).title == "Thanks"
+
+
 def test_a_series_published_late_does_not_become_an_event_with_no_date(clock, host):
     """Its first date, stretched past now, would be under way without a row."""
     first = datetime(2027, 4, 10, 9)

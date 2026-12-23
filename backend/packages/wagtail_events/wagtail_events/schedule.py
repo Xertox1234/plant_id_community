@@ -152,20 +152,23 @@ def reschedule(
     if all(row.ends_at <= now for row in rows):
         raise EventError("event_over")
 
+    old_start, old_end = first_start(event), datetime.fromisoformat(event.first_end)
     own_row = None
     if not event.repeat_interval and data.rule is None:
-        old_day = first_start(event).date()
-        own_row = next((row for row in rows if row.local_date == old_day), None)
-    # The check above also counts cancelled dates left over from a repeat rule.
-    if own_row is not None and own_row.ends_at <= now:
-        raise EventError("event_over")
+        own_row = next((r for r in rows if r.local_date == old_start.date()), None)
+        # A series published after its first date never stored that date.
+        own = own_row or occurrence(old_start, old_end, event.timezone)
+        # The check above also counts dates left over from a repeat rule.
+        if own.ends_at <= now:
+            raise EventError("event_over")
     if own_row is not None and own_row.starts_at <= now:
-        if data.start != first_start(event):
+        if data.start != old_start:
             raise EventError("already_started", "start")
         if data.timezone != event.timezone:
             raise EventError("already_started", "timezone")
 
-    start_changed = (data.start, data.timezone) != (first_start(event), event.timezone)
+    start_changed = (data.start, data.timezone) != (old_start, event.timezone)
+    times_changed = start_changed or data.end != old_end
     # A host may end an event early, but not move it into the past.
     occurrences = planned_occurrences(data, now, may_be_over=not start_changed)
     old_zone = event.timezone
@@ -178,7 +181,7 @@ def reschedule(
     ):
         return _move_single_date(own_row, occurrences[0])
     if data.rule is None:
-        _check_single_day(rows, occurrences[0], now, start_changed=start_changed)
+        _check_single_day(rows, occurrences[0], now, times_changed=times_changed)
     elif not any(new.starts_at > now for new in occurrences):
         # Dates that have started are never created, so there must be one here
         # already: on a day of the new rule or, when a series is only ended
@@ -206,14 +209,15 @@ def _move_single_date(row: EventDate, new: Occurrence) -> tuple[list[DateChange]
 
 
 def _check_single_day(
-    rows: list[EventDate], new: Occurrence, now: datetime, *, start_changed: bool
+    rows: list[EventDate], new: Occurrence, now: datetime, *, times_changed: bool
 ) -> None:
     """Refuse to leave a single event whose one date is cancelled, missing or
-    at other times than the event's own."""
+    at other times than the event's own. A series whose first date is over may
+    still be ended early, whatever became of that date: only its dates to come
+    are dropped, so one that has started must still be on."""
     row = next((row for row in rows if row.local_date == new.local_date), None)
-    if row is None and new.ends_at <= now and not start_changed:
-        # A series published after its first date, which was then never stored.
-        # Once one of its dates has started and is still on, it can be ended early.
+    first_over = new.ends_at <= now and (row is None or row.ends_at <= now)
+    if first_over and not times_changed:
         if any(row.starts_at <= now and row.cancelled_at is None for row in rows):
             return
     if row is not None and row.cancelled_at is not None:
