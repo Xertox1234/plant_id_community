@@ -47,6 +47,25 @@ def test_an_unknown_host_is_an_error_and_is_not_created(django_user_model):
     assert not django_user_model.objects.filter(email="nobody@example.com").exists()
 
 
+@pytest.mark.parametrize("email", ["", "  "])
+def test_a_blank_email_picks_nobody(make_user, email):
+    kept = make_event(make_user("no_email", email=email))
+
+    with pytest.raises(CommandError, match="blank"):
+        seed(email, reset=True)
+
+    assert list(Event.objects.all()) == [kept]
+
+
+def test_an_email_of_two_accounts_picks_neither(host, make_user):
+    kept = [make_event(host), make_event(make_user("twin", email=EMAIL.upper()))]
+
+    with pytest.raises(CommandError, match="2 accounts"):
+        seed(reset=True)
+
+    assert list(Event.objects.order_by("pk")) == kept
+
+
 def test_makes_the_events_of_the_mockups(host):
     seed(email=EMAIL.upper())
 

@@ -45,16 +45,17 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if not settings.DEBUG:
             raise CommandError("seed_events_demo only runs with DEBUG=True.")
-        host = (
-            get_user_model()
-            .objects.filter(email__iexact=options["email"])
-            .order_by("pk")
-            .first()
-        )
-        if host is None:
+        email = options["email"].strip()
+        if not email:
+            raise CommandError("--email is blank. Name the member who hosts them.")
+        accounts = get_user_model().objects.filter(email__iexact=email)
+        if len(accounts) > 1:
             raise CommandError(
-                f"No account with email {options['email']}. Sign up first."
+                f"{len(accounts)} accounts have the email {email}. Nothing was changed."
             )
+        host = accounts.first()
+        if host is None:
+            raise CommandError(f"No account with email {email}. Sign up first.")
 
         try:
             with transaction.atomic():
