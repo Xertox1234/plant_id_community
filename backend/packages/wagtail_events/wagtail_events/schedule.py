@@ -198,7 +198,13 @@ def reschedule(
             raise EventError("in_past", "until")
     result = _match_dates(event, rows, occurrences, now, old_zone)
     if data.rule is not None:
-        changed = "start" if start_changed else "end" if times_changed else None
+        changed = None
+        if data.start != old_start:
+            changed = "start"
+        elif data.end != old_end:
+            changed = "end"
+        elif start_changed:
+            changed = "timezone"
         _check_series(rows, occurrences, now, changed)
     return result
 
@@ -233,6 +239,9 @@ def _check_single_day(
             raise EventError("date_cancelled", "start")
     if new.starts_at <= now or (row is not None and row.starts_at <= now):
         if row is None or (row.starts_at, row.ends_at) != (new.starts_at, new.ends_at):
+            if row is not None and row.starts_at > now:
+                # Its date is today and to come: only the new start is over.
+                raise EventError("in_past", "start")
             raise EventError("already_started", "start")
 
 
@@ -267,6 +276,9 @@ def _check_series(
         or (row.starts_at > now and row.time_overridden)
         for row in left
     ):
+        if any(row.starts_at > now for row in left):
+            # Today's, still to come: it kept its times as the new start is over.
+            raise EventError("in_past", "start")
         raise EventError("already_started", changed)
 
 

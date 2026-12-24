@@ -1,12 +1,17 @@
 """Where covers are kept, and when one may be deleted. Apart from ``images`` so
 that ``services`` can use it: ``images`` imports the services."""
 
+import logging
+
+from django.apps import apps
 from django.db import transaction
-from django.db.models import ForeignObjectRel
+from django.db.models import ForeignObjectRel, Q
 from wagtail.images.models import AbstractImage
-from wagtail.models import Collection, ReferenceIndex
+from wagtail.models import Collection, DraftStateMixin, ReferenceIndex, Revision
 
 from .conf import get_setting
+
+logger = logging.getLogger("wagtail_events")
 
 
 def get_cover_collection() -> Collection:
@@ -53,7 +58,8 @@ def _is_used(image: AbstractImage) -> bool:
     knows the images inside pages and snippets, their text included. It does
     not follow a foreign key of any other model, this package's among them, so
     every relation to the image model is asked too. The index is current only
-    while its updates run inside ``save()``, as they do by default."""
+    while its updates run inside ``save()``, as they do by default. Neither
+    knows what is only in a draft, so those are read last."""
     if ReferenceIndex.get_references_to(image).exists():
         return True
     # Whose rows belong to the image rather than use it.
@@ -68,4 +74,39 @@ def _is_used(image: AbstractImage) -> bool:
             ).exists()
         ):
             return True
-    return False
+    return any(_draft_uses(pk, image) for pk in _draft_ids())
+
+
+def _draft_ids() -> list[int]:
+    """The revisions that hold what no saved row does: the latest of each page
+    and snippet with unpublished changes, and any scheduled to go live."""
+    wanted = Q(approved_go_live_at__isnull=False)
+    for model in apps.get_models():
+        if issubclass(model, DraftStateMixin):
+            changed = model._base_manager.filter(has_unpublished_changes=True)
+            wanted |= Q(pk__in=changed.values("latest_revision"))
+    return list(Revision.objects.filter(wanted).values_list("pk", flat=True))
+
+
+def _draft_uses(revision_id: int, image: AbstractImage) -> bool:
+    """Whether that revision refers to ``image``, by Wagtail's own reading of its
+    references: the one that fills the reference index. One that cannot be read
+    counts as using it."""
+    target = (ReferenceIndex._get_base_content_type(image).pk, str(image.pk))
+    try:
+        draft = Revision.objects.get(pk=revision_id).as_object()
+        references = ReferenceIndex._extract_references_from_object(draft)
+        return any(reference[:2] == target for reference in references)
+    except Exception as error:
+        # A worker's time limit is no fault of the draft. Matched by name: the
+        # package does not import Celery.
+        if type(error).__name__ == "SoftTimeLimitExceeded":
+            raise
+        # Ids only, and no error: an error tracker would be sent this frame.
+        logger.warning(
+            "[IMAGE] image %s kept: revision %s could not be read: %s",
+            image.pk,
+            revision_id,
+            type(error).__name__,
+        )
+        return True

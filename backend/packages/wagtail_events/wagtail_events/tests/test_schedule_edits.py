@@ -399,9 +399,29 @@ def test_new_times_that_reach_no_date_of_a_series_are_refused(
     later = on_saturdays(event, until=until, first=hour_later)
     refused_whole("already_started", "start", event, later, sent)
     zone = event_data(event, timezone=TORONTO)
-    refused_whole("already_started", "start", event, zone, sent)
+    refused_whole("already_started", "timezone", event, zone, sent)
+    both = replace(longer, timezone=TORONTO)
+    refused_whole("already_started", "end", event, both, sent)
 
     assert save(event, event_data(event, title="Thanks")).title == "Thanks"
+
+
+@pytest.mark.parametrize("repeats", [True, False])
+def test_a_start_already_past_today_is_refused_for_todays_only_date(
+    weekly_saturday, clock, sent, repeats
+):
+    """Nothing has started: it is the new start that is over."""
+    until = date(2027, 5, 1)
+    event = save(weekly_saturday, on_saturdays(weekly_saturday, until=until))
+    clock.move_to("2027-05-01 14:00:00")  # 08:00, an hour before the start
+    earlier = SATURDAY - timedelta(hours=2)
+    data = (
+        on_saturdays(event, until=until, first=earlier)
+        if repeats
+        else once(event, earlier)
+    )
+
+    refused_whole("in_past", "start", event, data, sent)
 
 
 def test_ending_a_series_early_takes_no_new_end_time(weekly_saturday, clock, sent):
