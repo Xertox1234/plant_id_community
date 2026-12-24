@@ -95,13 +95,15 @@ of this in the reply.
 `media.houseplant-md.com` with permission to be cached for a year, Cloudflare goes
 on serving a cached file after it is deleted, and nothing in our code clears it.
 
-1. **Before** the photo goes, copy its two public addresses: the one the event
-   page shows (`cover_url` in `GET /api/v1/events/<slug>/`) and the full-size one
-   (the file link on the image's page in the Images library). Neither can be
-   looked up there afterwards.
+1. **Before** the photo goes, copy two of its addresses, to check with later: the
+   one the event page shows (`cover_url` in `GET /api/v1/events/<slug>/`) and the
+   full-size one (the file link on the image's page in the Images library).
 2. Remove or replace the photo, or remove the event.
 3. In the Cloudflare dashboard, for the site's domain: Caching > Configuration >
-   Purge Cache > Custom Purge, purge by URL, and enter both addresses.
+   Purge Cache > Custom Purge, purge by **Hostname**, and enter
+   `media.houseplant-md.com`. Do not purge by URL: a photo also has smaller
+   copies and its stored file, each at an address of its own. Other photos are
+   not lost: Cloudflare fetches them again when they are next opened.
 4. Open both addresses in a private window. Neither may show the photo. If one
    does, the file may still be stored: a photo that something else uses is only
    taken off the event, not deleted.
