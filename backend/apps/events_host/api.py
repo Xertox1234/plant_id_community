@@ -82,7 +82,7 @@ class EventCancelView(event_views.EventCancelView):
     pass
 
 
-@_throttled("edit", "POST")
+@_throttled("restore", "POST")
 class EventRestoreView(event_views.EventRestoreView):
     pass
 
@@ -97,7 +97,7 @@ class EventDateCancelView(event_views.EventDateCancelView):
     pass
 
 
-@_throttled("edit", "POST")
+@_throttled("restore", "POST")
 class EventDateRestoreView(event_views.EventDateRestoreView):
     pass
 

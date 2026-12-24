@@ -490,6 +490,17 @@ def test_dates_of_a_cancelled_event_are_refused_on_the_form(
     assert not logs("wagtail.edit").exists()
 
 
+def test_the_edit_page_says_where_a_cancelled_event_is_put_back_on(admin, single):
+    says = "The host, or staff, can do that on the event&#x27;s page."
+    page = admin.get(events_url("edit", single.pk)).content.decode()
+    assert says not in page.replace("&#39;", "&#x27;")
+    cancel_event(single, actor=None)
+
+    page = admin.get(events_url("edit", single.pk)).content.decode()
+
+    assert says in page.replace("'", "&#x27;").replace("&#39;", "&#x27;")
+
+
 def test_a_removed_event_is_read_only(admin, single, sent):
     page = admin.get(events_url("edit", single.pk))
     data = {**submitted_by(page), "title": "Renamed"}

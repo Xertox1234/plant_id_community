@@ -202,9 +202,17 @@ class EventDateSerializer(serializers.ModelSerializer):
 
 class DateCardSerializer(EventDateSerializer):
     event = EventSummarySerializer()
+    # Not required: left out of the rows on which the view has not set it.
+    can_restore = serializers.BooleanField(
+        required=False,
+        help_text=(
+            "Only with the event filter: whether the viewer may put this cancelled "
+            "date back on now."
+        ),
+    )
 
     class Meta(EventDateSerializer.Meta):
-        fields = [*EventDateSerializer.Meta.fields, "event"]
+        fields = [*EventDateSerializer.Meta.fields, "event", "can_restore"]
 
 
 # A date on the event's page, on which the view has set ``can_restore``.

@@ -317,7 +317,8 @@ def idempotency_key(request) -> uuid.UUID | None:
                 str,
                 description=(
                     "An event's slug: all the dates its page draws from, cancelled "
-                    "ones too. Empty for an event with no page."
+                    "ones too, each with can_restore. Empty for an event with no "
+                    "page."
                 ),
             ),
             OpenApiParameter(
@@ -407,6 +408,14 @@ class EventListView(EventsAPIMixin, generics.ListAPIView):
         return rows.select_related(
             "event__category", *member_relations("event__host")
         ).prefetch_related(cover_prefetch("event__cover"))
+
+    def paginate_queryset(self, queryset):
+        rows = super().paginate_queryset(queryset)
+        if rows and self.request.query_params.get("event"):
+            event = rows[0].event  # Every row's.
+            may_manage = can_manage(self.request.user, event)
+            set_can_restore(event, rows, may_manage, timezone.now())
+        return rows
 
     def post(self, request):
         key = idempotency_key(request)

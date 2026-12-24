@@ -90,6 +90,25 @@ then hidden from everyone and its cover photo is taken off; the rest stays in th
 database, visible to staff only. A removed event cannot be brought back. Say all
 of this in the reply.
 
+**The photo's old addresses.** Whether the photo is removed, replaced or goes with
+"Remove event", its old addresses may keep opening. Photos are served from
+`media.houseplant-md.com` with permission to be cached for a year, Cloudflare goes
+on serving a cached file after it is deleted, and nothing in our code clears it.
+
+1. **Before** the photo goes, copy its two public addresses: the one the event
+   page shows (`cover_url` in `GET /api/v1/events/<slug>/`) and the full-size one
+   (the file link on the image's page in the Images library). Neither can be
+   looked up there afterwards.
+2. Remove or replace the photo, or remove the event.
+3. In the Cloudflare dashboard, for the site's domain: Caching > Configuration >
+   Purge Cache > Custom Purge, purge by URL, and enter both addresses.
+4. Open both addresses in a private window. Neither may show the photo. If one
+   does, the file may still be stored: a photo that something else uses is only
+   taken off the event, not deleted.
+
+A browser that already loaded the photo may keep its own copy for up to a year,
+and we cannot clear that. Say so in the reply.
+
 ## 4. Deletion
 
 - **Whole account.** Point them to the app's settings, the website's settings

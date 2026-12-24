@@ -214,6 +214,70 @@ def test_a_cancelled_date_that_has_ended_is_not_offered(
     assert restorable(body) == []
 
 
+def listed(client, event, **params):
+    """Every date of the event, from the list."""
+    address, params = url("event-list"), {"event": event.slug, **params}
+    rows = []
+    while address:
+        body = client.get(address, params).json()
+        rows += body["results"]
+        address, params = body["next"], None
+    return rows
+
+
+def test_the_list_of_one_events_dates_says_which_can_come_back(
+    client_for, host, member, clock
+):
+    """The page shows the first 60; the rest are only in the list."""
+    everyday = RepeatRule(1, tuple(range(7)), date(2027, 8, 1))
+    event = make_event(host, rule=everyday)
+    rows = list(event.dates.order_by("starts_at"))
+    for row in (rows[0], rows[3], rows[80]):
+        cancel_date(row, actor=host)
+    clock.move_to("2027-05-02T12:00")  # The first is over.
+    client = client_for(host)
+
+    dates = listed(client, event)
+    offered = [row["uuid"] for row in dates if row["can_restore"]]
+    assert offered == [str(rows[3].uuid), str(rows[80].uuid)]
+    assert restorable(page(client, event)) == [str(rows[3].local_date)]
+    past = listed(client, event, when="past")
+    assert [row["can_restore"] for row in past] == [False]
+    for viewer in (client_for(member), client_for()):
+        assert [row["can_restore"] for row in listed(viewer, event)] == [False] * 92
+
+    assert restore(client, event, rows[80]).status_code == 200
+    cancel_event(event, actor=host)
+    assert not any(row["can_restore"] for row in listed(client, event))
+
+
+def test_the_list_does_not_offer_a_day_that_left_the_schedule(
+    client_for, host, member, weekly_saturday
+):
+    row = drop_the_first_saturday(weekly_saturday, member)
+
+    dates = listed(client_for(host), weekly_saturday)
+
+    shown = {r["uuid"]: r["can_restore"] for r in dates}
+    assert shown[str(row.uuid)] is False
+
+
+@pytest.mark.parametrize("count", [2, 15])
+def test_the_one_event_lists_query_count_does_not_grow(
+    client_for, host, count, django_assert_num_queries
+):
+    everyday = RepeatRule(1, tuple(range(7)), date(2027, 5, count))
+    event = make_event(host, rule=everyday)
+    for row in event.dates.all():
+        cancel_date(row, actor=host)
+    client = client_for(host)
+
+    with django_assert_num_queries(1):
+        dates = client.get(url("event-list"), {"event": event.slug}).json()["results"]
+
+    assert [row["can_restore"] for row in dates] == [True] * count
+
+
 def test_the_lists_dates_do_not_say(client_for, host, weekly_saturday):
     rows = client_for(host).get(url("event-list")).json()["results"]
 

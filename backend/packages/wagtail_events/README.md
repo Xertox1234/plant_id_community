@@ -94,9 +94,10 @@ A cancelled event takes new details, a new cover and notes on its dates, but no
 new dates or times (409 `event_cancelled`). Putting it back on restores the dates
 cancelled with it that have not ended; a date cancelled on its own is put back on
 by itself, once the event is on, unless its day has left the schedule (409
-`not_in_schedule`). `can_restore`, on the event page and on each of its dates,
-says whether the viewer may do so now. `cancel_scope` tells whoever may cancel how
-many dates and members that would reach.
+`not_in_schedule`). `can_restore`, on the event page, on each of its dates and on
+those of `GET events/?event=<slug>`, says whether the viewer may do so now.
+`cancel_scope` tells whoever may cancel how many dates and members that would
+reach.
 
 A retried `POST events/` with the same `Idempotency-Key` (a UUID) answers 200
 with the first event.

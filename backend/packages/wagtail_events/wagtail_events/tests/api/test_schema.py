@@ -27,8 +27,11 @@ def components():
 )
 def test_every_returned_field_is_always_present(components, name):
     properties = components[name]["properties"]
+    # Sent only for one event's dates.
+    optional = {"can_restore"} if name == "DateCard" else set()
 
-    assert set(components[name]["required"]) == set(properties)
+    assert optional <= set(properties)
+    assert set(components[name]["required"]) == set(properties) - optional
     assert [key for key, value in properties.items() if "oneOf" in value] == []
 
 
