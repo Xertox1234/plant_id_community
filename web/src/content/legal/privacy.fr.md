@@ -99,9 +99,9 @@ d'événement.
 **Avis d'événement.** Nous vous prévenons quand un événement auquel vous
 participez est annulé ou retiré, est rétabli, ou change d'heure ou de lieu. Nous
 vous envoyons une notification push si vous les utilisez. Si l'événement ou
-votre date est annulé ou retiré, nous vous envoyons aussi un courriel. Les
-notifications push et les courriels ont chacun leur interrupteur, et chaque
-courriel contient un lien de désabonnement.
+votre date est annulé ou retiré, ou est rétabli, nous vous envoyons aussi un
+courriel. Les notifications push et les courriels ont chacun leur interrupteur, et
+chaque courriel contient un lien de désabonnement.
 
 **Signalements d'événements.** Si vous signalez un événement, nous conservons le
 motif et les détails que vous écrivez. Les modérateurs peuvent voir que le
@@ -240,17 +240,22 @@ William Tower, CEO, à <william.tower@gmail.com>.
   vous la supprimiez ou que vous supprimiez votre compte.
 - **Événements et marchés :** jusqu'à ce que vous supprimiez votre compte. Vous
   pouvez annuler un événement qui n'est pas terminé, mais vous ne pouvez pas le
-  supprimer vous-même. Vous pouvez modifier ses détails, comme l'adresse, ou
-  retirer sa photo jusqu'à ce que vous l'annuliez. Ensuite, ce n'est plus
-  possible; retirez donc avant d'annuler tout ce que vous ne voulez pas laisser
-  public. Une note sur une date ne peut être modifiée que tant que cette date
-  n'est ni terminée ni annulée. La page d'un événement annulé ou passé reste
-  publique. Si un modérateur retire un événement, seule notre équipe peut encore
-  le voir. Nous conservons ce que vous avez saisi, sans la photo de couverture.
+  supprimer vous-même. Vous pouvez rétablir un événement annulé, ou une date
+  annulée, si l'événement ou la date n'est pas terminé. Pour une date, son jour
+  doit aussi faire encore partie du calendrier de l'événement. Vous pouvez
+  modifier les détails d'un événement, comme l'adresse, et changer ou retirer sa
+  photo, même après l'avoir annulé. Vous ne pouvez pas modifier les dates d'un
+  événement annulé tant que vous ne l'avez pas rétabli. Une note sur une date
+  peut être modifiée jusqu'à ce que cette date soit terminée, même si la date
+  est annulée. La page d'un événement annulé ou passé reste publique. Si un
+  modérateur retire un événement, seule notre équipe peut encore le voir. Nous
+  conservons ce que vous avez saisi, sans la photo de couverture.
 - **Vos réponses de participation :** jusqu'à ce que vous, ou l'organisateur de
   l'événement, supprimiez votre compte. Vous pouvez retirer une réponse tant que
   cette date n'est ni terminée ni annulée. Ensuite, la réponse est conservée et,
-  si vous participiez, les membres connectés peuvent encore la voir.
+  si vous participiez, les membres connectés peuvent encore la voir. Si une date
+  annulée est rétablie, votre réponse compte de nouveau, et vous pouvez la retirer
+  jusqu'à ce que la date soit terminée.
 - **Signalements d'événements :** jusqu'à ce que l'événement soit supprimé.
 - **Avis d'événement :** 14 jours après l'envoi, la décision de ne pas envoyer
   l'avis ou l'abandon des tentatives. Nous conservons son texte : le titre, les

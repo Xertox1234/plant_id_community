@@ -54,24 +54,29 @@ version 2026-11-25 on 2026-11-25.
     attending, past dates included, except members they blocked or who blocked
     them; a host still sees members they blocked who attend their event. A
     `not_attending` reply is shown only to the member who gave it. A reply can
-    be withdrawn until the date is over or cancelled; after that it stays. A
+    be withdrawn until the date is over or cancelled; after that it stays. It
+    counts again, and can be withdrawn again, if the date is put back on. A
     `not_attending` reply also goes when an edit of the repeat rule deletes its
     date (a date somebody attends is cancelled instead, and keeps its replies).
   - **Reports.** Reporter, reason and optional detail (max 1,000 characters),
     read by moderators. Kept, closed ones too, as long as the event.
   - **How long.** A host can cancel an event that is not over, but not delete
-    it. A cancelled event cannot be edited, nor its cover removed, so what it
-    says stays public. A note on a date is fixed once the date is over or
-    cancelled. Events and replies stay until the account is deleted. An event
-    staff remove answers 404 to everyone on the API, staff included, and shows
-    only in the admin; its row stays, without the cover.
-  - **Notices.** Phone push, browser push and, for a cancellation or removal,
-    email, to members attending. Switches: `User.event_push_notifications` and
-    `User.event_email_notifications` (both on by default). The finished text
-    (title, dates, venue and city) is stored for each member attending, whatever
-    their switches say, and pruned 14 days after it is sent, suppressed or failed
-    (`DELIVERY_RETENTION_DAYS`). The email log keeps the subject line, which has
-    the event's title, for 90 days (`PRIVACY_RETENTION_DAYS`).
+    it. They can put a cancelled event or date that is not over back on; for a
+    date, its day must also still be in the event's schedule. The details
+    (address included) and the cover can be changed or removed after cancelling
+    too; the dates of a cancelled event only once it is back on. A note on a
+    date can be changed until the date is over, cancelled or not. A cancelled or
+    past event stays public. Events and replies stay until the account is
+    deleted. An event staff remove answers 404 to everyone on the API, staff
+    included, and shows only in the admin; its row stays, without the cover.
+  - **Notices.** Phone push, browser push and, when a date is cancelled, removed
+    or back on, email, to members attending. Switches:
+    `User.event_push_notifications` and `User.event_email_notifications` (both
+    on by default). The finished text (title, dates, venue and city) is stored
+    for each member attending, whatever their switches say, and pruned 14 days
+    after it is sent, suppressed or failed (`DELIVERY_RETENTION_DAYS`). The
+    email log keeps the subject line, which has the event's title, for 90 days
+    (`PRIVACY_RETENTION_DAYS`).
 - **Forum.** Posts, topics, private messages, reports, blocks and mutes.
   A post shows the member's forum display name or, when none is set, their
   username, never their first and last name.

@@ -28,11 +28,13 @@ logger = logging.getLogger(__name__)
 KIND_ORDER = (
     ChangeKind.REMOVED,
     ChangeKind.CANCELLED,
-    ChangeKind.CHANGED,
     ChangeKind.RESTORED,
+    ChangeKind.CHANGED,
 )
-# The date is off. These are emailed too, and may break quiet hours.
+# The date is off. These may break quiet hours.
 URGENT_KINDS = frozenset({ChangeKind.REMOVED, ChangeKind.CANCELLED})
+# Whether the date is on or off. These are emailed too.
+EMAILED_KINDS = URGENT_KINDS | {ChangeKind.RESTORED}
 
 
 @dataclass(frozen=True)
@@ -52,11 +54,16 @@ class Notice:
     date_ids: tuple[int, ...]  # the dates it counts
     restored_ids: tuple[int, ...]  # the dates it brings back, counted or not
     tells: tuple[str, ...]  # what it states: "status", "time", "place", "venue"
+    # It says more than that dates are off or back on. A "back on" without news
+    # is not sent to someone who never heard of the cancellation.
+    news: bool
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "Notice":
         """Raises ``ValueError`` for a payload this version cannot read."""
         try:
+            # Rows from before ``news`` have none, and are sent.
+            payload = {"news": True, **payload}
             values = {field.name: payload[field.name] for field in fields(cls)}
             for name in ("date_ids", "restored_ids", "tells"):  # JSON has no tuples
                 values[name] = tuple(values[name])
@@ -112,14 +119,14 @@ def on_event_changed(sender: Any, change: EventChange, **kwargs: Any) -> None:
     everyone = compose_all(change)
     there = _hold_accounts(everyone)
     everyone = {pk: notice for pk, notice in everyone.items() if pk in there}
-    urgent = {pk: notice for pk, notice in everyone.items() if notice.urgent}
+    emailed = {pk: note for pk, note in everyone.items() if note.kind in EMAILED_KINDS}
     batches: list[tuple[str, str, list[int]]] = []
     # Phone push first: its rows are the record a later attempt on any channel
     # is checked against (``tasks._overtaken``).
     for kind, notices in (
         (delivery.Kind.EVENT_PUSH, everyone),
         (delivery.Kind.EVENT_WEB_PUSH, everyone),
-        (delivery.Kind.EVENT_EMAIL, urgent),
+        (delivery.Kind.EVENT_EMAIL, emailed),
     ):
         batch_id = delivery.record_each(
             kind,
@@ -197,21 +204,21 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
     tells = {"status"}
     if kind == ChangeKind.CHANGED:
         # Another person's date may have moved when none of this person's did.
-        moved = [
-            row
-            for row in counted
-            if _start_moved(row) or row.ends_at != row.old_ends_at
-        ]
+        moved = [row for row in counted if _moved(row)]
         counted = moved or counted
         tells = {"time"} if moved else set()
     elif kind == ChangeKind.RESTORED and len(counted) == 1 and not change.all_day:
         tells.add("time")
-    if change.place_changed and kind not in URGENT_KINDS:
-        tells.add("place")
-        if change.venue_changed:
+    if kind not in URGENT_KINDS:
+        # While a date was off, whichever part of the place changed.
+        off = any(row.place_changed_while_off for row in counted)
+        if change.place_changed or off:
+            tells.add("place")
+        if change.venue_changed or off:
             tells.add("venue")
     label, body = _copy(change, kind, counted, tells)
-    if any(row.kind != kind for row in dates):
+    others = any(row.kind != kind for row in dates)
+    if others:
         body += " Other dates you planned to attend have changed too."
     starts = [at for row in dates for at in (row.old_starts_at, row.starts_at)]
     if kind not in URGENT_KINDS:
@@ -230,6 +237,11 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
             sorted(row.date_id for row in dates if row.kind == ChangeKind.RESTORED)
         ),
         tells=tuple(sorted(tells)),
+        news=kind == ChangeKind.CHANGED
+        or (
+            kind == ChangeKind.RESTORED
+            and ("place" in tells or others or any(map(_moved, counted)))
+        ),
     )
 
 
@@ -253,10 +265,13 @@ def _copy(
         clock = _Clock(change.old_timezone, change.old_all_day, named)
         return "Cancelled", f"{clock.start(dates[0].old_starts_at)} is cancelled."
 
+    # The zone may have changed since the members of a restored date last heard of
+    # it. They would then read the same clock time and think that nothing had moved.
+    named = named or kind == ChangeKind.RESTORED
     clock = _Clock(change.timezone, change.all_day, named)
     place = ", ".join(filter(None, map(_one_line, (change.venue_name, change.city))))
     if tells <= {"place", "venue"}:
-        if not change.venue_changed:
+        if "venue" not in tells:
             return (
                 "Place updated",
                 "The address or link has changed. See the event page.",
@@ -268,9 +283,10 @@ def _copy(
     if kind == ChangeKind.RESTORED:
         label = "Back on"
         if len(dates) > 1:
-            body = f"{len(dates)} dates are back on."
+            times = ", with new times" if any(map(_moved, dates)) else ""
+            body = f"{len(dates)} dates are back on{times}."
         else:
-            body = f"{clock.start(dates[0].starts_at)} is back on."
+            body = clock.back_on(dates[0])
     else:
         label = "New time"
         if len(dates) > 1:
@@ -280,7 +296,7 @@ def _copy(
         else:
             body = clock.new_end(dates[0])
     if "place" in tells:
-        if not change.venue_changed:
+        if "venue" not in tells:
             body += " The address or link has changed too."
         else:
             body += " It's now online." if change.online else f" New place: {place}."
@@ -289,6 +305,16 @@ def _copy(
 
 def _start_moved(row: DateChange) -> bool:
     moved: bool = row.starts_at != row.old_starts_at
+    return moved
+
+
+def _moved(row: DateChange) -> bool:
+    """The start or the end, in this edit or while the date was off."""
+    moved: bool = (
+        _start_moved(row)
+        or row.ends_at != row.old_ends_at
+        or row.time_changed_while_off
+    )
     return moved
 
 
@@ -316,14 +342,31 @@ class _Clock:
 
     def new_end(self, row: DateChange) -> str:
         """The body for a date of which only the end moved."""
+        return f"{self.start(row.starts_at)} now ends {self.end(row)}."
+
+    def back_on(self, row: DateChange) -> str:
+        """The body for one restored date, with its end if its times are new."""
+        body = f"{self.start(row.starts_at)} is back on."
+        if not _moved(row):
+            return body
+        first = row.starts_at.astimezone(self.zone).date()
+        if self.all_day and last_day(row.ends_at, self.zone) == first:
+            # One day is what a date without an end says, unless this edit took
+            # days off. By length: its old times may be on another zone's clock,
+            # and a day can have 25 hours.
+            if row.old_ends_at - row.old_starts_at <= timedelta(hours=25):
+                return body
+            return f"{body} It now ends the same day."
+        return f"{body} It now ends {self.end(row)}."
+
+    def end(self, row: DateChange) -> str:
+        """Like "at 1:00 PM", "Sun, May 2, 2:00 AM" or, all day, "Sun, May 2"."""
         start, end = (at.astimezone(self.zone) for at in (row.starts_at, row.ends_at))
         if self.all_day:
-            until = self._day(last_day(row.ends_at, self.zone))
-        elif start.date() == end.date():
-            until = f"at {self._time(end)}"
-        else:
-            until = f"{self._day(end)}, {self._time(end)}"
-        return f"{self.start(row.starts_at)} now ends {until}."
+            return self._day(last_day(row.ends_at, self.zone))
+        if start.date() == end.date():
+            return f"at {self._time(end)}"
+        return f"{self._day(end)}, {self._time(end)}"
 
     # Not ``%-d`` and ``%-I``: not every platform has them.
 

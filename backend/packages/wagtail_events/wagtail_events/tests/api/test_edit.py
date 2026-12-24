@@ -317,10 +317,13 @@ def test_category_is_written_as_its_slug(client_for, host):
     assert response.json()["category"]["slug"] == "swap"
 
 
-def test_edit_cancelled_event_409(client_for, host):
+def test_edit_cancelled_event(client_for, host):
     event = make_event(host, status=Event.CANCELLED)
 
-    refused(edit(client_for(host), event, {"title": "New"}), 409, "not_live")
+    response = edit(client_for(host), event, {"title": "New"})
+
+    assert response.status_code == 200, response.content
+    assert (response.json()["title"], response.json()["status"]) == ("New", "cancelled")
 
 
 def test_cancel_returns_the_page_and_twice_is_409(client_for, host):
@@ -332,7 +335,7 @@ def test_cancel_returns_the_page_and_twice_is_409(client_for, host):
     assert response.status_code == 200, response.content
     assert response.json() == client.get(url("event-detail", event.slug)).json()
     assert response.json()["status"] == "cancelled"
-    assert response.json()["can_edit"] is False
+    assert response.json()["can_edit"] is True
     refused(client.post(url("event-cancel", event.slug)), 409, "not_live")
 
 
@@ -425,14 +428,16 @@ def test_edit_one_date(client_for, host, sent):
     assert cleared.json()["local_start"] == "2027-05-01T10:00"
 
 
-def test_cancelled_date_cannot_be_edited(client_for, host):
+def test_cancelled_date_takes_a_note_but_no_times(client_for, host):
     event = make_event(host, rule=SATURDAYS)
     row = first_date(event)
     cancel(row)
 
-    response = edit_date(client_for(host), event, row, {"note": "x"})
+    client = client_for(host)
 
-    refused(response, 409, "date_cancelled")
+    assert edit_date(client, event, row, {"note": "x"}).json()["note"] == "x"
+    response = edit_date(client, event, row, {"start_time": "10:00"})
+    refused(response, 409, "date_cancelled", "start_time")
 
 
 @pytest.mark.parametrize(

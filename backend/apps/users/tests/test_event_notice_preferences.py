@@ -149,7 +149,8 @@ class EventNoticeUnsubscribeTest(TestCase):
         check = self._post("email_unsubscribe_check", token)
         self.assertEqual(check["list"], LIST)
         self.assertEqual(
-            check["label"], "Email when an event you're attending is cancelled"
+            check["label"],
+            "Email when an event you're attending is cancelled or back on",
         )
         self.assertTrue(check["subscribed"])
 

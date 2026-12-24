@@ -746,11 +746,17 @@ def test_revived_time_set_by_hand_keeps_its_wall_time_across_a_time_zone_edit(
     assert restored.starts_at == returned.starts_at
 
 
-def test_time_zone_edit_leaves_a_date_the_host_cancelled(weekly_saturday, sent):
+def test_time_zone_edit_moves_the_hand_set_time_of_a_date_the_host_cancelled(
+    weekly_saturday, sent
+):
     row = set_times(day(weekly_saturday, 8), time(11), time(15))
     cancel_date(row, actor=None)
+
     event = save(weekly_saturday, event_data(weekly_saturday, timezone=TORONTO))
-    assert day(event, 8).starts_at == row.starts_at
+
+    moved = day(event, 8)
+    assert wall(moved, TORONTO) == ["08 11:00", "08 15:00"]
+    assert moved.cancelled_at is not None and moved.time_overridden
     assert row.pk not in [change.date_id for change in sent[-1].dates]
 
 
@@ -906,11 +912,10 @@ def test_only_the_end_of_todays_date_can_change(weekly_saturday, clock):
     assert (row.starts_at.hour, row.ends_at.hour) == (15, 16)
 
 
-def test_cancelled_date_refuses_edits_and_a_second_cancel(weekly_saturday):
+def test_cancelled_date_refuses_a_second_cancel(weekly_saturday):
     row = day(weekly_saturday, 8)
     cancelled = cancel_date(row, actor=None)
     assert cancelled.cancelled_at is not None and not cancelled.cancelled_by_rule
-    refused("date_cancelled", None, set_times, row, None, None, note="Hi")
     refused("date_cancelled", None, cancel_date, row, actor=None)
 
 

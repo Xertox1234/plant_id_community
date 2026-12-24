@@ -66,10 +66,50 @@ The person can edit their profile, garden data and posts themselves. For
 anything they cannot edit (username, a record with a wrong date), change it
 in the admin and reply saying what was changed.
 
-**An address or photo on a cancelled event.** Nobody can edit a cancelled event,
-its host and staff included. Remove the event instead ("Remove event" in the
-admin): its page is hidden from everyone and its cover photo is taken off. The
-rest stays in the database, visible to staff only. Say both in the reply.
+**An address or photo on an event, cancelled or not.** The host can change or
+remove the address, the other details and the photo, after cancelling too. Staff
+can do it for them:
+
+- **Address and other details.** Wagtail admin, Events > Events: open the event,
+  edit and save. The address can be left empty. An in-person event must keep a
+  venue name, city, region and country, so replace those rather than clear them.
+- **A note on a date.** Not in the admin. Staff with the "change event"
+  permission can change it through the API until the date is over:
+  `PATCH /api/v1/events/<slug>/dates/<uuid>/`.
+- **Photo, to remove it.** The event's edit page only shows it. Delete the image
+  in the Wagtail admin's Images library, collection "Event covers": that takes it
+  off the event and deletes the file. The library does not list the events that
+  use an image, so check that it is the right one and that nothing else uses it.
+- **Photo, to replace it.** Not in the admin: the host uploads the new one, or
+  staff with the same permission send it to `PUT /api/v1/events/<slug>/cover/`.
+  Do not swap the file in the Images library, which does not strip the new
+  photo's location and camera data.
+
+Use "Remove event" in the admin only when the whole page must go. The page is
+then hidden from everyone and its cover photo is taken off; the rest stays in the
+database, visible to staff only. A removed event cannot be brought back. Say all
+of this in the reply.
+
+**The photo's old addresses.** Whether the photo is removed, replaced or goes with
+"Remove event", its old addresses may keep opening. Photos are served from
+`media.houseplant-md.com` with permission to be cached for a year, Cloudflare goes
+on serving a cached file after it is deleted, and nothing in our code clears it.
+
+1. **Before** the photo goes, copy two of its addresses, to check with later: the
+   one the event page shows (`cover_url` in `GET /api/v1/events/<slug>/`) and the
+   full-size one (the file link on the image's page in the Images library).
+2. Remove or replace the photo, or remove the event.
+3. In the Cloudflare dashboard, for the site's domain: Caching > Configuration >
+   Purge Cache > Custom Purge, purge by **Hostname**, and enter
+   `media.houseplant-md.com`. Do not purge by URL: a photo also has smaller
+   copies and its stored file, each at an address of its own. Other photos are
+   not lost: Cloudflare fetches them again when they are next opened.
+4. Open both addresses in a private window. Neither may show the photo. If one
+   does, the file may still be stored: a photo that something else uses is only
+   taken off the event, not deleted.
+
+A browser that already loaded the photo may keep its own copy for up to a year,
+and we cannot clear that. Say so in the reply.
 
 ## 4. Deletion
 

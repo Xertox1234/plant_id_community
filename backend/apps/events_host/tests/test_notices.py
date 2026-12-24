@@ -1,7 +1,7 @@
 """Who hears about an event change, and in what words."""
 
 import uuid
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from datetime import timezone as dt_timezone
 from unittest.mock import patch
@@ -20,6 +20,7 @@ from wagtail_events.services import (
     cancel_date,
     cancel_event,
     remove_event,
+    restore_event,
     update_date,
     update_event,
 )
@@ -32,11 +33,16 @@ DAY = timedelta(days=1)
 # Saturday 1 May 2027, 09:00 to 13:00 in Edmonton.
 START = datetime(2027, 5, 1, 15, tzinfo=dt_timezone.utc)
 END = START + 4 * HOUR
+# "MDT" or "CST", as the installed time zone data has it: Alberta's clocks stopped
+# changing in 2026.
+ZONE = START.astimezone(ZoneInfo("America/Edmonton")).tzname()
 HOST, EDITOR, MEMBER, OTHER = 1, 2, 3, 4
 TITLE = "Spring plant market"
 
 
-def date_row(kind, *, by=0, start=START, end=END, moved=0 * HOUR, end_moved=None, who):
+def date_row(
+    kind, *, by=0, start=START, end=END, moved=0 * HOUR, end_moved=None, who, **marks
+):
     """A date ``by`` days on, moved by ``moved`` (its end by ``end_moved``)."""
     start, end = start + by * DAY, end + by * DAY
     return DateChange(
@@ -47,6 +53,7 @@ def date_row(kind, *, by=0, start=START, end=END, moved=0 * HOUR, end_moved=None
         starts_at=start + moved,
         ends_at=end + (moved if end_moved is None else end_moved),
         attending_user_ids=tuple(who),
+        **marks,
     )
 
 
@@ -84,6 +91,8 @@ MOVED = {"moved": HOUR}
 PLACE = {"place_changed": True, "venue_changed": True}
 # Only the address or the link.
 DETAILS = {"place_changed": True}
+PLACE_OFF = {"place_changed_while_off": True}
+TIME_OFF = {"time_changed_while_off": True}
 ONLINE = {**PLACE, "online": True, "venue_name": "", "city": ""}
 ONLINE_TORONTO = {
     **ONLINE,
@@ -118,7 +127,7 @@ GONE = "This event was removed and won't take place."
         ),
         (CHANGED, 1, {}, PLACE, "New place", "Now at Community hall, Calgary."),
         (CHANGED, 4, {}, PLACE, "New place", "Now at Community hall, Calgary."),
-        (RESTORED, 1, {}, {}, "Back on", "Sat, May 1, 9:00 AM is back on."),
+        (RESTORED, 1, {}, {}, "Back on", f"Sat, May 1, 9:00 AM {ZONE} is back on."),
         (RESTORED, 2, {}, {}, "Back on", "2 dates are back on."),
     ],
 )
@@ -222,12 +231,26 @@ def test_cancelled_wins_over_changed():
 
 
 def test_each_kind_wins_in_order():
-    order = [REMOVED, CANCELLED, CHANGED, RESTORED]
+    order = [REMOVED, CANCELLED, RESTORED, CHANGED]
     for n, first in enumerate(order):
         edit = change(
             *[date_row(kind, who=[MEMBER], moved=HOUR) for kind in reversed(order[n:])]
         )
         assert notices.compose(edit, MEMBER).kind == first.value
+
+
+def test_back_on_is_said_before_new_time():
+    """And the new time is only mentioned."""
+    edit = change(
+        date_row(CHANGED, by=0, moved=HOUR, who=[MEMBER]),
+        date_row(RESTORED, by=7, who=[MEMBER]),
+    )
+    notice = notices.compose(edit, MEMBER)
+    assert (notice.title, notice.body) == (
+        f"Back on: {TITLE}",
+        f"Sat, May 8, 9:00 AM {ZONE} is back on. "
+        "Other dates you planned to attend have changed too.",
+    )
 
 
 def test_time_or_place_is_decided_from_the_persons_own_dates():
@@ -284,7 +307,7 @@ def test_the_dates_brought_back_are_listed_whatever_wins(wins):
     assert notices.compose(edit, OTHER).restored_ids == want[:-1]
 
 
-@pytest.mark.parametrize("first, other", [(CANCELLED, CHANGED), (CHANGED, RESTORED)])
+@pytest.mark.parametrize("first, other", [(CANCELLED, CHANGED), (RESTORED, CHANGED)])
 def test_other_dates_that_changed_are_mentioned(first, other):
     edit = change(
         date_row(other, by=0, moved=HOUR, who=[MEMBER]),
@@ -318,6 +341,40 @@ def test_what_a_notice_tells(kind, row, event, tells):
     assert (notice.tells, notice.date_ids) == (tells, (1, 8))
 
 
+@pytest.mark.parametrize(
+    "dates, event, news",
+    [
+        ([(RESTORED, {})], {}, False),
+        ([(RESTORED, {}), (RESTORED, MOVED)], {}, True),
+        ([(RESTORED, {"end_moved": HOUR})], {}, True),
+        ([(RESTORED, {})], DETAILS, True),
+        ([(RESTORED, TIME_OFF)], {}, True),
+        ([(RESTORED, {}), (RESTORED, PLACE_OFF)], {}, True),
+        # Its body then says that other dates have changed too.
+        ([(RESTORED, {}), (CHANGED, MOVED)], {}, True),
+        ([(CHANGED, MOVED)], {}, True),
+        ([(CHANGED, {})], PLACE, True),
+        ([(CANCELLED, {})], PLACE, False),
+        ([(CANCELLED, {}), (CHANGED, MOVED)], {}, False),
+        ([(REMOVED, {})], {}, False),
+    ],
+)
+def test_which_notices_have_news(dates, event, news):
+    own = [
+        date_row(kind, by=7 * n, who=[MEMBER], **row)
+        for n, (kind, row) in enumerate(dates)
+    ]
+    # Another person's date is no news to this one.
+    other = date_row(CHANGED, by=70, moved=HOUR, who=[OTHER])
+    assert notices.compose(change(*own, other, **event), MEMBER).news is news
+
+
+def test_a_payload_from_before_news_reads_as_news():
+    payload = asdict(notices.compose(change(*rows(RESTORED, 1)), MEMBER))
+    assert payload.pop("news") is False
+    assert notices.Notice.from_payload(payload).news is True
+
+
 def test_a_restore_tells_the_time_only_when_it_gives_one():
     one = change(*rows(RESTORED, 1))
     assert notices.compose(one, MEMBER).tells == ("status", "time")
@@ -337,6 +394,105 @@ def test_a_restored_date_names_a_new_place(event, added):
     # Two dates, so that no online zone label is in the way.
     edit = change(*rows(RESTORED, 2), **event)
     assert notices.compose(edit, MEMBER).body == "2 dates are back on." + added
+
+
+@pytest.mark.parametrize("row", [MOVED, {"end_moved": HOUR}, TIME_OFF])
+@pytest.mark.parametrize(
+    "event, added",
+    [
+        ({}, ""),
+        (PLACE, " New place: Community hall, Calgary."),
+    ],
+)
+def test_several_restored_dates_say_that_a_time_is_new(row, event, added):
+    """One of the two is back at the time it had."""
+    dates = [
+        date_row(RESTORED, by=0, who=[MEMBER]),
+        date_row(RESTORED, by=7, who=[MEMBER], **row),
+    ]
+    notice = notices.compose(change(*dates, **event), MEMBER)
+    assert notice.body == "2 dates are back on, with new times." + added
+    assert "time" not in notice.tells
+
+
+@pytest.mark.parametrize(
+    "row, event, body",
+    [
+        (
+            {"end_moved": -HOUR},
+            {},
+            f"9:00 AM {ZONE} is back on. It now ends at 12:00 PM {ZONE}.",
+        ),
+        (MOVED, {}, f"10:00 AM {ZONE} is back on. It now ends at 2:00 PM {ZONE}."),
+        # Its stored times say nothing of the change.
+        (TIME_OFF, {}, f"9:00 AM {ZONE} is back on. It now ends at 1:00 PM {ZONE}."),
+        (
+            {"end_moved": 13 * HOUR},
+            {},
+            f"9:00 AM {ZONE} is back on. It now ends Sun, May 2, 2:00 AM {ZONE}.",
+        ),
+        (
+            {"end_moved": -HOUR, **PLACE_OFF},
+            {},
+            f"9:00 AM {ZONE} is back on. It now ends at 12:00 PM {ZONE}. "
+            "New place: Community hall, Calgary.",
+        ),
+    ],
+)
+def test_one_restored_date_gives_its_new_end(row, event, body):
+    notice = notices.compose(change(*rows(RESTORED, 1, **row), **event), MEMBER)
+    assert notice.body == f"Sat, May 1, {body}"
+
+
+@pytest.mark.parametrize(
+    "days, row, ends",
+    [
+        (2, TIME_OFF, " It now ends Sun, May 2."),
+        (1, TIME_OFF, ""),
+        (1, {"moved": DAY}, ""),
+        (1, {"end_moved": DAY}, " It now ends Sun, May 2."),
+        # Shortened from two days by this edit.
+        (2, {"end_moved": -DAY}, " It now ends the same day."),
+    ],
+)
+def test_a_restored_all_day_date_gives_its_last_day(days, row, ends):
+    dates = {"start": ALL_DAY_START, "end": ALL_DAY_START + days * DAY, **row}
+    edit = change(*rows(RESTORED, 1, **dates), all_day=True, old_all_day=True)
+    notice = notices.compose(edit, MEMBER)
+    day = "Sun, May 2" if row.get("moved") else "Sat, May 1"
+    assert notice.body == f"{day} is back on.{ends}"
+    assert notice.news
+
+
+def test_an_all_day_date_cut_to_one_day_names_that_day():
+    dates = {"start": ALL_DAY_START, "end": ALL_DAY_START + 2 * DAY, "end_moved": -DAY}
+    edit = change(*rows(CHANGED, 1, **dates), all_day=True, old_all_day=True)
+    assert notices.compose(edit, MEMBER).body == "Sat, May 1 now ends Sat, May 1."
+
+
+def test_a_place_changed_while_off_is_told_to_those_of_that_date():
+    edit = change(
+        date_row(RESTORED, by=0, who=[MEMBER], **PLACE_OFF),
+        date_row(CHANGED, by=7, moved=HOUR, who=[MEMBER, OTHER]),
+        date_row(RESTORED, by=14, who=[5]),
+    )
+    member, other, third = (notices.compose(edit, pk) for pk in (MEMBER, OTHER, 5))
+    assert member.body == (
+        f"Sat, May 1, 9:00 AM {ZONE} is back on. New place: Community hall, Calgary. "
+        "Other dates you planned to attend have changed too."
+    )
+    assert member.tells == ("place", "status", "time", "venue")
+    assert other.body == "Now Sat, May 8, 10:00 AM."
+    assert other.tells == ("time",)
+    assert third.body == f"Sat, May 15, 9:00 AM {ZONE} is back on."
+    assert third.news is False
+
+
+def test_a_venue_changed_while_off_outweighs_an_address_fix_now():
+    edit = change(*rows(RESTORED, 2, **PLACE_OFF), **DETAILS)
+    assert notices.compose(edit, MEMBER).body == (
+        "2 dates are back on. New place: Community hall, Calgary."
+    )
 
 
 def test_only_the_address_or_link_changed():
@@ -452,6 +608,7 @@ def test_one_notice_per_person_for_many_dates(series, people):
             "date_ids",
             "restored_ids",
             "tells",
+            "news",
         }
         assert row.payload["change_id"] == row.subject_key
 
@@ -493,7 +650,7 @@ def test_host_and_the_person_who_edited_hear_nothing(series, people):
     assert set(intents().values_list("recipient_id", flat=True)) == {people["fern"].pk}
 
 
-def test_changes_push_only_cancellations_also_email(series, people):
+def test_a_change_is_not_emailed_but_a_removal_is(series, people):
     attend(series, people["fern"], 0)
     both = {Kind.EVENT_PUSH, Kind.EVENT_WEB_PUSH}
 
@@ -504,6 +661,21 @@ def test_changes_push_only_cancellations_also_email(series, people):
     series.refresh_from_db()
     remove_event(series, actor=None)
     assert set(intents().values_list("kind", flat=True)) == both | {Kind.EVENT_EMAIL}
+
+
+def test_restore_is_emailed_to_those_attending(series, people):
+    attend(series, people["fern"], 0)
+    attend(series, people["moss"], 0, status="not_attending")
+    cancel_event(series, actor=None)
+    intents().delete()
+    restore_event(series, actor=None)
+
+    email = intents(kind=Kind.EVENT_EMAIL).get()
+    assert email.recipient_id == people["fern"].pk
+    assert email.payload["title"] == f"Back on: {TITLE}"
+    assert email.payload["body"] == f"Sat, May 1, 9:00 AM {ZONE} is back on."
+    # It wakes nobody.
+    assert email.payload["urgent"] is False
 
 
 def test_a_cancelled_date_shows_the_clock_its_members_knew(series, people):

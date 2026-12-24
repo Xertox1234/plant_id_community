@@ -202,9 +202,35 @@ class EventDateSerializer(serializers.ModelSerializer):
 
 class DateCardSerializer(EventDateSerializer):
     event = EventSummarySerializer()
+    # Not required: left out of the rows on which the view has not set it.
+    can_restore = serializers.BooleanField(
+        required=False,
+        help_text=(
+            "Only with the event filter: whether the viewer may put this cancelled "
+            "date back on now."
+        ),
+    )
 
     class Meta(EventDateSerializer.Meta):
-        fields = [*EventDateSerializer.Meta.fields, "event"]
+        fields = [*EventDateSerializer.Meta.fields, "event", "can_restore"]
+
+
+# A date on the event's page, on which the view has set ``can_restore``.
+class EventPageDateSerializer(EventDateSerializer):
+    can_restore = serializers.BooleanField(
+        help_text="Whether the viewer may put this cancelled date back on now."
+    )
+
+    class Meta(EventDateSerializer.Meta):
+        fields = [*EventDateSerializer.Meta.fields, "can_restore"]
+        read_only_fields = fields
+
+
+class EventCancelScopeSerializer(serializers.Serializer):
+    dates = serializers.IntegerField(help_text="Dates still on that have not ended.")
+    people = serializers.IntegerField(
+        help_text="Members attending any of them, the host left out."
+    )
 
 
 class EventRepeatSerializer(serializers.Serializer):
@@ -215,8 +241,8 @@ class EventRepeatSerializer(serializers.Serializer):
     until = serializers.DateField()
 
 
-# The view sets ``can_edit``, ``has_reported``, the three date attributes and
-# the four ``form_values`` on the event.
+# The view sets ``can_edit``, ``can_restore``, ``cancel_scope``, ``has_reported``,
+# the three date attributes and the four ``form_values`` on the event.
 class EventDetailSerializer(EventSummarySerializer):
     repeat = serializers.SerializerMethodField()
     start_date = serializers.DateField(
@@ -231,10 +257,25 @@ class EventDetailSerializer(EventSummarySerializer):
     end_time = serializers.TimeField(
         format=TIME_FORMAT, allow_null=True, help_text="Null for an all-day event."
     )
-    can_edit = serializers.BooleanField()
+    can_edit = serializers.BooleanField(
+        help_text=(
+            "The host and staff, for a cancelled event too: its details can change, "
+            "its dates only once it is back on."
+        )
+    )
+    can_restore = serializers.BooleanField(
+        help_text="Whether the viewer may put this cancelled event back on now."
+    )
+    cancel_scope = EventCancelScopeSerializer(
+        allow_null=True,
+        help_text=(
+            "What cancelling the event would reach. Null unless the viewer may "
+            "cancel it and a date is still on."
+        ),
+    )
     has_reported = serializers.BooleanField()
-    next_date = EventDateSerializer(allow_null=True)
-    upcoming_dates = EventDateSerializer(
+    next_date = EventPageDateSerializer(allow_null=True)
+    upcoming_dates = EventPageDateSerializer(
         many=True, help_text="The first 60 dates that have not ended."
     )
     upcoming_dates_count = serializers.IntegerField(
@@ -243,7 +284,7 @@ class EventDetailSerializer(EventSummarySerializer):
             "page through the list with event."
         )
     )
-    past_dates = EventDateSerializer(
+    past_dates = EventPageDateSerializer(
         many=True, help_text="The last 10 dates that have ended, newest first."
     )
 
@@ -260,6 +301,8 @@ class EventDetailSerializer(EventSummarySerializer):
             "end_date",
             "end_time",
             "can_edit",
+            "can_restore",
+            "cancel_scope",
             "has_reported",
             "next_date",
             "upcoming_dates",
@@ -299,6 +342,9 @@ class EventCitySerializer(serializers.Serializer):
 
 class EventOptionsSerializer(serializers.Serializer):
     can_create = serializers.BooleanField()
+    has_hosted = serializers.BooleanField(
+        help_text="Whether the viewer hosts an event that can still be opened."
+    )
     categories = EventCategorySerializer(many=True)
     countries = EventCountrySerializer(many=True)
     cities = EventCitySerializer(many=True)

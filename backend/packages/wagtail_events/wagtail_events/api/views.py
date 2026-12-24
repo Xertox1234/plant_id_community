@@ -3,6 +3,7 @@ caller's permission, then makes one service call; the rules are in
 ``services``."""
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from django.core.validators import slug_re
@@ -48,6 +49,7 @@ from ..models import (
     EventReport,
 )
 from ..places import COUNTRIES, REGIONS
+from ..schedule import scheduled_times
 from ..services import (
     EventData,
     EventError,
@@ -56,6 +58,8 @@ from ..services import (
     clear_attendance,
     create_event,
     file_report,
+    restore_date,
+    restore_event,
     set_attendance,
     update_date,
     update_event,
@@ -63,6 +67,7 @@ from ..services import (
 from .pagination import AttendeePagination, DatePagination
 from .permissions import CanCreateEvent, IsHostOrStaff, can_create, can_manage
 from .queries import (
+    cancel_scope,
     city_options,
     cover_prefetch,
     date_cards,
@@ -77,11 +82,11 @@ from .serializers import (
     AttendanceStateSerializer,
     DateCardSerializer,
     DateInputSerializer,
-    EventDateSerializer,
     EventDetailSerializer,
     EventErrorSerializer,
     EventInputSerializer,
     EventOptionsSerializer,
+    EventPageDateSerializer,
     ReportedSerializer,
     ReportInputSerializer,
     member_card,
@@ -126,6 +131,9 @@ CONFLICTS = frozenset(
         "date_over",
         "edit_event_instead",
         "all_day_event",
+        "not_cancelled",
+        "event_cancelled",
+        "not_in_schedule",
     }
 )
 EVENT_ERRORS = {code: EventErrorSerializer for code in (400, 401, 403, 404, 409)}
@@ -229,7 +237,8 @@ def load_page(event: Any, viewer) -> Any:
     fields."""
     for name, value in form_values(event).items():
         setattr(event, name, value)
-    event.can_edit = event.status == Event.LIVE and can_manage(viewer, event)
+    # A cancelled event too: its details, though not its dates.
+    event.can_edit = can_manage(viewer, event)
     event.has_reported = (
         viewer.is_authenticated
         and event.reports.filter(reporter=viewer, status=EventReport.OPEN).exists()
@@ -245,7 +254,31 @@ def load_page(event: Any, viewer) -> Any:
     event.past_dates = list(past[:PAST_DATES_LIMIT])
     # Its own query: the next one that is on may lie past the first 60.
     event.next_date = upcoming.filter(cancelled_at=None).first()
+    # Only a date still to end can come back, so the listed ones decide.
+    event.can_restore = (
+        event.can_edit
+        and event.status == Event.CANCELLED
+        and bool(event.upcoming_dates)
+    )
+    listed = [*event.upcoming_dates, *event.past_dates]
+    if event.next_date is not None:
+        listed.append(event.next_date)
+    set_can_restore(event, listed, event.can_edit, now)
+    event.cancel_scope = None
+    if event.can_edit and event.status == Event.LIVE and event.next_date is not None:
+        event.cancel_scope = cancel_scope(event, now)
     return event
+
+
+def set_can_restore(event: Event, rows: list, may_manage: bool, now: datetime) -> None:
+    """Set ``can_restore`` on each date: whether ``restore_date`` would accept it
+    from this viewer. The schedule is worked out once, and only if it matters."""
+    off: set[EventDate] = set()
+    if may_manage and event.status == Event.LIVE:
+        off = {row for row in rows if row.cancelled_at and row.ends_at > now}
+    days = scheduled_times(event) if off else {}
+    for row in rows:
+        row.can_restore = row in off and row.local_date in days
 
 
 def page_response(request, event: Event, status: int = 200) -> Response:
@@ -284,7 +317,8 @@ def idempotency_key(request) -> uuid.UUID | None:
                 str,
                 description=(
                     "An event's slug: all the dates its page draws from, cancelled "
-                    "ones too. Empty for an event with no page."
+                    "ones too, each with can_restore. Empty for an event with no "
+                    "page."
                 ),
             ),
             OpenApiParameter(
@@ -375,6 +409,14 @@ class EventListView(EventsAPIMixin, generics.ListAPIView):
             "event__category", *member_relations("event__host")
         ).prefetch_related(cover_prefetch("event__cover"))
 
+    def paginate_queryset(self, queryset):
+        rows = super().paginate_queryset(queryset)
+        if rows and self.request.query_params.get("event"):
+            event = rows[0].event  # Every row's.
+            may_manage = can_manage(self.request.user, event)
+            set_can_restore(event, rows, may_manage, timezone.now())
+        return rows
+
     def post(self, request):
         key = idempotency_key(request)
 
@@ -404,6 +446,8 @@ class EventOptionsView(EventsAPIMixin, APIView):
         viewer = request.user
         options = {
             "can_create": can_create(viewer),
+            "has_hosted": viewer.is_authenticated
+            and visible_events().filter(host=viewer).exists(),
             "categories": EventCategory.objects.all(),
             "countries": [
                 {
@@ -433,7 +477,8 @@ class EventOptionsView(EventsAPIMixin, APIView):
         summary="Edit an event",
         description=(
             "The host or staff. Unsent fields are kept; repeat: null stops the "
-            "repeat."
+            "repeat. A cancelled event takes new details, but no new dates or times "
+            "(409 event_cancelled)."
         ),
         request=EventInputSerializer,
         responses={200: EventDetailSerializer, **EVENT_ERRORS},
@@ -479,6 +524,25 @@ class EventCancelView(EventRouteMixin, APIView):
         return page_response(request, event)
 
 
+class EventRestoreView(EventRouteMixin, APIView):
+    permission_classes = [IsAuthenticated, IsHostOrStaff]
+
+    @extend_schema(
+        operation_id="events_restore",
+        summary="Put a cancelled event back on",
+        description=(
+            "With the dates cancelled with it that have not ended. A date cancelled "
+            "before that stays cancelled."
+        ),
+        request=None,
+        responses={200: EventDetailSerializer, **EVENT_ERRORS},
+    )
+    def post(self, request, slug):
+        event = self.get_event()
+        restore_event(event, actor=request.user)
+        return page_response(request, event)
+
+
 class EventDateView(EventRouteMixin, APIView):
     permission_classes = [IsAuthenticated, IsHostOrStaff]
 
@@ -487,7 +551,7 @@ class EventDateView(EventRouteMixin, APIView):
         summary="Change one date's times or note",
         description='Unsent values are kept; note: "" clears the note.',
         request=DateInputSerializer,
-        responses={200: EventDateSerializer, **EVENT_ERRORS},
+        responses={200: EventPageDateSerializer, **EVENT_ERRORS},
     )
     def patch(self, request, slug, date_uuid):
         row = self.get_date(self.get_event())
@@ -500,7 +564,9 @@ class EventDateView(EventRouteMixin, APIView):
             actor=request.user,
         )
         saved = date_cards(request.user).get(pk=row.pk)
-        return Response(EventDateSerializer(saved).data)
+        # As the event's page shows it. Only who may manage gets here.
+        set_can_restore(saved.event, [saved], True, timezone.now())
+        return Response(EventPageDateSerializer(saved).data)
 
 
 class EventDateCancelView(EventRouteMixin, APIView):
@@ -516,6 +582,26 @@ class EventDateCancelView(EventRouteMixin, APIView):
     def post(self, request, slug, date_uuid):
         event = self.get_event()
         cancel_date(self.get_date(event), actor=request.user)
+        return page_response(request, event)
+
+
+class EventDateRestoreView(EventRouteMixin, APIView):
+    permission_classes = [IsAuthenticated, IsHostOrStaff]
+
+    @extend_schema(
+        operation_id="events_date_restore",
+        summary="Put a cancelled date back on",
+        description=(
+            "At the times the event now has on that day, unless the date had its own. "
+            "Refused with 409 while the event is cancelled (event_cancelled) and when "
+            "the day has left the schedule (not_in_schedule)."
+        ),
+        request=None,
+        responses={200: EventDetailSerializer, **EVENT_ERRORS},
+    )
+    def post(self, request, slug, date_uuid):
+        event = self.get_event()
+        restore_date(self.get_date(event), actor=request.user)
         return page_response(request, event)
 
 

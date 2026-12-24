@@ -91,9 +91,9 @@ quién asistirá, y para enviarle avisos del evento.
 **Avisos de eventos.** Le avisamos cuando un evento al que asistirá se cancela o
 se retira, vuelve a estar programado, o cambia de horario o de lugar. Le
 enviamos una notificación push si las usa. Si el evento o su fecha se cancela o
-se retira, también le enviamos un correo. Las notificaciones push y los correos
-tienen cada uno su propio interruptor, y cada correo incluye un enlace para
-cancelar la suscripción.
+se retira, o vuelve a estar programado, también le enviamos un correo. Las
+notificaciones push y los correos tienen cada uno su propio interruptor, y cada
+correo incluye un enlace para cancelar la suscripción.
 
 **Reportes de eventos.** Si reporta un evento, guardamos el motivo y los detalles
 que escriba. Los moderadores pueden ver que el reporte es suyo. Lo usamos para
@@ -278,17 +278,22 @@ consultados conforme a las leyes de los países mencionados.
 - **Escaneos:** un escaneo que no decidió conservar se elimina a las 24 horas.
   Un escaneo que conserva se guarda hasta que lo elimine o elimine su cuenta.
 - **Eventos y mercados:** hasta que elimine su cuenta. Puede cancelar un evento
-  que no ha terminado, pero no puede eliminarlo usted mismo. Puede cambiar sus
-  datos, como la dirección, o quitar la foto hasta que lo cancele. Después ya no
-  podrá hacerlo, así que quite antes de cancelar todo lo que no quiera que siga
-  siendo público. Una nota sobre una fecha solo se puede cambiar hasta que esa
-  fecha termine o se cancele. La página de un evento cancelado o pasado sigue
-  siendo pública. Si un moderador retira un evento, solo nuestro equipo puede
-  verlo. Conservamos lo que usted escribió, sin la foto de portada.
+  que no ha terminado, pero no puede eliminarlo usted mismo. Puede volver a
+  programar un evento cancelado, o una fecha cancelada, si no ha terminado. En
+  el caso de una fecha, su día también debe seguir en el calendario del evento.
+  Puede cambiar los datos de un evento, como la dirección, y cambiar o quitar su
+  foto, incluso después de cancelarlo. No puede cambiar las fechas de un evento
+  cancelado hasta que lo vuelva a programar. Una nota sobre una fecha se puede
+  cambiar hasta que esa fecha termine, aunque la fecha esté cancelada. La página
+  de un evento cancelado o pasado sigue siendo pública. Si un moderador retira
+  un evento, solo nuestro equipo puede verlo. Conservamos lo que usted escribió,
+  sin la foto de portada.
 - **Sus respuestas de asistencia:** hasta que usted, o el organizador del
   evento, elimine su cuenta. Puede retirar una respuesta hasta que esa fecha
   termine o se cancele. Después, la respuesta se conserva y, si usted iba a
-  asistir, los miembros que han iniciado sesión todavía pueden verla.
+  asistir, los miembros que han iniciado sesión todavía pueden verla. Si una fecha
+  cancelada se vuelve a programar, su respuesta cuenta de nuevo y puede retirarla
+  hasta que la fecha termine.
 - **Reportes de eventos:** hasta que se elimine el evento.
 - **Avisos de eventos:** 14 días naturales después de enviar uno, de decidir no
   enviarlo o de dejar de intentarlo. Conservamos su texto: el título, las fechas

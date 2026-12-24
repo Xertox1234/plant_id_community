@@ -17,7 +17,7 @@ from wagtail_events.conf import get_setting
 from wagtail_events.images import clean_cover, get_cover_collection, replace_cover
 from wagtail_events.inputs import EventError
 from wagtail_events.models import Event
-from wagtail_events.services import remove_event
+from wagtail_events.services import cancel_event, remove_event
 from wagtail_events.signals import event_changed
 from wagtail_events.tests import image_files as files
 from wagtail_events.tests.factories import make_event
@@ -319,9 +319,26 @@ def test_a_rendition_that_fails_does_not_fail_the_upload(
     assert "rendition" in caplog.text
 
 
-@pytest.mark.parametrize("status", ["cancelled", "removed"])
-def test_a_dead_event_takes_no_cover_and_keeps_no_file(event, host, media, status):
-    event.status = status
+def test_photo_of_a_cancelled_event_can_change_or_go(event, host, media, sent):
+    replace_cover(event, files.jpeg(), host)
+    cancel_event(event, actor=host)
+    sent.clear()
+    event.refresh_from_db()
+    old = event.cover
+
+    replace_cover(event, files.jpeg(color=files.BLUE), host)
+    event.refresh_from_db()
+    assert event.cover not in (None, old)
+
+    replace_cover(event, None, host)
+    event.refresh_from_db()
+    assert event.cover is None
+    assert event.status == Event.CANCELLED
+    assert sent == []
+
+
+def test_a_removed_event_takes_no_cover_and_keeps_no_file(event, host, media):
+    event.status = Event.REMOVED
     event.save(update_fields=["status"])
 
     with pytest.raises(EventError) as refusal:
@@ -333,7 +350,7 @@ def test_a_dead_event_takes_no_cover_and_keeps_no_file(event, host, media, statu
 
 
 def test_a_bad_file_is_refused_before_anything_is_locked(event, host, monkeypatch):
-    monkeypatch.setattr(images, "lock_live_event", pytest.fail)
+    monkeypatch.setattr(images, "lock_editable_event", pytest.fail)
     monkeypatch.setattr(images, "get_cover_collection", pytest.fail)
 
     with pytest.raises(EventError) as refusal:

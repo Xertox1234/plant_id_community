@@ -9,6 +9,8 @@ from datetime import timedelta
 DEFAULT_EVENT_RATELIMITS = {
     "create": "30/h",
     "edit": "60/h",
+    # Apart from "edit": each one may email everyone attending.
+    "restore": "10/h",
     "cover": "20/h",
     "attendance": "60/m",
     "report": "10/h",

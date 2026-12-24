@@ -18,8 +18,10 @@ OPERATIONS = [
     ("create", "post", ""),
     ("edit", "patch", "{slug}/"),
     ("edit", "post", "{slug}/cancel/"),
+    ("restore", "post", "{slug}/restore/"),
     ("edit", "patch", "{slug}/dates/{date}/"),
     ("edit", "post", "{slug}/dates/{date}/cancel/"),
+    ("restore", "post", "{slug}/dates/{date}/restore/"),
     ("cover", "put", "{slug}/cover/"),
     ("cover", "delete", "{slug}/cover/"),
     ("attendance", "put", "{slug}/dates/{date}/attendance/"),
@@ -63,6 +65,7 @@ def test_rates_are_the_agreed_ones():
     assert DEFAULT_EVENT_RATELIMITS == {
         "create": "30/h",
         "edit": "60/h",
+        "restore": "10/h",
         "cover": "20/h",
         "attendance": "60/m",
         "report": "10/h",
@@ -116,6 +119,11 @@ def test_throttled_request_is_429_with_retry_after(event, host, client_for):
             ("patch", "{slug}/dates/{date}/"),
             ("post", "{slug}/dates/{date}/cancel/"),
         ),
+        (
+            "restore",
+            ("post", "{slug}/restore/"),
+            ("post", "{slug}/dates/{date}/restore/"),
+        ),
         ("cover", ("put", "{slug}/cover/"), ("delete", "{slug}/cover/")),
         (
             "attendance",
@@ -146,6 +154,18 @@ def test_each_name_and_each_member_counts_apart(event, host, client_for, make_us
 
     assert cover.status_code == 200, cover.content
     assert others.status_code == 200, others.content
+    assert_limited(again)
+
+
+def test_restoring_does_not_spend_the_edit_budget(event, host, client_for):
+    """Each one may email everyone attending, so it has its own, smaller one."""
+    client = client_for(host)
+    with one_an_hour("edit", "restore"):
+        send(client, event, "post", "{slug}/cancel/")
+        restored = send(client, event, "post", "{slug}/restore/")
+        again = send(client, event, "post", "{slug}/restore/")
+
+    assert restored.status_code == 200, restored.content
     assert_limited(again)
 
 

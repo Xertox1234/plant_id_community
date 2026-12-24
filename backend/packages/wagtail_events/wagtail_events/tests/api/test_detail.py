@@ -51,7 +51,7 @@ def test_detail_shape(client_for, host, member):
         "country", "is_online", "timezone", "all_day", "status", "repeat_text",
         "host", "address", "description", "online_url", "external_url", "repeat",
         "can_edit", "has_reported", "next_date", "upcoming_dates", "past_dates",
-        "upcoming_dates_count",
+        "upcoming_dates_count", "can_restore", "cancel_scope",
         "start_date", "start_time", "end_date", "end_time",
     }  # fmt: skip
     assert body["address"] == "12 Main St"
@@ -73,6 +73,7 @@ def test_detail_shape(client_for, host, member):
         "note": "",
         "attending_count": 1,
         "my_reply": "attending",
+        "can_restore": False,
     }
 
 
@@ -166,8 +167,10 @@ def test_can_edit(client_for, host, staff, bare_staff, member):
     assert can_edit(bare_staff, event) is False
     assert can_edit(member, event) is False
     assert can_edit(None, event) is False
-    assert can_edit(host, cancelled) is False
-    assert can_edit(staff, cancelled) is False
+    # Its details; its dates only once it is back on.
+    assert can_edit(host, cancelled) is True
+    assert can_edit(staff, cancelled) is True
+    assert can_edit(member, cancelled) is False
 
 
 def test_has_reported_means_an_open_report_of_your_own(client_for, host, member):
@@ -488,9 +491,11 @@ def test_route_names():
         "event-options",
         "event-detail",
         "event-cancel",
+        "event-restore",
         "event-report",
         "event-date",
         "event-date-cancel",
+        "event-date-restore",
         "event-date-attendance",
         "event-date-attendees",
         "event-cover",

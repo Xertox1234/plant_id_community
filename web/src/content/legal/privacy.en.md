@@ -81,9 +81,9 @@ host and other members who is coming, and to send you event notices.
 
 **Event notices.** We tell you when an event you are attending is cancelled or
 removed, is back on, or has a new time or place. We send a push notification if
-you use them. If the event or your date is cancelled or removed, we also send an
-email. Push and email each have their own switch, and each email has an
-unsubscribe link.
+you use them. If the event or your date is cancelled or removed, or is back on, we
+also send an email. Push and email each have their own switch, and each email has
+an unsubscribe link.
 
 **Event reports.** If you report an event, we store your reason and any details
 you write. Moderators can see that the report is from you. We use it to moderate
@@ -200,17 +200,20 @@ For questions about them, contact William Tower, CEO at
 - **Scans:** a scan you have not decided to keep is deleted after 24 hours. A
   scan you keep stays until you remove it or delete your account.
 - **Events and markets:** until you delete your account. You can cancel an event
-  that is not over, but you cannot delete it yourself. You can change its
-  details, such as the address, or take off its photo until you cancel it. After
-  that, you cannot, so remove anything you do not want to stay public before you
-  cancel. A note about a date can be changed only until that date is over or
-  cancelled. The page of a cancelled or past event stays public. If a moderator
-  removes an event, only our staff can still see it. We keep what you entered,
-  without the cover photo.
+  that is not over, but you cannot delete it yourself. You can put a cancelled
+  event, or a cancelled date, back on if it is not over. For a date, its day
+  must also still be in the event's schedule. You can change an event's details,
+  such as the address, and change or take off its photo, even after you cancel
+  it. You cannot change the dates of a cancelled event until you put it back on.
+  A note about a date can be changed until that date is over, even if the date
+  is cancelled. The page of a cancelled or past event stays public. If a
+  moderator removes an event, only our staff can still see it. We keep what you
+  entered, without the cover photo.
 - **Your answers about attending:** until you, or the event's host, delete your
   account. You can withdraw an answer until that date is over or cancelled.
   After that, the answer stays, and if you were attending, signed-in members can
-  still see it.
+  still see it. If a cancelled date is put back on, your answer counts again, and
+  you can withdraw it until the date is over.
 - **Event reports:** until the event is deleted.
 - **Event notices:** 14 days after we send one, decide not to send it, or stop
   trying. We keep its text: the event's title, dates and venue. If we emailed

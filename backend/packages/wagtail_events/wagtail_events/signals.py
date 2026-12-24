@@ -30,6 +30,12 @@ class DateChange:
     ends_at: datetime
     # Read before any row is deleted. Members who said "not attending" are out.
     attending_user_ids: tuple[int, ...]
+    # For a restored date: what earlier edits changed while it was off, which
+    # nobody was told. Whichever part of the event's place changed.
+    place_changed_while_off: bool = False
+    # Its start or end. The old times above are then not the ones its members
+    # knew.
+    time_changed_while_off: bool = False
 
 
 @dataclass(frozen=True)
@@ -48,11 +54,12 @@ class EventChange:
     venue_name: str
     city: str
     online: bool  # only online: ``Event.is_online``
+    # In this edit. What changed while a date was off is on its ``DateChange``.
     place_changed: bool
     # The venue, city, region or country changed, or it moved online or back.
     # False with ``place_changed``: only the address or the link did.
     venue_changed: bool
-    # The start or the end of a date moved.
+    # The start or the end of a date moved, in this edit.
     time_changed: bool
     dates: tuple[DateChange, ...]  # never empty, by start
 

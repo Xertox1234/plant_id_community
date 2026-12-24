@@ -7,7 +7,7 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core import checks
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from wagtail_events.models import Event, EventDate, EventReport
 from wagtail_events.tests.factories import make_attendance, make_event
 
@@ -35,6 +35,34 @@ def test_factory_stores_local_times_and_utc_dates():
     date = event.dates.get()
     assert date.starts_at == datetime(2027, 5, 1, 15, tzinfo=UTC)
     assert date.ends_at - date.starts_at == timedelta(hours=4)
+
+
+def test_old_code_can_insert_a_date_without_the_columns_it_does_not_know():
+    """While a deploy runs, the previous release still inserts dates, and it
+    names none of the columns of migration 0002."""
+    row = make_event().dates.get()
+    new = {
+        "cancelled_with_event",
+        "place_changed_while_off",
+        "time_changed_while_off",
+    }
+    columns = [
+        field.column
+        for field in EventDate._meta.concrete_fields
+        if field.column not in new
+    ]
+    values = [getattr(row, column) for column in columns]
+    row.delete()
+
+    names = ", ".join(columns)
+    places = ", ".join(["%s"] * len(columns))
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO wagtail_events_eventdate ({names}) VALUES ({places})", values
+        )
+
+    row = EventDate.objects.get()
+    assert [getattr(row, name) for name in new] == [False] * 3
 
 
 def test_save_sets_city_key_and_keeps_it_current():

@@ -22,7 +22,7 @@ from wagtail_events.form_mapping import event_data, stored_values
 from wagtail_events.images import replace_cover
 from wagtail_events.models import Event, EventCategory, EventReport
 from wagtail_events.recurrence import RepeatRule
-from wagtail_events.services import create_event, update_event
+from wagtail_events.services import cancel_event, create_event, update_event
 from wagtail_events.tests import image_files
 from wagtail_events.tests.conftest import SATURDAYS
 from wagtail_events.tests.factories import event_data as event_details
@@ -449,11 +449,62 @@ def test_an_edit_of_an_event_that_is_over_shows_the_error(admin, single, clock):
     assert response.context_data["form"].non_field_errors() == ["This event is over."]
 
 
-@pytest.mark.parametrize("status", [Event.CANCELLED, Event.REMOVED])
-def test_an_event_that_is_not_live_is_read_only(admin, single, sent, status):
+def test_cancelled_event_opens_for_editing(admin, single, sent):
+    cancel_event(single, actor=None)
+    sent.clear()
+
+    page = admin.get(events_url("edit", single.pk))
+    content = page.content.decode()
+    assert "This event is cancelled." in content
+    assert events_url("remove", single.pk) in content
+    response = admin.post(
+        events_url("edit", single.pk), {**submitted_by(page), "title": "Renamed"}
+    )
+
+    assert response.status_code == 302, response.context_data["form"].errors
+    single.refresh_from_db()
+    assert (single.title, single.status) == ("Renamed", Event.CANCELLED)
+    assert logs("wagtail.edit").count() == 1
+    assert sent == []
+
+
+@pytest.mark.parametrize("changes", [{"start_time": "10:00"}, {"all_day": "on"}])
+def test_dates_of_a_cancelled_event_are_refused_on_the_form(
+    admin, single, sent, changes
+):
+    cancel_event(single, actor=None)
+    sent.clear()
+    before = snapshot(single)
+    data = submitted_by(admin.get(events_url("edit", single.pk)))
+
+    response = admin.post(
+        events_url("edit", single.pk), {**data, "title": "Renamed", **changes}
+    )
+
+    assert response.status_code == 200
+    assert response.context_data["form"].non_field_errors() == [
+        "Put the event back on first."
+    ]
+    assert snapshot(single) == before
+    assert sent == []
+    assert not logs("wagtail.edit").exists()
+
+
+def test_the_edit_page_says_where_a_cancelled_event_is_put_back_on(admin, single):
+    says = "The host, or staff, can do that on the event&#x27;s page."
+    page = admin.get(events_url("edit", single.pk)).content.decode()
+    assert says not in page.replace("&#39;", "&#x27;")
+    cancel_event(single, actor=None)
+
+    page = admin.get(events_url("edit", single.pk)).content.decode()
+
+    assert says in page.replace("'", "&#x27;").replace("&#39;", "&#x27;")
+
+
+def test_a_removed_event_is_read_only(admin, single, sent):
     page = admin.get(events_url("edit", single.pk))
     data = {**submitted_by(page), "title": "Renamed"}
-    Event.objects.filter(pk=single.pk).update(status=status)
+    Event.objects.filter(pk=single.pk).update(status=Event.REMOVED)
     before = snapshot(single)
 
     page = admin.get(events_url("edit", single.pk))
@@ -461,9 +512,8 @@ def test_an_event_that_is_not_live_is_read_only(admin, single, sent, status):
     content = page.content.decode()
     assert page.status_code == 200
     assert "w-editor-form" not in content
-    assert str(dict(Event.STATUS_CHOICES)[status]) in content
-    offers_remove = events_url("remove", single.pk) in content
-    assert offers_remove is (status == Event.CANCELLED)
+    assert "Removed" in content
+    assert events_url("remove", single.pk) not in content
 
     response = admin.post(events_url("edit", single.pk), data, follow=True)
 
@@ -578,16 +628,16 @@ def test_a_refused_save_does_not_take_a_newer_token(admin, single, sent):
     assert_stale(response, single, before, sent)
 
 
-def test_an_event_cancelled_while_it_is_being_saved(admin, single, sent, monkeypatch):
+def test_an_event_removed_while_it_is_being_saved(admin, single, sent, monkeypatch):
     data = submitted_by(admin.get(events_url("edit", single.pk)))
     clean = admin_forms.EventAdminForm.clean
 
-    def cancel_after_the_view_has_looked(form):
-        Event.objects.filter(pk=single.pk).update(status=Event.CANCELLED)
+    def remove_after_the_view_has_looked(form):
+        Event.objects.filter(pk=single.pk).update(status=Event.REMOVED)
         return clean(form)
 
     monkeypatch.setattr(
-        admin_forms.EventAdminForm, "clean", cancel_after_the_view_has_looked
+        admin_forms.EventAdminForm, "clean", remove_after_the_view_has_looked
     )
 
     response = admin.post(events_url("edit", single.pk), {**data, "title": "Renamed"})
@@ -685,7 +735,7 @@ def test_the_read_only_page_tells_the_whole_event(admin, host, clock):
         all_day=True,
         venue_name="Riverside Park",
         address="100 River Rd",
-        status=Event.CANCELLED,
+        status=Event.REMOVED,
     )
     Event.objects.filter(pk=event.pk).update(cover=image)
 
@@ -698,7 +748,7 @@ def test_the_read_only_page_tells_the_whole_event(admin, host, clock):
 
 
 def test_a_place_no_longer_on_the_lists_is_shown_by_its_codes(admin, host):
-    event = make_event(host, status=Event.CANCELLED)
+    event = make_event(host, status=Event.REMOVED)
     Event.objects.filter(pk=event.pk).update(region="ZZ", country="CA")
     assert "ZZ, Canada" in admin.get(events_url("edit", event.pk)).content.decode()
 
@@ -830,11 +880,10 @@ def test_member_text_is_escaped(admin, host, clock):
     pages.append(events_url("history", event.pk))
     for url in pages:
         assert bad not in admin.get(url).content.decode(), url
-    Event.objects.filter(pk=event.pk).update(status=Event.CANCELLED)
-    assert bad not in admin.get(events_url("edit", event.pk)).content.decode()
     removed = admin.post(events_url("remove", event.pk), follow=True)
     assert "removed" in shown_messages(removed)
     assert bad not in removed.content.decode()
+    assert bad not in admin.get(events_url("edit", event.pk)).content.decode()
 
 
 # --- Removing and dismissing -------------------------------------------------

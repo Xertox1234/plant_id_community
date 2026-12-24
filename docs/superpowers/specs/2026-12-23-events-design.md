@@ -26,6 +26,13 @@ and that thread shows a live preview of the event with attendance buttons.
 - Update the privacy policy text. No new `LEGAL_POLICY_VERSION`: there are no users to
   ask again.
 
+**Owner decisions (2026-12-24, after slice 1)**
+
+- Hosts may edit a cancelled event: its details, photo and date notes. Its dates can
+  change only once it is back on.
+- Members told of a cancellation are told, by email too, when the date is back on.
+- Hosts can put a cancelled date or event back on.
+
 **Everything else was proposed and approved with this document.** The ones that change
 what gets built are listed under "Approved calls".
 
@@ -118,9 +125,9 @@ Relations to the user model use `related_name`s other than `organized_events` an
 - Occurrences are created as rows when the event is saved. They are computed from
   local wall time in the event's zone and then stored in UTC, so 9 AM stays 9 AM
   across clock changes. The standard library is enough; no recurrence dependency.
-- For **one date**, the host can change the time, add a note or cancel it. Venue and
-  everything else belong to the event and change **all upcoming dates**. A date whose
-  time was changed by hand keeps that time when the rest are edited.
+- For **one date**, the host can change the time, add a note, cancel it or put it back
+  on. Venue and everything else belong to the event and change **all upcoming dates**.
+  A date whose time was changed by hand keeps that time when the rest are edited.
 - Changing the repeat rule never touches past dates. Attendance is kept for every date whose local
   day still exists. A removed date that has attendees is marked cancelled, not deleted.
 - In-person events show times in the **event's** zone. Online events show the viewer's.
@@ -134,15 +141,22 @@ Relations to the user model use `related_name`s other than `organized_events` an
 - List: public, cursor-paginated by date. Filters for upcoming or past, category,
   city, attending (mine) and hosting (mine).
 - Detail: public. Includes the dates, the count for each date and the viewer's own reply.
-- Create, edit, cancel, cover upload, set or clear attendance, report, `.ics` download.
+- Create, edit, cancel, put back on, cover upload, set or clear attendance, report,
+  `.ics` download.
 - A `can_create` value for the signed-in viewer, so clients know whether to offer
   Create. No client can read the viewer's premium status generally today.
 - Permission to create comes from a dotted-path setting, which this app points at
   `User.has_premium_access()`. Staff and superusers therefore qualify too.
-- Only the host or staff can edit or cancel. A host whose premium ends keeps their
-  events and can still edit or cancel them, but cannot create more.
-- Hosts cancel events; they cannot delete them. A cancelled event keeps its page.
-- Any signed-in member can reply. Replies close when the date ends or is cancelled.
+- Only the host or staff can edit, cancel or put back on. A host whose premium ends
+  keeps their events and can still do all three, but cannot create more.
+- Hosts cancel events; they cannot delete them. A cancelled event keeps its page,
+  and its details, photo and date notes can still be edited, but not its dates.
+- Putting an event back on restores the dates that were cancelled with it and are not
+  over. A date cancelled on its own stays off until it is put back on by itself, which
+  needs a live event and a day still in its schedule. It returns at the event's
+  current times, unless the host had given it its own.
+- Any signed-in member can reply. Replies close when the date ends or is cancelled,
+  are kept through a cancellation, and open again when the date is back on.
 - Writes are throttled per user. Creation is limited to 10 events a day.
 - Responses containing viewer data are `private, no-store`.
 - Cover uploads get the project's four-layer validation inside this package, which
@@ -185,6 +199,7 @@ viewer are left out of names, and their events out of lists, through a host hook
 | Event edited | Card shows the change on the next load |
 | One date cancelled | Card moves to the next date |
 | Event cancelled or finished | Card says Cancelled or Ended, with no buttons |
+| Event or date put back on | Card shows the next date again, with its buttons |
 | Event removed by staff | Card says the event was removed; the thread stays |
 | Event deleted (staff or account deletion) | Link goes; the thread follows the forum's own rules |
 | Thread deleted or erased | Link goes; the event is unaffected |
@@ -197,10 +212,12 @@ not hide an event automatically. Staff can also create and edit events there.
 
 ### Notices
 
-The package sends signals when a date is cancelled, its time or place changes, or staff
-remove the event. This app tells everyone attending an affected upcoming date by push,
-and by email for cancellations and removals. One edit sends each person one notice,
-however many dates it affects.
+The package sends signals when a date is cancelled or back on, its time or place
+changes, or staff remove the event. This app tells everyone attending an affected
+upcoming date by push, and by email for cancellations, removals and dates back on. One
+edit sends each person one notice, however many dates it affects. Someone who was never
+told of a cancellation is not told that the date is back on, unless there is other news,
+such as a new time or place.
 
 Events get their own notification preference, on by default, with push and email
 switches in web and mobile settings and an email unsubscribe type. They do not reuse
@@ -280,10 +297,12 @@ account deletion for a host with attendees; one notice per person per edit.
 3. Members see who is attending. "Not attending" stays private to each person.
 4. Weekly or two-weekly repeats, ending within 12 months.
 5. Addresses are always public. No capacity limit in the first version.
-6. Notices for cancellations and changes, but no day-before reminders yet.
+6. Notices for cancellations, changes and dates back on, but no day-before reminders
+   yet.
 7. Deleting a host's account cancels and deletes their events, except that reported
    ones are held for moderators first.
-8. Hosts can cancel but not delete. One date can change time but not venue.
+8. Hosts can cancel, and put back on, but not delete. One date can change time but not
+   venue.
 9. Event notices have their own on/off setting, separate from the forum's.
 10. The old `CommunityEvent` code is removed at the end.
 

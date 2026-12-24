@@ -9,8 +9,8 @@ Whoever calls these has already checked permission. ``actor`` is recorded, not
 checked.
 
 "Upcoming" means a date that has not ended. ``update_event`` never moves,
-cancels, revives or deletes a started date of a repeating event; cancelling
-and removing reach every upcoming date.
+cancels, revives or deletes a started date of a repeating event; cancelling,
+putting back on and removing reach every upcoming date.
 """
 
 import uuid
@@ -33,6 +33,7 @@ from .models import Attendance, Event, EventDate, EventReport
 from .places import COUNTRIES, REGIONS
 from .recurrence import occurrence
 from .schedule import (
+    CANCEL_FIELDS,
     attending_user_ids,
     create_dates,
     date_change,
@@ -40,8 +41,10 @@ from .schedule import (
     first_start,
     lock_dates,
     planned_occurrences,
+    put_back_on,
     reschedule,
     schedule_changed,
+    scheduled_times,
     set_schedule,
 )
 from .signals import ChangeKind, DateChange, EventChange, event_changed
@@ -111,10 +114,14 @@ def update_event(
     actor: AbstractBaseUser | None,
 ) -> Event:
     """``data`` may be a function of the locked event, so that a partial edit
-    keeps what another edit has just saved."""
-    event = lock_live_event(event.pk)
+    keeps what another edit has just saved. A cancelled event takes new details
+    but no new schedule: its dates come back at the times they have now."""
+    event = lock_editable_event(event.pk)
     now = timezone.now()
     data = _normalised(data(event) if callable(data) else data)
+    if event.status == Event.CANCELLED:
+        if schedule_changed(event, data) or data.all_day != event.all_day:
+            raise EventError("event_cancelled")
     old_place, old_venue = _place(event), _venue(event)
     old_timezone, old_all_day = event.timezone, event.all_day
     _set_details(event, data)
@@ -143,6 +150,10 @@ def update_event(
             for row in rows
             if row.pk not in told
         ]
+        # The cancelled ones are told if they are put back on.
+        event.dates.filter(ends_at__gt=now, cancelled_at__isnull=False).update(
+            place_changed_while_off=True
+        )
     _send(
         event,
         actor,
@@ -166,6 +177,34 @@ def cancel_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
 
 
 @transaction.atomic
+def restore_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
+    """Put a cancelled event back on, with the upcoming dates that were
+    cancelled with it. A date cancelled before that stays cancelled."""
+    event = _lock_event(event.pk)
+    if event.status == Event.LIVE:
+        raise EventError("not_cancelled")
+    if event.status != Event.CANCELLED:
+        raise EventError("not_live")
+    upcoming = lock_dates(event, ends_at__gt=timezone.now())
+    if not upcoming:
+        raise EventError("event_over")
+    event.status = Event.LIVE
+    event.save(update_fields=["status", "updated_at"])
+
+    rows = [row for row in upcoming if row.cancelled_with_event]
+    attending = attending_user_ids(rows)
+    changes = [
+        date_change(row, ChangeKind.RESTORED, (row.starts_at, row.ends_at), attending)
+        for row in rows
+    ]
+    for row in rows:
+        put_back_on(row)
+    EventDate.objects.bulk_update(rows, CANCEL_FIELDS)
+    _send(event, actor, changes)
+    return event
+
+
+@transaction.atomic
 def remove_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     """Staff take an event down, whatever its status. Its open reports are
     resolved as "removed", and its cover is taken off it and deleted unless
@@ -181,7 +220,8 @@ def remove_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     event.reports.filter(status=EventReport.OPEN).update(
         status=EventReport.REMOVED, resolved_by=actor, resolved_at=now
     )
-    _cancel_upcoming_dates(event, ChangeKind.REMOVED, actor, now)
+    rows = lock_dates(event, ends_at__gt=now, cancelled_at=None)
+    _cancel_dates(event, rows, ChangeKind.REMOVED, actor, now)
     return event
 
 
@@ -200,11 +240,11 @@ def update_date(
     """Change the local times or the note of one date. ``None`` leaves a value
     as it is, and so do times equal to the current ones. An end at or before
     the start is on the next day, but one time sent alone may not newly push
-    the date over midnight. A date of an all-day event takes no times."""
-    event, row = _lock_event_and_date(event_date)
+    the date over midnight. A date of an all-day event takes no times, and
+    neither does a cancelled date, which still takes a note."""
+    event = lock_editable_event(event_date.event_id)
+    row = _lock_date(event, event_date)
     now = timezone.now()
-    if row.cancelled_at is not None:
-        raise EventError("date_cancelled")
 
     zone = ZoneInfo(event.timezone)
     old_start = row.starts_at.astimezone(zone).time()
@@ -215,6 +255,8 @@ def update_date(
     old_times = (row.starts_at, row.ends_at)
     if time_changed:
         field = "start_time" if new_start != old_start else "end_time"
+        if row.cancelled_at is not None:
+            raise EventError("date_cancelled", field)
         if event.all_day:
             raise EventError("all_day_event", field)
         if not event.repeat_interval:
@@ -268,6 +310,38 @@ def cancel_date(event_date: EventDate, *, actor: AbstractBaseUser | None) -> Eve
         row.refresh_from_db()
         return row
     _cancel_dates(event, [row], ChangeKind.CANCELLED, actor, now)
+    return row
+
+
+@transaction.atomic
+def restore_date(event_date: EventDate, *, actor: AbstractBaseUser | None) -> EventDate:
+    """Put one cancelled date of a live event back on, at the times the event
+    now has on that day. It keeps its own times if the host set them by hand,
+    or if either start has passed."""
+    event = _lock_event(event_date.event_id)
+    if event.status == Event.CANCELLED:
+        raise EventError("event_cancelled")
+    if event.status != Event.LIVE:
+        raise EventError("not_live")
+    row = _lock_date(event, event_date)
+    now = timezone.now()
+    if row.cancelled_at is None:
+        raise EventError("not_cancelled")
+    if row.ends_at <= now:
+        raise EventError("date_over")
+    scheduled = scheduled_times(event).get(row.local_date)
+    if scheduled is None:
+        raise EventError("not_in_schedule")
+
+    old_times = (row.starts_at, row.ends_at)
+    if not row.time_overridden and min(row.starts_at, scheduled.starts_at) > now:
+        row.starts_at, row.ends_at = scheduled.starts_at, scheduled.ends_at
+    attending = attending_user_ids([row])
+    change = date_change(row, ChangeKind.RESTORED, old_times, attending)
+    put_back_on(row)
+    row.save()
+    time_changed = (row.starts_at, row.ends_at) != old_times
+    _send(event, actor, [change], time_changed=time_changed)
     return row
 
 
@@ -353,10 +427,21 @@ def lock_live_event(pk: int) -> Event:
     return event
 
 
+def lock_editable_event(pk: int) -> Event:
+    """A live or a cancelled event."""
+    event = _lock_event(pk)
+    if event.status == Event.REMOVED:
+        raise EventError("not_live")
+    return event
+
+
+def _lock_date(event: Event, event_date: EventDate) -> EventDate:
+    return EventDate.objects.select_for_update().get(pk=event_date.pk, event=event)
+
+
 def _lock_event_and_date(event_date: EventDate) -> tuple[Event, EventDate]:
     event = lock_live_event(event_date.event_id)
-    row = EventDate.objects.select_for_update().get(pk=event_date.pk, event=event)
-    return event, row
+    return event, _lock_date(event, event_date)
 
 
 def _lock_date_open_for_replies(event_date: EventDate) -> EventDate:
@@ -467,15 +552,10 @@ def cancel_locked_event(event: Event, actor: AbstractBaseUser | None) -> Event:
     when every date has ended."""
     event.status = Event.CANCELLED
     event.save(update_fields=["status", "updated_at"])
-    _cancel_upcoming_dates(event, ChangeKind.CANCELLED, actor, timezone.now())
-    return event
-
-
-def _cancel_upcoming_dates(
-    event: Event, kind: ChangeKind, actor: AbstractBaseUser | None, now: datetime
-) -> None:
+    now = timezone.now()
     rows = lock_dates(event, ends_at__gt=now, cancelled_at=None)
-    _cancel_dates(event, rows, kind, actor, now)
+    _cancel_dates(event, rows, ChangeKind.CANCELLED, actor, now, with_event=True)
+    return event
 
 
 def _cancel_dates(
@@ -484,10 +564,15 @@ def _cancel_dates(
     kind: ChangeKind,
     actor: AbstractBaseUser | None,
     now: datetime,
+    *,
+    with_event: bool = False,
 ) -> None:
     for row in rows:
         row.cancelled_at = now
-    EventDate.objects.filter(pk__in=[row.pk for row in rows]).update(cancelled_at=now)
+        row.cancelled_with_event = with_event
+    EventDate.objects.filter(pk__in=[row.pk for row in rows]).update(
+        cancelled_at=now, cancelled_with_event=with_event
+    )
     attending = attending_user_ids(rows)
     _send(
         event,
