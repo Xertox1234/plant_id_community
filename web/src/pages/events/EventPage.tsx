@@ -50,7 +50,7 @@ export default function EventPage() {
   const { slug = '' } = useParams();
   const { state } = useLocation();
   const [params, setParams] = useSearchParams();
-  const { event, gone, error, reload, setEvent } = useEvent(slug);
+  const { event, gone, error, reload, setEvent } = useEvent(slug, params.get('date'));
   const [retrying, setRetrying] = useState(false);
 
   const showDate = (uuid: string) => {

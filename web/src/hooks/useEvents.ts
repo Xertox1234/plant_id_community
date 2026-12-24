@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { EventGone, eventsService } from '../services/eventsService';
+import { findDate, withLaterDates } from '../utils/eventRows';
 import type {
   DateCard,
   EventDetail,
@@ -180,19 +181,17 @@ interface LoadedEvent {
   event: EventDetail | null;
   gone: boolean;
   error: Error | null;
+  /** The date last asked for, and the one last answered for: a listed date or not. */
+  tried: string | null;
+  answered: string | null;
 }
 
-/** `event` with the dates `prev` had loaded past the first 60. */
-function withLaterDates(event: EventDetail, prev: EventDetail): EventDetail {
-  const last = event.upcoming_dates.at(-1);
-  if (!last || event.upcoming_dates_count <= event.upcoming_dates.length) return event;
-  const later = prev.upcoming_dates.filter(
-    (row) => Date.parse(row.starts_at) > Date.parse(last.starts_at)
-  );
-  return { ...event, upcoming_dates: [...event.upcoming_dates, ...later] };
-}
-
-export function useEvent(slug: string) {
+/**
+ * `date` is the uuid in the URL. The event lists only some of its dates, so it
+ * loads again for one that is missing, and is not shown, on another day, until
+ * the API has answered. A date the API does not know either is then ignored.
+ */
+export function useEvent(slug: string, date: string | null = null) {
   const viewer = useViewerId();
   const key = JSON.stringify([viewer, slug]);
   const [loaded, setLoaded] = useState<LoadedEvent | null>(null);
@@ -206,27 +205,39 @@ export function useEvent(slug: string) {
   const latestRef = useRef(0);
   const inFlightRef = useRef<{ key: string; changes: EventChange[] } | null>(null);
   const loadRef = useRef<(() => Promise<void>) | null>(null);
+  const dateRef = useRef(date);
+  useEffect(() => {
+    dateRef.current = date;
+  }, [date]);
 
   useEffect(() => {
     if (viewer === undefined) return;
     const load = async () => {
       const id = ++latestRef.current;
+      const tried = dateRef.current;
       const changes: EventChange[] = [];
       inFlightRef.current = { key, changes };
       const shown = () => (loadedRef.current?.key === key ? loadedRef.current.event : null);
       let next: LoadedEvent;
       try {
-        const answer = await eventsService.get(slug);
+        const answer = await eventsService.get(slug, tried);
         const prev = shown();
         const event = changes.reduce(
           (e, change) => change(e),
           prev ? withLaterDates(answer, prev) : answer
         );
-        next = { key, event, gone: false, error: null };
+        next = { key, event, gone: false, error: null, tried, answered: tried };
       } catch (e) {
         const gone = e instanceof EventGone;
         // A failed refresh keeps the event already shown.
-        next = { key, event: gone ? null : shown(), gone, error: gone ? null : asError(e) };
+        next = {
+          key,
+          event: gone ? null : shown(),
+          gone,
+          error: gone ? null : asError(e),
+          tried,
+          answered: loadedRef.current?.key === key ? loadedRef.current.answered : null,
+        };
       }
       if (id !== latestRef.current) return;
       inFlightRef.current = null;
@@ -257,11 +268,19 @@ export function useEvent(slug: string) {
   );
 
   const current = loaded?.key === key ? loaded : null;
+  const event = current?.event ?? null;
+  const missing =
+    date !== null && event !== null && current?.answered !== date && !findDate(event, date);
+  useEffect(() => {
+    if (missing) void loadRef.current?.();
+  }, [missing, date]);
+
+  const loading = current === null || (missing && current.tried !== date);
   return {
-    event: current?.event ?? null,
+    event: missing ? null : event,
     gone: current?.gone ?? false,
-    error: current?.error ?? null,
-    loading: current === null,
+    error: loading ? null : current.error,
+    loading,
     reload,
     setEvent,
   };
@@ -273,6 +292,8 @@ interface LoadedPeople {
   people: MemberCard[] | null;
   next: string | null;
   error: Error | null;
+  /** Whether the error is a further page's, not the list's own. */
+  moreFailed: boolean;
   loadingMore: boolean;
 }
 
@@ -296,7 +317,7 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
       setLoaded((prev) => {
         const kept = prev?.key === key ? prev : { people: null, next: null };
         const { people, next } = page ? { people: page.results, next: page.next } : kept;
-        return { key, people, next, error, loadingMore: false };
+        return { key, people, next, error, moreFailed: false, loadingMore: false };
       });
     };
     eventsService.attendees(slug, date).then(
@@ -319,7 +340,7 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
       if (id !== latestRef.current) return;
       setLoaded((prev) => prev && { ...prev, ...change(prev) });
     };
-    update(() => ({ loadingMore: true, error: null }));
+    update(() => ({ loadingMore: true, error: null, moreFailed: false }));
     try {
       const page = await eventsService.attendees(slug, date, next);
       update((prev) => ({
@@ -328,7 +349,7 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
         loadingMore: false,
       }));
     } catch (e) {
-      update(() => ({ error: asError(e), loadingMore: false }));
+      update(() => ({ error: asError(e), moreFailed: true, loadingMore: false }));
     } finally {
       if (id === latestRef.current) busyRef.current = false;
     }
@@ -339,6 +360,7 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
   return {
     people: current?.people ?? null,
     error: current?.error ?? null,
+    moreFailed: current?.moreFailed ?? false,
     hasMore: next !== null,
     loadingMore: current?.loadingMore ?? false,
     loadMore,

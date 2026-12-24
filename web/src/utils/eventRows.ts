@@ -4,12 +4,23 @@
  */
 import type { EventDateRow, EventDetail } from '../types/events';
 
+/** How many upcoming dates the API lists; one asked for may follow, after a gap. */
+const LISTED = 60;
+
+export function findDate(event: EventDetail, uuid: string | null): EventDateRow | null {
+  const { next_date, upcoming_dates, past_dates } = event;
+  return [next_date, ...upcoming_dates, ...past_dates].find((row) => row?.uuid === uuid) ?? null;
+}
+
 /** The date asked for, else the next one on, else the newest past one. */
 export function shownDate(event: EventDetail, uuid: string | null): EventDateRow | null {
   const { next_date, upcoming_dates, past_dates } = event;
-  const asked = [next_date, ...upcoming_dates, ...past_dates].find((row) => row?.uuid === uuid);
-  // A cancelled event has no next date, and may have no past one either.
-  return asked ?? next_date ?? past_dates[0] ?? upcoming_dates[0] ?? null;
+  const asked = findDate(event, uuid) ?? next_date;
+  if (asked) return asked;
+  // A cancelled event has no next date: what was called off matters more than what was.
+  const [first, second] =
+    event.status === 'cancelled' ? [upcoming_dates, past_dates] : [past_dates, upcoming_dates];
+  return first[0] ?? second[0] ?? null;
 }
 
 export function patchDate(
@@ -27,9 +38,31 @@ export function patchDate(
   };
 }
 
+/** `rows` and those of `more` they lack, soonest first. */
+function merge(rows: EventDateRow[], more: EventDateRow[]): EventDateRow[] {
+  const have = new Set(rows.map((row) => row.uuid));
+  return [...rows, ...more.filter((row) => !have.has(row.uuid))].sort(
+    (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)
+  );
+}
+
+/** A fresh `event` with the dates `prev` had loaded past the first 60. */
+export function withLaterDates(event: EventDetail, prev: EventDetail): EventDetail {
+  const { upcoming_dates: rows, upcoming_dates_count: count } = event;
+  const last = rows[LISTED - 1] ?? rows.at(-1);
+  if (!last || count <= rows.length) return event;
+  const later = prev.upcoming_dates.filter(
+    (row) => Date.parse(row.starts_at) > Date.parse(last.starts_at)
+  );
+  return { ...event, upcoming_dates: merge(rows, later) };
+}
+
 /** Adds every upcoming date `rows` has and the event lacks: then it has them all. */
 export function addAllDates(event: EventDetail, rows: EventDateRow[]): EventDetail {
-  const have = new Set([...event.upcoming_dates, ...event.past_dates].map((row) => row.uuid));
-  const upcoming = [...event.upcoming_dates, ...rows.filter((row) => !have.has(row.uuid))];
+  const past = new Set(event.past_dates.map((row) => row.uuid));
+  const upcoming = merge(
+    event.upcoming_dates,
+    rows.filter((row) => !past.has(row.uuid))
+  );
   return { ...event, upcoming_dates: upcoming, upcoming_dates_count: upcoming.length };
 }

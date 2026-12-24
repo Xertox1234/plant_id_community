@@ -423,6 +423,106 @@ describe('useEvent', () => {
     await act(() => result.current.reload());
     expect(uuidsNow()).toEqual(['one']);
   });
+
+  describe('with a date in the URL', () => {
+    const renderDate = (first: string | null) =>
+      renderHook((d: string | null) => useEvent('a', d), { initialProps: first });
+    const listing = (...rows: EventDateRow[]) =>
+      detail('a', { upcoming_dates: rows, upcoming_dates_count: rows.length, past_dates: [] });
+
+    it('asks for it, and only once when the API does not know it', async () => {
+      get.mockResolvedValue(listing(date('one')));
+      const { result, rerender } = renderDate('nope');
+      await waitFor(() => expect(result.current.event).not.toBeNull());
+      rerender('nope');
+      expect(get.mock.calls).toEqual([['a', 'nope']]);
+    });
+
+    it('asks for nothing when the date chosen is listed', async () => {
+      get.mockResolvedValue(listing(date('one'), date('two', 2)));
+      const { result, rerender } = renderDate(null);
+      await waitFor(() => expect(result.current.event).not.toBeNull());
+      rerender('two');
+      rerender(null);
+      expect(result.current.event).not.toBeNull();
+      expect(get).toHaveBeenCalledTimes(1);
+    });
+
+    it('loads once more for a later date it lacks, showing no other meanwhile', async () => {
+      const again = pending<EventDetail>();
+      get.mockResolvedValueOnce(listing(date('one'))).mockReturnValueOnce(again.promise);
+      const { result, rerender } = renderDate(null);
+      await waitFor(() => expect(result.current.event).not.toBeNull());
+      rerender('far');
+      expect(result.current).toMatchObject({ event: null, loading: true, error: null });
+      expect(get).toHaveBeenLastCalledWith('a', 'far');
+      // Not known to the API either: the event comes back, with no third request.
+      await act(async () => again.resolve(listing(date('one'))));
+      expect(result.current).toMatchObject({ event: { slug: 'a' }, loading: false });
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it('loads again when the date changed during the first load', async () => {
+      const first = pending<EventDetail>();
+      get
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(listing(date('one'), date('far', 9)));
+      const { result, rerender } = renderDate(null);
+      rerender('far');
+      await act(async () => first.resolve(listing(date('one'))));
+      await waitFor(() => expect(result.current.event?.upcoming_dates).toHaveLength(2));
+      expect(get.mock.calls).toEqual([
+        ['a', null],
+        ['a', 'far'],
+      ]);
+    });
+
+    it('reports a failed look for a date, and tries again on request only', async () => {
+      get.mockResolvedValueOnce(listing(date('one'))).mockRejectedValueOnce(offline);
+      const { result, rerender } = renderDate(null);
+      await waitFor(() => expect(result.current.event).not.toBeNull());
+      rerender('far');
+      await waitFor(() => expect(result.current.error).toBe(offline));
+      expect(result.current).toMatchObject({ event: null, loading: false });
+      expect(get).toHaveBeenCalledTimes(2);
+
+      get.mockResolvedValueOnce(listing(date('one'), date('far', 9)));
+      await act(() => result.current.reload());
+      expect(result.current.event?.upcoming_dates).toHaveLength(2);
+      expect(result.current.error).toBeNull();
+    });
+
+    it('keeps the event when a reload fails, even on a date the API does not know', async () => {
+      get.mockResolvedValueOnce(listing(date('one'))).mockRejectedValueOnce(offline);
+      const { result } = renderDate('nope');
+      await waitFor(() => expect(result.current.event).not.toBeNull());
+      await act(() => result.current.reload());
+      expect(result.current.event?.slug).toBe('a');
+    });
+  });
+
+  it('keeps loaded dates between the first 60 and a far one it asked for', async () => {
+    const day = (i: number) =>
+      ({
+        uuid: `d${i}`,
+        starts_at: new Date(Date.UTC(2027, 0, i)).toISOString(),
+      }) as EventDateRow;
+    const days = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => day(from + i));
+    const answer = detail('a', {
+      upcoming_dates: [...days(1, 60), day(90)],
+      upcoming_dates_count: 100,
+      past_dates: [],
+    });
+    get.mockResolvedValue(answer);
+    const { result } = renderHook(() => useEvent('a', 'd90'));
+    await waitFor(() => expect(result.current.event).not.toBeNull());
+    act(() => result.current.setEvent((e) => ({ ...e, upcoming_dates: days(1, 100) })));
+    await act(() => result.current.reload());
+    expect(result.current.event?.upcoming_dates.map((d) => d.uuid)).toEqual(
+      days(1, 100).map((d) => d.uuid)
+    );
+  });
 });
 
 describe('useAttendees', () => {
@@ -492,5 +592,20 @@ describe('useAttendees', () => {
     await act(async () => result.current.retry());
     await waitFor(() => expect(names(result)).toEqual(['fern']));
     expect(result.current.error).toBeNull();
+  });
+
+  it('tells a failed next page from a failed refresh', async () => {
+    attendees
+      .mockResolvedValueOnce({ results: people('fern'), next: 'next-url' })
+      .mockRejectedValueOnce(offline)
+      .mockRejectedValueOnce(offline);
+    const { result, rerender } = renderPeople('d1');
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    await act(() => result.current.loadMore());
+    expect(result.current).toMatchObject({ error: offline, moreFailed: true });
+    rerender({ date: 'd1', mine: true });
+    await waitFor(() => expect(result.current.moreFailed).toBe(false));
+    expect(result.current.error).toBe(offline);
+    expect(names(result)).toEqual(['fern']);
   });
 });

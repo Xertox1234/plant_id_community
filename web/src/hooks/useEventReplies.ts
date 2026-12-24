@@ -41,6 +41,8 @@ export function useEventReplies({ event, shown, onEventChange, onReload, onStay 
     };
   }, [shown]);
 
+  const settle = (uuid: string) => setSending(({ [uuid]: _done, ...rest }) => rest);
+
   /** Pressing the reply already given withdraws it. */
   const send = async (row: EventDateRow, pressed: Reply) => {
     const { uuid } = row;
@@ -52,11 +54,13 @@ export function useEventReplies({ event, shown, onEventChange, onReload, onStay 
     try {
       const { attending_count, my_reply } = await eventsService.reply(event.slug, uuid, reply);
       onEventChange((e) => patchDate(e, uuid, { attending_count, my_reply }));
+      settle(uuid);
     } catch (error) {
+      // Before any reload, which must not show it as given.
+      settle(uuid);
       await refuse(row, error);
     } finally {
       busyRef.current.delete(uuid);
-      setSending(({ [uuid]: _done, ...rest }) => rest);
     }
   };
 
@@ -70,7 +74,8 @@ export function useEventReplies({ event, shown, onEventChange, onReload, onStay 
       return;
     }
     const code = error instanceof EventRequestError ? error.code : undefined;
-    const closed = code === 'date_cancelled' || code === 'date_over';
+    // `not_live`: the whole event was cancelled.
+    const closed = ['date_cancelled', 'date_over', 'not_live'].includes(code ?? '');
     const reason = eventErrorText(error);
     const text = closed ? reason : `Your reply was not saved. ${reason}`;
     setFailure({ date: uuid, text });

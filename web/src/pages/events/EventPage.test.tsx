@@ -398,6 +398,43 @@ describe('EventPage: which date', () => {
   });
 });
 
+describe('EventPage: a date past the limits', () => {
+  it('asks the API for the date in the URL and shows that day', async () => {
+    const old = date('2026-05-02');
+    service.get.mockResolvedValue(detail({ past_dates: [DEC19, old] }));
+    await renderPage(`/events/${SLUG}?date=2026-05-02`);
+    expect(service.get.mock.calls).toEqual([[SLUG, '2026-05-02']]);
+    expect(screen.getByText('Saturday, May 2')).toBeInTheDocument();
+    noReplyButtons();
+  });
+
+  it('sends nothing when a listed date is picked', async () => {
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: /Jan 9, 2027/ }));
+    expect(service.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches the dates between the first 60 and the one shown', async () => {
+    const day = (i: number) => new Date(Date.UTC(2027, 0, 2 + i)).toISOString().slice(0, 10);
+    const all = Array.from({ length: 70 }, (_, i) => date(day(i)));
+    const loaded = [...all.slice(0, 60), all[68]];
+    service.get.mockResolvedValue(
+      detail({ next_date: all[0], upcoming_dates: loaded, upcoming_dates_count: 70 })
+    );
+    service.datesOf.mockResolvedValue({
+      results: all.map((d) => ({ ...d, event: detail() }) as DateCard),
+      next: null,
+    });
+    await renderPage(`/events/${SLUG}?date=${day(68)}`);
+    await userEvent.click(screen.getByRole('button', { name: 'Show all 70 dates' }));
+    await waitFor(() => expect(otherDates().getAllByRole('listitem')).toHaveLength(69));
+    const last = otherDates().getAllByRole('listitem').slice(-2);
+    expect(last[0]).toHaveTextContent('Mar 10, 2027');
+    expect(last[1]).toHaveTextContent('Mar 12, 2027');
+    expect(screen.queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('EventPage: replying', () => {
   it.each(['Attending', 'Not attending'])(
     'sends a signed-out reader who presses %s to log in and back',
@@ -491,14 +528,16 @@ describe('EventPage: replying', () => {
   it.each([
     ['date_cancelled', 'This date is cancelled'],
     ['date_over', 'This date is over'],
+    ['not_live', 'This event is cancelled'],
   ])('reloads after %s and stays on that date', async (code, title) => {
     signIn();
     service.reply.mockRejectedValue(refused(code, `${title}.`));
     await renderPage();
-    const now = { ...DEC26, cancelled: code === 'date_cancelled', note: '' };
+    const now = { ...DEC26, cancelled: code !== 'date_over', note: '' };
     service.get.mockResolvedValue(
       detail({
-        next_date: JAN9,
+        status: code === 'not_live' ? 'cancelled' : 'live',
+        next_date: code === 'not_live' ? null : JAN9,
         upcoming_dates: code === 'date_over' ? [JAN9] : [now, JAN9],
         past_dates: code === 'date_over' ? [now] : [],
       })
@@ -509,6 +548,20 @@ describe('EventPage: replying', () => {
     expect(screen.getByText('Saturday, December 26')).toBeInTheDocument();
     expect(announced('assertive')).toHaveTextContent(`${title}.`);
     noReplyButtons();
+  });
+
+  it.each([
+    ['over', refused('date_over', 'This date is over.')],
+    ['gone', new EventGone()],
+  ])('takes the reply back before it reloads for a date that is %s', async (_why, error) => {
+    signIn();
+    service.reply.mockRejectedValue(error);
+    await renderPage();
+    service.get.mockReturnValue(pending<EventDetail>().promise);
+    await userEvent.click(attending());
+    expect(service.get).toHaveBeenCalledTimes(2);
+    expect(attending()).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Will you be there?')).toBeInTheDocument();
   });
 
   it('does not come back to a date the reader has left', async () => {
@@ -592,6 +645,39 @@ describe('EventPage: who is attending', () => {
     expect(await screen.findByRole('link', { name: 'leaf_ledger' })).toBeInTheDocument();
   });
 
+  it('offers another try when a refresh of the names fails', async () => {
+    wideScreen();
+    signIn();
+    service.reply.mockResolvedValue({ attending_count: 19, my_reply: 'attending' });
+    await renderPage();
+    await screen.findByRole('link', { name: 'leaf_ledger' });
+    service.attendees.mockRejectedValueOnce(offline);
+    await userEvent.click(attending());
+    expect(await screen.findByText('These names may be out of date.')).toBeInTheDocument();
+    service.attendees.mockResolvedValueOnce({
+      results: [person('leaf_ledger'), person('fernkeeper')],
+      next: null,
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'fernkeeper' })).toBeInTheDocument();
+    expect(screen.queryByText(/out of date/)).not.toBeInTheDocument();
+  });
+
+  it('offers the next page again when it fails', async () => {
+    wideScreen();
+    signIn();
+    service.attendees
+      .mockResolvedValueOnce({ results: [person('leaf_ledger')], next: 'more' })
+      .mockRejectedValueOnce(offline)
+      .mockResolvedValueOnce({ results: [person('late_one')], next: null });
+    await renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('The rest didn’t load.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'late_one' })).toHaveFocus();
+    expect(service.attendees).toHaveBeenLastCalledWith(SLUG, '2026-12-26', 'more');
+  });
+
   it('asks again for the names once the viewer has replied', async () => {
     wideScreen();
     signIn();
@@ -669,6 +755,17 @@ describe('EventPage: calendar, link and report', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Report' })).not.toBeInTheDocument();
     expect(screen.getByText(/Thanks for the report/)).toHaveFocus();
+  });
+
+  it('keeps Shift+Tab inside the report dialog', async () => {
+    signIn();
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Report' }));
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Send report' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('radio', { name: 'Unsafe' }));
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Send report' })).toHaveFocus();
   });
 
   it('keeps the dialog and what was typed when sending fails', async () => {

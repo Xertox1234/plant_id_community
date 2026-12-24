@@ -7,6 +7,19 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
   'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const isRadio = (el: Element | null): el is HTMLInputElement =>
+  el instanceof HTMLInputElement && el.type === 'radio';
+
+const sameGroup = (a: Element | null, b: Element | null) =>
+  isRadio(a) && isRadio(b) && a.name !== '' && a.name === b.name && a.form === b.form;
+
+/** Where Tab lands on reaching `el`: a radio group is one stop, its checked radio if any. */
+const tabStop = (el: HTMLElement, all: HTMLElement[]) =>
+  all.find((other) => sameGroup(el, other) && (other as HTMLInputElement).checked) ?? el;
+
+const follows = (el: Node, other: Node) =>
+  (other.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
 /**
  * Modal focus management for a `role="dialog"` + `aria-modal` panel (todo 396).
  *
@@ -61,12 +74,17 @@ export function useModalFocus(
       // Focus outside the dialog (e.g. the browser moved it to <body> after
       // the focused control was removed) is pulled back in as well.
       const inside = active instanceof Node && dialog.contains(active);
-      if (e.shiftKey && (active === first || !inside)) {
+      // Focus may also be on something outside the Tab order, such as a heading
+      // before the first control: from there Tab would leave the dialog too.
+      const atStart =
+        !inside || active === first || sameGroup(active, first) || follows(first, active);
+      const atEnd = !inside || active === last || sameGroup(active, last) || follows(active, last);
+      if (e.shiftKey && atStart) {
         e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (active === last || !inside)) {
+        tabStop(last, focusables).focus();
+      } else if (!e.shiftKey && atEnd) {
         e.preventDefault();
-        first.focus();
+        tabStop(first, focusables).focus();
       }
     };
     document.addEventListener('keydown', onKey);

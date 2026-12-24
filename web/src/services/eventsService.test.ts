@@ -300,4 +300,10 @@ describe('eventsService', () => {
     expect(await errorFrom(eventsService.get('options'))).toBeInstanceOf(EventGone);
     expect(adapter).not.toHaveBeenCalled();
   });
+
+  it('asks for one date of an event by its uuid', async () => {
+    answer({ slug: SLUG });
+    await eventsService.get(SLUG, 'd-1');
+    expect(adapter.mock.calls.at(-1)?.[0]).toMatchObject({ params: { date: 'd-1' } });
+  });
 });

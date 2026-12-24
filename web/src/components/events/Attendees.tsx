@@ -14,7 +14,7 @@ interface AttendeesProps {
 
 /** The names of those attending: six, then all that are loaded, then more pages. */
 export default function Attendees({ attendees, count }: AttendeesProps) {
-  const { people, error, hasMore, loadingMore, loadMore, retry } = attendees;
+  const { people, error, moreFailed, hasMore, loadingMore, loadMore, retry } = attendees;
   const [expanded, setExpanded] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const shown = expanded ? people : people?.slice(0, FIRST);
@@ -70,24 +70,33 @@ export default function Attendees({ attendees, count }: AttendeesProps) {
       )}
       {error && (
         <p className="mt-1 text-body text-ink-2">
-          {people ? 'The rest didn’t load.' : 'The names didn’t load.'}
+          {moreFailed
+            ? 'The rest didn’t load.'
+            : people
+              ? 'These names may be out of date.'
+              : 'The names didn’t load.'}
         </p>
       )}
-      {error && !people ? (
+      {error && !moreFailed && (
         <Button variant="outline" size="sm" className="mt-2 min-h-11" onClick={retry}>
           Try again
         </Button>
-      ) : (
-        (folded > 0 || hasMore) && (
-          <button
-            type="button"
-            onClick={more}
-            aria-disabled={loadingMore || undefined}
-            className="min-h-11 rounded-xs text-body-sm font-medium text-primary underline underline-offset-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary active:opacity-80"
-          >
-            {loadingMore ? 'Loading…' : hasMore ? 'Show more' : `Show ${folded} more`}
-          </button>
-        )
+      )}
+      {(folded > 0 || hasMore) && (
+        <button
+          type="button"
+          onClick={more}
+          aria-disabled={loadingMore || undefined}
+          className="min-h-11 rounded-xs text-body-sm font-medium text-primary underline underline-offset-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary active:opacity-80"
+        >
+          {loadingMore
+            ? 'Loading…'
+            : moreFailed && folded === 0
+              ? 'Try again'
+              : hasMore
+                ? 'Show more'
+                : `Show ${folded} more`}
+        </button>
       )}
     </div>
   );

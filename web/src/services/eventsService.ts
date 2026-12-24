@@ -149,10 +149,13 @@ export const eventsService = {
     return call(request, false);
   },
 
-  async get(slug: string): Promise<EventDetail> {
+  /** `date` is a uuid to list even if it lies past the page's limits. */
+  async get(slug: string, date?: string | null): Promise<EventDetail> {
     // That address answers with the list's options, not an event.
     if (slug === 'options') throw new EventGone();
-    return call(apiClient.get<EventDetail>(eventUrl(slug)));
+    return call(
+      apiClient.get<EventDetail>(eventUrl(slug), { params: { date: date ?? undefined } })
+    );
   },
 
   /** `null` withdraws the reply. */
