@@ -232,9 +232,9 @@ def page_events():
     )
 
 
-def load_page(event: Any, viewer) -> Any:
+def load_page(event: Any, viewer, wanted: uuid.UUID | None = None) -> Any:
     """Set what ``EventDetailSerializer`` reads beyond the event's own
-    fields."""
+    fields. ``wanted`` is a date to list even if it lies past the limits."""
     for name, value in form_values(event).items():
         setattr(event, name, value)
     # A cancelled event too: its details, though not its dates.
@@ -254,6 +254,8 @@ def load_page(event: Any, viewer) -> Any:
     event.past_dates = list(past[:PAST_DATES_LIMIT])
     # Its own query: the next one that is on may lie past the first 60.
     event.next_date = upcoming.filter(cancelled_at=None).first()
+    if wanted is not None:
+        add_date(event, rows, wanted, now)
     # Only a date still to end can come back, so the listed ones decide.
     event.can_restore = (
         event.can_edit
@@ -268,6 +270,21 @@ def load_page(event: Any, viewer) -> Any:
     if event.can_edit and event.status == Event.LIVE and event.next_date is not None:
         event.cancel_scope = cancel_scope(event, now)
     return event
+
+
+def add_date(event: Any, rows, wanted: uuid.UUID, now: datetime) -> None:
+    """List the event's date ``wanted`` too, if the limits left it out. It lies
+    past the last one listed, so it goes at the end."""
+    listed = [*event.upcoming_dates, *event.past_dates]
+    full = (
+        len(event.upcoming_dates) == UPCOMING_DATES_LIMIT
+        or len(event.past_dates) == PAST_DATES_LIMIT
+    )
+    if not full or any(row.uuid == wanted for row in listed):
+        return
+    row = rows.filter(uuid=wanted).first()
+    if row is not None:
+        (event.upcoming_dates if row.ends_at > now else event.past_dates).append(row)
 
 
 def set_can_restore(event: Event, rows: list, may_manage: bool, now: datetime) -> None:
@@ -470,6 +487,17 @@ class EventOptionsView(EventsAPIMixin, APIView):
         operation_id="events_retrieve",
         summary="An event and its dates",
         description="A cancelled event keeps its page; a removed one is 404.",
+        parameters=[
+            OpenApiParameter(
+                "date",
+                uuid.UUID,
+                description=(
+                    "A date's uuid: that date is listed even if it lies past the "
+                    "first 60 upcoming or the last 10 past dates. Ignored if the "
+                    "event has no such date."
+                ),
+            ),
+        ],
         responses={200: EventDetailSerializer, 404: EventErrorSerializer},
     ),
     patch=extend_schema(
@@ -494,7 +522,11 @@ class EventDetailView(EventRouteMixin, generics.RetrieveAPIView):
         return page_events()
 
     def get_object(self):
-        return load_page(super().get_object(), self.request.user)
+        try:
+            wanted = uuid.UUID(self.request.query_params.get("date", ""))
+        except ValueError:
+            wanted = None
+        return load_page(super().get_object(), self.request.user, wanted)
 
     def patch(self, request, slug):
         event = self.get_event()

@@ -1,4 +1,5 @@
 import json
+import uuid
 from datetime import date
 
 import pytest
@@ -416,6 +417,104 @@ def test_counting_more_dates_than_are_listed_is_one_query(
         body = get(client_for(), event)
 
     assert body["upcoming_dates_count"] == 93
+
+
+@pytest.fixture
+def daily(host):
+    """19 dates past, 104 to come: the page lists the last 10 and the next 60."""
+    everyday = RepeatRule(1, tuple(range(7)), date(2027, 8, 1))
+    return make_event(host, start="2027-04-01T09:00", rule=everyday)
+
+
+def asking(client, event, wanted):
+    response = client.get(url("event-detail", event.slug), {"date": str(wanted)})
+    assert response.status_code == 200, response.content
+    return response.json()
+
+
+@pytest.mark.parametrize(
+    "day, listed, length",
+    [("2027-07-20", "upcoming_dates", 61), ("2027-04-03", "past_dates", 11)],
+)
+def test_a_date_past_the_limits_is_added_when_asked_for(
+    client_for, member, daily, day, listed, length
+):
+    row = daily.dates.get(local_date=day)
+    make_attendance(row, member)
+    client = client_for(member)
+    plain = get(client, daily)
+
+    body = asking(client, daily, row.uuid)
+
+    assert len(body[listed]) == length
+    added = body[listed].pop()
+    assert body == plain  # The true total too.
+    assert added["uuid"] == str(row.uuid)
+    assert set(added) == set(plain["upcoming_dates"][0])
+    assert (added["attending_count"], added["my_reply"]) == (1, "attending")
+
+
+def test_an_added_date_says_whether_it_can_be_restored(client_for, host, member, daily):
+    row = daily.dates.get(local_date="2027-07-20")
+    cancel(row)
+
+    for user, may in ((host, True), (member, False)):
+        added = asking(client_for(user), daily, row.uuid)["upcoming_dates"][-1]
+        assert (added["cancelled"], added["can_restore"]) == (True, may)
+
+
+def test_the_next_date_past_the_limit_is_added_when_asked_for(client_for, daily):
+    for row in daily.dates.filter(local_date__gte="2027-04-20").order_by("starts_at")[
+        :60
+    ]:
+        cancel(row)
+    next_date = get(client_for(), daily)["next_date"]
+
+    body = asking(client_for(), daily, next_date["uuid"])
+
+    assert body["upcoming_dates"][60:] == [next_date]
+
+
+def test_a_date_that_is_not_the_events_is_ignored(client_for, host, daily):
+    client = client_for()
+    plain = get(client, daily)
+    other = first_date(make_event(host, start="2027-07-20T09:00"))
+
+    for wanted in (other.uuid, uuid.uuid4(), "not-a-uuid", "", "\x00"):
+        assert asking(client, daily, wanted) == plain
+
+
+def test_only_reading_the_page_takes_a_date(client_for, host, daily):
+    row = daily.dates.get(local_date="2027-07-20")
+    path = f"{url('event-detail', daily.slug)}?date={row.uuid}"
+
+    body = client_for(host).patch(path, {"title": "New"}, format="json").json()
+
+    assert body["title"] == "New"
+    assert len(body["upcoming_dates"]) == 60
+
+
+@pytest.mark.parametrize(
+    "day, queries",
+    [("2027-04-20", 5), ("2027-04-19", 5), ("2027-07-20", 6), ("2027-04-03", 6)],
+)
+def test_only_a_date_past_the_limits_costs_a_query(
+    client_for, daily, day, queries, django_assert_num_queries
+):
+    row = daily.dates.get(local_date=day)
+    client = client_for()
+
+    with django_assert_num_queries(queries):
+        asking(client, daily, row.uuid)
+
+
+def test_a_date_costs_no_query_when_every_date_is_listed(
+    client_for, host, django_assert_num_queries
+):
+    event = make_event(host)
+
+    with django_assert_num_queries(4):
+        asking(client_for(), event, uuid.uuid4())
 
 
 @pytest.mark.parametrize("count", [3, 30])

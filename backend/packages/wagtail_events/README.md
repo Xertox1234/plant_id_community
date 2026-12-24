@@ -84,7 +84,9 @@ a user with `is_staff` and the `wagtail_events.change_event` permission.
 | `events/<slug>/report/` | POST | signed-in members |
 
 The event page lists the first 60 dates that have not ended and gives their full
-number as `upcoming_dates_count`. `GET events/?event=<slug>` pages through all of
+number as `upcoming_dates_count`, and the last 10 that have. With `?date=<uuid>`
+it also lists that date of the event when it lies past those limits; any other
+value is ignored. `GET events/?event=<slug>` pages through all of
 them, cancelled ones included, and with `when=past` through those that have
 ended. Like the page, it is open whoever the viewer has hidden; the slug of a
 removed event, or of none, gives an empty list.
