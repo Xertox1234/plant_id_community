@@ -90,23 +90,24 @@ then hidden from everyone and its cover photo is taken off; the rest stays in th
 database, visible to staff only. A removed event cannot be brought back. Say all
 of this in the reply.
 
-**The photo's old addresses.** Whether the photo is removed, replaced or goes with
-"Remove event", its old addresses may keep opening. Photos are served from
-`media.houseplant-md.com` with permission to be cached for a year, Cloudflare goes
-on serving a cached file after it is deleted, and nothing in our code clears it.
+**The photo's old addresses.** Photos are served from `media.houseplant-md.com` with
+permission to be cached for a year. When the app deletes a file it also asks
+Cloudflare to clear the cached copies, about ten minutes later, for the photo and
+every smaller copy (`apps/core/media_cache.py`). That needs `CLOUDFLARE_ZONE_ID` and
+`CLOUDFLARE_CACHE_PURGE_TOKEN` on Railway; until both are set, the addresses wait.
 
 1. **Before** the photo goes, copy two of its addresses, to check with later: the
    one the event page shows (`cover_url` in `GET /api/v1/events/<slug>/`) and the
    full-size one (the file link on the image's page in the Images library).
 2. Remove or replace the photo, or remove the event.
-3. In the Cloudflare dashboard, for the site's domain: Caching > Configuration >
-   Purge Cache > Custom Purge, purge by **Hostname**, and enter
-   `media.houseplant-md.com`. Do not purge by URL: a photo also has smaller
-   copies and its stored file, each at an address of its own. Other photos are
-   not lost: Cloudflare fetches them again when they are next opened.
-4. Open both addresses in a private window. Neither may show the photo. If one
-   does, the file may still be stored: a photo that something else uses is only
-   taken off the event, not deleted.
+3. After fifteen minutes, open both addresses in a private window. Neither may show
+   the photo. If one does, the file may still be stored: a photo that something
+   else uses is only taken off the event, not deleted.
+4. If the file is gone but an address still opens, or the photo was deleted before
+   the automatic clearing was live (2026-12-24), clear it by hand. In the Cloudflare
+   dashboard, for the site's domain: Caching > Configuration > Purge Cache > Custom
+   Purge, purge by **Hostname**, and enter `media.houseplant-md.com`. Other photos
+   are not lost: Cloudflare fetches them again when they are next opened.
 
 A browser that already loaded the photo may keep its own copy for up to a year,
 and we cannot clear that. Say so in the reply.
