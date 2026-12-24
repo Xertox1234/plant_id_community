@@ -724,6 +724,22 @@ def test_a_date_restored_as_another_moves_is_not_called_cancelled(weekend, commi
     assert reasons(Kind.EVENT_EMAIL) == ["superseded", ""]
 
 
+def test_a_new_time_is_not_told_when_the_date_moved_again(weekend, commit):
+    """The second move came with a restore, which only mentions it."""
+    whole = weekend.event.repeat_weekdays
+    drop_saturday(weekend, commit)
+    commit(update_event, weekend.event, later(weekend.event))
+    weekend.event.refresh_from_db()
+    moved = later(weekend.event)
+    rule = replace(moved.rule, weekdays=tuple(whole))
+    commit(update_event, weekend.event, replace(moved, rule=rule))
+    assert weekend.morning() == [
+        "Sat, May 8, 11:00 AM is back on. "
+        "Other dates you planned to attend have changed too."
+    ]
+    assert reasons() == ["superseded", "superseded", ""]
+
+
 def test_a_date_restored_as_another_is_cancelled_is_not_called_cancelled(
     weekend, commit
 ):
@@ -998,6 +1014,30 @@ def test_back_on_is_not_said_twice(last, commit):
     assert mail.outbox == []
     for kind in CHANNELS:
         assert reasons(kind) == ["", "", "superseded", "cancel_not_sent"]
+
+
+@pytest.mark.parametrize(
+    "status, reason",
+    [
+        (Status.FAILED, "permanent"),
+        (Status.SUPPRESSED, "no_destination"),
+        (Status.SUPPRESSED, "preference_off"),
+        (Status.SENT, delivery.HANDED_OFF),
+        (Status.CLAIMED, ""),
+    ],
+)
+def test_back_on_is_said_again_when_the_first_may_not_have_arrived(
+    status, reason, last, commit
+):
+    last.yesterday(cancel_date, last.date)
+    last.yesterday(restore_date, last.date)
+    DeliveryIntent.objects.filter(payload__kind="restored").update(
+        status=status, last_error=reason, claimed_at=timezone.now()
+    )
+    commit(cancel_date, last.date)
+    commit(restore_date, last.date)
+    assert last.morning() == [BACK_ON]
+    assert emailed() == [f"Back on: {TITLE}"]
 
 
 def test_a_new_time_overtaken_by_a_restore_is_still_told(last, commit):

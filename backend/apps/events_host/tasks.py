@@ -190,9 +190,6 @@ def _overtaken(rows: Mapping[int, _Row]) -> set[int]:
 
 class _Earlier(NamedTuple):
     notice: Notice
-    # It reached the member or may have, or it is a cancellation that will. Any
-    # other that waits is not said: a later edit can still overtake it. A change
-    # is said only once sent, as its new time or place would be lost otherwise.
     said: bool
 
 
@@ -216,6 +213,22 @@ def _cancellation_unheard(kind: str, rows: Mapping[int, _Row]) -> set[int]:
             for date_id in row.notice.date_ids
         )
     }
+
+
+def _is_said(row: _Row, status: str, reason: str, pushes: Iterable[_Row]) -> bool:
+    """Whether the member must be taken to know what an earlier row says. A
+    cancellation counts unless it surely was not and will not be sent. Any other
+    counts only once sent, as it may never arrive and a later edit can still
+    overtake it."""
+    if not row.notice.urgent:
+        sent = status == DeliveryIntent.Status.SENT
+        return sent and reason != delivery.HANDED_OFF
+    if status == DeliveryIntent.Status.PENDING:
+        return not _is_overtaken(row, pushes)
+    return status != DeliveryIntent.Status.SUPPRESSED or reason not in (
+        REASON_SUPERSEDED,
+        REASON_CANCEL_NOT_SENT,
+    )
 
 
 def _earlier_notices(kind: str, rows: Mapping[int, _Row]) -> dict[int, list[_Earlier]]:
@@ -245,17 +258,7 @@ def _earlier_notices(kind: str, rows: Mapping[int, _Row]) -> dict[int, list[_Ear
 
     earlier: dict[int, list[_Earlier]] = defaultdict(list)
     for user_id, row, status, reason in found:
-        if status == DeliveryIntent.Status.PENDING:
-            overtaken = _is_overtaken(row, pushes.get(user_id, ()))
-            said = row.notice.urgent and not overtaken
-        elif row.notice.kind == ChangeKind.CHANGED:
-            sent = status == DeliveryIntent.Status.SENT
-            said = sent and reason != delivery.HANDED_OFF
-        else:
-            said = status != DeliveryIntent.Status.SUPPRESSED or reason not in (
-                REASON_SUPERSEDED,
-                REASON_CANCEL_NOT_SENT,
-            )
+        said = _is_said(row, status, reason, pushes.get(user_id, ()))
         earlier[user_id].append(_Earlier(row.notice, said))
     return earlier
 

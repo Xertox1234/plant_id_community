@@ -53,6 +53,8 @@ class Notice:
     starts_at: str
     date_ids: tuple[int, ...]  # the dates it counts
     restored_ids: tuple[int, ...]  # the dates it brings back, counted or not
+    # The dates it does not count and whose times the edit moved.
+    moved_ids: tuple[int, ...]
     tells: tuple[str, ...]  # what it states: "status", "time", "place", "venue"
     # It says more than that dates are off or back on. A "back on" without news
     # is not sent to someone who never heard of the cancellation.
@@ -62,10 +64,11 @@ class Notice:
     def from_payload(cls, payload: dict[str, Any]) -> "Notice":
         """Raises ``ValueError`` for a payload this version cannot read."""
         try:
-            # Rows from before ``news`` have none, and are sent.
-            payload = {"news": True, **payload}
+            # Rows from before these fields: a notice with news is always sent.
+            payload = {"news": True, "moved_ids": (), **payload}
             values = {field.name: payload[field.name] for field in fields(cls)}
-            for name in ("date_ids", "restored_ids", "tells"):  # JSON has no tuples
+            # JSON has no tuples.
+            for name in ("date_ids", "restored_ids", "moved_ids", "tells"):
                 values[name] = tuple(values[name])
             notice = cls(**values)
             datetime.fromisoformat(notice.starts_at)
@@ -77,7 +80,9 @@ class Notice:
         """Whether ``later`` notices of the same event to the same person, oldest
         first, leave this one with nothing true or new to say about any of its
         dates. A cancellation counts for the dates not brought back since, and is
-        itself overtaken for a date that any later edit brought back."""
+        itself overtaken for a date that any later edit brought back. A new time
+        is no longer true once a later edit moves the date again, also when that
+        edit's notice only mentions it."""
         covered: set[int] = set()
         restored: set[int] = set()
         for notice in reversed(later):
@@ -85,6 +90,11 @@ class Notice:
                 covered.update(notice.date_ids)
             elif notice.kind in URGENT_KINDS:
                 covered.update(set(notice.date_ids) - restored)
+            if "status" not in self.tells and set(self.tells) <= {
+                "time",
+                *notice.tells,
+            }:
+                covered.update(notice.moved_ids)
             restored.update(notice.restored_ids)
             if self.urgent:
                 covered.update(notice.restored_ids)
@@ -233,6 +243,9 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
         restored_ids=tuple(
             sorted(row.date_id for row in dates if row.kind == ChangeKind.RESTORED)
         ),
+        moved_ids=tuple(
+            sorted(row.date_id for row in dates if row.kind != kind and _moved(row))
+        ),
         tells=tuple(sorted(tells)),
         news=kind == ChangeKind.CHANGED
         or (
@@ -277,7 +290,8 @@ def _copy(
     if kind == ChangeKind.RESTORED:
         label = "Back on"
         if len(dates) > 1:
-            body = f"{len(dates)} dates are back on."
+            times = ", with new times" if any(map(_moved, dates)) else ""
+            body = f"{len(dates)} dates are back on{times}."
         else:
             body = f"{clock.start(dates[0].starts_at)} is back on."
     else:
