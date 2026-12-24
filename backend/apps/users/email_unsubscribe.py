@@ -14,8 +14,7 @@ and the mobile profile both show since todo 620 (docs/notifications-policy.md).
 With that master switch off, no list's email is sent, whatever the list says.
 
 ``event_notice`` turns off ``User.event_email_notifications`` and leaves event
-push on. The profile API turns it back on; the Settings switch for it arrives
-with the events web client.
+push on. Web Settings turns it back on, under "Events I'm attending".
 
 The one exception is the reader's own choice to stop everything (todo 703,
 CASL and CAN-SPAM): ``stop_all_optional_email`` turns the master switch off

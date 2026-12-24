@@ -83,7 +83,7 @@ describe('EventNotificationsSection', () => {
 
     await waitFor(() => expect(status()).toHaveTextContent('Server unavailable'));
     expect(await pushSwitch()).toBeChecked();
-    expect(await pushSwitch()).toBeEnabled();
+    expect(await pushSwitch()).not.toHaveAttribute('aria-disabled');
     // The outcome shows in this section only.
     expect(document.getElementById('account-switches-status')).toBeEmptyDOMElement();
   });
@@ -186,6 +186,43 @@ describe('EventNotificationsSection', () => {
     await waitFor(() => expect(status()).toHaveTextContent('Saved'));
     expect(await accountEmail()).not.toBeChecked();
     expect(await emailSwitch()).not.toBeChecked();
+  });
+
+  it('keeps focus on the switch in use while both sections save, and never disables one', async () => {
+    const answers: ((value: UserProfile) => void)[] = [];
+    updateProfile.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    renderSection();
+    const [account, event] = [await accountEmail(), await emailSwitch()];
+    const expectInUse = () => {
+      expect(event).toHaveFocus();
+      for (const each of screen.getAllByRole('switch')) expect(each).toBeEnabled();
+    };
+
+    account.focus();
+    await userEvent.keyboard(' ');
+    event.focus();
+    await userEvent.keyboard(' ');
+    expectInUse();
+    expect(account).toHaveAttribute('aria-disabled', 'true');
+    expect(event).toHaveAttribute('aria-disabled', 'true');
+
+    answers[0]({ ...profile, email_notifications: false });
+    await waitFor(() => expect(account).not.toHaveAttribute('aria-disabled'));
+    expectInUse();
+
+    // Pressed again before its own save is answered: nothing changes or is sent.
+    await userEvent.keyboard(' ');
+    expect(event).not.toBeChecked();
+    expect(account).not.toBeChecked();
+    expect(updateProfile.mock.calls).toEqual([
+      [{ email_notifications: false }],
+      [{ event_email_notifications: false }],
+    ]);
+
+    answers[1]({ ...profile, email_notifications: false, event_email_notifications: false });
+    await waitFor(() => expect(event).not.toHaveAttribute('aria-disabled'));
+    expectInUse();
+    expect(event).not.toBeChecked();
   });
 
   it('a refused save does not stop the one waiting behind it', async () => {

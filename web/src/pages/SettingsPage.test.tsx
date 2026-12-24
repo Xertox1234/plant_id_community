@@ -1338,7 +1338,7 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
     await waitFor(() => expect(region).toHaveTextContent('Saved'));
     expect(container.querySelector('#account-switches-status')).toBe(region);
     expect(await emailSwitch()).not.toBeChecked();
-    expect(await emailSwitch()).toBeEnabled();
+    expect(await emailSwitch()).not.toHaveAttribute('aria-disabled');
     expect(await emailSwitch()).toHaveFocus();
   });
 
@@ -1350,7 +1350,7 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
 
     expect(await screen.findByText('Server unavailable')).toBeInTheDocument();
     expect(await forumSwitch()).toBeChecked(); // back to the stored value
-    expect(await forumSwitch()).toBeEnabled();
+    expect(await forumSwitch()).not.toHaveAttribute('aria-disabled');
   });
 
   it('a 429 rolls the switch back and says to try again later (todo 651)', async () => {
@@ -1382,7 +1382,7 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/throttled/)).toBeNull();
     expect(await emailSwitch()).toBeChecked(); // rolled back to the stored value
-    expect(await emailSwitch()).toBeEnabled();
+    expect(await emailSwitch()).not.toHaveAttribute('aria-disabled');
 
     await userEvent.click(await forumSwitch());
     expect(

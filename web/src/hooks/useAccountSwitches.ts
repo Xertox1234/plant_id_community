@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type Dispatch,
-  type SetStateAction,
-} from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { updateProfile } from '../services/profileService';
 import type { AccountSwitch, AccountUpdate, UserProfile } from '../types/auth';
 import { httpStatusOf } from '../utils/httpError';
@@ -40,6 +33,8 @@ export function useQueuedAccountSave(): SaveAccount {
 /**
  * Saving for one Settings section of account switches: optimistic, back to the
  * saved value on failure, with the outcome to show in the section's live region.
+ * While `saving`, mark the switches `aria-disabled`, never `disabled`: that would
+ * drop keyboard focus, and `toggle` ignores a press meanwhile.
  */
 export function useAccountSwitches(
   profile: UserProfile | null,
@@ -47,25 +42,12 @@ export function useAccountSwitches(
   save: SaveAccount
 ) {
   const [saving, setSaving] = useState(false);
-  const sectionRef = useRef<HTMLElement>(null);
-  const lastToggledRef = useRef<HTMLInputElement | null>(null);
-  const [refocusRequest, setRefocusRequest] = useState(0);
-  useEffect(() => {
-    // The grid's guard: refocus the toggled switch only if focus fell to
-    // <body> or stayed in this section while the save was in flight.
-    if (refocusRequest === 0) return;
-    const active = document.activeElement;
-    const strayed =
-      active !== null && active !== document.body && !sectionRef.current?.contains(active);
-    if (!strayed) lastToggledRef.current?.focus();
-  }, [refocusRequest]);
   const [notice, setNotice] = useState<{ text: string; tone: 'saved' | 'error' } | null>(null);
 
-  const toggle = async (event: ChangeEvent<HTMLInputElement>, field: AccountSwitch) => {
+  const toggle = async (field: AccountSwitch) => {
     if (saving || !profile) return;
     const previous = switchValue(profile, field);
     if (previous === undefined) return;
-    lastToggledRef.current = event.currentTarget;
     const next = !previous;
     setNotice(null);
     setSaving(true);
@@ -95,9 +77,8 @@ export function useAccountSwitches(
       });
     } finally {
       setSaving(false);
-      setRefocusRequest((n) => n + 1);
     }
   };
 
-  return { sectionRef, saving, notice, toggle };
+  return { saving, notice, toggle };
 }

@@ -130,7 +130,7 @@ export function AccountNotificationSwitchesSection() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const save = useQueuedAccountSave();
-  const { sectionRef, saving, notice, toggle } = useAccountSwitches(profile, setProfile, save);
+  const { saving, notice, toggle } = useAccountSwitches(profile, setProfile, save);
 
   useEffect(() => {
     let ignore = false;
@@ -171,11 +171,7 @@ export function AccountNotificationSwitchesSection() {
 
   return (
     <>
-      <section
-        ref={sectionRef}
-        className="p-gutter"
-        aria-labelledby="settings-account-switches-heading"
-      >
+      <section className="p-gutter" aria-labelledby="settings-account-switches-heading">
         <Eyebrow as="h2" id="settings-account-switches-heading">
           Account-wide switches
         </Eyebrow>
@@ -206,11 +202,11 @@ export function AccountNotificationSwitchesSection() {
                     type="checkbox"
                     role="switch"
                     checked={s.value}
-                    onChange={(event) => toggle(event, s.field)}
-                    disabled={saving}
+                    onChange={() => toggle(s.field)}
+                    aria-disabled={saving || undefined}
                     aria-busy={saving || undefined}
                     aria-describedby={`${s.field}-detail account-switches-status`}
-                    className="mt-1 h-5 w-5 shrink-0 accent-primary focus:ring-2 focus:ring-secondary focus:outline-none disabled:opacity-50"
+                    className="mt-1 h-5 w-5 shrink-0 accent-primary focus:ring-2 focus:ring-secondary focus:outline-none aria-disabled:opacity-50"
                   />
                   <span>
                     <span className="block text-sm font-medium text-ink">{s.label}</span>

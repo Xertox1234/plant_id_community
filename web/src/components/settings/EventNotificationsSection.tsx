@@ -22,7 +22,7 @@ export default function EventNotificationsSection({
   setProfile: Dispatch<SetStateAction<UserProfile | null>>;
   save: SaveAccount;
 }) {
-  const { sectionRef, saving, notice, toggle } = useAccountSwitches(profile, setProfile, save);
+  const { saving, notice, toggle } = useAccountSwitches(profile, setProfile, save);
   const switches = EVENT_SWITCHES.flatMap((s) => {
     const value = switchValue(profile, s.field);
     return value === undefined ? [] : [{ ...s, value }];
@@ -33,11 +33,7 @@ export default function EventNotificationsSection({
     switches.some((s) => s.field === 'event_email_notifications');
 
   return (
-    <section
-      ref={sectionRef}
-      className="p-gutter"
-      aria-labelledby="settings-event-notifications-heading"
-    >
+    <section className="p-gutter" aria-labelledby="settings-event-notifications-heading">
       <Eyebrow as="h2" id="settings-event-notifications-heading">
         Events I&apos;m attending
       </Eyebrow>
@@ -52,13 +48,13 @@ export default function EventNotificationsSection({
                 type="checkbox"
                 role="switch"
                 checked={s.value}
-                onChange={(event) => toggle(event, s.field)}
-                disabled={saving}
+                onChange={() => toggle(s.field)}
+                aria-disabled={saving || undefined}
                 aria-busy={saving || undefined}
                 aria-describedby={`event-notifications-detail${
                   emailHeld && s.field === 'event_email_notifications' ? ' event-email-held' : ''
                 } event-notifications-status`}
-                className="h-5 w-5 shrink-0 accent-primary focus:ring-2 focus:ring-secondary focus:outline-none disabled:opacity-50"
+                className="h-5 w-5 shrink-0 accent-primary focus:ring-2 focus:ring-secondary focus:outline-none aria-disabled:opacity-50"
               />
               <span className="text-sm font-medium text-ink">{s.label}</span>
             </label>
