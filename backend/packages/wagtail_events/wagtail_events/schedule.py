@@ -7,15 +7,22 @@ to each date, for the service to send.
 
 from collections import defaultdict
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from .inputs import EventData, EventError
 from .models import Attendance, Event, EventDate
-from .recurrence import Occurrence, ScheduleError, expand, occurrence
+from .recurrence import Occurrence, RepeatRule, ScheduleError, expand, occurrence
 from .signals import ChangeKind, DateChange
 
 MAX_YEARS_AHEAD = 5
+# What ``put_back_on`` clears.
+CANCEL_FIELDS = (
+    "cancelled_at",
+    "cancelled_by_rule",
+    "cancelled_with_event",
+    "place_changed_while_off",
+)
 
 
 def lock_dates(event: Event, **filters) -> list[EventDate]:
@@ -53,6 +60,17 @@ def date_change(
         ends_at=row.ends_at,
         attending_user_ids=attending.get(row.pk, ()),
     )
+
+
+def put_back_on(row: EventDate) -> bool:
+    """Clear every mark of being cancelled, for the caller to save. Returns
+    whether the event's place changed while the date was off."""
+    place_changed = row.place_changed_while_off
+    row.cancelled_at = None
+    row.cancelled_by_rule = False
+    row.cancelled_with_event = False
+    row.place_changed_while_off = False
+    return place_changed
 
 
 def first_start(event: Event) -> datetime:
@@ -96,6 +114,17 @@ def set_schedule(event: Event, data: EventData) -> None:
     event.repeat_interval = data.rule.interval if data.rule else 0
     event.repeat_weekdays = list(data.rule.weekdays) if data.rule else []
     event.repeat_until = data.rule.until if data.rule else None
+
+
+def scheduled_times(event: Event) -> dict[date, Occurrence]:
+    """The event's current schedule by local day, days already over too."""
+    rule = None
+    if event.repeat_interval:
+        rule = RepeatRule(
+            event.repeat_interval, tuple(event.repeat_weekdays), event.repeat_until
+        )
+    start, end = first_start(event), datetime.fromisoformat(event.first_end)
+    return {row.local_date: row for row in expand(start, end, event.timezone, rule)}
 
 
 def planned_occurrences(
@@ -148,10 +177,11 @@ def create_dates(event: Event, occurrences: Iterable[Occurrence]) -> None:
 
 def reschedule(
     event: Event, data: EventData, now: datetime
-) -> tuple[list[DateChange], bool]:
+) -> tuple[list[DateChange], bool, bool]:
     """Move ``event``, still holding its old schedule, and its dates to the
-    schedule in ``data``. Returns what happened to each date and whether any
-    live date's times moved."""
+    schedule in ``data``. Returns what happened to each date, whether any live
+    date's times moved, and whether the place had changed while a date now back
+    on was off."""
     rows = lock_dates(event)
     if all(row.ends_at <= now for row in rows):
         raise EventError("event_over")
@@ -183,7 +213,7 @@ def reschedule(
     if own_row is not None and not any(
         row.local_date == new_day for row in rows if row is not own_row
     ):
-        return _move_single_date(own_row, occurrences[0])
+        return (*_move_single_date(own_row, occurrences[0]), False)
     if data.rule is None:
         _check_single_day(rows, occurrences[0], now, times_changed=times_changed)
     elif not any(new.starts_at > now for new in occurrences):
@@ -329,14 +359,15 @@ def _match_dates(
     occurrences: list[Occurrence],
     now: datetime,
     old_zone: str,
-) -> tuple[list[DateChange], bool]:
-    """Match existing dates to a new rule by local day."""
+) -> tuple[list[DateChange], bool, bool]:
+    """Match existing dates to a new rule by local day. Returns what
+    ``reschedule`` does."""
     attending = attending_user_ids(rows)
     unmatched = {new.local_date: new for new in occurrences}
     changes: list[DateChange] = []
     to_save: list[EventDate] = []
     to_delete: list[int] = []
-    time_changed = False
+    time_changed = place_changed_while_off = False
 
     for row in rows:
         new = unmatched.pop(row.local_date, None)
@@ -346,9 +377,14 @@ def _match_dates(
         drop_times = row.time_overridden and event.all_day
         if row.cancelled_at is not None and not row.cancelled_by_rule:
             # Kept cancelled, so a day the host cancelled stays cancelled if a
-            # later rule brings it back.
+            # later rule brings it back. Only the host puts it back on.
             if drop_times:
                 _take_event_times(row, event, now)
+                to_save.append(row)
+            elif row.time_overridden:
+                row.starts_at, row.ends_at = _hand_set_times(
+                    row, old_zone, event.timezone
+                )
                 to_save.append(row)
             continue
         old_times = (row.starts_at, row.ends_at)
@@ -393,8 +429,8 @@ def _match_dates(
             continue
         time_changed = time_changed or times != old_times
         row.starts_at, row.ends_at = times
-        row.cancelled_at = None
-        row.cancelled_by_rule = False
+        if put_back_on(row):
+            place_changed_while_off = True
         to_save.append(row)
         kind = ChangeKind.RESTORED if restored else ChangeKind.CHANGED
         changes.append(date_change(row, kind, old_times, attending))
@@ -402,13 +438,7 @@ def _match_dates(
     EventDate.objects.filter(pk__in=to_delete).delete()
     EventDate.objects.bulk_update(
         to_save,
-        [
-            "starts_at",
-            "ends_at",
-            "time_overridden",
-            "cancelled_at",
-            "cancelled_by_rule",
-        ],
+        ["starts_at", "ends_at", "time_overridden", *CANCEL_FIELDS],
     )
     create_dates(event, (new for new in unmatched.values() if new.starts_at > now))
-    return changes, time_changed
+    return changes, time_changed, place_changed_while_off

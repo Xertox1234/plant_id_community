@@ -4,6 +4,7 @@ import pytest
 from wagtail_events.api.serializers import form_values
 from wagtail_events.calendar_file import build
 from wagtail_events.recurrence import RepeatRule
+from wagtail_events.services import cancel_date, restore_date
 from wagtail_events.tests.factories import make_event
 
 NOW = datetime(2027, 4, 20, 12, tzinfo=UTC)
@@ -166,6 +167,18 @@ def test_cancelled_date_has_status_cancelled(clock):
     events = text_of(event).split("BEGIN:VEVENT")[1:]
 
     assert ["STATUS:CANCELLED" in block for block in events] == [True, False]
+
+
+def test_restored_date_keeps_its_uid_and_loses_its_status(clock):
+    event = make_event(rule=RepeatRule(1, (5,), date(2027, 5, 8)))
+    before = lines_of(event)
+    row = cancel_date(event.dates.order_by("starts_at").first(), actor=None)
+    assert "STATUS:CANCELLED" in lines_of(event)
+
+    restore_date(row, actor=None)
+
+    assert f"UID:{row.uuid}@wagtail-events" in before
+    assert lines_of(event) == before
 
 
 def test_uid_is_stable_per_date(clock):
