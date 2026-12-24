@@ -1050,6 +1050,49 @@ def test_back_on_is_sent_when_the_same_edit_moves_another_date(held, commit):
     assert emailed() == [f"Back on: {TITLE}"]
 
 
+def test_a_second_back_on_is_sent_when_the_first_is_overtaken_later(
+    held, fcm, web, commit
+):
+    """The first covers both dates and still waits when the second is written.
+    Only the last cancellation overtakes it."""
+    attend_only_the_last(held, 2)
+    first, second = held.dates[-2:]
+    with freeze_time("2027-04-19 18:00:00"):
+        commit(cancel_event, held.event)
+    assert (len(fcm.sent), web.call_count, len(mail.outbox)) == (1, 1, 1)
+    fcm.sent.clear()
+    web.reset_mock()
+    mail.outbox.clear()
+    commit(restore_event, held.event)
+    commit(cancel_date, first)
+    commit(restore_date, first)
+    commit(cancel_date, second)
+    assert sorted(held.morning()) == [
+        "Sat, May 15, 9:00 AM is back on.",
+        "Sat, May 22, 9:00 AM is cancelled.",
+    ]
+    assert sorted(emailed()) == [f"Back on: {TITLE}", f"Cancelled: {TITLE}"]
+    for kind in CHANNELS:
+        assert reasons(kind) == ["", "superseded", "superseded", "", ""]
+
+
+def test_a_new_time_in_a_back_on_that_is_overtaken_later_is_still_told(held, commit):
+    attend_only_the_last(held, 2)
+    first, second = held.dates[-2:]
+    shorter = RepeatRule(1, (5,), date(2027, 5, 8))
+    commit(update_event, held.event, event_data(held.event, rule=shorter))
+    held.event.refresh_from_db()
+    whole = replace(later(held.event), rule=RepeatRule(1, (5,), date(2027, 5, 22)))
+    commit(update_event, held.event, whole)
+    commit(cancel_date, first)
+    commit(restore_date, first)
+    commit(cancel_date, second)
+    assert sorted(held.morning()) == [
+        "Sat, May 15, 10:00 AM is back on.",
+        "Sat, May 22, 10:00 AM is cancelled.",
+    ]
+
+
 def test_cancelled_again_before_the_back_on_email_left(last, commit):
     last.yesterday(cancel_date, last.date)
     commit(restore_date, last.date)

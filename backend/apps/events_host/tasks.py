@@ -190,7 +190,9 @@ def _overtaken(rows: Mapping[int, _Row]) -> set[int]:
 
 class _Earlier(NamedTuple):
     notice: Notice
-    said: bool  # it reached the member, may have, or still will
+    # It reached the member or may have, or it is a cancellation that will. Any
+    # other that waits is not said: a later edit can still overtake it.
+    said: bool
 
 
 def _cancellation_unheard(kind: str, rows: Mapping[int, _Row]) -> set[int]:
@@ -243,19 +245,22 @@ def _earlier_notices(kind: str, rows: Mapping[int, _Row]) -> dict[int, list[_Ear
     earlier: dict[int, list[_Earlier]] = defaultdict(list)
     for user_id, row, status, reason in found:
         if status == DeliveryIntent.Status.PENDING:
-            unsaid = _is_overtaken(row, pushes.get(user_id, ()))
+            overtaken = _is_overtaken(row, pushes.get(user_id, ()))
+            said = row.notice.urgent and not overtaken
         else:
-            unsaid = status == DeliveryIntent.Status.SUPPRESSED and reason in (
+            said = status != DeliveryIntent.Status.SUPPRESSED or reason not in (
                 REASON_SUPERSEDED,
                 REASON_CANCEL_NOT_SENT,
             )
-        earlier[user_id].append(_Earlier(row.notice, not unsaid))
+        earlier[user_id].append(_Earlier(row.notice, said))
     return earlier
 
 
 def _needs_back_on(date_id: int, earlier: Iterable[_Earlier]) -> bool:
     """Whether a member with these ``earlier`` notices, newest first, must be
-    told that the date is back on. When in doubt, they are."""
+    told that the date is back on. When in doubt, they are, with one known limit:
+    a cancellation that has passed its checks but is not yet claimed looks unsent
+    here, so it can go out while the "back on" does not."""
     cancellation_unsaid = False
     for notice, said in earlier:
         if date_id not in notice.date_ids:
