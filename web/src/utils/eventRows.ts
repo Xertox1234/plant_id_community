@@ -46,13 +46,20 @@ function merge(rows: EventDateRow[], more: EventDateRow[]): EventDateRow[] {
   );
 }
 
-/** A fresh `event` with the dates `prev` had loaded past the first 60. */
-export function withLaterDates(event: EventDetail, prev: EventDetail): EventDetail {
+/**
+ * A fresh `event` with the dates `prev` had loaded past the first 60. The API
+ * lists the date `asked` for if there is one, so if it is not here, it is gone.
+ */
+export function withLaterDates(
+  event: EventDetail,
+  prev: EventDetail,
+  asked: string | null
+): EventDetail {
   const { upcoming_dates: rows, upcoming_dates_count: count } = event;
   const last = rows[LISTED - 1] ?? rows.at(-1);
   if (!last || count <= rows.length) return event;
   const later = prev.upcoming_dates.filter(
-    (row) => Date.parse(row.starts_at) > Date.parse(last.starts_at)
+    (row) => row.uuid !== asked && Date.parse(row.starts_at) > Date.parse(last.starts_at)
   );
   return { ...event, upcoming_dates: merge(rows, later) };
 }

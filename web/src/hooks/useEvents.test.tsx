@@ -492,6 +492,24 @@ describe('useEvent', () => {
       expect(result.current.error).toBeNull();
     });
 
+    it('is loading, not failed, on coming back to a date that failed before', async () => {
+      const again = pending<EventDetail>();
+      get.mockResolvedValueOnce(listing(date('one'))).mockRejectedValueOnce(offline);
+      const { result, rerender } = renderDate('one');
+      await waitFor(() => expect(result.current.event).not.toBeNull());
+      rerender('far');
+      await waitFor(() => expect(result.current.error).toBe(offline));
+      rerender('one');
+      expect(result.current.event).not.toBeNull();
+
+      get.mockReturnValueOnce(again.promise);
+      rerender('far');
+      expect(result.current).toMatchObject({ event: null, loading: true, error: null });
+      await act(async () => again.resolve(listing(date('one'), date('far', 9))));
+      expect(result.current.event?.upcoming_dates).toHaveLength(2);
+      expect(get).toHaveBeenCalledTimes(3);
+    });
+
     it('keeps the event when a reload fails, even on a date the API does not know', async () => {
       get.mockResolvedValueOnce(listing(date('one'))).mockRejectedValueOnce(offline);
       const { result } = renderDate('nope');

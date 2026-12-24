@@ -586,6 +586,35 @@ describe('EventPage: replying', () => {
     ).toBeInTheDocument();
   });
 
+  it('leaves a far date that was removed', async () => {
+    signIn();
+    const day = (i: number) => new Date(Date.UTC(2027, 0, 2 + i)).toISOString().slice(0, 10);
+    const all = Array.from({ length: 70 }, (_, i) => date(day(i)));
+    const listed = { next_date: all[0], upcoming_dates: all.slice(0, 60) };
+    const far = all[68];
+    service.get.mockResolvedValue(
+      detail({
+        ...listed,
+        upcoming_dates: [...listed.upcoming_dates, far],
+        upcoming_dates_count: 70,
+      })
+    );
+    service.reply.mockRejectedValue(new EventGone());
+    await renderPage(`/events/${SLUG}?date=${far.uuid}`);
+    expect(screen.getByText('Thursday, March 11, 2027')).toBeInTheDocument();
+
+    service.get.mockResolvedValue(detail({ ...listed, upcoming_dates_count: 69 }));
+    await userEvent.click(attending());
+    expect(await screen.findByText('Saturday, January 2, 2027')).toBeInTheDocument();
+    expect(page().getByText('The date you replied to was taken off.')).toBeInTheDocument();
+    expect(service.get).toHaveBeenCalledTimes(2);
+
+    service.datesOf.mockReturnValue(pending<never>().promise);
+    await userEvent.click(screen.getByRole('button', { name: 'Show all 69 dates' }));
+    expect(otherDates().getAllByRole('listitem')).toHaveLength(59);
+    expect(page().queryByText(/Mar(ch)? 11/)).not.toBeInTheDocument();
+  });
+
   it('says so when only the date was removed', async () => {
     signIn();
     service.reply.mockRejectedValue(new EventGone());

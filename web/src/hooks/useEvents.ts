@@ -181,8 +181,9 @@ interface LoadedEvent {
   event: EventDetail | null;
   gone: boolean;
   error: Error | null;
-  /** The date last asked for, and the one last answered for: a listed date or not. */
-  tried: string | null;
+  /** The visit to a date the last request was for, whatever came of it. */
+  tried: number;
+  /** The date the API last answered for, whether it knew it or not. */
   answered: string | null;
 }
 
@@ -205,28 +206,31 @@ export function useEvent(slug: string, date: string | null = null) {
   const latestRef = useRef(0);
   const inFlightRef = useRef<{ key: string; changes: EventChange[] } | null>(null);
   const loadRef = useRef<(() => Promise<void>) | null>(null);
-  const dateRef = useRef(date);
+  // Counted, so that coming back to a date that failed to load looks for it afresh.
+  const [visit, setVisit] = useState({ date, id: 0 });
+  if (visit.date !== date) setVisit({ date, id: visit.id + 1 });
+  const visitRef = useRef(visit);
   useEffect(() => {
-    dateRef.current = date;
-  }, [date]);
+    visitRef.current = visit;
+  }, [visit]);
 
   useEffect(() => {
     if (viewer === undefined) return;
     const load = async () => {
       const id = ++latestRef.current;
-      const tried = dateRef.current;
+      const { date: asked, id: tried } = visitRef.current;
       const changes: EventChange[] = [];
       inFlightRef.current = { key, changes };
       const shown = () => (loadedRef.current?.key === key ? loadedRef.current.event : null);
       let next: LoadedEvent;
       try {
-        const answer = await eventsService.get(slug, tried);
+        const answer = await eventsService.get(slug, asked);
         const prev = shown();
         const event = changes.reduce(
           (e, change) => change(e),
-          prev ? withLaterDates(answer, prev) : answer
+          prev ? withLaterDates(answer, prev, asked) : answer
         );
-        next = { key, event, gone: false, error: null, tried, answered: tried };
+        next = { key, event, gone: false, error: null, tried, answered: asked };
       } catch (e) {
         const gone = e instanceof EventGone;
         // A failed refresh keeps the event already shown.
@@ -275,7 +279,7 @@ export function useEvent(slug: string, date: string | null = null) {
     if (missing) void loadRef.current?.();
   }, [missing, date]);
 
-  const loading = current === null || (missing && current.tried !== date);
+  const loading = current === null || (missing && current.tried !== visit.id);
   return {
     event: missing ? null : event,
     gone: current?.gone ?? false,
