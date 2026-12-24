@@ -5,6 +5,7 @@ import Card from '../ui/Card';
 import { EVENT_COVER_BOX } from '../ui/dimensions';
 import EventCover from './EventCover';
 import { cardTime } from '../../utils/eventDates';
+import { datePath } from '../../utils/eventRows';
 import { specimenAvatar } from '../../utils/forumAvatars';
 import type { DateCard } from '../../types/events';
 
@@ -37,7 +38,7 @@ export default function EventCard({ row, now, hosting = false, onOpen }: EventCa
     <Card interactive className="@container shadow-1">
       <Link
         id={`event-date-${row.uuid}`}
-        to={`/events/${encodeURIComponent(event.slug)}?date=${encodeURIComponent(row.uuid)}`}
+        to={datePath(row)}
         onClick={onClick}
         className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 p-3.5 active:opacity-80 sm:p-4"
       >

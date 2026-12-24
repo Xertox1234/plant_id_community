@@ -192,7 +192,7 @@ describe('useEventList', () => {
       expect(uuids(result)).toEqual(['past']);
     });
 
-    it('a held loadMore or patchRow leaves another list alone', async () => {
+    it('a held loadMore leaves another list alone', async () => {
       list
         .mockResolvedValueOnce(page(['a'], 'upcoming-next'))
         .mockResolvedValueOnce(page(['a'], 'past-next'))
@@ -203,13 +203,66 @@ describe('useEventList', () => {
       rerender({ when: 'past' });
       await waitFor(() => expect(uuids(result)).toEqual(['a']));
 
-      await act(async () => {
-        await held.loadMore();
-        held.patchRow('a', { attending_count: 9 });
-      });
+      await act(() => held.loadMore());
       expect(list).toHaveBeenCalledTimes(2);
-      expect(result.current.rows).toEqual([row('a')]);
+      expect(uuids(result)).toEqual(['a']);
       expect(result.current.hasMore).toBe(true);
+    });
+
+    it('a held patchRow reaches the same date under other filters, loading or loaded', async () => {
+      const past = pending();
+      list.mockResolvedValueOnce(page(['a'])).mockReturnValueOnce(past.promise);
+      const { result, rerender } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a']));
+      const { patchRow } = result.current;
+      rerender({ when: 'past' });
+      act(() => patchRow('a', { attending_count: 2 }));
+      await act(async () => past.resolve(page(['a', 'b'])));
+      expect(result.current.rows[0].attending_count).toBe(2);
+      act(() => patchRow('b', { attending_count: 3 }));
+      expect(result.current.rows[1].attending_count).toBe(3);
+    });
+
+    it('a held patchRow leaves another viewer’s rows alone', async () => {
+      const theirs = pending();
+      list.mockResolvedValueOnce(page(['a', 'b'])).mockReturnValueOnce(theirs.promise);
+      const { result, rerender } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a', 'b']));
+      const { patchRow } = result.current;
+      auth.user = { id: 8 };
+      rerender({ when: 'upcoming' });
+      act(() => patchRow('a', { my_reply: 'attending' }));
+      await act(async () => theirs.resolve(page(['a', 'b'])));
+      act(() => patchRow('b', { my_reply: 'attending' }));
+      expect(result.current.rows).toEqual([row('a'), row('b')]);
+    });
+
+    it('keeps a patch made to a row that Show more is bringing', async () => {
+      const more = pending();
+      list.mockResolvedValueOnce(page(['a'], 'next')).mockReturnValueOnce(more.promise);
+      const { result } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a']));
+      act(() => void result.current.loadMore());
+      act(() => result.current.patchRow('b', { attending_count: 2 }));
+      await act(async () => more.resolve(page(['b'])));
+      expect(result.current.rows[1].attending_count).toBe(2);
+    });
+
+    it('names the first row Show more added, and nothing after a failure or a reload', async () => {
+      list
+        .mockResolvedValueOnce(page(['a'], 'next-1'))
+        .mockResolvedValueOnce(page(['a', 'b', 'c'], 'next-2'))
+        .mockRejectedValueOnce(offline)
+        .mockResolvedValueOnce(page(['a', 'b'], 'next-1'));
+      const { result } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a']));
+      expect(result.current.firstAdded).toBeNull();
+      await act(() => result.current.loadMore());
+      expect(result.current.firstAdded).toBe('b');
+      await act(() => result.current.loadMore());
+      expect(result.current.error).toBe(offline);
+      await act(() => result.current.reload());
+      expect(result.current.firstAdded).toBeNull();
     });
 
     it('a loadMore held from before a reload does not use its old cursor', async () => {

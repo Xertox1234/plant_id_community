@@ -1,10 +1,20 @@
 /**
  * Events: every date as a timeline by day, filtered from the query string so a
- * filtered list can be shared and survives a reload. An open event will be a
- * nested route over the list, rendered through the <Outlet>.
+ * filtered list can be shared and survives a reload. An event opened from it is
+ * a nested route: a panel beside the list on wide screens, a page in its place
+ * on narrow ones, where the list stays mounted and hidden so that Back returns
+ * to the same rows at the same place.
  */
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Outlet, useSearchParams } from 'react-router-dom';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { Outlet, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import PageMeta from '../../components/PageMeta';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
@@ -12,11 +22,19 @@ import { EVENT_COVER_BOX } from '../../components/ui/dimensions';
 import { SkeletonBlock, SkeletonStatus } from '../../components/forum/ForumSkeleton';
 import EventCard from '../../components/events/EventCard';
 import EventFilters from '../../components/events/EventFilters';
+import EventPanel from './EventPanel';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEventList, useEventOptions } from '../../hooks/useEvents';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { EventRequestError } from '../../services/eventsService';
 import { dayHeading, dayKey, isHappeningNow } from '../../utils/eventDates';
-import type { DateCard, EventFilters as Filters, EventsOutletContext } from '../../types/events';
+import { datePath } from '../../utils/eventRows';
+import type {
+  DateCard,
+  EventFilters as Filters,
+  EventsOutletContext,
+  OpenedFromList,
+} from '../../types/events';
 
 const WHEN: [Filters['when'], string][] = [
   ['upcoming', 'Upcoming'],
@@ -76,6 +94,18 @@ function emptyCopy({ when, mine }: Filters): [string, string] {
     ? ['No past events', 'Events move here once they are over.']
     : ['No events coming up', 'Markets, plant swaps and store sales show up here.'];
 }
+
+/** Where the reader is in the list while an event is open. */
+interface Place {
+  /** The row first opened. */
+  opened: string;
+  /** The last row shown, and where it was. */
+  uuid: string;
+  index: number;
+}
+
+const STAY = { preventScroll: true };
+const cardLink = (uuid: string) => document.getElementById(`event-date-${uuid}`);
 
 interface RowProps {
   title: string;
@@ -146,14 +176,67 @@ function Empty({ title, text, children }: { title: string; text: string; childre
   );
 }
 
+type View = 'list' | 'panel' | 'page';
+
+/**
+ * Opens a page at its top, and the list again where the reader left it. The
+ * browser's own attempt comes while the page is still there, often too short.
+ */
+function useListScroll(paged: boolean, search: string | undefined) {
+  const leftRef = useRef<{ search?: string; top: number } | null>(null);
+  const wasPagedRef = useRef(paged);
+  useLayoutEffect(() => {
+    if (wasPagedRef.current !== paged) {
+      wasPagedRef.current = paged;
+      const left = leftRef.current;
+      window.scrollTo(0, !paged && left?.search === search ? (left?.top ?? 0) : 0);
+    }
+    if (paged) return;
+    // Kept as it changes: once the list is hidden, the window has already moved.
+    const keep = () => {
+      leftRef.current = { search, top: window.scrollY };
+    };
+    window.addEventListener('scroll', keep, { passive: true });
+    return () => window.removeEventListener('scroll', keep);
+  }, [paged, search]);
+}
+
 export default function EventsPage() {
+  const location = useLocation();
+  const slug = useMatch('/events/:slug')?.params.slug;
+  const wide = useMediaQuery('(min-width: 1024px)');
+  const from = slug === undefined ? null : (location.state as OpenedFromList | null);
+  const search = slug === undefined ? location.search : from?.list;
+  const view: View =
+    slug === undefined ? 'list' : wide && from?.panel && search !== undefined ? 'panel' : 'page';
+  useListScroll(view === 'page', search);
+
+  // A page reloaded in the browser has no list to keep, so none is loaded under it.
+  const [listed, setListed] = useState(view !== 'page');
+  if (!listed && view !== 'page') setListed(true);
+
+  if (search === undefined || !listed) return <Outlet />;
+  return <EventList search={search} view={view} slug={slug} wide={wide} />;
+}
+
+interface EventListProps {
+  /** The list's query string, which is not in the URL while an event is open. */
+  search: string;
+  view: View;
+  slug: string | undefined;
+  wide: boolean;
+}
+
+function EventList({ search, view, slug, wide }: EventListProps) {
   const { user, isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const { state } = useLocation();
   const [params, setParams] = useSearchParams();
-  const filters = readFilters(params, isAuthenticated);
+  const filters = readFilters(new URLSearchParams(search), isAuthenticated);
   const { when, category, city, mine } = filters;
   const { options, loading: optionsLoading } = useEventOptions();
   const list = useEventList(filters);
-  const { rows, loadedAt, error, patchRow, reload } = list;
+  const { rows, loadedAt, error, firstAdded, patchRow, reload } = list;
   const [retrying, setRetrying] = useState(false);
 
   const change = (changes: Partial<Filters>) => {
@@ -174,28 +257,56 @@ export default function EventsPage() {
   };
 
   // "Show more" may vanish with the last page, so focus moves on to the first
-  // card it added. A failure or another list ends the wait, or a later load
-  // would take focus from wherever the reader has gone.
-  const lastSeenRef = useRef<string | null>(null);
-  const showMore = () => {
-    lastSeenRef.current = rows.at(-1)?.uuid ?? null;
-    void list.loadMore();
-  };
+  // card it added, unless the reader has opened an event meanwhile.
+  const viewRef = useRef(view);
   useEffect(() => {
-    const seen = rows.findIndex((row) => row.uuid === lastSeenRef.current);
-    const added = seen < 0 ? undefined : rows[seen + 1];
-    if (seen < 0 || error || added) lastSeenRef.current = null;
-    if (added) document.getElementById(`event-date-${added.uuid}`)?.focus({ preventScroll: true });
-  }, [rows, error]);
+    viewRef.current = view;
+  }, [view]);
+  useEffect(() => {
+    if (firstAdded && viewRef.current === 'list') cardLink(firstAdded)?.focus(STAY);
+  }, [firstAdded]);
 
   const { live, days } = useMemo(
     () => (loadedAt ? timeline(rows, when, loadedAt) : { live: [], days: [] }),
     [rows, when, loadedAt]
   );
-  const outletContext = useMemo<EventsOutletContext>(
-    () => ({ rows, patchRow, reload }),
-    [rows, patchRow, reload]
-  );
+  const outletContext = useMemo<EventsOutletContext>(() => ({ patchRow }), [patchRow]);
+
+  // The rows as they are on screen, and the one the open event is at. A date
+  // that is not among them, or a row that has gone, leaves the place as it was.
+  const order = useMemo(() => [...live, ...days.flatMap(([, some]) => some)], [live, days]);
+  const [place, setPlace] = useState<Place | null>(null);
+  const date = slug === undefined ? null : params.get('date');
+  const index = order.findIndex((row) => row.uuid === date);
+  if (date && index >= 0 && (place?.uuid !== date || place.index !== index)) {
+    setPlace({ opened: place?.opened ?? date, uuid: date, index });
+  }
+  const at = index >= 0 ? index : order.findIndex((row) => row.uuid === place?.uuid);
+  const [previous, next] =
+    at >= 0
+      ? [order[at - 1], order[at + 1]]
+      : [order[(place?.index ?? 0) - 1], order[place?.index ?? 0]];
+
+  // Back on the list, by whichever way: focus goes to the card last shown.
+  useEffect(() => {
+    if (view !== 'list' || !place) return;
+    const card = cardLink(place.uuid) ?? cardLink(place.opened);
+    card?.focus(STAY);
+    // It can be out of sight after stepping far, or when the window has changed
+    // size. Looked at a frame later: on Back the browser scrolls once more itself.
+    requestAnimationFrame(() => {
+      const box = card?.getBoundingClientRect();
+      if (box && (box.bottom < 0 || box.top > window.innerHeight)) {
+        card?.scrollIntoView({ block: 'center' });
+      }
+    });
+    setPlace(null);
+  }, [view, place]);
+
+  const open = (row: DateCard) => {
+    const from: OpenedFromList = wide ? { panel: true, list: search } : { list: search };
+    void navigate(datePath(row), { state: from });
+  };
 
   // The API refuses a value it could never match, such as a mistyped category.
   const filterRefused = error instanceof EventRequestError && error.status === 400;
@@ -206,6 +317,7 @@ export default function EventsPage() {
         <EventCard
           row={row}
           now={now}
+          onOpen={() => open(row)}
           hosting={mine === 'hosting' || (!!user && row.event.host.username === user.username)}
         />
       </li>
@@ -235,7 +347,7 @@ export default function EventsPage() {
             <Button
               variant="outline"
               className="min-h-11"
-              onClick={showMore}
+              onClick={() => void list.loadMore()}
               loading={list.loadingMore}
               loadingText="Loading…"
             >
@@ -281,12 +393,15 @@ export default function EventsPage() {
     body = <Empty title={title} text={text} />;
   }
 
-  return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-      <PageMeta
-        title="Events · Houseplant MD"
-        description="Plant markets, swaps, store sales and online talks, day by day."
-      />
+  const page = (
+    <div hidden={view === 'page'} className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+      {/* An open event has its own: with two, the first in the document counts. */}
+      {view === 'list' && (
+        <PageMeta
+          title="Events · Houseplant MD"
+          description="Plant markets, swaps, store sales and online talks, day by day."
+        />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="gt-h1 text-ink md:text-hero">Events</h1>
         <div
@@ -324,7 +439,25 @@ export default function EventsPage() {
       >
         {moreFailed && error?.message}
       </p>
-      <Outlet context={outletContext} />
     </div>
+  );
+
+  return (
+    <>
+      {page}
+      {view === 'panel' && slug !== undefined ? (
+        <EventPanel
+          slug={slug}
+          previous={previous}
+          next={next}
+          onStep={(row) => void navigate(datePath(row), { replace: true, state })}
+          onClose={() => void navigate(`/events${search}`)}
+          onRowChange={patchRow}
+          onListStale={reload}
+        />
+      ) : (
+        <Outlet context={outletContext} />
+      )}
+    </>
   );
 }

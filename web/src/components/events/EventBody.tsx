@@ -21,7 +21,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { eventsService } from '../../services/eventsService';
 import { shownDate } from '../../utils/eventRows';
 import { safeExternalUrl } from '../../utils/externalUrl';
-import type { EventDetail, Reply } from '../../types/events';
+import type { EventDateRow, EventDetail, Reply } from '../../types/events';
 
 interface EventBodyProps {
   event: EventDetail;
@@ -30,6 +30,8 @@ interface EventBodyProps {
   onDateChange: (uuid: string) => void;
   /** Takes a change to make to the event as it is by then. */
   onEventChange: (change: EventChange) => void;
+  /** Takes the outcome of a reply, for the card of that date in a list. */
+  onRowChange?: (uuid: string, partial: Partial<EventDateRow>) => void;
   onReload: () => Promise<void>;
   layout: 'page' | 'panel';
 }
@@ -39,6 +41,7 @@ export default function EventBody({
   dateUuid,
   onDateChange,
   onEventChange,
+  onRowChange,
   onReload,
   layout,
 }: EventBodyProps) {
@@ -58,6 +61,7 @@ export default function EventBody({
     event,
     shown: uuid,
     onEventChange,
+    onRowChange,
     onReload,
     onStay: onDateChange,
   });
@@ -72,9 +76,11 @@ export default function EventBody({
   const pickedRef = useRef<string | null>(null);
   const pick = (picked: string) => {
     pickedRef.current = picked;
-    replies.leaveDate();
     onDateChange(picked);
   };
+  // Also when the panel's Next steps to another date of this event.
+  const { leaveDate } = replies;
+  useEffect(() => leaveDate(), [dateUuid, leaveDate]);
   useEffect(() => {
     if (pickedRef.current === uuid) whenRef.current?.focus();
     pickedRef.current = null;

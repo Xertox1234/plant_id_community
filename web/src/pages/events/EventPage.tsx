@@ -1,14 +1,15 @@
 /** One event at its own address, readable signed out. `?date=` picks the date. */
-import { useState, type ReactNode } from 'react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import PageMeta from '../../components/PageMeta';
 import EventBody from '../../components/events/EventBody';
+import EventNotice from '../../components/events/EventNotice';
 import { SkeletonBlock, SkeletonStatus } from '../../components/forum/ForumSkeleton';
 import Button from '../../components/ui/Button';
 import ButtonLink from '../../components/ui/ButtonLink';
-import { useEvent } from '../../hooks/useEvents';
+import { useShownEvent } from '../../hooks/useShownEvent';
 import { eventErrorText } from '../../utils/eventErrors';
+import type { EventsOutletContext, OpenedFromList } from '../../types/events';
 
 function EventSkeleton() {
   return (
@@ -36,38 +37,14 @@ function EventSkeleton() {
   );
 }
 
-function Notice({ title, text, children }: { title: string; text: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col items-center rounded-lg border border-dashed border-line-2 px-6 py-12 text-center">
-      <h1 className="gt-h2 text-balance text-ink">{title}</h1>
-      <p className="mt-2 max-w-sm text-balance text-body-lg text-ink-2">{text}</p>
-      <div className="mt-5">{children}</div>
-    </div>
-  );
-}
-
 export default function EventPage() {
   const { slug = '' } = useParams();
-  const { state } = useLocation();
-  const [params, setParams] = useSearchParams();
-  const { event, gone, error, reload, setEvent } = useEvent(slug, params.get('date'));
-  const [retrying, setRetrying] = useState(false);
-
-  const showDate = (uuid: string) => {
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set('date', uuid);
-        return next;
-      },
-      { replace: true, state }
-    );
-  };
-  const retry = async () => {
-    setRetrying(true);
-    await reload();
-    setRetrying(false);
-  };
+  const from = useLocation().state as OpenedFromList | null;
+  // Null when there is no list under the page.
+  const list = useOutletContext<EventsOutletContext | null>();
+  const { event, gone, error, date, showDate, setEvent, reload, retry, retrying } =
+    useShownEvent(slug);
+  const toList = `/events${from?.list ?? ''}`;
 
   let title = 'Event';
   let body;
@@ -77,9 +54,10 @@ export default function EventPage() {
       <EventBody
         key={event.slug}
         event={event}
-        dateUuid={params.get('date')}
+        dateUuid={date}
         onDateChange={showDate}
         onEventChange={setEvent}
+        onRowChange={list?.patchRow}
         onReload={reload}
         layout="page"
       />
@@ -87,15 +65,15 @@ export default function EventPage() {
   } else if (gone) {
     title = 'This event isn’t available';
     body = (
-      <Notice title={title} text="It may have been removed, or the link may be wrong.">
-        <ButtonLink to="/events" variant="outline" className="min-h-11">
+      <EventNotice title={title} text="It may have been removed, or the link may be wrong.">
+        <ButtonLink to={toList} variant="outline" className="min-h-11">
           See all events
         </ButtonLink>
-      </Notice>
+      </EventNotice>
     );
   } else if (error) {
     body = (
-      <Notice title="This event didn’t load" text={eventErrorText(error)}>
+      <EventNotice title="This event didn’t load" text={eventErrorText(error)}>
         <Button
           variant="outline"
           className="min-h-11"
@@ -104,7 +82,7 @@ export default function EventPage() {
         >
           Try again
         </Button>
-      </Notice>
+      </EventNotice>
     );
   } else {
     body = <EventSkeleton />;
@@ -117,7 +95,7 @@ export default function EventPage() {
         description={event?.description.replace(/\s+/g, ' ').slice(0, 160) || undefined}
       />
       <Link
-        to="/events"
+        to={toList}
         className="-ml-3 mb-3 inline-flex min-h-11 items-center gap-2 rounded-pill px-3 text-body font-medium text-ink-2 hover:bg-surface-2 hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary active:opacity-80"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />

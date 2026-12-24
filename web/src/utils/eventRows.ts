@@ -2,10 +2,14 @@
  * The dates an event's page carries. `next_date` repeats a row of
  * `upcoming_dates`, or lies past its first 60, so changes go to every copy.
  */
-import type { EventDateRow, EventDetail } from '../types/events';
+import type { DateCard, EventDateRow, EventDetail } from '../types/events';
 
 /** How many upcoming dates the API lists; one asked for may follow, after a gap. */
 const LISTED = 60;
+
+/** The address of a date in the list: its event's page, opened at it. */
+export const datePath = ({ uuid, event }: DateCard) =>
+  `/events/${encodeURIComponent(event.slug)}?date=${encodeURIComponent(uuid)}`;
 
 export function findDate(event: EventDetail, uuid: string | null): EventDateRow | null {
   const { next_date, upcoming_dates, past_dates } = event;

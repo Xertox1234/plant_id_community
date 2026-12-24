@@ -543,7 +543,7 @@ describe('EventPage: replying', () => {
       })
     );
     await userEvent.click(attending());
-    expect(await screen.findByText(title)).toHaveFocus();
+    await waitFor(() => expect(screen.getByText(title)).toHaveFocus());
     expect(service.get).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Saturday, December 26')).toBeInTheDocument();
     expect(announced('assertive')).toHaveTextContent(`${title}.`);

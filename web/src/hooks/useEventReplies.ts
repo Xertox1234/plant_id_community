@@ -16,6 +16,8 @@ interface Options {
   /** The uuid of the date on screen. */
   shown: string | undefined;
   onEventChange: (change: EventChange) => void;
+  /** The same change to one date, for a list that shows it. */
+  onRowChange?: (uuid: string, partial: Partial<EventDateRow>) => void;
   onReload: () => Promise<void>;
   /** Keeps the page on a date that is no longer the next one. */
   onStay: (uuid: string) => void;
@@ -27,7 +29,14 @@ interface Failure {
   text: string;
 }
 
-export function useEventReplies({ event, shown, onEventChange, onReload, onStay }: Options) {
+export function useEventReplies({
+  event,
+  shown,
+  onEventChange,
+  onRowChange,
+  onReload,
+  onStay,
+}: Options) {
   const announce = useAnnounce();
   const [sending, setSending] = useState<Record<string, Reply | null>>({});
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -43,6 +52,11 @@ export function useEventReplies({ event, shown, onEventChange, onReload, onStay 
 
   const settle = (uuid: string) => setSending(({ [uuid]: _done, ...rest }) => rest);
 
+  const change = (uuid: string, partial: Partial<EventDateRow>) => {
+    onEventChange((e) => patchDate(e, uuid, partial));
+    onRowChange?.(uuid, partial);
+  };
+
   /** Pressing the reply already given withdraws it. */
   const send = async (row: EventDateRow, pressed: Reply) => {
     const { uuid } = row;
@@ -53,7 +67,7 @@ export function useEventReplies({ event, shown, onEventChange, onReload, onStay 
     setFailure(null);
     try {
       const { attending_count, my_reply } = await eventsService.reply(event.slug, uuid, reply);
-      onEventChange((e) => patchDate(e, uuid, { attending_count, my_reply }));
+      change(uuid, { attending_count, my_reply });
       settle(uuid);
     } catch (error) {
       // Before any reload, which must not show it as given.
@@ -83,7 +97,7 @@ export function useEventReplies({ event, shown, onEventChange, onReload, onStay 
     announce(elsewhere ? `${dayText(row, event, 'long')}: ${text}` : text, 'assertive');
     if (!closed) return;
     if (!elsewhere) onStay(uuid);
-    if (code === 'date_cancelled') onEventChange((e) => patchDate(e, uuid, { cancelled: true }));
+    if (code === 'date_cancelled') change(uuid, { cancelled: true });
     await onReload();
   };
 

@@ -643,6 +643,30 @@
   }
 }
 
+/* An event beside the list: the panel slides in 32 px as it fades, once, on
+   opening. No fill: a transform left on it would pin its report dialog to it.
+   Reduced motion keeps the fade. */
+@keyframes event-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+@keyframes event-panel-fade {
+  from {
+    opacity: 0;
+  }
+}
+.event-panel,
+.event-panel-dim {
+  animation: event-panel-fade 0.15s linear;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .event-panel {
+    animation: event-panel-in 0.24s cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
 /* My Plants care log: the toast slides up 8 px while it fades in, and its
    check fills (scale 0.6 → 1, no overshoot) 60 ms behind it. Reduced motion
    keeps both as a plain fade: the state change, not the travel. */

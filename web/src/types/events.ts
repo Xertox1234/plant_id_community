@@ -128,9 +128,15 @@ export interface EventPage<T> {
   next: string | null;
 }
 
-/** What the list hands to an event opened over it. */
+/** What the list hands to an event's page shown in its place. */
 export interface EventsOutletContext {
-  rows: DateCard[];
-  patchRow: (uuid: string, partial: Partial<DateCard>) => void;
-  reload: () => Promise<void>;
+  patchRow: (uuid: string, partial: Partial<EventDateRow>) => void;
+}
+
+/** The history state of an event opened from the list; a direct visit has none. */
+export interface OpenedFromList {
+  /** The list's query string, empty when unfiltered. */
+  list: string;
+  /** Opened on a wide screen, beside the list. */
+  panel?: boolean;
 }

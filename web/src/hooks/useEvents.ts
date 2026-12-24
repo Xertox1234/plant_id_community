@@ -54,14 +54,18 @@ export function useEventOptions(): { options: EventOptions | null; loading: bool
 interface Loaded {
   /** The viewer and filters these rows answer: rows for others are not shown. */
   key: string;
+  viewer: number | null;
   rows: DateCard[];
   next: string | null;
   error: Error | null;
   loadingMore: boolean;
   at: Date;
+  /** The first row the last "Show more" added. */
+  firstAdded: string | null;
 }
 
 const NO_ROWS: DateCard[] = [];
+const EMPTY = { rows: NO_ROWS, next: null, error: null, loadingMore: false, firstAdded: null };
 
 interface Patch {
   uuid: string;
@@ -84,7 +88,9 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
   // Bumped by every new list and on unmount: an answer to an older one is dropped.
   const latestRef = useRef(0);
   // The first page in flight, with the patches made since it was asked for.
-  const firstPageRef = useRef<{ key: string; patches: Patch[] } | null>(null);
+  const firstPageRef = useRef<{ viewer: number | null; patches: Patch[] } | null>(null);
+  // The patches made since "Show more" was last asked for a page.
+  const morePatchesRef = useRef<Patch[]>([]);
   const loadRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -92,16 +98,16 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     const load = async () => {
       const id = ++latestRef.current;
       const patches: Patch[] = [];
-      firstPageRef.current = { key, patches };
+      firstPageRef.current = { viewer, patches };
       let list: Loaded;
       try {
         const { results, next } = await eventsService.list({ when, category, city, mine });
         const rows = patches.reduce(patched, results);
-        list = { key, rows, next, error: null, loadingMore: false, at: new Date() };
+        list = { ...EMPTY, key, viewer, rows, next, at: new Date() };
       } catch (e) {
         // A failed refresh keeps the rows already shown.
         const prev = loadedRef.current;
-        const kept = prev?.key === key ? prev : { key, rows: NO_ROWS, next: null, at: new Date() };
+        const kept = prev?.key === key ? prev : { ...EMPTY, key, viewer, at: new Date() };
         list = { ...kept, error: asError(e), loadingMore: false };
       }
       if (id !== latestRef.current) return;
@@ -131,6 +137,8 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     if (!next || list?.key !== key || list.next !== next) return;
     if (list.loadingMore || firstPageRef.current) return;
     const id = latestRef.current;
+    const patches: Patch[] = [];
+    morePatchesRef.current = patches;
     store({ ...list, error: null, loadingMore: true });
     let settle: (prev: Loaded) => Loaded;
     try {
@@ -138,8 +146,14 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
       settle = (prev) => {
         // A date moved between the two requests can come round again.
         const have = new Set(prev.rows.map((row) => row.uuid));
-        const rows = [...prev.rows, ...page.results.filter((row) => !have.has(row.uuid))];
-        return { ...prev, rows, next: page.next, at: new Date() };
+        const added = page.results.filter((row) => !have.has(row.uuid));
+        return {
+          ...prev,
+          rows: [...prev.rows, ...patches.reduce(patched, added)],
+          next: page.next,
+          at: new Date(),
+          firstAdded: added[0]?.uuid ?? null,
+        };
       };
     } catch (e) {
       settle = (prev) => ({ ...prev, error: asError(e) });
@@ -148,14 +162,17 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     store({ ...settle(loadedRef.current), loadingMore: false });
   }, [key, next, when, category, city, mine, store]);
 
+  /** For any list of the same viewer's: a reply can land after the filters change. */
   const patchRow = useCallback(
     (uuid: string, partial: Partial<DateCard>) => {
       const patch = { uuid, partial };
-      if (firstPageRef.current?.key === key) firstPageRef.current.patches.push(patch);
+      if (firstPageRef.current?.viewer === viewer) firstPageRef.current.patches.push(patch);
       const list = loadedRef.current;
-      if (list?.key === key) store({ ...list, rows: patched(list.rows, patch) });
+      if (list?.viewer !== viewer) return;
+      morePatchesRef.current.push(patch);
+      store({ ...list, rows: patched(list.rows, patch) });
     },
-    [key, store]
+    [viewer, store]
   );
 
   return {
@@ -166,6 +183,7 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     error: current?.error ?? null,
     hasMore: next !== null,
     loadingMore: current?.loadingMore ?? false,
+    firstAdded: current?.firstAdded ?? null,
     loadMore,
     reload,
     patchRow,
