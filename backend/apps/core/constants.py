@@ -237,6 +237,10 @@ RESEND_API_URL = "https://api.resend.com/emails"
 # Seconds for the whole request. A forum reply batch sends one email per
 # recipient inside a Celery task, so a stalled API must not hold it long.
 RESEND_API_TIMEOUT_SECONDS = 15
+
+# Clearing a deleted public file from Cloudflare's cache (``media_cache``).
+CLOUDFLARE_PURGE_URL = "https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache"
+CLOUDFLARE_API_TIMEOUT_SECONDS = 15
 # The tag name that carries EmailNotification.uuid (hex). Resend allows
 # ASCII letters, digits, underscores and dashes in tag names and values.
 RESEND_NOTIFICATION_TAG = "hpmd_notification"

@@ -5,6 +5,8 @@ import logging
 from celery import shared_task
 from django.db import OperationalError
 
+from . import media_cache
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,3 +49,23 @@ def prune_email_feedback() -> None:
         logger.info(
             "[EMAIL] feedback prune: clicks=%(clicks)s events=%(events)s", totals
         )
+
+
+@shared_task(
+    autoretry_for=(media_cache.PurgeError,),
+    retry_backoff=60,
+    # Under the broker's redelivery time of one hour.
+    retry_backoff_max=1800,
+    max_retries=10,
+    ignore_result=True,
+)
+def purge_media_url(url: str) -> None:
+    """Clear one deleted public file from Cloudflare's cache, trying for a few
+    hours. Safe to repeat."""
+    if not media_cache.enabled():
+        logger.warning(
+            "[MEDIA] cache purge is not configured: a deleted file may stay "
+            "reachable at Cloudflare for up to a year"
+        )
+        return
+    media_cache.purge(url)

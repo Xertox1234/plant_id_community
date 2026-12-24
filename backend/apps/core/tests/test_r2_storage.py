@@ -141,7 +141,9 @@ class StoragesFlagOnTests(SimpleTestCase):
             R2_CUSTOM_DOMAIN="media.example.com",
         )
         default = storages["default"]
-        self.assertEqual(default["BACKEND"], "storages.backends.s3.S3Storage")
+        self.assertEqual(
+            default["BACKEND"], "apps.core.media_storage.PublicMediaStorage"
+        )
         options = default["OPTIONS"]
         self.assertEqual(options["bucket_name"], "test-bucket")
         self.assertEqual(options["custom_domain"], "media.example.com")
