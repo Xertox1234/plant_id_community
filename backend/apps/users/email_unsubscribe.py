@@ -217,7 +217,7 @@ LISTS: dict[str, EmailList] = {
         unsubscribe=_forum_digest_unsubscribe,
     ),
     "event_notice": EmailList(
-        label="Email when an event you're attending is cancelled",
+        label="Email when an event you're attending is cancelled or back on",
         is_subscribed=_event_notice_subscribed,
         unsubscribe=_event_notice_unsubscribe,
     ),

@@ -28,11 +28,13 @@ logger = logging.getLogger(__name__)
 KIND_ORDER = (
     ChangeKind.REMOVED,
     ChangeKind.CANCELLED,
-    ChangeKind.CHANGED,
     ChangeKind.RESTORED,
+    ChangeKind.CHANGED,
 )
-# The date is off. These are emailed too, and may break quiet hours.
+# The date is off. These may break quiet hours.
 URGENT_KINDS = frozenset({ChangeKind.REMOVED, ChangeKind.CANCELLED})
+# Whether the date is on or off. These are emailed too.
+EMAILED_KINDS = URGENT_KINDS | {ChangeKind.RESTORED}
 
 
 @dataclass(frozen=True)
@@ -52,11 +54,16 @@ class Notice:
     date_ids: tuple[int, ...]  # the dates it counts
     restored_ids: tuple[int, ...]  # the dates it brings back, counted or not
     tells: tuple[str, ...]  # what it states: "status", "time", "place", "venue"
+    # It says more than that dates are off or back on. A "back on" without news
+    # is not sent to someone who never heard of the cancellation.
+    news: bool
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "Notice":
         """Raises ``ValueError`` for a payload this version cannot read."""
         try:
+            # Rows from before ``news`` have none, and are sent.
+            payload = {"news": True, **payload}
             values = {field.name: payload[field.name] for field in fields(cls)}
             for name in ("date_ids", "restored_ids", "tells"):  # JSON has no tuples
                 values[name] = tuple(values[name])
@@ -112,14 +119,14 @@ def on_event_changed(sender: Any, change: EventChange, **kwargs: Any) -> None:
     everyone = compose_all(change)
     there = _hold_accounts(everyone)
     everyone = {pk: notice for pk, notice in everyone.items() if pk in there}
-    urgent = {pk: notice for pk, notice in everyone.items() if notice.urgent}
+    emailed = {pk: note for pk, note in everyone.items() if note.kind in EMAILED_KINDS}
     batches: list[tuple[str, str, list[int]]] = []
     # Phone push first: its rows are the record a later attempt on any channel
     # is checked against (``tasks._overtaken``).
     for kind, notices in (
         (delivery.Kind.EVENT_PUSH, everyone),
         (delivery.Kind.EVENT_WEB_PUSH, everyone),
-        (delivery.Kind.EVENT_EMAIL, urgent),
+        (delivery.Kind.EVENT_EMAIL, emailed),
     ):
         batch_id = delivery.record_each(
             kind,
@@ -197,11 +204,7 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
     tells = {"status"}
     if kind == ChangeKind.CHANGED:
         # Another person's date may have moved when none of this person's did.
-        moved = [
-            row
-            for row in counted
-            if _start_moved(row) or row.ends_at != row.old_ends_at
-        ]
+        moved = [row for row in counted if _moved(row)]
         counted = moved or counted
         tells = {"time"} if moved else set()
     elif kind == ChangeKind.RESTORED and len(counted) == 1 and not change.all_day:
@@ -211,7 +214,8 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
         if change.venue_changed:
             tells.add("venue")
     label, body = _copy(change, kind, counted, tells)
-    if any(row.kind != kind for row in dates):
+    others = any(row.kind != kind for row in dates)
+    if others:
         body += " Other dates you planned to attend have changed too."
     starts = [at for row in dates for at in (row.old_starts_at, row.starts_at)]
     if kind not in URGENT_KINDS:
@@ -230,6 +234,11 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
             sorted(row.date_id for row in dates if row.kind == ChangeKind.RESTORED)
         ),
         tells=tuple(sorted(tells)),
+        news=kind == ChangeKind.CHANGED
+        or (
+            kind == ChangeKind.RESTORED
+            and (change.place_changed or others or any(map(_moved, counted)))
+        ),
     )
 
 
@@ -290,6 +299,11 @@ def _copy(
 def _start_moved(row: DateChange) -> bool:
     moved: bool = row.starts_at != row.old_starts_at
     return moved
+
+
+def _moved(row: DateChange) -> bool:
+    """The start or the end."""
+    return _start_moved(row) or row.ends_at != row.old_ends_at
 
 
 def _one_line(text: str) -> str:

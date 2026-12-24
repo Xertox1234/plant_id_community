@@ -1,7 +1,7 @@
 """Who hears about an event change, and in what words."""
 
 import uuid
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from datetime import timezone as dt_timezone
 from unittest.mock import patch
@@ -20,6 +20,7 @@ from wagtail_events.services import (
     cancel_date,
     cancel_event,
     remove_event,
+    restore_event,
     update_date,
     update_event,
 )
@@ -222,12 +223,26 @@ def test_cancelled_wins_over_changed():
 
 
 def test_each_kind_wins_in_order():
-    order = [REMOVED, CANCELLED, CHANGED, RESTORED]
+    order = [REMOVED, CANCELLED, RESTORED, CHANGED]
     for n, first in enumerate(order):
         edit = change(
             *[date_row(kind, who=[MEMBER], moved=HOUR) for kind in reversed(order[n:])]
         )
         assert notices.compose(edit, MEMBER).kind == first.value
+
+
+def test_back_on_is_said_before_new_time():
+    """And the new time is only mentioned."""
+    edit = change(
+        date_row(CHANGED, by=0, moved=HOUR, who=[MEMBER]),
+        date_row(RESTORED, by=7, who=[MEMBER]),
+    )
+    notice = notices.compose(edit, MEMBER)
+    assert (notice.title, notice.body) == (
+        f"Back on: {TITLE}",
+        "Sat, May 8, 9:00 AM is back on. "
+        "Other dates you planned to attend have changed too.",
+    )
 
 
 def test_time_or_place_is_decided_from_the_persons_own_dates():
@@ -284,7 +299,7 @@ def test_the_dates_brought_back_are_listed_whatever_wins(wins):
     assert notices.compose(edit, OTHER).restored_ids == want[:-1]
 
 
-@pytest.mark.parametrize("first, other", [(CANCELLED, CHANGED), (CHANGED, RESTORED)])
+@pytest.mark.parametrize("first, other", [(CANCELLED, CHANGED), (RESTORED, CHANGED)])
 def test_other_dates_that_changed_are_mentioned(first, other):
     edit = change(
         date_row(other, by=0, moved=HOUR, who=[MEMBER]),
@@ -316,6 +331,38 @@ def test_other_dates_that_changed_are_mentioned(first, other):
 def test_what_a_notice_tells(kind, row, event, tells):
     notice = notices.compose(change(*rows(kind, 2, **row), **event), MEMBER)
     assert (notice.tells, notice.date_ids) == (tells, (1, 8))
+
+
+@pytest.mark.parametrize(
+    "dates, event, news",
+    [
+        ([(RESTORED, {})], {}, False),
+        ([(RESTORED, {}), (RESTORED, MOVED)], {}, True),
+        ([(RESTORED, {"end_moved": HOUR})], {}, True),
+        ([(RESTORED, {})], DETAILS, True),
+        # Its body then says that other dates have changed too.
+        ([(RESTORED, {}), (CHANGED, MOVED)], {}, True),
+        ([(CHANGED, MOVED)], {}, True),
+        ([(CHANGED, {})], PLACE, True),
+        ([(CANCELLED, {})], PLACE, False),
+        ([(CANCELLED, {}), (CHANGED, MOVED)], {}, False),
+        ([(REMOVED, {})], {}, False),
+    ],
+)
+def test_which_notices_have_news(dates, event, news):
+    own = [
+        date_row(kind, by=7 * n, who=[MEMBER], **row)
+        for n, (kind, row) in enumerate(dates)
+    ]
+    # Another person's date is no news to this one.
+    other = date_row(CHANGED, by=70, moved=HOUR, who=[OTHER])
+    assert notices.compose(change(*own, other, **event), MEMBER).news is news
+
+
+def test_a_payload_from_before_news_reads_as_news():
+    payload = asdict(notices.compose(change(*rows(RESTORED, 1)), MEMBER))
+    assert payload.pop("news") is False
+    assert notices.Notice.from_payload(payload).news is True
 
 
 def test_a_restore_tells_the_time_only_when_it_gives_one():
@@ -452,6 +499,7 @@ def test_one_notice_per_person_for_many_dates(series, people):
             "date_ids",
             "restored_ids",
             "tells",
+            "news",
         }
         assert row.payload["change_id"] == row.subject_key
 
@@ -504,6 +552,21 @@ def test_changes_push_only_cancellations_also_email(series, people):
     series.refresh_from_db()
     remove_event(series, actor=None)
     assert set(intents().values_list("kind", flat=True)) == both | {Kind.EVENT_EMAIL}
+
+
+def test_restore_is_emailed_to_those_attending(series, people):
+    attend(series, people["fern"], 0)
+    attend(series, people["moss"], 0, status="not_attending")
+    cancel_event(series, actor=None)
+    intents().delete()
+    restore_event(series, actor=None)
+
+    email = intents(kind=Kind.EVENT_EMAIL).get()
+    assert email.recipient_id == people["fern"].pk
+    assert email.payload["title"] == f"Back on: {TITLE}"
+    assert email.payload["body"] == "Sat, May 1, 9:00 AM is back on."
+    # It wakes nobody.
+    assert email.payload["urgent"] is False
 
 
 def test_a_cancelled_date_shows_the_clock_its_members_knew(series, people):

@@ -33,6 +33,9 @@ from wagtail_events.services import (
     cancel_date,
     cancel_event,
     remove_event,
+    restore_date,
+    restore_event,
+    update_date,
     update_event,
 )
 from wagtail_events.signals import event_changed
@@ -588,7 +591,7 @@ def test_a_cancellation_email_in_retry_then_a_restore(member, make_user, commit)
     with freeze_time(timezone.now() + timedelta(hours=1)):
         redrive()
     assert mail.outbox == []
-    assert outcome(Kind.EVENT_EMAIL) == (Status.SUPPRESSED, "superseded")
+    assert reasons(Kind.EVENT_EMAIL) == ["superseded", "cancel_not_sent"]
 
 
 def test_of_two_held_time_changes_only_the_newer_arrives(held, commit):
@@ -720,10 +723,11 @@ def test_a_date_restored_as_another_moves_is_not_called_cancelled(weekend, commi
     rule = replace(moved.rule, weekdays=tuple(whole))
     commit(update_event, weekend.event, replace(moved, rule=rule))
     assert weekend.morning() == [
-        "Now Sun, May 9, 10:00 AM. Other dates you planned to attend have changed too."
+        "Sat, May 8, 10:00 AM is back on. "
+        "Other dates you planned to attend have changed too."
     ]
-    assert mail.outbox == []
-    assert outcome(Kind.EVENT_EMAIL) == (Status.SUPPRESSED, "superseded")
+    assert [message.subject for message in mail.outbox] == [f"Back on: {TITLE}"]
+    assert reasons(Kind.EVENT_EMAIL) == ["superseded", ""]
 
 
 def test_a_date_restored_as_another_is_cancelled_is_not_called_cancelled(
@@ -790,7 +794,7 @@ def test_a_push_switched_off_still_overtakes_an_email(member, make_user, commit)
     with freeze_time(RELEASE):
         redrive()
     assert mail.outbox == []
-    assert outcome(Kind.EVENT_EMAIL) == (Status.SUPPRESSED, "superseded")
+    assert reasons(Kind.EVENT_EMAIL) == ["superseded", "cancel_not_sent"]
 
 
 def test_the_overtaking_check_costs_the_same_for_any_number(
@@ -812,6 +816,299 @@ def test_the_overtaking_check_costs_the_same_for_any_number(
         ).order_by("pk")[0]
         with CaptureQueriesContext(connection) as queries:
             tasks.send_event_push_batch([u.pk for u in people], str(first.batch_id))
+        return len(queries)
+
+    assert cost(2) == cost(8)
+
+
+# --- back on --------------------------------------------------------------------
+
+CHANNELS = (Kind.EVENT_PUSH, Kind.EVENT_WEB_PUSH, Kind.EVENT_EMAIL)
+BACK_ON = "Sat, May 22, 9:00 AM is back on."
+BACK_ON_LATER = "Sat, May 22, 10:00 AM is back on."
+
+
+@pytest.fixture
+def last(held, fcm, web, commit):
+    """``held``, attending only Saturday 22 May. ``yesterday`` makes an edit
+    whose notices were sent, by day."""
+    attend_only_the_last(held, 1)
+
+    def yesterday(write, *args):
+        with freeze_time("2027-04-19 18:00:00"):
+            commit(write, *args)
+        for kind in CHANNELS:
+            newest = DeliveryIntent.objects.filter(kind=kind).latest("pk")
+            assert newest.status == Status.SENT
+        fcm.sent.clear()
+        web.reset_mock()
+        mail.outbox.clear()
+
+    held.date = held.dates[-1]
+    held.yesterday = yesterday
+    return held
+
+
+def emailed():
+    return [message.subject for message in mail.outbox]
+
+
+def test_back_on_email_after_the_cancellation_was_sent(member, market, commit):
+    event = market(member())
+    commit(cancel_event, event)
+    commit(restore_event, event)
+    assert emailed() == [f"Cancelled: {TITLE}", f"Back on: {TITLE}"]
+
+
+def test_event_email_reads_right_for_a_restored_date(member, market, commit):
+    event = market(member())
+    commit(cancel_event, event)
+    commit(restore_event, event)
+    message = mail.outbox[1]
+    html = message.alternatives[0][0]
+    for text in (message.body, html):
+        assert "Sat, May 1, 9:00 AM is back on." in text
+        assert "You get this email because you planned to attend." in text
+        assert f"{SITE}/events/{event.slug}" in text
+        assert "cancel" not in text.lower()
+
+
+@pytest.mark.parametrize("cancel_heard", [True, False])
+def test_restore_email_follows_the_event_email_switch(
+    cancel_heard, member, market, commit
+):
+    """The switch is the reason given, also for a cancellation never sent."""
+    fern = member()
+    event = market(fern)
+    with patch.object(tasks.send_event_email_batch, "delay") as delay:
+        commit(cancel_event, event)
+    if cancel_heard:
+        tasks.send_event_email_batch(*delay.call_args.args)
+    type(fern).objects.update(event_email_notifications=False)
+    commit(restore_event, event)
+    assert emailed() == [f"Cancelled: {TITLE}"] * cancel_heard
+    assert reasons(Kind.EVENT_EMAIL)[1] == "preference_off"
+
+
+@pytest.mark.parametrize("times", [1, 2])
+@pytest.mark.parametrize("kind", CHANNELS)
+def test_no_back_on_when_the_cancellation_never_left(kind, times, last, commit):
+    for _ in range(times):
+        commit(cancel_date, last.date)
+        commit(restore_date, last.date)
+    assert last.morning() == []
+    assert mail.outbox == []
+    assert reasons(kind) == ["superseded", "cancel_not_sent"] * times
+    assert set(statuses(kind)) == {Status.SUPPRESSED}
+
+
+def test_each_member_is_judged_by_what_they_heard(fcm, member, market, commit):
+    """One batch: the cancellation reached Moss, and waits for Fern."""
+    fern = member(phones=["phone"], quiet=True)
+    moss = member("moss", phones=["other"])
+    event = market(fern, moss)
+    commit(cancel_event, event)
+    commit(restore_event, event)
+    with freeze_time(RELEASE):
+        redrive()
+    assert fcm.tokens == ["other", "other"]
+    assert [message.to for message in mail.outbox] == [[moss.email]] * 2
+    assert outcome_of_last(Kind.EVENT_PUSH, fern) == "cancel_not_sent"
+
+
+def outcome_of_last(kind, user):
+    rows = DeliveryIntent.objects.filter(kind=kind, recipient=user)
+    return rows.latest("pk").last_error
+
+
+def test_everyone_in_a_batch_who_heard_the_cancellation_is_told(
+    fcm, member, market, commit
+):
+    event = market(member(phones=["one"]), member("moss", phones=["two"]))
+    commit(cancel_event, event)
+    commit(restore_event, event)
+    assert sorted(fcm.tokens) == ["one", "one", "two", "two"]
+    assert emailed() == [f"Cancelled: {TITLE}"] * 2 + [f"Back on: {TITLE}"] * 2
+
+
+def test_no_back_on_after_the_cancellation_ended_superseded(last, commit):
+    """Both waited for a worker, and the cancellation's task ran first."""
+    with patch.object(tasks.send_event_push_batch, "delay") as delay:
+        commit(cancel_date, last.date)
+        commit(restore_date, last.date)
+    first, second = delay.call_args_list
+    tasks.send_event_push_batch(*first.args)
+    assert reasons() == ["superseded", ""]
+    tasks.send_event_push_batch(*second.args)
+    assert reasons() == ["superseded", "cancel_not_sent"]
+
+
+def test_a_cancellation_of_another_date_does_not_count(held, last, commit):
+    make_attendance(held.dates[0], held.user)
+    last.yesterday(cancel_date, held.dates[0])
+    commit(cancel_date, last.date)
+    commit(restore_date, last.date)
+    assert last.morning() == []
+    assert reasons() == ["", "superseded", "cancel_not_sent"]
+
+
+@pytest.mark.parametrize(
+    "edit, body",
+    [
+        (later, BACK_ON_LATER),
+        (new_place, f"{BACK_ON} New place: Library, Calgary."),
+    ],
+)
+def test_back_on_with_a_new_time_or_place_is_always_sent(edit, body, last, commit):
+    commit(cancel_date, last.date)
+    commit(update_event, last.event, edit(last.event))
+    commit(restore_date, last.date)
+    assert last.morning() == [body]
+    assert emailed() == [f"Back on: {TITLE}"]
+    for kind in CHANNELS:
+        assert reasons(kind) == ["superseded", ""]
+
+
+def test_one_of_two_dates_whose_cancellation_waits_is_back_on(held, commit):
+    """The cancellation still goes out whole, naming both."""
+    attend_only_the_last(held, 2)
+    for until in (date(2027, 5, 8), date(2027, 5, 15)):
+        held.event.refresh_from_db()
+        rule = RepeatRule(1, (5,), until)
+        commit(update_event, held.event, event_data(held.event, rule=rule))
+    assert sorted(held.morning()) == [
+        "2 dates you planned to attend are cancelled.",
+        "Sat, May 15, 9:00 AM is back on.",
+    ]
+    assert sorted(emailed()) == [f"Back on: {TITLE}", f"Cancelled: {TITLE}"]
+
+
+def test_back_on_is_sent_when_an_older_cancellation_was(last, commit):
+    """Without it the member still thinks the date is off."""
+    last.yesterday(cancel_date, last.date)
+    commit(restore_date, last.date)
+    commit(cancel_date, last.date)
+    commit(restore_date, last.date)
+    assert last.morning() == [BACK_ON]
+    assert emailed() == [f"Back on: {TITLE}"]
+    for kind in CHANNELS:
+        assert reasons(kind) == ["", "superseded", "superseded", ""]
+
+
+def test_back_on_is_not_said_twice(last, commit):
+    last.yesterday(cancel_date, last.date)
+    last.yesterday(restore_date, last.date)
+    commit(cancel_date, last.date)
+    commit(restore_date, last.date)
+    assert last.morning() == []
+    assert mail.outbox == []
+    for kind in CHANNELS:
+        assert reasons(kind) == ["", "", "superseded", "cancel_not_sent"]
+
+
+def test_a_new_time_overtaken_by_a_restore_is_still_told(last, commit):
+    """By push only: a new time is never emailed."""
+    commit(update_event, last.event, later(last.event))
+    commit(cancel_date, last.date)
+    commit(restore_date, last.date)
+    assert last.morning() == [BACK_ON_LATER]
+    assert reasons() == ["superseded", "superseded", ""]
+    assert mail.outbox == []
+    assert reasons(Kind.EVENT_EMAIL) == ["superseded", "cancel_not_sent"]
+
+
+def test_a_new_time_in_an_overtaken_back_on_is_still_told(last, commit):
+    commit(cancel_date, last.date)
+    commit(update_event, last.event, later(last.event))
+    commit(restore_date, last.date)
+    commit(cancel_date, last.date)
+    commit(restore_date, last.date)
+    assert last.morning() == [BACK_ON_LATER]
+    assert emailed() == [f"Back on: {TITLE}"]
+    for kind in CHANNELS:
+        assert reasons(kind) == ["superseded"] * 3 + [""]
+
+
+def test_back_on_is_sent_when_the_same_edit_moves_another_date(held, commit):
+    """Saturday 22 May has a time of its own, so only 1 May moves."""
+    Attendance.objects.filter(event_date__in=held.dates[1:3]).delete()
+    first, last = held.dates[0], held.dates[-1]
+    update_date(last, start_time=time(11), end_time=None, note=None, actor=None)
+    DeliveryIntent.objects.all().delete()
+    held.event.refresh_from_db()
+    shorter = RepeatRule(1, (5,), date(2027, 5, 15))
+    commit(update_event, held.event, event_data(held.event, rule=shorter))
+    held.event.refresh_from_db()
+    whole = replace(later(held.event), rule=RepeatRule(1, (5,), date(2027, 5, 22)))
+    commit(update_event, held.event, whole)
+    first.refresh_from_db()
+    assert first.starts_at.hour == 16  # 10:00 in Edmonton
+    assert held.morning() == [
+        "Sat, May 22, 11:00 AM is back on. "
+        "Other dates you planned to attend have changed too."
+    ]
+    assert emailed() == [f"Back on: {TITLE}"]
+
+
+def test_cancelled_again_before_the_back_on_email_left(last, commit):
+    last.yesterday(cancel_date, last.date)
+    commit(restore_date, last.date)
+    commit(cancel_date, last.date)
+    assert last.morning() == ["Sat, May 22, 9:00 AM is cancelled."]
+    assert emailed() == [f"Cancelled: {TITLE}"]
+    assert reasons(Kind.EVENT_EMAIL) == ["", "superseded", ""]
+
+
+@pytest.mark.parametrize(
+    "status, reason",
+    [
+        (Status.CLAIMED, ""),
+        (Status.FAILED, "permanent"),
+        (Status.SUPPRESSED, "no_destination"),
+        (None, ""),  # pruned
+    ],
+)
+def test_back_on_is_sent_unless_the_cancellation_surely_was_not(
+    status, reason, last, commit
+):
+    last.yesterday(cancel_date, last.date)
+    cancellation = DeliveryIntent.objects.all()
+    if status is None:
+        cancellation.delete()
+    else:
+        cancellation.update(status=status, last_error=reason, claimed_at=timezone.now())
+    commit(restore_date, last.date)
+    assert last.morning() == [BACK_ON]
+    assert emailed() == [f"Back on: {TITLE}"]
+
+
+def test_queued_payload_without_news_is_sent(last, commit):
+    """Queued by the release before ``news``."""
+    commit(cancel_date, last.date)
+    with patch.object(tasks.send_event_push_batch, "delay"), patch.object(
+        tasks.send_event_web_push_batch, "delay"
+    ), patch.object(tasks.send_event_email_batch, "delay"):
+        commit(restore_date, last.date)
+    for kind in CHANNELS:
+        queued = DeliveryIntent.objects.filter(kind=kind).latest("pk")
+        assert queued.payload.pop("news") is False
+        queued.save()
+    assert last.morning() == [BACK_ON]
+    assert emailed() == [f"Back on: {TITLE}"]
+
+
+def test_the_back_on_check_costs_the_same_for_any_number(member, commit):
+    def cost(count):
+        people = [member(f"p{count}-{n}") for n in range(count)]
+        event = make_event(None, title=f"Market {count}")
+        for user in people:
+            make_attendance(event.dates.get(), user)
+        with patch.object(tasks.send_event_email_batch, "delay") as delay:
+            commit(cancel_event, event)
+            commit(restore_event, event)
+        with CaptureQueriesContext(connection) as queries:
+            tasks.send_event_email_batch(*delay.call_args.args)
+        assert reasons(Kind.EVENT_EMAIL)[-count:] == ["cancel_not_sent"] * count
         return len(queries)
 
     assert cost(2) == cost(8)

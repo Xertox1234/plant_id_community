@@ -41,6 +41,7 @@ from django.db import OperationalError
 from django.utils import timezone
 from wagtail_events.conf import get_setting
 from wagtail_events.models import Event
+from wagtail_events.signals import ChangeKind
 
 from .constants import DEVICE_MAX_RETRIES, DEVICE_RETRY_DELAY, URGENT_WINDOW
 from .notices import Notice
@@ -49,6 +50,8 @@ logger = logging.getLogger(__name__)
 
 # Newer notices about the same event cover all this one tells.
 REASON_SUPERSEDED = "superseded"
+# "Back on", to someone who was never told that the date was off.
+REASON_CANCEL_NOT_SENT = "cancel_not_sent"
 
 # Sized to one chunk of recipients, as the forum's batch tasks are.
 BATCH_OPTIONS: dict[str, Any] = {
@@ -144,34 +147,127 @@ def _read_rows(kind: str, batch_id: str, user_ids: list[int]) -> dict[int, _Row]
     return rows
 
 
-def _overtaken(rows: Mapping[int, _Row]) -> set[int]:
-    """The members whose notice is replaced by newer ones about the same event.
-    ``rows`` are all of one event.
+def _pushes_since(slug: str, user_ids: list[int], pk: int) -> dict[int, list[_Row]]:
+    """Each member's notices of one event after the row ``pk``, oldest first.
 
     The phone push rows are the record of notices for every channel: they are
     written for everyone told and for every edit, whatever the switches, and
     before the edit's other rows. So a push row with a higher pk is a later
     edit's."""
-    slug = next(iter(rows.values())).notice.slug
-    later: dict[int, list[Notice]] = defaultdict(list)
+    pushes: dict[int, list[_Row]] = defaultdict(list)
     newer = DeliveryIntent.objects.filter(
         kind=delivery.Kind.EVENT_PUSH,
-        recipient_id__in=list(rows),
-        pk__gt=min(row.pk for row in rows.values()),
+        recipient_id__in=user_ids,
+        pk__gt=pk,
         payload__slug=slug,
     ).order_by("pk")
-    for user_id, pk, payload in newer.values_list("recipient_id", "pk", "payload"):
-        if user_id is None or pk <= rows[user_id].pk:
+    for user_id, push_pk, payload in newer.values_list("recipient_id", "pk", "payload"):
+        if user_id is None:
             continue
         try:
-            later[user_id].append(Notice.from_payload(payload))
+            pushes[user_id].append(_Row(push_pk, Notice.from_payload(payload)))
         except ValueError:
             continue
+    return pushes
+
+
+def _is_overtaken(row: _Row, pushes: Iterable[_Row]) -> bool:
+    later = [push.notice for push in pushes if push.pk > row.pk]
+    return row.notice.overtaken_by(later)
+
+
+def _overtaken(rows: Mapping[int, _Row]) -> set[int]:
+    """The members whose notice is replaced by newer ones about the same event.
+    ``rows`` are all of one event."""
+    slug = next(iter(rows.values())).notice.slug
+    pushes = _pushes_since(slug, list(rows), min(row.pk for row in rows.values()))
     return {
         user_id
-        for user_id, notices in later.items()
-        if rows[user_id].notice.overtaken_by(notices)
+        for user_id, row in rows.items()
+        if _is_overtaken(row, pushes.get(user_id, ()))
     }
+
+
+class _Earlier(NamedTuple):
+    notice: Notice
+    said: bool  # it reached the member, may have, or still will
+
+
+def _cancellation_unheard(kind: str, rows: Mapping[int, _Row]) -> set[int]:
+    """The members whose notice says only that dates are back on, and who were
+    never told on this channel that they were off. ``rows`` are all of one
+    event."""
+    back_on = {
+        user_id: row
+        for user_id, row in rows.items()
+        if row.notice.kind == ChangeKind.RESTORED and not row.notice.news
+    }
+    if not back_on:
+        return set()
+    earlier = _earlier_notices(kind, back_on)
+    return {
+        user_id
+        for user_id, row in back_on.items()
+        if not any(
+            _needs_back_on(date_id, earlier.get(user_id, ()))
+            for date_id in row.notice.date_ids
+        )
+    }
+
+
+def _earlier_notices(kind: str, rows: Mapping[int, _Row]) -> dict[int, list[_Earlier]]:
+    """Each member's notices on this channel before their row, newest first."""
+    slug = next(iter(rows.values())).notice.slug
+    found: list[tuple[int, _Row, str, str]] = []
+    older = DeliveryIntent.objects.filter(
+        kind=kind,
+        recipient_id__in=list(rows),
+        pk__lt=max(row.pk for row in rows.values()),
+        payload__slug=slug,
+    ).order_by("-pk")
+    for user_id, pk, payload, status, reason in older.values_list(
+        "recipient_id", "pk", "payload", "status", "last_error"
+    ):
+        if user_id is None or pk >= rows[user_id].pk:
+            continue
+        try:
+            row = _Row(pk, Notice.from_payload(payload))
+        except ValueError:
+            continue
+        found.append((user_id, row, status, reason))
+    pending = [
+        row.pk for _, row, status, _ in found if status == DeliveryIntent.Status.PENDING
+    ]
+    pushes = _pushes_since(slug, list(rows), min(pending)) if pending else {}
+
+    earlier: dict[int, list[_Earlier]] = defaultdict(list)
+    for user_id, row, status, reason in found:
+        if status == DeliveryIntent.Status.PENDING:
+            unsaid = _is_overtaken(row, pushes.get(user_id, ()))
+        else:
+            unsaid = status == DeliveryIntent.Status.SUPPRESSED and reason in (
+                REASON_SUPERSEDED,
+                REASON_CANCEL_NOT_SENT,
+            )
+        earlier[user_id].append(_Earlier(row.notice, not unsaid))
+    return earlier
+
+
+def _needs_back_on(date_id: int, earlier: Iterable[_Earlier]) -> bool:
+    """Whether a member with these ``earlier`` notices, newest first, must be
+    told that the date is back on. When in doubt, they are."""
+    cancellation_unsaid = False
+    for notice, said in earlier:
+        if date_id not in notice.date_ids:
+            continue
+        if said:
+            needed: bool = notice.kind != ChangeKind.RESTORED
+            return needed
+        if notice.urgent:
+            cancellation_unsaid = True
+        elif notice.news:
+            return True  # a new time or place they have not heard of
+    return not cancellation_unsaid
 
 
 def _why_not(user: User | None, switch: str, destination: Any) -> str | None:
@@ -210,11 +306,14 @@ def _claimed(
     task with nothing claimed."""
     user_ids = list(rows)
     overtaken = _overtaken(rows)
+    unheard = _cancellation_unheard(kind, rows)
     refused: dict[str, list[int]] = defaultdict(list)
     for pk in user_ids:
         reason = _why_not(users.get(pk), switch, destinations.get(pk))
         if reason is None and pk in overtaken:
             reason = REASON_SUPERSEDED
+        if reason is None and pk in unheard:
+            reason = REASON_CANCEL_NOT_SENT
         if reason is not None:
             refused[reason].append(pk)
     now = timezone.now()
