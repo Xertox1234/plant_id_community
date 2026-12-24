@@ -1,6 +1,7 @@
 """The reads behind the API. Every one of them leaves removed events out."""
 
 from collections import Counter, defaultdict
+from datetime import datetime
 
 from django.db.models import (
     CharField,
@@ -89,9 +90,24 @@ def _asked(name: str, viewer) -> set[int]:
     return set(hook(viewer))
 
 
+def cancel_scope(event: Event, now: datetime) -> dict[str, int]:
+    """What cancelling ``event`` would reach: its dates still on, and the members
+    attending any of them. The host is left out, as they are not told. Members the
+    viewer has hidden count: this is a number, not names."""
+    dates = event.dates.filter(cancelled_at=None, ends_at__gt=now)
+    replies = Attendance.objects.filter(
+        event_date__in=dates, status=Attendance.ATTENDING
+    ).exclude(user=event.host_id)
+    return {
+        "dates": dates.count(),
+        "people": replies.aggregate(people=Count("user", distinct=True))["people"],
+    }
+
+
 def city_options(hidden: set[int]) -> list[dict[str, str]]:
     """The cities with the most upcoming dates, each labelled with its most
-    common spelling."""
+    common spelling. Cities with the same label also name their region, and
+    their country if the region's code is the same too."""
     rows = (
         EventDate.objects.filter(
             event__status=Event.LIVE,
@@ -107,10 +123,19 @@ def city_options(hidden: set[int]) -> list[dict[str, str]]:
     for key, city, total in rows:
         spellings[key][city] += total
     busiest = sorted(spellings, key=lambda key: (-spellings[key].total(), key))
-    return [
-        {
-            "key": key,
-            "label": min(spellings[key].items(), key=lambda s: (-s[1], s[0]))[0],
-        }
-        for key in busiest[:CITY_OPTIONS_LIMIT]
-    ]
+    cities = []
+    for key in busiest[:CITY_OPTIONS_LIMIT]:
+        country, region, _ = key.split("|", 2)
+        label = min(spellings[key].items(), key=lambda s: (-s[1], s[0]))[0]
+        cities.append((key, label, region, country))
+    same_label = Counter(label for _, label, _, _ in cities)
+    same_region = Counter((label, region) for _, label, region, _ in cities)
+    options = []
+    for key, label, region, country in cities:
+        parts = [label]
+        if same_label[label] > 1:
+            parts.append(region)
+        if same_region[label, region] > 1:
+            parts.append(country)
+        options.append({"key": key, "label": ", ".join(parts)})
+    return options

@@ -335,7 +335,7 @@ def test_cancel_returns_the_page_and_twice_is_409(client_for, host):
     assert response.status_code == 200, response.content
     assert response.json() == client.get(url("event-detail", event.slug)).json()
     assert response.json()["status"] == "cancelled"
-    assert response.json()["can_edit"] is False
+    assert response.json()["can_edit"] is True
     refused(client.post(url("event-cancel", event.slug)), 409, "not_live")
 
 

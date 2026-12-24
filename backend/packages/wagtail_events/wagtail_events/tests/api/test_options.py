@@ -20,7 +20,13 @@ def test_options_lists_categories_and_places(client_for, db):
 
     body = get(client_for())
 
-    assert set(body) == {"can_create", "categories", "countries", "cities"}
+    assert set(body) == {
+        "can_create",
+        "has_hosted",
+        "categories",
+        "countries",
+        "cities",
+    }
     assert body["categories"] == [
         {"slug": "market", "name": "Market"},
         {"slug": "other", "name": "Other"},
@@ -44,6 +50,46 @@ def test_can_create_false_when_signed_out(client_for, db, settings):
     assert get(client_for())["can_create"] is False
     settings.WAGTAILEVENTS_CAN_CREATE = "wagtail_events.tests.api.hooks.can_create"
     assert get(client_for())["can_create"] is False
+
+
+def test_has_hosted_outlives_the_right_to_create(client_for, host, member, settings):
+    settings.WAGTAILEVENTS_CAN_CREATE = "wagtail_events.tests.api.hooks.can_create"
+    event = make_event(host, start="2027-04-10T09:00", status=Event.CANCELLED)
+    make_event(None)
+
+    lapsed = get(client_for(host))
+    assert (lapsed["can_create"], lapsed["has_hosted"]) == (False, True)
+    assert get(client_for(member))["has_hosted"] is False
+    assert get(client_for())["has_hosted"] is False
+
+    # One they may no longer open does not count.
+    Event.objects.filter(pk=event.pk).update(status=Event.REMOVED)
+    assert get(client_for(host))["has_hosted"] is False
+
+
+def labels(client):
+    return sorted(city["label"] for city in get(client)["cities"])
+
+
+def test_only_cities_with_the_same_label_name_their_region(client_for, host):
+    make_event(host, city="Springfield", region="IL", country="US")
+    make_event(host, city="Springfield", region="MO", country="US")
+    make_event(host, city="Calgary")
+
+    assert labels(client_for()) == ["Calgary", "Springfield, IL", "Springfield, MO"]
+
+
+def test_same_label_and_region_code_also_name_the_country(client_for, host):
+    # No two regions share a code today, so this writes one that is not listed.
+    make_event(host, city="Springfield", region="IL", country="US")
+    make_event(host, city="Springfield", region="IL", country="CA")
+    make_event(host, city="Springfield", region="MO", country="US")
+
+    assert labels(client_for()) == [
+        "Springfield, IL, CA",
+        "Springfield, IL, US",
+        "Springfield, MO",
+    ]
 
 
 def test_cities_use_the_most_common_spelling_and_most_dates_first(client_for, host):

@@ -15,7 +15,15 @@ def components():
 
 
 @pytest.mark.parametrize(
-    "name", ["DateCard", "EventDate", "EventDetail", "EventSummary"]
+    "name",
+    [
+        "DateCard",
+        "EventDetail",
+        "EventPageDate",
+        "EventSummary",
+        "EventCancelScope",
+        "EventOptions",
+    ],
 )
 def test_every_returned_field_is_always_present(components, name):
     properties = components[name]["properties"]
@@ -102,8 +110,10 @@ def test_every_write_is_documented_with_its_refusals():
         "events_create",
         "events_partial_update",
         "events_cancel",
+        "events_restore",
         "events_date_partial_update",
         "events_date_cancel",
+        "events_date_restore",
         "events_date_attendance_set",
         "events_date_attendance_clear",
         "events_report",

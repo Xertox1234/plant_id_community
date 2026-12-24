@@ -1,8 +1,9 @@
 """An event's schedule and the dates it produces.
 
-For ``services`` only: every function here runs inside a service's transaction,
-with the event row already locked, and sends nothing. It returns what happened
-to each date, for the service to send.
+For ``services``: the functions here run inside a service's transaction, with
+the event row already locked, and send nothing. They return what happened to each
+date, for the service to send. Only ``scheduled_times``, which reads nothing but
+the event it is given, is for the API too.
 """
 
 from collections import defaultdict

@@ -18,8 +18,10 @@ OPERATIONS = [
     ("create", "post", ""),
     ("edit", "patch", "{slug}/"),
     ("edit", "post", "{slug}/cancel/"),
+    ("edit", "post", "{slug}/restore/"),
     ("edit", "patch", "{slug}/dates/{date}/"),
     ("edit", "post", "{slug}/dates/{date}/cancel/"),
+    ("edit", "post", "{slug}/dates/{date}/restore/"),
     ("cover", "put", "{slug}/cover/"),
     ("cover", "delete", "{slug}/cover/"),
     ("attendance", "put", "{slug}/dates/{date}/attendance/"),
@@ -115,6 +117,12 @@ def test_throttled_request_is_429_with_retry_after(event, host, client_for):
             "edit",
             ("patch", "{slug}/dates/{date}/"),
             ("post", "{slug}/dates/{date}/cancel/"),
+        ),
+        ("edit", ("patch", "{slug}/"), ("post", "{slug}/restore/")),
+        (
+            "edit",
+            ("post", "{slug}/restore/"),
+            ("post", "{slug}/dates/{date}/restore/"),
         ),
         ("cover", ("put", "{slug}/cover/"), ("delete", "{slug}/cover/")),
         (
