@@ -191,7 +191,8 @@ def _overtaken(rows: Mapping[int, _Row]) -> set[int]:
 class _Earlier(NamedTuple):
     notice: Notice
     # It reached the member or may have, or it is a cancellation that will. Any
-    # other that waits is not said: a later edit can still overtake it.
+    # other that waits is not said: a later edit can still overtake it. A change
+    # is said only once sent, as its new time or place would be lost otherwise.
     said: bool
 
 
@@ -247,6 +248,9 @@ def _earlier_notices(kind: str, rows: Mapping[int, _Row]) -> dict[int, list[_Ear
         if status == DeliveryIntent.Status.PENDING:
             overtaken = _is_overtaken(row, pushes.get(user_id, ()))
             said = row.notice.urgent and not overtaken
+        elif row.notice.kind == ChangeKind.CHANGED:
+            sent = status == DeliveryIntent.Status.SENT
+            said = sent and reason != delivery.HANDED_OFF
         else:
             said = status != DeliveryIntent.Status.SUPPRESSED or reason not in (
                 REASON_SUPERSEDED,
@@ -266,8 +270,10 @@ def _needs_back_on(date_id: int, earlier: Iterable[_Earlier]) -> bool:
         if date_id not in notice.date_ids:
             continue
         if said:
-            needed: bool = notice.kind != ChangeKind.RESTORED
-            return needed
+            if notice.kind == ChangeKind.CHANGED:
+                # They know it is on, unless a cancellation since has no row.
+                return not cancellation_unsaid
+            return notice.urgent
         if notice.urgent:
             cancellation_unsaid = True
         elif notice.news:

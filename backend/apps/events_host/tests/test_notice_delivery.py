@@ -667,10 +667,7 @@ def test_a_new_venue_survives_a_cancellation_that_was_undone(held, commit):
     attend_only_the_last(held, 1)
     commit(update_event, held.event, new_place(held.event))
     drop_and_bring_back(held, commit, 1)
-    assert sorted(held.morning()) == [
-        "Now at Library, Calgary.",
-        "Sat, May 22, 9:00 AM is back on.",
-    ]
+    assert held.morning() == ["Now at Library, Calgary."]
     assert mail.outbox == []
 
 
@@ -678,10 +675,7 @@ def test_new_times_survive_dates_dropped_and_brought_back(held, commit):
     attend_only_the_last(held, 2)
     commit(update_event, held.event, later(held.event))
     drop_and_bring_back(held, commit, 2)
-    assert sorted(held.morning()) == [
-        "2 dates are back on.",
-        "2 dates you planned to attend have new times.",
-    ]
+    assert held.morning() == ["2 dates you planned to attend have new times."]
     assert mail.outbox == []
 
 
@@ -1048,6 +1042,56 @@ def test_back_on_is_sent_when_the_same_edit_moves_another_date(held, commit):
         "Other dates you planned to attend have changed too."
     ]
     assert emailed() == [f"Back on: {TITLE}"]
+
+
+@pytest.fixture
+def moved_yesterday(last, commit, fcm, web):
+    """``last``, told by push and browser of its new time."""
+    with freeze_time("2027-04-19 18:00:00"):
+        commit(update_event, last.event, later(last.event))
+    assert (len(fcm.sent), web.call_count) == (1, 1)
+    fcm.sent.clear()
+    web.reset_mock()
+    return last
+
+
+def test_no_back_on_after_a_new_time_when_the_cancellation_never_left(
+    moved_yesterday, commit
+):
+    """The member knows that the date is on."""
+    commit(cancel_date, moved_yesterday.date)
+    commit(restore_date, moved_yesterday.date)
+    assert moved_yesterday.morning() == []
+    for kind in (Kind.EVENT_PUSH, Kind.EVENT_WEB_PUSH):
+        assert reasons(kind) == ["", "superseded", "cancel_not_sent"]
+
+
+@pytest.mark.parametrize(
+    "status, reason",
+    [
+        (Status.SENT, delivery.HANDED_OFF),
+        (Status.CLAIMED, ""),
+        (Status.FAILED, "permanent"),
+    ],
+)
+def test_back_on_is_sent_after_a_new_time_that_may_not_have_arrived(
+    status, reason, moved_yesterday, commit
+):
+    DeliveryIntent.objects.update(
+        status=status, last_error=reason, claimed_at=timezone.now()
+    )
+    commit(cancel_date, moved_yesterday.date)
+    commit(restore_date, moved_yesterday.date)
+    assert moved_yesterday.morning() == [BACK_ON_LATER]
+
+
+def test_back_on_is_sent_after_a_new_time_when_the_cancellation_has_no_row(
+    moved_yesterday, commit
+):
+    commit(cancel_date, moved_yesterday.date)
+    DeliveryIntent.objects.filter(payload__kind="cancelled").delete()
+    commit(restore_date, moved_yesterday.date)
+    assert moved_yesterday.morning() == [BACK_ON_LATER]
 
 
 def test_a_second_back_on_is_sent_when_the_first_is_overtaken_later(
