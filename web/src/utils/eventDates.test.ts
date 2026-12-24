@@ -1,0 +1,217 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DateCard, EventSummary } from '../types/events';
+import { cardTime, dayHeading, dayKey, isHappeningNow, timeText, zoneNote } from './eventDates';
+
+/** Node re-reads TZ when it is assigned, so this moves the browser's zone. */
+const browserIn = (zone: string) => vi.stubEnv('TZ', zone);
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+const event = (over: Partial<EventSummary> = {}): EventSummary => ({
+  slug: 'riverside-market-a1b2c3',
+  title: 'Riverside Farmers Market',
+  cover_url: null,
+  category: { slug: 'farmers-market', name: 'Farmers market' },
+  venue_name: 'Riverside Hall',
+  city: 'Calgary',
+  region: 'AB',
+  country: 'CA',
+  is_online: false,
+  timezone: 'America/Edmonton',
+  all_day: false,
+  status: 'live',
+  repeat_text: '',
+  host: { username: 'riverside_market', display_name: 'riverside_market', avatar_url: null },
+  ...over,
+});
+
+const row = (over: Partial<DateCard>, ev: EventSummary): DateCard => ({
+  uuid: '11111111-1111-1111-1111-111111111111',
+  starts_at: '2026-12-26T15:00:00Z',
+  ends_at: '2026-12-26T21:00:00Z',
+  local_start: '2026-12-26T09:00',
+  local_end: '2026-12-26T15:00',
+  local_date: '2026-12-26',
+  cancelled: false,
+  note: '',
+  attending_count: 0,
+  my_reply: null,
+  event: ev,
+  ...over,
+});
+
+const NOW = new Date('2026-12-24T18:00:00Z');
+
+// 9 AM at UTC-6. Zone data from before Alberta stopped changing its clocks says
+// UTC-7, so working the time out from the instant would give 8 AM.
+const market = row({}, event());
+
+const talk = row(
+  {
+    starts_at: '2026-12-29T02:00:00Z',
+    ends_at: '2026-12-29T03:00:00Z',
+    local_start: '2026-12-28T20:00',
+    local_end: '2026-12-28T21:00',
+    local_date: '2026-12-28',
+  },
+  event({ is_online: true, venue_name: '', city: '', region: '', country: '' })
+);
+
+// Dec 18 to Jan 3, all day: the end is midnight after the last day.
+const sale = row(
+  {
+    starts_at: '2026-12-18T06:00:00Z',
+    ends_at: '2027-01-04T06:00:00Z',
+    local_start: '2026-12-18T00:00',
+    local_end: '2027-01-04T00:00',
+    local_date: '2026-12-18',
+  },
+  event({ all_day: true })
+);
+
+const party = row(
+  {
+    starts_at: '2026-12-27T03:00:00Z',
+    ends_at: '2026-12-27T08:00:00Z',
+    local_start: '2026-12-26T21:00',
+    local_end: '2026-12-27T02:00',
+  },
+  event()
+);
+
+describe('in-person events', () => {
+  it.each(['Asia/Tokyo', 'America/Edmonton', 'Pacific/Honolulu', 'UTC'])(
+    "keep the event's own time and day in a browser in %s",
+    (zone) => {
+      browserIn(zone);
+      expect(timeText(market, market.event)).toBe('9:00 AM to 3:00 PM');
+      expect(cardTime(market, market.event, NOW)).toBe('9:00 AM');
+      expect(dayKey(market)).toBe('2026-12-26');
+      expect(dayHeading(dayKey(market), NOW)).toEqual({ date: 'Dec 26', weekday: 'Saturday' });
+    }
+  );
+
+  it('writes noon and midnight as 12', () => {
+    const late = { ...market, local_start: '2026-12-26T12:00', local_end: '2026-12-27T00:05' };
+    expect(timeText(late, late.event)).toBe('12:00 PM to 12:05 AM');
+  });
+});
+
+describe('online events', () => {
+  it("read in the viewer's zone, on the viewer's day", () => {
+    browserIn('America/Toronto');
+    expect(new Date(talk.starts_at).getHours()).toBe(21); // The zone took effect.
+    expect(timeText(talk, talk.event)).toBe('9:00 PM to 10:00 PM');
+    expect(cardTime(talk, talk.event, NOW)).toBe('9:00 PM your time');
+    expect(dayKey(talk)).toBe('2026-12-28');
+
+    browserIn('Asia/Tokyo');
+    expect(cardTime(talk, talk.event, NOW)).toBe('11:00 AM your time');
+    expect(dayKey(talk)).toBe('2026-12-29');
+  });
+
+  it("in the event's own zone read as the API sent them, whatever the browser's zone data says", () => {
+    browserIn('America/Edmonton');
+    const stale = { ...talk, local_start: '2026-12-28T20:30' };
+    expect(cardTime(stale, stale.event, NOW)).toBe('8:30 PM your time');
+  });
+
+  it("an all-day one keeps the event's days", () => {
+    browserIn('Asia/Tokyo');
+    const ev = event({ is_online: true, all_day: true });
+    const online = { ...sale, event: ev };
+    expect(dayKey(online)).toBe('2026-12-18');
+    expect(timeText(online, ev)).toBe('All day');
+    expect(cardTime(online, ev, NOW)).toBe('Until Jan 3');
+  });
+});
+
+describe('dates that end on a later day', () => {
+  it('an all-day range under way reads until its last day', () => {
+    browserIn('Pacific/Honolulu');
+    expect(cardTime(sale, sale.event, NOW)).toBe('Until Jan 3');
+    expect(timeText(sale, sale.event)).toBe('All day');
+  });
+
+  it('before it starts and once it is over it reads All day', () => {
+    expect(cardTime(sale, sale.event, new Date('2026-12-10T12:00:00Z'))).toBe('All day');
+    expect(cardTime(sale, sale.event, new Date('2027-01-05T12:00:00Z'))).toBe('All day');
+  });
+
+  it('a date over midnight gives both times, without a day', () => {
+    expect(timeText(party, party.event)).toBe('9:00 PM to 2:00 AM');
+    expect(dayKey(party)).toBe('2026-12-26');
+  });
+
+  it('a timed date longer than a day says which day it ends', () => {
+    const fair = { ...market, local_end: '2026-12-28T17:00', ends_at: '2026-12-28T23:00:00Z' };
+    expect(timeText(fair, fair.event)).toBe('9:00 AM to Dec 28, 5:00 PM');
+    expect(cardTime(fair, fair.event, new Date('2026-12-27T12:00:00Z'))).toBe('Until Dec 28');
+  });
+});
+
+describe('isHappeningNow', () => {
+  it('is for a date over several days, from its start up to its end', () => {
+    expect(isHappeningNow(sale, new Date('2026-12-18T05:59:59Z'))).toBe(false);
+    expect(isHappeningNow(sale, new Date('2026-12-18T06:00:00Z'))).toBe(true);
+    expect(isHappeningNow(sale, new Date('2027-01-04T05:59:59Z'))).toBe(true);
+    expect(isHappeningNow(sale, new Date('2027-01-04T06:00:00Z'))).toBe(false);
+  });
+
+  it('leaves a date of one day, or one night, under its own day', () => {
+    expect(isHappeningNow(market, new Date('2026-12-26T18:00:00Z'))).toBe(false);
+    expect(cardTime(market, market.event, new Date('2026-12-26T18:00:00Z'))).toBe('9:00 AM');
+    expect(isHappeningNow(party, new Date('2026-12-27T04:00:00Z'))).toBe(false);
+    const oneDay = { ...sale, local_end: '2026-12-19T00:00', ends_at: '2026-12-19T06:00:00Z' };
+    expect(isHappeningNow(oneDay, new Date('2026-12-18T12:00:00Z'))).toBe(false);
+  });
+
+  it('is never a cancelled date', () => {
+    const off = { ...sale, cancelled: true };
+    expect(isHappeningNow(off, NOW)).toBe(false);
+    expect(cardTime(off, off.event, NOW)).toBe('All day');
+  });
+});
+
+describe('dayHeading', () => {
+  it.each(['Pacific/Honolulu', 'Asia/Tokyo'])('names the day itself in %s', (zone) => {
+    browserIn(zone);
+    expect(dayHeading('2026-01-01', NOW)).toEqual({ date: 'Jan 1', weekday: 'Thursday' });
+  });
+
+  it('shows a different year', () => {
+    expect(dayHeading('2027-01-02', NOW)).toEqual({ date: 'Jan 2, 2027', weekday: 'Saturday' });
+    expect(dayHeading('2025-12-27', NOW).date).toBe('Dec 27, 2025');
+  });
+});
+
+describe('zoneNote', () => {
+  it("names the event's zone when the viewer's clock differs", () => {
+    expect(zoneNote(market.event, 'Asia/Tokyo', market)).toBe('Mountain Time');
+  });
+
+  it('is empty when both zones read the same at that moment', () => {
+    expect(zoneNote(market.event, 'America/Chicago', market)).toBe('');
+    // In July, Chicago is an hour ahead of 9 AM at UTC-6.
+    const july = {
+      ...market,
+      starts_at: '2027-07-10T15:00:00Z',
+      local_start: '2027-07-10T09:00',
+    };
+    expect(zoneNote(july.event, 'America/Chicago', july)).toBe('Mountain Time');
+  });
+
+  it("is empty in the event's own zone, whatever the browser's zone data says", () => {
+    expect(zoneNote(market.event, 'America/Edmonton', market)).toBe('');
+  });
+
+  it("says an online time is the viewer's when the zones differ", () => {
+    expect(zoneNote(talk.event, 'Asia/Tokyo', talk)).toBe('your time');
+    expect(zoneNote(talk.event, 'America/Edmonton', talk)).toBe('');
+  });
+
+  it('is empty for an all-day event', () => {
+    expect(zoneNote(sale.event, 'Asia/Tokyo', sale)).toBe('');
+  });
+});

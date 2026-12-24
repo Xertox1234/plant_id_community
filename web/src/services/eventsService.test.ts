@@ -1,0 +1,297 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AxiosError } from 'axios';
+import { API_ORIGIN } from '@/config/api';
+import { getCsrfToken } from '../utils/csrf';
+import {
+  fullUrl,
+  httpError,
+  installAdapter,
+  ok,
+  restoreAdapter,
+  type AdapterMock,
+} from '../tests/apiClientHarness';
+import { EventGone, EventRequestError, eventsService } from './eventsService';
+
+vi.mock('../utils/csrf', () => ({
+  getCsrfToken: vi.fn(),
+  clearCsrfToken: vi.fn(),
+}));
+vi.mock('../utils/logger', () => ({
+  logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+const SLUG = 'riverside-market-a1b2c3';
+const DATE = '11111111-1111-1111-1111-111111111111';
+const BASE = `${API_ORIGIN}/api/v1/events/`;
+const DATE_URL = `${BASE}${SLUG}/dates/${DATE}/`;
+const PAGE = { results: [], next: null, previous: null };
+
+describe('eventsService', () => {
+  let adapter: AdapterMock;
+
+  beforeEach(() => {
+    vi.mocked(getCsrfToken).mockResolvedValue('csrf-123');
+    adapter = installAdapter();
+  });
+  afterEach(() => {
+    restoreAdapter();
+  });
+
+  const answer = (data: unknown, status = 200) =>
+    adapter.mockImplementation(async (config) => ok(config, data, status));
+  const fail = (status: number, data: unknown = {}) =>
+    adapter.mockImplementation(async (config) => {
+      throw httpError(config, status, data);
+    });
+  const sent = () => {
+    const config = adapter.mock.calls[0][0];
+    return {
+      method: config.method,
+      url: fullUrl(config),
+      body: config.data === undefined ? undefined : JSON.parse(config.data),
+      csrf: config.headers.get('X-CSRFToken'),
+    };
+  };
+  const errorFrom = (request: Promise<unknown>) =>
+    request.then(
+      () => expect.fail('expected a rejection'),
+      (error: unknown) => error
+    );
+
+  describe('requests', () => {
+    it('options', async () => {
+      answer({ can_create: false });
+      await expect(eventsService.options()).resolves.toEqual({ can_create: false });
+      expect(sent()).toMatchObject({ method: 'get', url: `${BASE}options/` });
+    });
+
+    it('list sends the chosen filters, the city by its key', async () => {
+      answer(PAGE);
+      await eventsService.list({
+        when: 'past',
+        category: 'market',
+        city: 'US|IL|springfield',
+        mine: 'attending',
+      });
+      const url = new URL(sent().url);
+      expect(url.origin + url.pathname).toBe(BASE);
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        when: 'past',
+        category: 'market',
+        city: 'US|IL|springfield',
+        mine: 'attending',
+      });
+    });
+
+    it('list leaves out filters that are not set', async () => {
+      answer(PAGE);
+      await eventsService.list({ when: 'upcoming' });
+      expect(sent().url).toBe(`${BASE}?when=upcoming`);
+    });
+
+    it("datesOf lists one event's upcoming dates", async () => {
+      answer(PAGE);
+      await eventsService.datesOf(SLUG);
+      expect(sent().url).toBe(`${BASE}?when=upcoming&event=${SLUG}`);
+    });
+
+    it('get', async () => {
+      answer({ slug: SLUG });
+      await expect(eventsService.get(SLUG)).resolves.toEqual({ slug: SLUG });
+      expect(sent()).toMatchObject({ method: 'get', url: `${BASE}${SLUG}/` });
+    });
+
+    it('a slug from the address bar cannot reach another route', async () => {
+      answer({});
+      await eventsService.get('a/report?x');
+      expect(sent().url).toBe(`${BASE}a%2Freport%3Fx/`);
+    });
+
+    it('reply PUTs the status', async () => {
+      answer({ attending_count: 4, my_reply: 'attending' });
+      await expect(eventsService.reply(SLUG, DATE, 'attending')).resolves.toEqual({
+        attending_count: 4,
+        my_reply: 'attending',
+      });
+      expect(sent()).toEqual({
+        method: 'put',
+        url: `${DATE_URL}attendance/`,
+        body: { status: 'attending' },
+        csrf: 'csrf-123',
+      });
+    });
+
+    it('reply(null) DELETEs, with no body', async () => {
+      answer({ attending_count: 3, my_reply: null });
+      await expect(eventsService.reply(SLUG, DATE, null)).resolves.toEqual({
+        attending_count: 3,
+        my_reply: null,
+      });
+      expect(sent()).toEqual({
+        method: 'delete',
+        url: `${DATE_URL}attendance/`,
+        body: undefined,
+        csrf: 'csrf-123',
+      });
+    });
+
+    it('attendees', async () => {
+      answer(PAGE);
+      await eventsService.attendees(SLUG, DATE);
+      expect(sent()).toMatchObject({ method: 'get', url: `${DATE_URL}attendees/` });
+    });
+
+    it('report POSTs the reason and detail', async () => {
+      answer({ reported: true }, 201);
+      await expect(eventsService.report(SLUG, 'wrong_info', 'Closed')).resolves.toBeUndefined();
+      expect(sent()).toMatchObject({
+        method: 'post',
+        url: `${BASE}${SLUG}/report/`,
+        body: { reason: 'wrong_info', detail: 'Closed' },
+      });
+    });
+
+    it('calendarUrl, for every date or for one', () => {
+      expect(eventsService.calendarUrl(SLUG)).toBe(`${BASE}${SLUG}/calendar.ics`);
+      expect(eventsService.calendarUrl(SLUG, DATE)).toBe(
+        `${BASE}${SLUG}/calendar.ics?date=${DATE}`
+      );
+    });
+  });
+
+  describe('paging', () => {
+    const PAGERS: [string, (next: string) => Promise<unknown>][] = [
+      ['list', (next) => eventsService.list({ when: 'past' }, next)],
+      ['datesOf', (next) => eventsService.datesOf(SLUG, next)],
+      ['attendees', (next) => eventsService.attendees(SLUG, DATE, next)],
+    ];
+
+    it.each(PAGERS)('%s follows next as it was sent', async (_name, page) => {
+      answer(PAGE);
+      const next = `${BASE}?city=US%7CIL%7Cspringfield&cursor=eyJv%3D%3D`;
+      await page(next);
+      expect(sent().url).toBe(next);
+    });
+
+    it.each(PAGERS)('%s refuses a next it should not follow', async (_name, page) => {
+      answer(PAGE);
+      for (const next of [
+        'https://evil.example/api/v1/events/?cursor=x',
+        '//evil.example/api/v1/events/?cursor=x',
+        `${API_ORIGIN}.evil.example/api/v1/events/`,
+        `${API_ORIGIN}//evil.example/api/v1/events/`,
+        `${API_ORIGIN}/api/v1/auth/logout/`,
+        'not a url',
+      ]) {
+        expect(await errorFrom(page(next)), next).toBeInstanceOf(EventRequestError);
+      }
+      expect(adapter).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('failures', () => {
+    it('a 404 under one event is EventGone', async () => {
+      fail(404, { message: 'Not found.' });
+      for (const request of [
+        () => eventsService.get(SLUG),
+        () => eventsService.reply(SLUG, DATE, 'attending'),
+        () => eventsService.reply(SLUG, DATE, null),
+        () => eventsService.attendees(SLUG, DATE),
+        () => eventsService.report(SLUG, 'spam', ''),
+      ]) {
+        expect(await errorFrom(request())).toBeInstanceOf(EventGone);
+      }
+    });
+
+    it('a 404 on a list is a refused request', async () => {
+      fail(404, { message: 'Invalid cursor', code: 'not_found' });
+      for (const request of [
+        () => eventsService.options(),
+        () => eventsService.list({ when: 'upcoming' }),
+        () => eventsService.datesOf(SLUG),
+      ]) {
+        const error = await errorFrom(request());
+        expect(error).toBeInstanceOf(EventRequestError);
+        expect(error).toMatchObject({ kind: 'refused', status: 404, code: 'not_found' });
+      }
+    });
+
+    it('a 409 keeps its message, code and field', async () => {
+      fail(409, {
+        error: true,
+        message: 'This date is cancelled.',
+        code: 'date_cancelled',
+        field: null,
+        status_code: 409,
+      });
+      const error = await errorFrom(eventsService.reply(SLUG, DATE, 'attending'));
+      expect(error).toBeInstanceOf(EventRequestError);
+      expect(error).toMatchObject({
+        kind: 'refused',
+        status: 409,
+        code: 'date_cancelled',
+        field: null,
+        fields: {},
+        message: 'This date is cancelled.',
+      });
+    });
+
+    it('fields holds the first message of each input, nested ones by dotted name', async () => {
+      fail(400, {
+        message: 'Invalid input.',
+        code: 'invalid',
+        field: 'reason',
+        errors: {
+          reason: ['Pick a reason.', 'Another.'],
+          category: 'Not a category slug.',
+          repeat: { until: ['Say when the repeat ends.'] },
+          'repeat.interval': ['Every 1 or 2 weeks.'],
+        },
+      });
+      expect(await errorFrom(eventsService.report(SLUG, 'spam', ''))).toMatchObject({
+        field: 'reason',
+        fields: {
+          reason: 'Pick a reason.',
+          category: 'Not a category slug.',
+          'repeat.until': 'Say when the repeat ends.',
+          'repeat.interval': 'Every 1 or 2 weeks.',
+        },
+      });
+    });
+
+    it("tells the server's general `detail` from an error on the report's detail input", async () => {
+      fail(403, { message: 'No.', errors: { detail: 'No.' } });
+      expect(await errorFrom(eventsService.report(SLUG, 'spam', ''))).toMatchObject({ fields: {} });
+      fail(400, { message: 'Too long.', errors: { detail: ['Too long.'] } });
+      expect(await errorFrom(eventsService.report(SLUG, 'spam', ''))).toMatchObject({
+        fields: { detail: 'Too long.' },
+      });
+    });
+
+    it('a 429 is rate_limited and keeps its code', async () => {
+      fail(429, { message: 'Rate limit exceeded.', code: 'rate_limit_exceeded' });
+      expect(await errorFrom(eventsService.get(SLUG))).toMatchObject({
+        kind: 'rate_limited',
+        status: 429,
+        code: 'rate_limit_exceeded',
+      });
+    });
+
+    it('a 500 is server, and its page never becomes the message', async () => {
+      fail(502, '<html>Bad gateway</html>');
+      const error = await errorFrom(eventsService.get(SLUG));
+      expect(error).toMatchObject({ kind: 'server', status: 502, fields: {} });
+      expect((error as Error).message).not.toContain('html');
+    });
+
+    it('no response is offline', async () => {
+      adapter.mockImplementation(async (config) => {
+        throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config);
+      });
+      const error = await errorFrom(eventsService.list({ when: 'upcoming' }));
+      expect(error).toBeInstanceOf(EventRequestError);
+      expect(error).toMatchObject({ kind: 'offline', fields: {} });
+      expect((error as EventRequestError).status).toBeUndefined();
+    });
+  });
+});

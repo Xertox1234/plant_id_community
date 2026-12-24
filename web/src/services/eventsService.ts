@@ -1,0 +1,181 @@
+/**
+ * Events API: browse dates, open an event, reply, report.
+ *
+ * Failures surface as two classes: `EventGone` (a 404 on a route under one
+ * event) and `EventRequestError` (everything else, by `kind`).
+ */
+import axios from 'axios';
+import apiClient from '../utils/httpClient';
+import { httpErrorMessage } from '../utils/httpError';
+import { API_ORIGIN } from '@/config/api';
+import type {
+  DateCard,
+  EventDetail,
+  EventFilters,
+  EventOptions,
+  EventPage,
+  MemberCard,
+  Reply,
+  ReportReason,
+} from '../types/events';
+
+const EVENTS = '/api/v1/events/';
+
+export class EventGone extends Error {
+  constructor() {
+    super("This event isn't available.");
+    this.name = 'EventGone';
+  }
+}
+
+export type EventErrorKind = 'offline' | 'server' | 'rate_limited' | 'refused';
+
+interface EventErrorDetails {
+  status?: number;
+  code?: string;
+  field?: string | null;
+  fields?: Record<string, string>;
+}
+
+export class EventRequestError extends Error {
+  readonly kind: EventErrorKind;
+  /** The HTTP status when the server answered (absent offline). */
+  readonly status?: number;
+  readonly code?: string;
+  /** The input an event rule refused. */
+  readonly field?: string | null;
+  /** The first message for each input, by name ("repeat.until"). */
+  readonly fields: Record<string, string>;
+
+  constructor(kind: EventErrorKind, message: string, details: EventErrorDetails = {}) {
+    super(message);
+    this.name = 'EventRequestError';
+    this.kind = kind;
+    this.status = details.status;
+    this.code = details.code;
+    this.field = details.field;
+    this.fields = details.fields ?? {};
+  }
+}
+
+/** The first message of each input. A nested input's name is dotted. */
+function firstMessages(errors: unknown, prefix = ''): Record<string, string> {
+  const found: Record<string, string> = {};
+  if (!errors || typeof errors !== 'object') return found;
+  for (const [key, value] of Object.entries(errors)) {
+    // A bare string under `detail` is the whole request's message, not an input's.
+    if (!prefix && key === 'detail' && typeof value === 'string') continue;
+    const name = prefix + key;
+    const first: unknown = Array.isArray(value) ? value[0] : value;
+    if (typeof first === 'string') found[name] = first;
+    else Object.assign(found, firstMessages(first, `${name}.`));
+  }
+  return found;
+}
+
+function translateError(error: unknown, underEvent: boolean): unknown {
+  if (!axios.isAxiosError(error) || axios.isCancel(error)) return error;
+  const response = error.response;
+  if (!response) {
+    return new EventRequestError('offline', 'Check your connection and try again.');
+  }
+  const { status } = response;
+  if (status === 404 && underEvent) return new EventGone();
+  const body = (response.data ?? {}) as { code?: string; field?: string | null; errors?: unknown };
+  const details = {
+    status,
+    code: body.code,
+    field: body.field,
+    fields: firstMessages(body.errors),
+  };
+  if (status === 429) {
+    return new EventRequestError('rate_limited', 'Too many requests. Try again later.', details);
+  }
+  if (status >= 500) {
+    return new EventRequestError('server', 'Something went wrong. Try again.', details);
+  }
+  return new EventRequestError('refused', httpErrorMessage(response.data, status), details);
+}
+
+async function call<T>(request: Promise<{ data: T }>, underEvent = true): Promise<T> {
+  try {
+    return (await request).data;
+  } catch (error) {
+    throw translateError(error, underEvent);
+  }
+}
+
+function parseUrl(url: string): URL | null {
+  try {
+    return new URL(url);
+  } catch {
+    return null;
+  }
+}
+
+/** A page's `next` rebuilt on our own API, or a refusal if it points elsewhere. */
+function nextUrl(next: string): string {
+  const { origin, pathname, search } = parseUrl(next) ?? {};
+  if (origin !== new URL(API_ORIGIN).origin || !pathname?.startsWith(EVENTS)) {
+    throw new EventRequestError('refused', 'The next page could not be loaded.');
+  }
+  return `${API_ORIGIN}${pathname}${search}`;
+}
+
+const eventUrl = (slug: string, action = '') => `${EVENTS}${encodeURIComponent(slug)}/${action}`;
+const dateUrl = (slug: string, date: string, action: string) =>
+  eventUrl(slug, `dates/${encodeURIComponent(date)}/${action}`);
+
+export const eventsService = {
+  options(): Promise<EventOptions> {
+    return call(apiClient.get<EventOptions>(`${EVENTS}options/`), false);
+  },
+
+  /** `next` already carries the filters. */
+  async list(filters: EventFilters, next?: string): Promise<EventPage<DateCard>> {
+    const { when, category, city, mine } = filters;
+    const request = next
+      ? apiClient.get<EventPage<DateCard>>(nextUrl(next))
+      : apiClient.get<EventPage<DateCard>>(EVENTS, { params: { when, category, city, mine } });
+    return call(request, false);
+  },
+
+  /** One event's upcoming dates, cancelled ones too, each with `can_restore`. */
+  async datesOf(slug: string, next?: string): Promise<EventPage<DateCard>> {
+    const request = next
+      ? apiClient.get<EventPage<DateCard>>(nextUrl(next))
+      : apiClient.get<EventPage<DateCard>>(EVENTS, { params: { when: 'upcoming', event: slug } });
+    // The list answers an unknown event with no rows, so a 404 is a bad cursor.
+    return call(request, false);
+  },
+
+  get(slug: string): Promise<EventDetail> {
+    return call(apiClient.get<EventDetail>(eventUrl(slug)));
+  },
+
+  /** `null` withdraws the reply. */
+  reply(
+    slug: string,
+    date: string,
+    reply: Reply | null
+  ): Promise<{ attending_count: number; my_reply: Reply | null }> {
+    const url = dateUrl(slug, date, 'attendance/');
+    return call(reply ? apiClient.put(url, { status: reply }) : apiClient.delete(url));
+  },
+
+  /** Signed-in members only. */
+  async attendees(slug: string, date: string, next?: string): Promise<EventPage<MemberCard>> {
+    const url = next ? nextUrl(next) : dateUrl(slug, date, 'attendees/');
+    return call(apiClient.get<EventPage<MemberCard>>(url));
+  },
+
+  async report(slug: string, reason: ReportReason, detail: string): Promise<void> {
+    await call(apiClient.post(eventUrl(slug, 'report/'), { reason, detail }));
+  },
+
+  /** A file to download: one date, or every date that has not ended. */
+  calendarUrl(slug: string, date?: string): string {
+    const query = date ? `?date=${encodeURIComponent(date)}` : '';
+    return `${API_ORIGIN}${eventUrl(slug, 'calendar.ics')}${query}`;
+  },
+};
