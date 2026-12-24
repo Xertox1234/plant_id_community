@@ -29,6 +29,13 @@ Compact checklist auto-injected before edits. Long-form:
   most 4 distinct collapse keys per offline device, so unique per-post keys
   silently drop all but 4 notifications accumulated offline; a fixed
   per-event key still dedupes the retry-after-timeout case it exists for.
+  **Exception:** event notices (`apps/events_host/tasks.py::notice_key`) use one
+  key per edit. With a shared key, one notice would replace another that is still
+  undelivered, say one cancelled date of a series the next, and that member would
+  travel to an event that is off. The accepted cost is the limit of 4 pending keys
+  per device: a phone offline for five edits loses one. Leaving the key out is no
+  way around it: FCM then collapses all of the app's notification messages
+  together.
 - **A retry config justified by "this loop can never raise" is load-bearing, and
   a change to any CALLEE can falsify it from another file.** `send_forum_email_batch`
   documents that all `OperationalError`-raising DB access happens before the send

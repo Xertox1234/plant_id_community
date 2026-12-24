@@ -7,7 +7,7 @@ legal event illegal. Standard library only.
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 MAX_SINGLE_LENGTH = timedelta(days=60)
@@ -114,6 +114,17 @@ def wall_to_utc(wall: datetime, zone: ZoneInfo) -> datetime:
     """A naive wall time as it is stored. A doubled time is its first; one a
     clock change skips lands as much later as was skipped."""
     return wall.replace(tzinfo=zone, fold=0).astimezone(timezone.utc)
+
+
+def last_day(ends_at: datetime, zone: ZoneInfo) -> date:
+    """The last day of an all-day event's date. It ends at the midnight after
+    that day, which where a clock change skips it reads as a later time. A date
+    that ran before the event became all-day keeps its hours and ends during
+    its last day."""
+    end = ends_at.astimezone(zone).date()
+    if ends_at == wall_to_utc(datetime.combine(end, time.min), zone):
+        end -= timedelta(days=1)
+    return end
 
 
 def _to_utc(start: datetime, end: datetime, zone: ZoneInfo) -> Occurrence:

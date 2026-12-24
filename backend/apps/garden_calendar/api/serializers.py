@@ -29,20 +29,15 @@ User = get_user_model()
 
 
 class EventOrganizerSerializer(serializers.ModelSerializer):
-    """Basic organizer information for event listings."""
+    """Organizer or attendee of a community event. Public (signed-out visitors
+    read it), so it never carries ``first_name`` / ``last_name``."""
 
     avatar_thumbnail = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ["uuid", "username", "first_name", "last_name", "avatar_thumbnail"]
-        read_only_fields = [
-            "uuid",
-            "username",
-            "first_name",
-            "last_name",
-            "avatar_thumbnail",
-        ]
+        fields = ["uuid", "username", "avatar_thumbnail"]
+        read_only_fields = ["uuid", "username", "avatar_thumbnail"]
 
     def get_avatar_thumbnail(self, obj) -> Optional[str]:
         """Return the organizer's avatar thumbnail URL, or None if no avatar.

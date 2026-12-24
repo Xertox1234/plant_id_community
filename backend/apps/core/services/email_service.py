@@ -215,6 +215,9 @@ class EmailType:
     IDENTIFICATION_RESULT = "identification_result"
     COMMUNITY_UPDATE = "community_update"
 
+    # A change to an event the member is attending.
+    EVENT_NOTICE = "event_notice"
+
 
 # Account mail: always sent, whatever the optional-mail preferences say, and
 # held back only by a hard bounce, never by a spam complaint (todo 625).
@@ -227,14 +230,15 @@ SYSTEM_EMAIL_TYPES = frozenset(
 )
 
 
-# Optional mail about the forum: sent only to a verified address.
-FORUM_EMAIL_TYPES = frozenset(
+# Optional mail about the forum and events: sent only to a verified address.
+VERIFIED_ADDRESS_EMAIL_TYPES = frozenset(
     {
         EmailType.FORUM_REPLY,
         EmailType.FORUM_MENTION,
         EmailType.FORUM_QUOTE,
         EmailType.FORUM_SOLUTION,
         EmailType.FORUM_DIGEST,
+        EmailType.EVENT_NOTICE,
     }
 )
 
@@ -247,6 +251,7 @@ UNSUBSCRIBE_LISTS = {
     EmailType.FORUM_QUOTE: "forum_quote",
     EmailType.FORUM_SOLUTION: "forum_solution",
     EmailType.FORUM_DIGEST: "forum_digest",
+    EmailType.EVENT_NOTICE: "event_notice",
 }
 
 
@@ -329,16 +334,18 @@ class EmailService:
             self.last_suppression_reason = SUPPRESSED_PREFERENCE
             return False
 
-        # Forum mail goes only to an address its account proved it owns: an
-        # account can be registered with anyone's (audit 2026-11-24 F211).
+        # Forum and event mail goes only to an address its account proved it
+        # owns: an account can be registered with anyone's (audit 2026-11-24
+        # F211).
         if (
             respect_preferences
             and user
-            and email_type in FORUM_EMAIL_TYPES
+            and email_type in VERIFIED_ADDRESS_EMAIL_TYPES
             and not self._address_verified(user)
         ):
             logger.info(
-                "[EMAIL] Forum email to user %s not sent: address not verified",
+                "[EMAIL] Forum or event email to user %s not sent: "
+                "address not verified",
                 user.pk,
             )
             self.last_outcome = EmailOutcome.SUPPRESSED
@@ -610,6 +617,7 @@ class EmailService:
             EmailType.FORUM_SOLUTION: user.forum_notifications,
             EmailType.FORUM_DIGEST: user.forum_notifications,
             EmailType.IDENTIFICATION_RESULT: user.plant_id_notifications,
+            EmailType.EVENT_NOTICE: user.event_email_notifications,
         }
 
         # Check specific preference or default to True

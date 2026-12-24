@@ -123,6 +123,12 @@ class Event(models.Model):
     def __str__(self):
         return self.title
 
+    @property
+    def is_online(self) -> bool:
+        """Online only: there is no place to travel to. An event with any part
+        of a place has a city (services check it)."""
+        return bool(self.online_url) and not self.city
+
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = self._new_slug()

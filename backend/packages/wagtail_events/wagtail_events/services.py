@@ -46,7 +46,8 @@ from .schedule import (
 )
 from .signals import ChangeKind, DateChange, EventChange, event_changed
 
-PLACE_FIELDS = ("venue_name", "address", "city", "region", "country", "online_url")
+VENUE_FIELDS = ("venue_name", "city", "region", "country")
+PLACE_FIELDS = (*VENUE_FIELDS, "address", "online_url")
 # The EventData fields that are saved as they are; the rest are the schedule.
 DETAIL_FIELDS = (
     "title",
@@ -114,7 +115,8 @@ def update_event(
     event = lock_live_event(event.pk)
     now = timezone.now()
     data = _normalised(data(event) if callable(data) else data)
-    old_place = _place(event)
+    old_place, old_venue = _place(event), _venue(event)
+    old_timezone, old_all_day = event.timezone, event.all_day
     _set_details(event, data)
     place_changed = _place(event) != old_place
 
@@ -135,11 +137,22 @@ def update_event(
         rows = lock_dates(event, ends_at__gt=now, cancelled_at=None)
         attending = attending_user_ids(rows)
         changes += [
-            date_change(row, ChangeKind.CHANGED, row.starts_at, attending)
+            date_change(
+                row, ChangeKind.CHANGED, (row.starts_at, row.ends_at), attending
+            )
             for row in rows
             if row.pk not in told
         ]
-    _send(event, actor, changes, place_changed=place_changed, time_changed=time_changed)
+    _send(
+        event,
+        actor,
+        changes,
+        old_timezone=old_timezone,
+        old_all_day=old_all_day,
+        place_changed=place_changed,
+        venue_changed=_venue(event) != old_venue,
+        time_changed=time_changed,
+    )
     return event
 
 
@@ -149,7 +162,7 @@ def cancel_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     event = lock_live_event(event.pk)
     if not event.dates.filter(ends_at__gt=timezone.now()).exists():
         raise EventError("event_over")
-    return _cancel_event(event, actor)
+    return cancel_locked_event(event, actor)
 
 
 @transaction.atomic
@@ -164,7 +177,7 @@ def remove_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     event.cover = None
     event.save(update_fields=["status", "cover", "updated_at"])
     if cover is not None:
-        delete_unused_cover(cover)
+        delete_unused_cover(cover, any_collection=event.erase_after is not None)
     event.reports.filter(status=EventReport.OPEN).update(
         status=EventReport.REMOVED, resolved_by=actor, resolved_at=now
     )
@@ -199,7 +212,7 @@ def update_date(
     new_start = old_start if start_time is None else _to_minute(start_time)
     new_end = old_end if end_time is None else _to_minute(end_time)
     time_changed = (new_start, new_end) != (old_start, old_end)
-    old_starts_at = row.starts_at
+    old_times = (row.starts_at, row.ends_at)
     if time_changed:
         field = "start_time" if new_start != old_start else "end_time"
         if event.all_day:
@@ -233,7 +246,7 @@ def update_date(
 
     if time_changed:
         attending = attending_user_ids([row])
-        change = date_change(row, ChangeKind.CHANGED, old_starts_at, attending)
+        change = date_change(row, ChangeKind.CHANGED, old_times, attending)
         _send(event, actor, [change], time_changed=True)
     return row
 
@@ -251,7 +264,7 @@ def cancel_date(event_date: EventDate, *, actor: AbstractBaseUser | None) -> Eve
     # An event that used to repeat may still have an older date under way,
     # which is not the event's own.
     if not event.repeat_interval and row.local_date == first_start(event).date():
-        _cancel_event(event, actor)
+        cancel_locked_event(event, actor)
         row.refresh_from_db()
         return row
     _cancel_dates(event, [row], ChangeKind.CANCELLED, actor, now)
@@ -442,10 +455,16 @@ def _place(event: Event) -> tuple[str, ...]:
     return tuple(getattr(event, name) for name in PLACE_FIELDS)
 
 
+def _venue(event: Event) -> tuple[str, ...]:
+    return tuple(getattr(event, name) for name in VENUE_FIELDS)
+
+
 # --- Cancelling and telling -------------------------------------------------
 
 
-def _cancel_event(event: Event, actor: AbstractBaseUser | None) -> Event:
+def cancel_locked_event(event: Event, actor: AbstractBaseUser | None) -> Event:
+    """For a caller that has locked ``event`` and found it live. Sends nothing
+    when every date has ended."""
     event.status = Event.CANCELLED
     event.save(update_fields=["status", "updated_at"])
     _cancel_upcoming_dates(event, ChangeKind.CANCELLED, actor, timezone.now())
@@ -473,7 +492,10 @@ def _cancel_dates(
     _send(
         event,
         actor,
-        [date_change(row, kind, row.starts_at, attending) for row in rows],
+        [
+            date_change(row, kind, (row.starts_at, row.ends_at), attending)
+            for row in rows
+        ],
     )
 
 
@@ -482,11 +504,16 @@ def _send(
     actor: AbstractBaseUser | None,
     changes: list[DateChange],
     *,
+    old_timezone: str | None = None,
+    old_all_day: bool | None = None,
     place_changed: bool = False,
+    venue_changed: bool = False,
     time_changed: bool = False,
 ) -> None:
     """Send the one signal for this write, unless no date is affected. The
-    last step of the transaction: a receiver that raises undoes it."""
+    last step of the transaction: a receiver that raises undoes it.
+    ``old_timezone`` and ``old_all_day`` are given by a write that may change
+    them."""
     if not changes:
         return
     change = EventChange(
@@ -495,11 +522,16 @@ def _send(
         slug=event.slug,
         title=event.title,
         timezone=event.timezone,
+        old_timezone=old_timezone or event.timezone,
+        all_day=event.all_day,
+        old_all_day=event.all_day if old_all_day is None else old_all_day,
         host_id=event.host_id,
         actor_id=actor.pk if actor is not None else None,
         venue_name=event.venue_name,
         city=event.city,
+        online=event.is_online,
         place_changed=place_changed,
+        venue_changed=venue_changed,
         time_changed=time_changed,
         dates=tuple(sorted(changes, key=lambda row: (row.starts_at, row.date_id))),
     )

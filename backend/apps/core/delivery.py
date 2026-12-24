@@ -11,12 +11,13 @@ written in the same transaction as its event.
 
 Contract
 --------
-- **Record.** ``record_batch`` (forum fan-out, one row per recipient) and
+- **Record.** ``record_batch`` (forum fan-out, one row per recipient),
+  ``record_each`` (event fan-out, a payload per recipient) and
   ``record_one`` (account mail) write ``pending`` rows due for
   reconciliation only after ``DELIVERY_GRACE_SECONDS``: the normal enqueue
   gets there first. A forum row is unique per (kind, event, post,
-  recipient), so a duplicate dispatch inserts nothing and its batch claims
-  nothing.
+  recipient), and an event notice per (kind, edit, recipient), so a duplicate
+  dispatch inserts nothing and its batch claims nothing.
 - **Claim.** A worker claims rows with one conditional UPDATE
   (``pending``, or ``claimed`` past the lease, to ``claimed`` + a fresh
   token), then sends only to the rows that UPDATE matched. Two workers
@@ -65,7 +66,9 @@ import logging
 import sys
 import uuid
 from collections import defaultdict
-from datetime import timedelta
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from typing import Any
 
 from django.db import transaction
 from django.db.models import Case, F, Q, Value, When
@@ -90,6 +93,9 @@ REDRIVERS: dict[str, str] = {
     Kind.VERIFICATION_EMAIL: "apps.users.tasks.redrive_verification_emails",
     Kind.NEWSLETTER_CONFIRMATION: "apps.blog.tasks.redrive_newsletter_confirmations",
     Kind.LOCKOUT_EMAIL: "apps.users.tasks.redrive_lockout_emails",
+    Kind.EVENT_PUSH: "apps.events_host.tasks.redrive_event_deliveries",
+    Kind.EVENT_WEB_PUSH: "apps.events_host.tasks.redrive_event_deliveries",
+    Kind.EVENT_EMAIL: "apps.events_host.tasks.redrive_event_deliveries",
 }
 
 # A held row's ``last_error`` (todo 624): why it is waiting, not a failure.
@@ -125,8 +131,28 @@ def record_batch(
     ``due_at`` is when reconciliation may first re-drive the rows (default:
     after ``DELIVERY_GRACE_SECONDS``); a held delivery passes its release
     time, with ``reason`` naming the hold."""
-    ids = list(dict.fromkeys(int(pk) for pk in recipient_ids))
-    if not ids:
+    return record_each(
+        kind,
+        event,
+        {int(pk): payload for pk in recipient_ids},
+        subject_key=subject_key,
+        due_at=due_at,
+        reason=reason,
+    )
+
+
+def record_each(
+    kind: str,
+    event: str,
+    payloads: Mapping[int, Mapping[str, Any]],
+    *,
+    subject_key: str | int,
+    due_at: datetime | None = None,
+    reason: str = "",
+) -> str | None:
+    """``record_batch`` with a payload of their own for each recipient:
+    ``{recipient id: payload}``. Still one batch and one insert."""
+    if not payloads:
         return None
     batch_id = uuid.uuid4()
     due = due_at or timezone.now() + timedelta(seconds=constants.DELIVERY_GRACE_SECONDS)
@@ -142,7 +168,7 @@ def record_batch(
                 next_attempt_at=due,
                 last_error=str(reason)[:64],
             )
-            for pk in ids
+            for pk, payload in payloads.items()
         ],
         ignore_conflicts=True,
     )

@@ -3,6 +3,8 @@
 ``EmailAddress`` row, verified, for the account's CURRENT email.
 """
 
+from unittest.mock import patch
+
 import pytest
 from allauth.account.models import EmailAddress
 from apps.core.services.email_service import (
@@ -63,6 +65,18 @@ def test_email_service_holds_forum_mail_to_an_unverified_address(email_type):
     assert service.last_outcome == EmailOutcome.SUPPRESSED
     assert service.last_suppression_reason == SUPPRESSED_UNVERIFIED
     assert mail.outbox == []
+
+
+@pytest.mark.parametrize("email_type", [EmailType.FORUM_REPLY, EmailType.EVENT_NOTICE])
+def test_the_log_names_the_account_and_not_the_type(email_type):
+    user = _user("never")
+    with patch("apps.core.services.email_service.logger") as log:
+        _send(user, email_type)
+
+    message, *args = log.info.call_args.args
+    assert message % tuple(args) == (
+        f"[EMAIL] Forum or event email to user {user.pk} not sent: address not verified"
+    )
 
 
 @pytest.mark.parametrize("email_type", FORUM_TYPES)

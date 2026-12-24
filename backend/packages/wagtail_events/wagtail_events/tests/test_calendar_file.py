@@ -208,3 +208,16 @@ def test_online_url_is_the_location_without_a_venue(clock):
 
     assert "LOCATION:https://meet.example.com/a\\,b" in lines
     assert not any(line.startswith(("URL", "DESCRIPTION")) for line in lines)
+
+
+@pytest.mark.parametrize(
+    "address, location",
+    [("12 Main St", "12 Main St\\, Calgary"), ("", "Calgary")],
+)
+def test_a_city_without_a_venue_name_is_the_location(clock, address, location):
+    """The link is only another way to take part."""
+    event = make_event(
+        venue_name="", address=address, online_url="https://meet.example.com/a"
+    )
+
+    assert f"LOCATION:{location}" in lines_of(event, event_url="")

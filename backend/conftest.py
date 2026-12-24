@@ -208,15 +208,24 @@ def _plain_session_authentication_for_package_tests(request, monkeypatch):
 #
 # The package's tests describe the package: any member may publish, nothing is
 # joined beyond the member, and a new database has no categories. This host
-# configures it otherwise and seeds four categories (``apps.events_host``), so
-# both are undone for those tests.
+# configures it otherwise, seeds four categories and sends notices
+# (``apps.events_host``), so all three are undone for those tests.
 
 
 @pytest.fixture(autouse=True)
 def _package_defaults_for_events_tests(request):
     if _PACKAGES / "wagtail_events" not in Path(str(request.node.path)).parents:
         return
+    from apps.events_host.apps import EVENT_NOTICES_UID
+    from apps.events_host.notices import on_event_changed
     from django.conf import settings as django_settings
+    from wagtail_events.signals import event_changed
+
+    # The host's notices, too: they write rows of their own to every edit.
+    event_changed.disconnect(dispatch_uid=EVENT_NOTICES_UID)
+    request.addfinalizer(
+        lambda: event_changed.connect(on_event_changed, dispatch_uid=EVENT_NOTICES_UID)
+    )
 
     settings = request.getfixturevalue("settings")
     for name in dir(django_settings):

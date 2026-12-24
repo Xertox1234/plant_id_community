@@ -45,12 +45,13 @@ Collect from every store in `docs/legal/data-inventory.md`:
 
 | Store | What to collect | How |
 |-------|-----------------|-----|
-| Postgres | Account and profile, consent record, garden data, scans and results, health checks, events, forum posts, topics, sent messages, reports filed, blocks and mutes, newsletter subscription, push-token presence | Django admin or `manage.py shell` against production, filtered by the user's id |
+| Postgres | Account and profile, consent record, garden data, scans and results, health checks, community events, events they host, replies to events, forum posts, topics, sent messages, reports filed (forum and events), blocks and mutes, newsletter subscription, push-token presence | Django admin or `manage.py shell` against production, filtered by the user's id |
 | Postgres, email log | Emails sent, delivery and bounce records, click records (90 days) | `EmailNotification` rows for the user and the address |
+| Postgres, event notices | Title, dates and place of events they were attending, as told to them (14 days) | `DeliveryIntent` rows for the user, kinds `event_push`, `event_web_push` and `event_email` |
 | Postgres, blog views | IP address, browser and referrer per view (90 days) | `BlogPostView` rows for the user |
 | Postgres, audit log | Entries about the user or made by the user (90 days) | django-auditlog `LogEntry` rows |
 | Firestore | Saved plants | `users/{firebase_uid}/identified_plants` |
-| File storage | Avatar, scan photos, images in their posts | The file names on the rows above |
+| File storage | Avatar, scan photos, images in their posts, cover photos of their events | The file names on the rows above |
 
 Leave out other people's information: the other side of a private
 conversation, who reported them, and moderator notes about other members.
@@ -65,6 +66,11 @@ The person can edit their profile, garden data and posts themselves. For
 anything they cannot edit (username, a record with a wrong date), change it
 in the admin and reply saying what was changed.
 
+**An address or photo on a cancelled event.** Nobody can edit a cancelled event,
+its host and staff included. Remove the event instead ("Remove event" in the
+admin): its page is hidden from everyone and its cover photo is taken off. The
+rest stays in the database, visible to staff only. Say both in the reply.
+
 ## 4. Deletion
 
 - **Whole account.** Point them to the app's settings, the website's settings
@@ -72,8 +78,9 @@ in the admin and reply saying what was changed.
   admin's delete action. Never delete the user row directly: the action calls
   `request_account_deletion`, which also erases Firebase and the files.
 - **Under the minimum age.** Use the admin's under-age delete action (the one
-  that blocks re-sign-up; reason `under_13`). It reaches further: reported posts,
-  messages they sent, their quoted words and the text of reports they filed.
+  that blocks re-sign-up; reason `under_13`). It reaches further: reported posts
+  and events, messages they sent, their quoted words and the text of reports they
+  filed.
   Then send the processor requests in `docs/operations/processors.md`.
 - **One post.** Remove it in the forum's moderation tools and reply.
 - **What is kept, and why,** is listed in the policy under "When you delete

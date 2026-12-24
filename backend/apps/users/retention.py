@@ -10,6 +10,7 @@
 - ``release_held_posts``: forum posts an account deletion held for a report
   are erased once the report has left the moderation queue or the hold ran
   out.
+- ``release_held_events``: events held the same way, erased likewise.
 - ``requeue_stale_deletions``: a deletion still pending after
   ``ACCOUNT_DELETE_STALE_HOURS`` is queued again (ruling R12).
 - ``prune_orphan_firebase_users``: Firebase logins with no account behind
@@ -48,6 +49,7 @@ from django.contrib.auth import get_user_model
 from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.db.models.functions import Lower
 from django.utils import timezone
+from wagtail_events.erasure import release_held_events
 
 from .constants import (
     ACCOUNT_DELETE_STALE_HOURS,
@@ -78,10 +80,10 @@ def run_privacy_prune(dry_run: bool = False) -> dict[str, Any]:
     """Run every part once; return their counts.
 
     Cheapest and most compliance-relevant first: the deletion re-queue, the
-    held-post release, the orphan prune, then retention (the slowest, which
-    can run into the time limit on a large backlog). Each part is isolated:
-    a part that raises is logged and sent to Sentry, its count is ``-1``,
-    and the next part still runs. Once every part has run, the first
+    releases of held posts and events, the orphan prune, then retention (the
+    slowest, which can run into the time limit on a large backlog). Each part
+    is isolated: a part that raises is logged and sent to Sentry, its count is
+    ``-1``, and the next part still runs. Once every part has run, the first
     failure is re-raised, so the task (and the command) shows as failed and
     a database ``OperationalError`` still triggers the task's autoretry,
     which is safe because every part is idempotent. A soft time limit is
@@ -91,6 +93,7 @@ def run_privacy_prune(dry_run: bool = False) -> dict[str, Any]:
     parts: tuple[tuple[str, Callable[[], Any]], ...] = (
         ("stale_deletions", lambda: requeue_stale_deletions(now, dry_run=dry_run)),
         ("held_posts", lambda: release_held_posts(now, dry_run=dry_run)),
+        ("held_events", lambda: release_held_events(now, dry_run=dry_run)),
         (
             "orphan_firebase_logins",
             lambda: prune_orphan_firebase_users(now, dry_run=dry_run),

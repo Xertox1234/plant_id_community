@@ -94,6 +94,8 @@ class UserAdmin(BaseUserAdmin):
                     "plant_id_notifications",
                     "forum_notifications",
                     "care_reminder_notifications",
+                    "event_push_notifications",
+                    "event_email_notifications",
                     "usage_records",
                 )
             },

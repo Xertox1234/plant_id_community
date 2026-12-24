@@ -1522,7 +1522,8 @@ if SENTRY_DSN and not DEBUG:
         # Django + Celery, with Cron Monitors for every beat entry (todo 623;
         # plant_community_backend/sentry_config.py says what they alert on).
         integrations=_sentry_integrations(),
-        # Drops frame variables from the operational-alert events only.
+        # Drops frame variables from alerts and from errors about a member's
+        # data (sentry_config.py says which).
         before_send=_sentry_before_send,
         traces_sample_rate=config("SENTRY_TRACES_SAMPLE_RATE", default=0.1, cast=float),
         send_default_pii=False,  # Don't send personally identifiable information

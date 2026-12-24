@@ -315,6 +315,152 @@ def test_ending_a_series_early_never_leaves_it_without_dates(weekly_saturday):
     refused("in_past", "until", save, weekly_saturday, shorter)
 
 
+def stored(event):
+    """The event and its dates as the database has them."""
+    return (
+        Event.objects.filter(pk=event.pk).values().get(),
+        list(event.dates.order_by("pk").values()),
+    )
+
+
+def refused_whole(code, field, event, data, sent):
+    """Refused, with nothing written and nobody told."""
+    before = stored(event)
+    sent.clear()
+    refused(code, field, save, event, data)
+    assert stored(event) == before
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    ("now", "until", "code"),
+    [
+        # The 1st is still to come, but the host cancelled it.
+        ("2027-04-20", date(2027, 5, 1), "date_cancelled"),
+        # It is under way, or over, and never took place.
+        ("2027-05-01 16:00:00", date(2027, 5, 1), "in_past"),
+        ("2027-05-03", date(2027, 5, 2), "in_past"),
+    ],
+)
+def test_a_series_is_not_shortened_to_dates_the_host_cancelled(
+    weekly_saturday, attendee, clock, sent, now, until, code
+):
+    cancel_date(day(weekly_saturday, 1), actor=None)
+    make_attendance(day(weekly_saturday, 8), attendee)
+    clock.move_to(now)
+
+    shorter = on_saturdays(weekly_saturday, until=until)
+
+    refused_whole(code, "until", weekly_saturday, shorter, sent)
+
+
+def test_a_series_is_not_shortened_to_dates_a_rule_cancelled(
+    weekly_saturday, attendee, clock, sent
+):
+    """The 1st was dropped by a rule that began on the 2nd, and stayed off."""
+    make_attendance(day(weekly_saturday, 1), attendee)
+    event = save(weekly_saturday, on_sundays(weekly_saturday))
+    clock.move_to("2027-05-01 16:00:00")
+    event = save(event, on_saturdays(event))
+
+    shorter = on_saturdays(event, until=date(2027, 5, 1))
+
+    refused_whole("in_past", "until", event, shorter, sent)
+
+
+def test_a_series_with_a_cancelled_date_can_be_shortened_to_the_others(
+    weekly_saturday, clock
+):
+    cancel_date(day(weekly_saturday, 1), actor=None)
+    event = save(weekly_saturday, on_saturdays(weekly_saturday, until=date(2027, 5, 8)))
+    assert days(event, cancelled_at=None) == [8]
+
+    # Once that one has run, the rest may go.
+    event = save(event, on_saturdays(event))
+    clock.move_to("2027-05-10")
+    event = save(event, on_saturdays(event, until=date(2027, 5, 9)))
+    assert days(event, cancelled_at=None) == [8]
+
+
+# The 1st is over and the 8th is under way, or cancelled and still to come.
+@pytest.mark.parametrize("last", ["under way", "cancelled"])
+def test_new_times_that_reach_no_date_of_a_series_are_refused(
+    weekly_saturday, clock, sent, last
+):
+    until = date(2027, 5, 8)
+    event = save(weekly_saturday, on_saturdays(weekly_saturday, until=until))
+    if last == "cancelled":
+        cancel_date(day(event, 8), actor=None)
+    clock.move_to("2027-05-08 16:00:00" if last == "under way" else "2027-05-02")
+
+    longer = on_saturdays(event, until=until, hours=5)
+    refused_whole("already_started", "end", event, longer, sent)
+    hour_later = SATURDAY + timedelta(hours=1)
+    later = on_saturdays(event, until=until, first=hour_later)
+    refused_whole("already_started", "start", event, later, sent)
+    zone = event_data(event, timezone=TORONTO)
+    refused_whole("already_started", "timezone", event, zone, sent)
+    both = replace(longer, timezone=TORONTO)
+    refused_whole("already_started", "end", event, both, sent)
+
+    assert save(event, event_data(event, title="Thanks")).title == "Thanks"
+
+
+@pytest.mark.parametrize("repeats", [True, False])
+def test_a_start_already_past_today_is_refused_for_todays_only_date(
+    weekly_saturday, clock, sent, repeats
+):
+    """Nothing has started: it is the new start that is over."""
+    until = date(2027, 5, 1)
+    event = save(weekly_saturday, on_saturdays(weekly_saturday, until=until))
+    clock.move_to("2027-05-01 14:00:00")  # 08:00, an hour before the start
+    earlier = SATURDAY - timedelta(hours=2)
+    data = (
+        on_saturdays(event, until=until, first=earlier)
+        if repeats
+        else once(event, earlier)
+    )
+
+    refused_whole("in_past", "start", event, data, sent)
+
+
+def test_ending_a_series_early_takes_no_new_end_time(weekly_saturday, clock, sent):
+    clock.move_to("2027-05-10")
+    until = date(2027, 5, 9)
+
+    longer = on_saturdays(weekly_saturday, until=until, hours=5)
+
+    refused_whole("already_started", "end", weekly_saturday, longer, sent)
+    assert days(save(weekly_saturday, on_saturdays(weekly_saturday, until=until)))
+
+
+def test_new_times_that_reach_one_date_of_a_series_are_taken(weekly_saturday, clock):
+    until = date(2027, 5, 8)
+    event = save(weekly_saturday, on_saturdays(weekly_saturday, until=until))
+    clock.move_to("2027-05-02")
+
+    event = save(event, on_saturdays(event, until=until, hours=5))
+    assert [row.ends_at.hour for row in event.dates.order_by("pk")] == [19, 20]
+
+    # Or a date that the same edit adds.
+    clock.move_to("2027-05-08 16:00:00")
+    event = save(event, on_saturdays(event, until=date(2027, 5, 15), hours=6))
+    assert day(event, 15).ends_at.hour == 21
+
+
+def test_new_times_are_taken_beside_a_date_to_come_set_by_hand(weekly_saturday, clock):
+    """It keeps its own times, but nothing has started that would forbid them."""
+    until = date(2027, 5, 8)
+    event = save(weekly_saturday, on_saturdays(weekly_saturday, until=until))
+    set_times(day(event, 8), time(11), time(15))
+    clock.move_to("2027-05-02")
+
+    event = save(event, on_saturdays(event, until=until, hours=5))
+
+    assert event.first_end == "2027-05-01T14:00"
+    assert day(event, 8).ends_at.hour == 21
+
+
 def test_moving_the_start_so_the_event_is_over_is_refused(weekly_saturday, clock):
     clock.move_to("2027-05-10")
     earlier = on_saturdays(

@@ -1,7 +1,7 @@
 """Account deletion helpers (Plan B).
 
-Task 1: blocked re-sign-up. Task 3: erasing a deleted account's Django, forum
-and email data in resumable steps (``erase_django_data``).
+Task 1: blocked re-sign-up. Task 3: erasing a deleted account's events, forum,
+email and Django data in resumable steps (``erase_django_data``).
 """
 
 from __future__ import annotations
@@ -53,6 +53,7 @@ from .constants import (
     ERASE_MIRROR_LOCK_WAIT_SECONDS,
     ERASE_STEP_DJANGO,
     ERASE_STEP_EMAIL,
+    ERASE_STEP_EVENTS,
     ERASE_STEP_FIREBASE_AUTH,
     ERASE_STEP_FIRESTORE,
     ERASE_STEP_FORUM,
@@ -282,7 +283,8 @@ def finish_deletion(record: DeletedAccount) -> None:
 
 
 def erase_django_data(record: DeletedAccount) -> None:
-    """Run the ``forum``, ``email`` and ``django`` erase steps for ``record``.
+    """Run the ``events``, ``forum``, ``email`` and ``django`` erase steps for
+    ``record``.
 
     Each step runs in its own transaction and is appended to
     ``record.steps_done`` inside it, so a crash resumes at the step that did
@@ -295,21 +297,26 @@ def erase_django_data(record: DeletedAccount) -> None:
 
     An ``under_13`` deletion reaches further than the others (auth audit
     M11; COPPA, 16 CFR 312.10, has the operator delete what it collected
-    from a child): no post is held for a moderator, the messages the child
-    sent go from the other side's thread too, their words are removed from
-    posts that quote them, and the detail of a report they filed is blanked.
+    from a child): no post or event is held for a moderator, the messages the
+    child sent go from the other side's thread too, their words are removed
+    from posts that quote them, and the detail of a report they filed is
+    blanked.
     The reason is read from the locked row at each step, so a request
     upgraded to ``under_13`` while pending gets the wider erase.
     """
     steps: tuple[tuple[str, Callable[["User", bool], None]], ...] = (
+        # Before any forum work, which deletes the photos the user uploaded: it
+        # must find no cover of a held event among them.
+        (ERASE_STEP_EVENTS, _erase_events),
         (ERASE_STEP_FORUM, _erase_forum),
         (ERASE_STEP_EMAIL, _erase_email),
         (ERASE_STEP_DJANGO, _erase_django),
     )
     user_model = get_user_model()
     with disable_auditlog():
-        _erase_forum_posts_in_chunks(record)
         for name, step in steps:
+            if name == ERASE_STEP_FORUM:
+                _erase_forum_posts_in_chunks(record)
 
             def work(locked: DeletedAccount, step=step) -> bool:
                 user = (
@@ -713,6 +720,28 @@ def moderation_queue_statuses() -> tuple[str, str]:
     return (Report.OPEN, Report.AUTO_HIDDEN)
 
 
+def _erase_events(user: User, under_13: bool = False) -> None:
+    """Step ``events``: the events they host, with the covers, and their
+    replies to other events.
+
+    Whoever planned to attend is told: the notices' outbox rows are written in
+    this step's transaction. An event with an open report is taken down and
+    held for ``FORUM_HELD_POST_DAYS``, as a forum post is, and its cover loses
+    its uploader so that the ``forum`` step keeps it. So does the cover of an
+    erased event that something else still uses, a draft included.
+
+    With ``under_13`` nothing is held, and the detail they typed into a report
+    on an event is blanked.
+    """
+    from wagtail_events.erasure import erase_user_events
+    from wagtail_events.models import EventReport
+
+    held_until = timezone.now() + timedelta(days=FORUM_HELD_POST_DAYS)
+    erase_user_events(user, hold_until=None if under_13 else held_until)
+    if under_13:
+        EventReport.objects.filter(reporter=user).exclude(detail="").update(detail="")
+
+
 def _erase_forum(user: User, under_13: bool = False) -> None:
     """Step ``forum``, while the user row still exists.
 
@@ -822,6 +851,10 @@ def _erase_django(user: User, under_13: bool = False) -> None:
     _delete_owned_audit_rows(user)
     if under_13:
         Message.objects.filter(sender=user).delete()
+    # Again: an event published since the ``events`` step, by a request already
+    # under way, would stay up with no host. None can follow: publishing locks
+    # the user row, which this step holds.
+    _erase_events(user, under_13)
     # The cascades remove the rest. Scan photos go through their on-commit
     # post_delete receiver; the garden app's User receivers purge its rows.
     user.delete()

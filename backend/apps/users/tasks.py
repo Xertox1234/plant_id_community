@@ -275,7 +275,7 @@ def send_account_delete_link_task(self, user_id: int) -> None:
 def delete_account_task(self, record_id: int) -> None:
     """Erase a deleted account (Plan B task 5), resumably.
 
-    Runs the Django steps (forum, email, django), the Firebase steps
+    Runs the Django steps (events, forum, email, django), the Firebase steps
     (firestore, firebase_auth), then ``notified`` (the done email to the
     address saved on the record), and finally marks the record done and
     clears its address and uid. A re-run skips every recorded step, so a
@@ -332,19 +332,21 @@ def delete_account_task(self, record_id: int) -> None:
 )
 def privacy_retention_prune() -> None:
     """Beat entry ``privacy-retention-prune`` (Plan B task 8): 90-day
-    retention, held-post release, stalled-deletion re-queue, the orphaned
-    Firebase login prune, expired sessions, unreachable conversations, the
-    text of removed private messages and the thinning of old deletion records (``apps.users.retention``).
+    retention, the release of held posts and events, stalled-deletion
+    re-queue, the orphaned Firebase login prune, expired sessions, unreachable
+    conversations, the text of removed private messages and the thinning of old
+    deletion records (``apps.users.retention``).
     """
     from .retention import run_privacy_prune
 
     counts = run_privacy_prune()
     logger.info(
-        "[PRIVACY PRUNE] retention=%s held_posts=%s stale_deletions=%s "
+        "[PRIVACY PRUNE] retention=%s held_posts=%s held_events=%s stale_deletions=%s "
         "orphan_firebase_logins=%s sessions=%s conversations=%s "
         "removed_messages=%s deleted_accounts=%s",
         counts["retention"],
         counts["held_posts"],
+        counts["held_events"],
         counts["stale_deletions"],
         counts["orphan_firebase_logins"],
         counts["sessions"],

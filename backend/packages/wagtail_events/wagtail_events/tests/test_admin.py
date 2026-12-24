@@ -2,7 +2,7 @@
 ``conftest``), so log in only after the ``clock`` fixture."""
 
 import re
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 from bs4 import BeautifulSoup, Comment
@@ -17,6 +17,7 @@ from wagtail.images.tests.utils import get_test_image_file
 from wagtail.log_actions import registry as log_registry
 from wagtail.models import ModelLogEntry
 from wagtail_events import admin_forms
+from wagtail_events.erasure import erase_user_events
 from wagtail_events.form_mapping import event_data, stored_values
 from wagtail_events.images import replace_cover
 from wagtail_events.models import Event, EventCategory, EventReport
@@ -31,8 +32,7 @@ User = get_user_model()
 
 
 @pytest.fixture(autouse=True)
-def files(settings, tmp_path):
-    settings.MEDIA_ROOT = str(tmp_path)
+def files(settings, local_media):
     settings.CACHES = {
         **settings.CACHES,
         "renditions": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"},
@@ -940,6 +940,71 @@ def test_removing_twice_is_a_message(admin, single):
         assert response.status_code == 200
         assert "already been removed" in shown_messages(response)
     assert logs("wagtail_events.remove").count() == 1
+
+
+# An event of a deleted member is taken down but kept while a report on it is
+# open, so the report can still be decided.
+
+
+@pytest.fixture
+def held(admin, single, host):
+    replace_cover(single, image_files.jpeg(), host)
+    report = file_report(single, detail="Not a real place.")
+    erase_user_events(host, hold_until=datetime(2027, 5, 20, tzinfo=UTC))
+    host.delete()
+    return report
+
+
+def test_staff_read_a_held_event_and_its_report(admin, single, held):
+    page = admin.get(events_url("edit", single.pk)).content.decode()
+    for text in ["Spring plant market", "Deleted account", "Cover photo", "Removed"]:
+        assert text in page
+    reports = admin.get(reports_url()).content.decode()
+    assert "Not a real place." in reports
+    assert reports_url("dismiss", held.pk) in reports
+    for content in (page, reports):
+        assert events_url("remove", single.pk) in content
+
+
+def test_a_held_event_says_why_it_is_kept_and_until_when(admin, single, held):
+    removed = make_event(None, status=Event.REMOVED)
+
+    page = admin.get(events_url("edit", single.pk)).content.decode()
+    ordinary = admin.get(events_url("edit", removed.pk)).content.decode()
+
+    for text in [
+        "held for its report",
+        "account was deleted",
+        "May 20, 2027",
+        "last open report is dismissed",
+    ]:
+        assert text in page
+        assert text not in ordinary
+
+
+def test_staff_dismiss_the_report_on_a_held_event(admin, single, held, sent):
+    admin.post(reports_url("dismiss", held.pk))
+
+    held.refresh_from_db()
+    assert held.status == EventReport.DISMISSED
+    page = admin.get(events_url("edit", single.pk)).content.decode()
+    assert events_url("remove", single.pk) not in page
+    assert sent == []
+
+
+def test_staff_remove_a_held_event_once(admin, single, held, sent):
+    assert admin.get(events_url("remove", single.pk)).status_code == 200
+
+    done = admin.post(events_url("remove", single.pk), follow=True)
+    again = admin.post(events_url("remove", single.pk), follow=True)
+
+    assert "already" not in shown_messages(done)
+    assert "already been removed" in shown_messages(again)
+    held.refresh_from_db()
+    assert (held.status, held.resolved_by) == (EventReport.REMOVED, admin.user)
+    assert not get_image_model().objects.exists()
+    assert logs("wagtail_events.remove").count() == 1
+    assert sent == []
 
 
 def test_remove_by_get_changes_nothing(admin, single, sent):

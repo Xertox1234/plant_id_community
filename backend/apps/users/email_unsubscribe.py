@@ -13,6 +13,10 @@ account-wide ``User.email_notifications`` master switch, which web Settings
 and the mobile profile both show since todo 620 (docs/notifications-policy.md).
 With that master switch off, no list's email is sent, whatever the list says.
 
+``event_notice`` turns off ``User.event_email_notifications`` and leaves event
+push on. The profile API turns it back on; the Settings switch for it arrives
+with the events web client.
+
 The one exception is the reader's own choice to stop everything (todo 703,
 CASL and CAN-SPAM): ``stop_all_optional_email`` turns the master switch off
 and leaves the blog newsletter at the account's address, in one step, with
@@ -118,6 +122,16 @@ def _forum_digest_unsubscribe(user) -> None:
     ForumProfile.objects.filter(user=user).update(digest_frequency=DigestFrequency.OFF)
 
 
+def _event_notice_subscribed(user) -> bool:
+    return bool(user.event_email_notifications)
+
+
+def _event_notice_unsubscribe(user) -> None:
+    """Turn off event email, and nothing else: event push stays on."""
+    User.objects.filter(pk=user.pk).update(event_email_notifications=False)
+    user.event_email_notifications = False
+
+
 def _all_optional_subscribed(user) -> bool:
     """Whether any optional email can still reach the account."""
     from apps.blog.models import BlogNewsletter
@@ -137,9 +151,9 @@ def stop_all_optional_email(user) -> None:
     """Stop every optional email to the account (todo 703). Idempotent.
 
     Optional email is what docs/operations/notification-baseline.md calls
-    optional: forum notification email, plant ID and disease alert email,
-    the forum digest and the blog newsletter. The master switch covers all
-    but the newsletter (EmailService._should_send_email); the newsletter is a
+    optional: forum notification email, event email, plant ID and disease
+    alert email, the forum digest and the blog newsletter. The master switch
+    covers all but the newsletter (EmailService._should_send_email); the newsletter is a
     separate subscription by address, so a row for the account's address is
     unsubscribed too. Account mail (verification, password reset, security
     notices) is not optional and still goes.
@@ -202,12 +216,18 @@ LISTS: dict[str, EmailList] = {
         is_subscribed=_forum_digest_subscribed,
         unsubscribe=_forum_digest_unsubscribe,
     ),
+    "event_notice": EmailList(
+        label="Email when an event you're attending is cancelled",
+        is_subscribed=_event_notice_subscribed,
+        unsubscribe=_event_notice_unsubscribe,
+    ),
     # Every optional email at once (todo 703): the welcome message's link,
     # and what the page's "stop all" button does with any list's link.
     ALL_OPTIONAL: EmailList(
         label=(
-            "All optional email: forum notifications, plant ID and disease"
-            " alerts, the forum digest and the blog newsletter"
+            "All optional email: forum notifications, event email,"
+            " plant ID and disease alerts, the forum digest and the blog"
+            " newsletter"
         ),
         is_subscribed=_all_optional_subscribed,
         unsubscribe=stop_all_optional_email,

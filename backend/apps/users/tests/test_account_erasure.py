@@ -714,7 +714,7 @@ def test_steps_are_idempotent(target, board):
     erase_django_data(record)
 
     record.refresh_from_db()
-    assert record.steps_done == ["forum", "email", "django"]
+    assert record.steps_done == ["events", "forum", "email", "django"]
 
 
 def test_a_gone_user_marks_the_remaining_steps_done(target):
@@ -726,7 +726,7 @@ def test_a_gone_user_marks_the_remaining_steps_done(target):
     erase_django_data(record)
 
     record.refresh_from_db()
-    assert record.steps_done == ["forum", "email", "django"]
+    assert record.steps_done == ["forum", "events", "email", "django"]
 
 
 def test_erasure_writes_no_new_audit_rows(target, django_capture_on_commit_callbacks):
@@ -802,7 +802,7 @@ def test_a_failed_step_resumes_without_redoing_earlier_steps(target, other, boar
         with pytest.raises(RuntimeError):
             erase_django_data(record)
         record.refresh_from_db()
-        assert record.steps_done == ["forum"]
+        assert record.steps_done == ["events", "forum"]
         assert User.objects.filter(pk=target.pk).exists()
         held.refresh_from_db()
         first_hold = held.erase_after
@@ -811,7 +811,7 @@ def test_a_failed_step_resumes_without_redoing_earlier_steps(target, other, boar
         erase_django_data(record)
 
     record.refresh_from_db()
-    assert record.steps_done == ["forum", "email", "django"]
+    assert record.steps_done == ["events", "forum", "email", "django"]
     assert forum.call_count == 1
     assert calls["email"] == 2
     held.refresh_from_db()
@@ -831,8 +831,8 @@ def test_a_stale_record_copy_does_not_redo_or_overwrite_steps(target, board):
 
     forum.assert_not_called()
     first.refresh_from_db()
-    assert first.steps_done == ["forum", "email", "django"]
-    assert stale.steps_done == ["forum", "email", "django"]
+    assert first.steps_done == ["events", "forum", "email", "django"]
+    assert stale.steps_done == ["events", "forum", "email", "django"]
 
 
 def test_forum_posts_erase_in_chunks_and_resume_after_a_kill(target, other, board):
@@ -859,7 +859,7 @@ def test_forum_posts_erase_in_chunks_and_resume_after_a_kill(target, other, boar
             erase_django_data(record)
 
     record.refresh_from_db()
-    assert record.steps_done == []
+    assert record.steps_done == ["events"]
     # The first chunk committed; the second rolled back whole.
     first_two = {p.pk for p in posts[:2]}
     assert set(Post.objects.filter(author=None).values_list("pk", flat=True)) == (
@@ -879,7 +879,7 @@ def test_forum_posts_erase_in_chunks_and_resume_after_a_kill(target, other, boar
         erase_django_data(record)
 
     record.refresh_from_db()
-    assert record.steps_done == ["forum", "email", "django"]
+    assert record.steps_done == ["events", "forum", "email", "django"]
     # Nothing already erased is erased again.
     assert sorted(resumed) == sorted(p.pk for p in posts[2:])
     for post in posts:
@@ -1126,3 +1126,340 @@ def test_text_strip_tags_refuses_does_not_stop_the_erasure(target, other, board)
     topic.refresh_from_db()
     assert not post.body.raw_data and topic.title == DELETED_TOPIC_TITLE
     assert not get_user_model().objects.filter(pk=target.pk).exists()
+
+
+# --- events ------------------------------------------------------------------
+#
+# With the real receiver (``apps.events_host``): what counts is the outbox.
+
+
+@pytest.fixture
+def event_tasks():
+    """The notices' tasks, never queued: nothing here may reach a broker."""
+    from apps.events_host import tasks
+
+    with (
+        patch.object(tasks.send_event_push_batch, "delay") as push,
+        patch.object(tasks.send_event_web_push_batch, "delay") as web_push,
+        patch.object(tasks.send_event_email_batch, "delay") as email,
+    ):
+        yield (push, web_push, email)
+
+
+@pytest.fixture
+def market(roots, event_tasks):
+    """Builds an event of ``host`` 30 days from now, with a cover."""
+    from wagtail_events.images import replace_cover
+    from wagtail_events.tests import image_files
+    from wagtail_events.tests.factories import make_attendance, make_event
+
+    def build(host, *attendees, title="Fern swap", days=30, uploader=None):
+        start = timezone.now() + timedelta(days=days)
+        event = make_event(host, title=title, start=start.strftime("%Y-%m-%dT%H:%M"))
+        if days > 0:
+            replace_cover(event, image_files.jpeg(), uploader or host)
+        for user in attendees:
+            make_attendance(event.dates.get(), user)
+        event.refresh_from_db()
+        return event
+
+    return build
+
+
+def _event_report(event, reporter, **fields):
+    from wagtail_events.models import EventReport
+
+    return EventReport.objects.create(
+        event=event, reporter=reporter, reason=EventReport.UNSAFE, **fields
+    )
+
+
+def _notices():
+    from apps.core.models import DeliveryIntent
+
+    rows = DeliveryIntent.objects.filter(event="event_notice")
+    return sorted(rows.values_list("kind", "recipient_id"))
+
+
+def _one_each(*users):
+    kinds = ("event_email", "event_push", "event_web_push")
+    return sorted((kind, user.pk) for kind in kinds for user in users)
+
+
+def _event_exists(event):
+    return type(event).objects.filter(pk=event.pk).exists()
+
+
+def test_attendees_are_told_then_the_event_is_gone(
+    target, other, market, event_tasks, django_capture_on_commit_callbacks
+):
+    from apps.core.models import DeliveryIntent
+
+    second = User.objects.create_user(username="second")
+    event = market(target, other, second, target, title=f"Swap {NEEDLE}")
+    cover = event.cover
+    path = Path(cover.file.path)
+    assert path.exists()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        _erase(target)
+
+    assert not _event_exists(event)
+    assert not get_image_model().objects.filter(pk=cover.pk).exists()
+    assert not path.exists()
+    assert not User.objects.filter(pk=target.pk).exists()
+    assert _notices() == _one_each(other, second)
+    for row in DeliveryIntent.objects.filter(event="event_notice"):
+        assert row.payload["kind"] == "cancelled"
+        assert NEEDLE in row.payload["title"]
+    for delay in event_tasks:
+        delay.assert_called_once()
+
+
+def test_a_past_event_goes_without_a_notice(target, other, market):
+    event = market(target, other, days=-3)
+
+    _erase(target)
+
+    assert not _event_exists(event)
+    assert _notices() == []
+
+
+def test_crash_after_the_events_step_does_not_notify_twice(target, other, market):
+    market(target, other)
+    record = _record(target)
+
+    with patch.object(deletion, "_erase_forum", side_effect=RuntimeError("killed")):
+        with pytest.raises(RuntimeError):
+            erase_django_data(record)
+    record.refresh_from_db()
+    assert record.steps_done == ["events"]
+    assert _notices() == _one_each(other)
+
+    erase_django_data(record)
+
+    record.refresh_from_db()
+    assert record.steps_done == ["events", "forum", "email", "django"]
+    assert _notices() == _one_each(other)
+
+
+def test_a_crash_inside_the_events_step_leaves_no_notice(target, other, market):
+    from wagtail_events.models import Attendance
+
+    event = market(target, other)
+    record = _record(target)
+
+    # After the event and its notices, before the step is recorded.
+    with patch.object(DeletedAccount, "save", side_effect=RuntimeError("killed")):
+        with pytest.raises(RuntimeError):
+            erase_django_data(record)
+
+    record.refresh_from_db()
+    assert record.steps_done == []
+    event.refresh_from_db()
+    assert (event.status, event.cover_id is None) == ("live", False)
+    assert Attendance.objects.count() == 1
+    assert _notices() == []
+
+    erase_django_data(record)
+
+    assert not _event_exists(event)
+    assert _notices() == _one_each(other)
+
+
+def test_steps_done_lists_events_first(target):
+    record = _record(target)
+
+    erase_django_data(record)
+
+    record.refresh_from_db()
+    assert record.steps_done[0] == "events"
+
+
+def test_a_deletion_under_way_when_events_shipped_still_erases_them(
+    target, other, market
+):
+    event = market(target, other)
+    record = _record(target)
+    record.steps_done = ["forum"]
+    record.save()
+
+    erase_django_data(record)
+
+    record.refresh_from_db()
+    assert record.steps_done == ["forum", "events", "email", "django"]
+    assert not _event_exists(event)
+    assert _notices() == _one_each(other)
+
+
+def test_a_reported_event_is_held_with_its_cover_through_the_forum_step(
+    target, other, market
+):
+    event = market(target, other)
+    report = _event_report(event, other)
+    before = timezone.now()
+
+    _erase(target)
+
+    event.refresh_from_db()
+    assert event.status == "removed"
+    assert event.host_id is None
+    hold = timedelta(days=FORUM_HELD_POST_DAYS)
+    assert before + hold <= event.erase_after <= timezone.now() + hold
+    assert event.cover is not None
+    assert event.cover.uploaded_by_user_id is None
+    assert Path(event.cover.file.path).exists()
+    report.refresh_from_db()
+    assert report.status == "open"
+    assert _notices() == _one_each(other)
+
+
+@pytest.mark.parametrize("erase", [_erase, _erase_child])
+def test_a_cover_only_a_blog_draft_uses_outlives_the_account(
+    target, other, market, django_capture_on_commit_callbacks, erase
+):
+    """Without its uploader, or the forum step would delete it. Their other
+    uploads are treated as before, whether or not a draft uses them."""
+    drafted, unused = market(target).cover, market(target).cover
+    photo = _image(target, "never a cover")
+    page = _blog_post(other)
+    page.featured_image = drafted
+    embed = f'<embed embedtype="image" id="{photo.pk}" format="left" alt="A"/>'
+    page.introduction = f"<p>{embed}</p>"
+    page.save_revision()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        erase(target)
+
+    left = get_image_model().objects.filter(pk__in=[drafted.pk, unused.pk, photo.pk])
+    assert list(left.values_list("pk", "uploaded_by_user")) == [(drafted.pk, None)]
+    assert Path(drafted.file.path).exists()
+    assert not Path(unused.file.path).exists()
+
+
+def _unreadable_draft(author):
+    """A blog page whose draft names an author who is gone."""
+    page = _blog_post(author)
+    page.author = User.objects.create_user(username="gone")
+    page.save_revision()
+    User.objects.filter(username="gone").delete()
+    return page
+
+
+def test_a_draft_that_cannot_be_read_keeps_no_leaving_members_cover(
+    target, other, market, django_capture_on_commit_callbacks, caplog
+):
+    _unreadable_draft(other)
+    cover = market(target).cover
+
+    with django_capture_on_commit_callbacks(execute=True):
+        _erase(target)
+
+    assert "could not be read" in caplog.text
+    assert not get_image_model().objects.filter(pk=cover.pk).exists()
+    assert not Path(cover.file.path).exists()
+
+
+def test_a_cover_in_use_is_found_past_a_draft_that_cannot_be_read(
+    target, other, market, django_capture_on_commit_callbacks, caplog
+):
+    page = _unreadable_draft(other)
+    cover = market(target).cover
+    user_of_it = type(page)(
+        title="Ferns",
+        slug="ferns",
+        author=other,
+        publish_date=page.publish_date,
+        introduction="intro",
+    )
+    page.get_parent().add_child(instance=user_of_it)
+    user_of_it.featured_image = cover
+    user_of_it.save_revision()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        _erase(target)
+
+    assert "could not be read" in caplog.text
+    cover.refresh_from_db()
+    assert cover.uploaded_by_user_id is None
+    assert Path(cover.file.path).exists()
+
+
+def test_under_13_events_are_never_held(target, other, market):
+    event = market(target, other)
+    cover_id = event.cover_id
+    _event_report(event, other)
+
+    _erase_child(target)
+
+    assert not _event_exists(event)
+    assert not get_image_model().objects.filter(pk=cover_id).exists()
+    assert _notices() == _one_each(other)
+
+
+def test_under_13_report_details_are_blanked(target, other, market):
+    report = _event_report(market(other), target, detail="child typed this")
+
+    _erase_child(target)
+
+    report.refresh_from_db()
+    assert (report.detail, report.reporter_id) == ("", None)
+    assert report.status == "open"
+
+
+def test_filed_reports_survive_without_a_name(target, other, market):
+    report = _event_report(market(other), target, detail="Wrong address.")
+
+    _erase(target)
+
+    report.refresh_from_db()
+    assert (report.detail, report.reporter_id) == ("Wrong address.", None)
+    assert report.status == "open"
+
+
+def test_a_cover_they_uploaded_to_anothers_event_goes_with_them(target, other, market):
+    """Staff can put a cover on a member's event."""
+    event = market(other, uploader=target)
+    cover_id = event.cover_id
+
+    _erase(target)
+
+    event.refresh_from_db()
+    assert (event.status, event.cover_id) == ("live", None)
+    assert not get_image_model().objects.filter(pk=cover_id).exists()
+    assert _notices() == []
+
+
+def test_an_event_published_after_the_events_step_goes_too(target, other, market):
+    """A request the member had under way when they asked, or a retry that
+    comes hours later."""
+    late = []
+
+    def publish(user, under_13):
+        late.append(market(target, other))
+
+    with patch.object(deletion, "_erase_email", side_effect=publish):
+        _erase(target)
+
+    assert not _event_exists(late[0])
+    assert _notices() == _one_each(other)
+
+
+def test_an_upgrade_to_under_13_ends_a_hold_already_begun(target, other, market):
+    event = market(target, other)
+    _event_report(event, other)
+    record = _record(target)
+    real_forum = deletion._erase_forum
+
+    def upgraded(user, under_13):
+        real_forum(user, under_13)
+        assert _event_exists(event)
+        DeletedAccount.objects.filter(pk=record.pk).update(
+            reason=DELETED_ACCOUNT_REASON_UNDER_13
+        )
+
+    with patch.object(deletion, "_erase_forum", side_effect=upgraded):
+        erase_django_data(record)
+
+    assert not _event_exists(event)
+    assert _notices() == _one_each(other)

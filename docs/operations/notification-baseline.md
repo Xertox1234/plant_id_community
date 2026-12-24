@@ -75,8 +75,8 @@ Events acted on: `email.delivered`, `email.bounced`, `email.complained`,
 | `email.complained` (marked as spam) | The address gets **no optional mail**. Account mail still goes |
 | `email.bounced`, Transient or Undetermined | Recorded on the email. Nothing is suppressed |
 
-- **Optional mail** means forum notification emails, the forum digest and the blog
-  newsletter. **Account mail** means verification, password reset and sign-in
+- **Optional mail** means forum notification emails, event emails, the forum
+  digest and the blog newsletter. **Account mail** means verification, password reset and sign-in
   notices, account lockout and newsletter confirmation.
 - A suppression is keyed by an HMAC-SHA256 (server secret) of the normalized address, `+tag` dropped, so it outlives the
   account without keeping the address. That hash is a pseudonym, not anonymity:
@@ -124,6 +124,67 @@ Events acted on: `email.delivered`, `email.bounced`, `email.complained`,
   whose address hard-bounced cannot recover the account by email alone. A complaint
   never blocks account mail.
 
+## Event notices
+
+When an edit cancels, removes, restores or changes a date, each member attending
+it gets one notice per edit, about their own dates only. The host and whoever made
+the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) and
+`tasks.py` (sending). Tests: `test_notices.py` and `test_notice_delivery.py` there.
+
+| Outbox kind | Channel | Written for |
+| --- | --- | --- |
+| `event_push` | phone push (FCM) | every notice |
+| `event_web_push` | browser push | every notice |
+| `event_email` | email (`event_notice`) | cancelled and removed only |
+
+- **Copy.** Dates are in the event's zone; a cancelled date in an edit that also
+  changes the zone or all-day keeps the old clock. When an edit does several things
+  to one person's dates, they hear the first of removed, cancelled, changed,
+  restored, the count is of that kind's dates, and "Other dates you planned to
+  attend have changed too." is added. A change is a new time when one of the
+  person's own dates moved, and a new place otherwise. Several changed dates count
+  only the ones that moved. A new time or a restored date adds the new place if
+  that changed too.
+- **Address or link only.** When the place changed but not the venue, city, region,
+  country or online/in person, the notice is "Place updated" and points to the
+  event page instead of repeating the same venue.
+- **Zone names.** Times end with the zone ("10:00 AM MDT", or "GMT-3" where the zone
+  has no lettered name) when the event is online or the edit changed the zone.
+- **One batch per channel.** An edit costs one insert per channel, and each row
+  holds its own person's text (`delivery.record_each`).
+- **Overtaken notices.** Before every attempt, a notice ends `suppressed` /
+  `superseded` when later notices of the same event to the same person cover each of
+  its dates: a later one counts if it states everything this one does (`tells`:
+  status, time, place, and venue when more than the address or link changed), or is
+  a cancellation or removal, for the dates no still later notice restores. A
+  cancellation is itself overtaken for each date that a later edit restores, even
+  when that edit's notice is about something else (`restored_ids`). The
+  `event_push` rows are the record of notices for all three channels, so they are
+  written whatever the member's switches say. Known leftovers: a held notice can
+  still state an older place beside a newer one; a second edit can delay a new time
+  when the first send failed; a held notice covering several dates is sent whole or
+  not at all; a held change of an end time can be overtaken by a later change of the
+  start, or by a restore, and the new end is then never stated.
+- **Collapse key and browser tag.** One per edit (`event-notice-{change_id}`): a
+  repeat replaces itself, and two notices never replace each other. FCM keeps at
+  most 4 pending keys per offline device.
+- **Payload.** The finished text is stored in the outbox row, because the event may
+  be deleted before it is sent. It holds the event's public title, dates and place,
+  and the row is pruned after `DELIVERY_RETENTION_DAYS`.
+- **Quiet hours.** A notice waits for the member's quiet hours to end, with two
+  exceptions: a date has yet to start and does so before they end, or it is a
+  cancellation or removal and a date is less than 24 hours away or under way. The
+  date used is the earliest old or new start of all the person's dates in the edit;
+  for any other change, the earliest still to come. So a change to a date already
+  under way waits for the morning. When the member changes their quiet hours, held
+  notices are due at once and decided again. Nothing is coalesced.
+- **Links.** A push always opens `/events/{slug}`. The email leaves the link out when
+  the event was deleted or removed; a cancelled event keeps its page.
+- **Unconfigured channel.** Without Firebase or VAPID keys the rows end `suppressed`
+  / `channel_off`, with no alert.
+- **Credentials stop.** After three members fail on a Firebase credentials error
+  with no success, the rest of the batch goes back to the outbox with backoff.
+
 ## Sender identity and stopping all optional email
 
 Todo 703 (CASL s. 6(2) with SOR/2012-36 s. 2(1)(d); CAN-SPAM 15 U.S.C.
@@ -140,8 +201,9 @@ Todo 703 (CASL s. 6(2) with SOR/2012-36 s. 2(1)(d); CAN-SPAM 15 U.S.C.
 - **Stop all optional email.** Any signed unsubscribe link's page offers "Stop all
   optional email" (`POST /api/v1/auth/unsubscribe/all/`): it turns the account's
   `email_notifications` master switch off and unsubscribes a blog newsletter row
-  for the account's address. Account mail still goes. Settings turns the switch
-  back on. The welcome email links to the same action (the `all_optional` list).
+  for the account's address. Event email is covered by the master switch.
+  Account mail still goes. Settings turns the switch back on. The welcome email
+  links to the same action (the `all_optional` list).
 
 ## Click attribution and opens
 

@@ -31,8 +31,9 @@ Add `"wagtail_events"` to `INSTALLED_APPS`.
 
 An "Events" menu with Events, Reports (showing how many are open) and
 Categories. Staff create an event for a named host, edit a live one, remove one
-and dismiss a report; nothing deletes an event or a report. Each page asks for a
-Django model permission, which you give to a group: `add_event` to create,
+and dismiss a report. Nothing in the admin deletes an event or a report; that
+happens only with its host's account (see "Deleting a member"). Each page asks
+for a Django model permission, which you give to a group: `add_event` to create,
 `change_event` to edit or remove, `view_eventreport` to read reports,
 `change_eventreport` to dismiss them, and the add, change and delete ones for
 categories. The API asks staff for `change_event` too. Saving an edit form is refused if the event changed after the form
@@ -42,8 +43,21 @@ Covers are ordinary images in the Images library, in the `IMAGE_COLLECTION_NAME`
 collection. Deleting one there takes it off its event, and the library does not
 list events among an image's users, so look before you delete. Replacing or
 removing a cover through the API, or removing the event, deletes the image only
-if it is in that collection and nothing else uses it; otherwise it is only taken
-off the event.
+if it is in that collection and nothing else uses it, unpublished drafts and
+scheduled revisions included; otherwise it is only taken off the event. An event
+held for a report is the exception: see below.
+
+## Deleting a member
+
+Before you delete an account, call
+`wagtail_events.erasure.erase_user_events(user, hold_until=...)`; deleting the
+user alone leaves their events up without a host. It cancels what is still to
+come, which sends `event_changed`, then deletes their events and covers, and
+their replies elsewhere. With a `hold_until` time, an event with an open report
+is taken down and kept for staff until the report is decided or that time comes;
+run `release_held_events(now)` daily to erase those, each with its cover unless
+something else uses it, whatever collection staff moved it to. `None` holds
+nothing.
 
 ## API
 

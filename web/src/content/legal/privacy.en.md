@@ -10,12 +10,12 @@ it. It applies to the Houseplant MD app and the website at houseplant-md.com.
 
 Houseplant MD's mailing address is Box 5752, Westlock, AB T7P 2P6, Canada.
 
-Contact: william.tower@gmail.com
+Contact: <william.tower@gmail.com>
 
 ## Privacy officer
 
 The person responsible for protecting personal information is
-William Tower, CEO. You can reach them at william.tower@gmail.com. They also
+William Tower, CEO. You can reach them at <william.tower@gmail.com>. They also
 answer questions about the service providers outside Canada listed below.
 
 ## What we collect and why
@@ -32,12 +32,11 @@ so we store your Firebase user ID. When you sign up you confirm that you are 14 
 older and accept this policy and the Terms of Service; we record which version
 you accepted and when. We use this to run your account and show your profile.
 
-Your username and avatar are public. Your forum posts also show a display
-name: the one you set in your forum profile or, if you have not set one, your
-first and last name if you entered them. Your first and last name are also
-shown with a blog article you write or an event you organise. We do not show
-your email address to other users. We remove the avatar photo's location and camera data
-(EXIF) before storing it.
+Your username and avatar are public. Your forum posts also show a display name:
+the one you set in your forum profile or, if you have not set one, your
+username. We do not show your first and last name or your email address to other
+users. We remove the avatar photo's location and camera
+data (EXIF) before storing it.
 
 **Plant scans.** The photos you take to identify a plant or check its health.
 They are stored privately, and we re-encode them to remove EXIF data. We send
@@ -52,7 +51,8 @@ about where the plant is (for example "east-facing window"). It is free text
 you choose to enter, up to 200 characters. We store it with your health check
 request, and only you can see it. We use it to keep your diagnosis history.
 
-**Community events.** If you create an event, you can enter its venue, street
+**Community events.** These are events you add to the community calendar. If you
+create an event, you can enter its venue, street
 address, map coordinates (latitude and longitude), and a contact email and
 phone number. These are details you choose to type in; we do not read them from
 your device. You choose who can see the event (anyone, people in your area or
@@ -61,6 +61,34 @@ sees what you entered, including the address and contact details, and for a
 public event that includes visitors who are not signed in. We use them to list
 the event and let people find and contact you about it.
 
+**Events and markets.** These are events you publish for everyone. An event has
+a title, a category, its dates and times, and a venue with its city, or an
+online link. You can also add a street address, a description, a web link, a
+note about a date, and a cover photo. Everything you add, including the photo,
+is public. Anyone can see it, including the venue and address, whether or not
+they are signed in, and so can anyone who has the link. Please do not use your
+home address. We show your username and avatar with the event, and your forum
+display name if you have set one. We remove a cover photo's location and camera
+data before storing it. We use all this to list the event and let people find
+it.
+
+**Attending an event.** You can answer that you are attending a date, or that you
+are not. Everyone can see how many people are attending. Signed-in members can
+also see who is attending. Members you have blocked do not see your name in that
+list. You do not see theirs either, unless the event is yours. We do not show
+other people that you answered "not attending". We use your answer to show the
+host and other members who is coming, and to send you event notices.
+
+**Event notices.** We tell you when an event you are attending is cancelled or
+removed, is back on, or has a new time or place. We send a push notification if
+you use them. If the event or your date is cancelled or removed, we also send an
+email. Push and email each have their own switch, and each email has an
+unsubscribe link.
+
+**Event reports.** If you report an event, we store your reason and any details
+you write. Moderators can see that the report is from you. We use it to moderate
+events.
+
 **Forum.** Your posts, topics, private messages, the reports you make, and the
 people you block or mute. We use this to run the forum and to moderate it.
 
@@ -68,7 +96,7 @@ people you block or mute. We use this to run the forum and to moderate it.
 for spam before they are delivered. For members who are new or not yet trusted,
 this check can send the text to OpenAI. A post that fails the check waits for a
 moderator. A private message that fails the check is not sent and is not kept.
-If you think that was a mistake, email william.tower@gmail.com and a person will
+If you think that was a mistake, email <william.tower@gmail.com> and a person will
 review what happened.
 
 **Newsletter.** Your subscription, if you sign up.
@@ -163,7 +191,7 @@ country, and it may be accessed under the laws of the countries above.
 
 This policy is our written information about service providers outside Canada.
 For questions about them, contact William Tower, CEO at
-william.tower@gmail.com.
+<william.tower@gmail.com>.
 
 ## How long it is kept
 
@@ -171,6 +199,23 @@ william.tower@gmail.com.
   newsletter subscription:** until you remove them or delete your account.
 - **Scans:** a scan you have not decided to keep is deleted after 24 hours. A
   scan you keep stays until you remove it or delete your account.
+- **Events and markets:** until you delete your account. You can cancel an event
+  that is not over, but you cannot delete it yourself. You can change its
+  details, such as the address, or take off its photo until you cancel it. After
+  that, you cannot, so remove anything you do not want to stay public before you
+  cancel. A note about a date can be changed only until that date is over or
+  cancelled. The page of a cancelled or past event stays public. If a moderator
+  removes an event, only our staff can still see it. We keep what you entered,
+  without the cover photo.
+- **Your answers about attending:** until you, or the event's host, delete your
+  account. You can withdraw an answer until that date is over or cancelled.
+  After that, the answer stays, and if you were attending, signed-in members can
+  still see it.
+- **Event reports:** until the event is deleted.
+- **Event notices:** 14 days after we send one, decide not to send it, or stop
+  trying. We keep its text: the event's title, dates and venue. If we emailed
+  you, our email log keeps the subject line, which has the event's title, for 90
+  days.
 - **Email delivery and bounce records:** 90 days.
 - **Email click records:** 90 days.
 - **Hashed "do not email" marker:** kept indefinitely.
@@ -186,11 +231,15 @@ william.tower@gmail.com.
 Deletion is immediate. We email you when it is done.
 
 **What is erased:** your account, profile and avatar; your garden data; your
-scans and their photos; your saved plants and your Firebase login; your push
-tokens; your newsletter subscription; your block and mute lists; and your
-address in our email log. Your forum posts are erased: the text, images and
-edit history are removed, and a "[deleted]" placeholder keeps each post's place
-so threads still read.
+scans and their photos; your events, their cover photos and the reports about
+them; your answers about attending other events; your saved plants and your
+Firebase login; your push tokens; your newsletter subscription; your block and
+mute lists; and your address in our email log. Your forum posts are erased: the
+text, images and edit history are removed, and a "[deleted]" placeholder keeps
+each post's place so threads still read.
+
+Before we erase your events, we cancel those that are not over and tell the people
+who are attending.
 
 Audit log entries about your account are removed within 90 days by our regular
 clean-up.
@@ -205,13 +254,25 @@ clean-up.
 - The hashed "do not email" marker.
 - Moderation records.
 - Posts under an open abuse report, until the report is closed.
+- An event of yours with an open report. We take its page down and erase the
+  answers about attending at once. We keep the rest for moderators, with the
+  cover photo, until the report is closed, or for 30 days at most; then our
+  regular clean-up erases it. Until then, the cover photo still opens for anyone
+  who has the direct link to the photo.
+- Notices about your events that we wrote for the people attending, for the times
+  given above.
+- Reports you made about other people's events, without your name, until the event
+  is deleted.
 - Text of yours that other people quoted, and mentions of you, in their posts.
 - The other person's copy of your private messages, shown as from "[deleted]".
 
 When staff delete an account because its owner was under 14, we go further:
-posts under a report are erased at once, the messages that person sent are
-deleted from the other person's copy, their words are removed from quotes made
-with the forum's quote button in other posts, and the text of reports they filed is erased.
+posts and events under a report are erased at once, the messages that person
+sent are deleted from the other person's copy, their words are removed from
+quotes made with the forum's quote button in other posts, and the text of all
+reports they filed, on events too, is erased. As with any account, the titles of
+their events stay for 14 days in the notices we wrote for the people attending,
+and for 90 days in the subject lines of our emails to them.
 
 ## Your rights
 
@@ -225,7 +286,7 @@ You can ask to:
 - **receive a copy** of it in a portable format;
 - **withdraw your consent**, or object to a use of your information.
 
-Email william.tower@gmail.com. We answer within 30 days, or sooner where the law
+Email <william.tower@gmail.com>. We answer within 30 days, or sooner where the law
 where you live sets a shorter time. Asking is free.
 
 You can also complain to a privacy regulator:

@@ -11,12 +11,12 @@ l'application Houseplant MD et au site Web houseplant-md.com.
 
 L'adresse postale de Houseplant MD est : Box 5752, Westlock, AB T7P 2P6, Canada.
 
-Courriel : william.tower@gmail.com
+Courriel : <william.tower@gmail.com>
 
 ## Responsable de la protection des renseignements personnels
 
 La personne responsable de la protection des renseignements personnels est
-William Tower, CEO. Vous pouvez la joindre à william.tower@gmail.com. Elle
+William Tower, CEO. Vous pouvez la joindre à <william.tower@gmail.com>. Elle
 répond aussi aux questions sur les fournisseurs de services situés hors du
 Canada qui sont énumérés plus bas.
 
@@ -40,12 +40,10 @@ acceptée et le moment de l'acceptation. Ces renseignements servent à gérer
 votre compte et à afficher votre profil.
 
 Votre nom d'utilisateur et votre avatar sont publics. Vos messages du forum
-affichent aussi un nom d'affichage : celui que vous définissez dans votre
-profil du forum ou, si vous n'en avez défini aucun, vos prénom et nom si vous
-les avez saisis. Vos prénom et nom sont aussi affichés avec un article de
-blogue que vous écrivez ou un événement que vous organisez. Nous ne montrons pas votre adresse courriel aux autres utilisateurs.
-Nous retirons de la photo de l'avatar les données de lieu et d'appareil (EXIF)
-avant de la conserver.
+affichent aussi un nom d'affichage : celui que vous définissez dans votre profil
+du forum ou, si vous n'en avez défini aucun, votre nom d'utilisateur. Nous ne
+montrons ni vos prénom et nom ni votre adresse courriel aux autres utilisateurs. Nous retirons de la photo de
+l'avatar les données de lieu et d'appareil (EXIF) avant de la conserver.
 
 **Analyses de plantes.** Les photos que vous prenez pour identifier une plante
 ou vérifier sa santé. Elles sont conservées de façon privée, et nous les
@@ -63,7 +61,8 @@ orientée à l'est »). C'est un texte libre que vous choisissez de saisir, d'au
 plus 200 caractères. Nous le conservons avec votre demande, et vous seul(e) pouvez
 le voir. Il sert à tenir l'historique de vos diagnostics.
 
-**Événements communautaires.** Si vous créez un événement, vous pouvez indiquer
+**Événements communautaires.** Ce sont les événements que vous ajoutez au
+calendrier communautaire. Si vous créez un événement, vous pouvez indiquer
 le lieu, l'adresse postale, les coordonnées géographiques (latitude et
 longitude), ainsi qu'une adresse courriel et un numéro de téléphone de contact.
 Ce sont des renseignements que vous choisissez de saisir; nous ne les lisons pas
@@ -75,6 +74,39 @@ vous avez saisi, y compris l'adresse et les coordonnées de contact; pour un
 servent à publier l'événement et à permettre aux gens de vous joindre à son
 sujet.
 
+**Événements et marchés.** Ce sont les événements que vous publiez pour tout le
+monde. Un événement a un titre, une catégorie, ses dates et heures, et un lieu
+avec sa ville, ou un lien pour y participer en ligne. Vous pouvez aussi ajouter
+une adresse postale, une description, un lien Web, une note sur une date et une
+photo de couverture. Tout ce que vous ajoutez, y compris la photo, est public.
+Tout le monde peut le voir, y compris le lieu et l'adresse, que la personne soit
+connectée à un compte ou non, tout comme les personnes qui ont le lien. Veuillez
+ne pas utiliser l'adresse de votre domicile. Nous affichons avec l'événement
+votre nom d'utilisateur et votre avatar, ainsi que votre nom d'affichage du
+forum si vous en avez défini un. Nous retirons de la photo de couverture les
+données de lieu et d'appareil avant de la conserver. Tout cela sert à publier
+l'événement et à permettre aux gens de le trouver.
+
+**Participation aux événements.** Vous pouvez répondre que vous participez à une
+date, ou que vous n'y participez pas. Tout le monde peut voir combien de personnes
+participent. Les membres connectés peuvent aussi voir qui participe. Les membres
+que vous avez bloqués ne voient pas votre nom dans cette liste. Vous ne voyez pas
+le leur non plus, sauf si l'événement est le vôtre. Nous ne montrons pas aux
+autres que vous avez répondu « ne participe pas ». Votre réponse sert à montrer à
+l'organisateur et aux autres membres qui vient, et à vous envoyer les avis
+d'événement.
+
+**Avis d'événement.** Nous vous prévenons quand un événement auquel vous
+participez est annulé ou retiré, est rétabli, ou change d'heure ou de lieu. Nous
+vous envoyons une notification push si vous les utilisez. Si l'événement ou
+votre date est annulé ou retiré, nous vous envoyons aussi un courriel. Les
+notifications push et les courriels ont chacun leur interrupteur, et chaque
+courriel contient un lien de désabonnement.
+
+**Signalements d'événements.** Si vous signalez un événement, nous conservons le
+motif et les détails que vous écrivez. Les modérateurs peuvent voir que le
+signalement vient de vous. Il sert à modérer les événements.
+
 **Forum.** Vos messages, sujets, messages privés, les signalements que vous
 faites, et les personnes que vous bloquez ou mettez en sourdine. Ces
 renseignements servent à faire fonctionner le forum et à le modérer.
@@ -85,7 +117,7 @@ les membres nouveaux ou qui ne sont pas encore de confiance, cette vérification
 peut envoyer le texte à OpenAI. Un message du forum qui échoue à la
 vérification attend un modérateur. Un message privé qui échoue n'est ni envoyé
 ni conservé. Si vous croyez qu'il s'agit d'une erreur, écrivez à
-william.tower@gmail.com et une personne examinera ce qui s'est passé.
+<william.tower@gmail.com> et une personne examinera ce qui s'est passé.
 
 **Infolettre.** Votre abonnement, si vous vous inscrivez.
 
@@ -196,7 +228,7 @@ pays et peuvent être consultés en vertu des lois des pays mentionnés.
 
 Cette politique constitue notre information écrite sur les fournisseurs de
 services situés hors du Canada. Pour toute question à leur sujet, écrivez à
-William Tower, CEO, à william.tower@gmail.com.
+William Tower, CEO, à <william.tower@gmail.com>.
 
 ## Durée de conservation
 
@@ -206,6 +238,25 @@ William Tower, CEO, à william.tower@gmail.com.
 - **Analyses :** une analyse que vous n'avez pas choisi de garder est supprimée
   après 24 heures. Une analyse que vous gardez est conservée jusqu'à ce que
   vous la supprimiez ou que vous supprimiez votre compte.
+- **Événements et marchés :** jusqu'à ce que vous supprimiez votre compte. Vous
+  pouvez annuler un événement qui n'est pas terminé, mais vous ne pouvez pas le
+  supprimer vous-même. Vous pouvez modifier ses détails, comme l'adresse, ou
+  retirer sa photo jusqu'à ce que vous l'annuliez. Ensuite, ce n'est plus
+  possible; retirez donc avant d'annuler tout ce que vous ne voulez pas laisser
+  public. Une note sur une date ne peut être modifiée que tant que cette date
+  n'est ni terminée ni annulée. La page d'un événement annulé ou passé reste
+  publique. Si un modérateur retire un événement, seule notre équipe peut encore
+  le voir. Nous conservons ce que vous avez saisi, sans la photo de couverture.
+- **Vos réponses de participation :** jusqu'à ce que vous, ou l'organisateur de
+  l'événement, supprimiez votre compte. Vous pouvez retirer une réponse tant que
+  cette date n'est ni terminée ni annulée. Ensuite, la réponse est conservée et,
+  si vous participiez, les membres connectés peuvent encore la voir.
+- **Signalements d'événements :** jusqu'à ce que l'événement soit supprimé.
+- **Avis d'événement :** 14 jours après l'envoi, la décision de ne pas envoyer
+  l'avis ou l'abandon des tentatives. Nous conservons son texte : le titre, les
+  dates et le lieu de l'événement. Si nous vous avons écrit par courriel, notre
+  registre de courriels conserve l'objet, qui contient le titre de l'événement,
+  pendant 90 jours.
 - **Registres de livraison et de refus de courriels :** 90 jours.
 - **Registres de clics dans les courriels :** 90 jours.
 - **Marque hachée « ne pas écrire » :** conservée indéfiniment.
@@ -222,12 +273,17 @@ La suppression est immédiate. Nous vous envoyons un courriel quand elle est
 terminée.
 
 **Ce qui est effacé :** votre compte, votre profil et votre avatar; vos données
-de jardin; vos analyses et leurs photos; vos plantes sauvegardées et votre
-connexion Firebase; vos jetons push; votre abonnement à l'infolettre; vos
-listes de blocage et de sourdine; et votre adresse dans notre registre de
-courriels. Vos messages du forum sont effacés : le texte, les images et
-l'historique des modifications sont retirés, et une mention « [deleted] »
-garde la place de chaque message pour que les discussions restent lisibles.
+de jardin; vos analyses et leurs photos; vos événements, leurs photos de
+couverture et les signalements à leur sujet; vos réponses de participation à
+d'autres événements; vos plantes sauvegardées et votre connexion Firebase; vos
+jetons push; votre abonnement à l'infolettre; vos listes de blocage et de
+sourdine; et votre adresse dans notre registre de courriels. Vos messages du
+forum sont effacés : le texte, les images et l'historique des modifications sont
+retirés, et une mention « [deleted] » garde la place de chaque message pour que
+les discussions restent lisibles.
+
+Avant d'effacer vos événements, nous annulons ceux qui ne sont pas terminés et
+nous prévenons les personnes qui y participent.
 
 Les entrées du journal d'audit qui concernent votre compte sont retirées dans
 un délai de 90 jours par notre nettoyage régulier.
@@ -244,17 +300,31 @@ un délai de 90 jours par notre nettoyage régulier.
 - Les registres de modération.
 - Les messages visés par un signalement d'abus ouvert, jusqu'à la fermeture du
   signalement.
+- Un de vos événements visé par un signalement ouvert. Nous retirons sa page et
+  effaçons les réponses de participation tout de suite. Nous gardons le reste
+  pour les modérateurs, avec la photo de couverture, jusqu'à la fermeture du
+  signalement, ou pendant 30 jours au plus; notre nettoyage régulier l'efface
+  ensuite. D'ici là, toute personne qui a le lien direct vers la photo de
+  couverture peut encore l'ouvrir.
+- Les avis sur vos événements que nous avons écrits pour les personnes qui y
+  participaient, pendant les durées indiquées plus haut.
+- Les signalements que vous avez faits sur les événements d'autres personnes, sans
+  votre nom, jusqu'à ce que l'événement soit supprimé.
 - Votre texte cité par d'autres personnes, et les mentions de vous, dans leurs
   messages.
 - La copie de vos messages privés que conserve l'autre personne, affichée
   comme provenant de « [deleted] ».
 
-Quand notre équipe supprime un compte parce que son titulaire avait moins de
-14 ans, nous allons plus loin : les messages visés par un signalement sont
-effacés tout de suite, les messages privés envoyés par cette personne sont
-supprimés de la copie de l'autre personne, ses mots sont retirés des citations
-faites avec le bouton de citation du forum dans d'autres messages, et le texte des signalements qu'elle a faits est
-effacé.
+Quand notre équipe supprime un compte parce que son titulaire avait moins de 14
+ans, nous allons plus loin : les messages et les événements visés par un
+signalement sont effacés tout de suite, les messages privés envoyés par cette
+personne sont supprimés de la copie de l'autre personne, ses mots sont retirés
+des citations faites avec le bouton de citation du forum dans d'autres messages,
+et le texte de tous les signalements qu'elle a faits, y compris sur des
+événements, est effacé. Comme pour tout compte, les titres de ses événements
+restent pendant 14 jours dans les avis que nous avons écrits pour les personnes qui
+y participaient, et pendant 90 jours dans l'objet des courriels que nous leur avons
+envoyés.
 
 ## Vos droits
 
@@ -270,7 +340,7 @@ Vous pouvez demander :
 - de **retirer votre consentement**, ou de vous opposer à une utilisation de
   vos renseignements.
 
-Écrivez à william.tower@gmail.com. Nous répondons dans un délai de 30 jours, ou plus
+Écrivez à <william.tower@gmail.com>. Nous répondons dans un délai de 30 jours, ou plus
 tôt si la loi de votre lieu de résidence prévoit un délai plus court. La
 demande est gratuite.
 

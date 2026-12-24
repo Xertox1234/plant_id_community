@@ -1,0 +1,13 @@
+{% load email_sender %}{% autoescape off %}{{ site_name }} - Event update
+
+{{ notice_title }}
+
+{{ notice_body }}
+{% if event_url %}
+View the event: {{ event_url }}
+{% endif %}
+---
+You get this email because you planned to attend.
+Email preferences: {{ preferences_url }}
+{% if unsubscribe_url %}Unsubscribe: {{ unsubscribe_url }}
+{% endif %}{% email_sender_footer_text %}{% endautoescape %}

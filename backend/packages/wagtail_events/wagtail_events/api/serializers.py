@@ -142,8 +142,8 @@ class EventSummarySerializer(serializers.ModelSerializer):
         return absolute
 
     def get_is_online(self, event) -> bool:
-        # An event with any part of a place has a city (services check it).
-        return bool(event.online_url) and not event.city
+        online: bool = event.is_online
+        return online
 
     def get_repeat_text(self, event) -> str:
         return repeat_text(event)

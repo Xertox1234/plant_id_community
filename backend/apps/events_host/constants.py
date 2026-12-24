@@ -1,4 +1,7 @@
-"""Host-level configuration for the mounted wagtail_events API."""
+"""Host-level configuration for the mounted wagtail_events API and the event
+notices."""
+
+from datetime import timedelta
 
 # The package leaves throttling to the host. Writes are counted per member and
 # the calendar download, which anyone may fetch, per client address. Routes
@@ -16,3 +19,12 @@ DEFAULT_EVENT_RATELIMITS = {
 def event_url_template(site_url: str) -> str:
     """WAGTAILEVENTS_EVENT_URL_TEMPLATE for the web app at ``site_url``."""
     return f"{site_url.rstrip('/')}/events/{{slug}}"
+
+
+# An urgent notice about a date this close is sent through quiet hours.
+URGENT_WINDOW = timedelta(hours=24)
+
+# One device's own retries, after the rest of its member's got the notice. The
+# delay doubles with each.
+DEVICE_RETRY_DELAY = 30
+DEVICE_MAX_RETRIES = 3

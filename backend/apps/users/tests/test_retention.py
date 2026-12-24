@@ -460,6 +460,7 @@ def test_command_dry_run_changes_nothing_and_prints_counts(board, reporter):
     text = out.getvalue()
     assert "email_notifications=1" in text
     assert "held posts (would erase): 1" in text
+    assert "held events (would erase): 0" in text
     assert "stale deletions (would re-queue): 1" in text
     assert "orphaned Firebase logins (would delete): 0" in text
     assert "old deletion records (would thin): 0" in text
@@ -622,6 +623,28 @@ def test_one_failing_enqueue_still_queues_the_other_row():
     capture.assert_called_once()
 
 
+# --- held events --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_the_nightly_run_releases_a_held_event_past_its_date(reporter, dry_run):
+    from wagtail_events.models import Event, EventReport
+    from wagtail_events.tests.factories import make_event
+
+    event = make_event(
+        None, status=Event.REMOVED, erase_after=timezone.now() - timedelta(minutes=1)
+    )
+    EventReport.objects.create(event=event, reporter=reporter, reason=EventReport.SPAM)
+
+    with patch("apps.users.retention.initialize_firebase", return_value=False):
+        counts = retention.run_privacy_prune(dry_run=dry_run)
+
+    assert counts["held_events"] == 1
+    names = list(counts)
+    assert names[names.index("held_posts") + 1] == "held_events"
+    assert Event.objects.filter(pk=event.pk).exists() is dry_run
+
+
 # --- expired sessions -------------------------------------------------------
 
 
@@ -763,6 +786,7 @@ def test_task_summary_log_includes_sessions_and_conversations():
     assert "conversations=0" in rendered
     assert "removed_messages=0" in rendered
     assert "deleted_accounts=0" in rendered
+    assert "held_events=0" in rendered
 
 
 # --- removed private messages --------------------------------------------------

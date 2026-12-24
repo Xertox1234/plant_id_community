@@ -145,7 +145,8 @@ THINNED_DELETION_REASONS = (
 )
 # Erasing a deleted account's data (Plan B task 3). A post of theirs with a
 # report still in the moderation queue keeps its content this long, so a
-# moderator can still review it; the scheduled erase then removes it.
+# moderator can still review it; the scheduled erase then removes it. An event
+# of theirs with an open report is held as long.
 FORUM_HELD_POST_DAYS = 30
 # A private message a moderator removed keeps its text, for moderators only,
 # this long (nightly prune).
@@ -162,6 +163,7 @@ DELETED_POLL_OPTION = "Option {n}"
 # them (an under-13 deletion only).
 DELETED_QUOTE_TEXT = "[deleted]"
 # Erase steps, in the order they run and are recorded in steps_done.
+ERASE_STEP_EVENTS = "events"
 ERASE_STEP_FORUM = "forum"
 ERASE_STEP_EMAIL = "email"
 ERASE_STEP_DJANGO = "django"
