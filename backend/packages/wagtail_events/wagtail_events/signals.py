@@ -42,12 +42,16 @@ class EventChange:
     # The zone before this edit. A cancelled date keeps the instant it had there.
     old_timezone: str
     all_day: bool
+    old_all_day: bool
     host_id: int | None
     actor_id: int | None
     venue_name: str
     city: str
     online: bool  # no venue
     place_changed: bool
+    # The venue, city, region or country changed, or it moved online or back.
+    # False with ``place_changed``: only the address or the link did.
+    venue_changed: bool
     # The start or the end of a date moved.
     time_changed: bool
     dates: tuple[DateChange, ...]  # never empty, by start

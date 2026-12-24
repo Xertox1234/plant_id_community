@@ -191,8 +191,12 @@ class NotificationService:
             return True
 
         except WebPushException as e:
+            # Never the error's text: it can quote the endpoint, and whoever has
+            # that can push to this browser.
+            status = e.response.status_code if e.response is not None else None
             logger.error(
-                f"[PUSH] WebPush error for {log_safe_user_context(subscription.user)}: {e}"
+                f"[PUSH] WebPush error for {log_safe_user_context(subscription.user)}: "
+                f"{type(e).__name__} (status {status})"
             )
 
             # `is not None`, never truthiness: requests.Response.__bool__ is
@@ -213,7 +217,10 @@ class NotificationService:
             # 2026-11-21 M3): swallowed, a batch ran on to the hard kill.
             raise
         except Exception as e:
-            logger.error(f"[PUSH] Unexpected error sending push notification: {e}")
+            # The type only, as above.
+            logger.error(
+                f"[PUSH] Unexpected error sending push notification: {type(e).__name__}"
+            )
             return False
 
     @staticmethod

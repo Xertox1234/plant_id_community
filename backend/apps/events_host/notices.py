@@ -8,9 +8,9 @@ attends, writes it to the delivery outbox and queues the sends
 
 import logging
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, fields
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -39,22 +39,38 @@ class Notice:
     """One person's notice, and the outbox payload. The text is finished here
     because the event may be deleted before the worker sends it."""
 
+    change_id: str
     slug: str
     kind: str
     title: str
     body: str
     urgent: bool
-    starts_at: str  # ISO: the earliest date it is about
+    # ISO: the earliest old or new start of the person's dates in this edit
+    starts_at: str
+    date_ids: tuple[int, ...]  # the dates it counts
+    tells: tuple[str, ...]  # what it states: "status", "time", "place"
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "Notice":
         """Raises ``ValueError`` for a payload this version cannot read."""
         try:
-            notice = cls(**{field.name: payload[field.name] for field in fields(cls)})
+            values = {field.name: payload[field.name] for field in fields(cls)}
+            for name in ("date_ids", "tells"):  # JSON has no tuples
+                values[name] = tuple(values[name])
+            notice = cls(**values)
             datetime.fromisoformat(notice.starts_at)
         except (KeyError, TypeError) as exc:
             raise ValueError("not a notice payload") from exc
         return notice
+
+    def overtaken_by(self, later: Iterable["Notice"]) -> bool:
+        """Whether ``later`` notices of the same event to the same person leave
+        this one with nothing true or new to say about any of its dates."""
+        covered: set[int] = set()
+        for notice in later:
+            if notice.kind in URGENT_KINDS or set(self.tells) <= set(notice.tells):
+                covered.update(notice.date_ids)
+        return covered.issuperset(self.date_ids)
 
 
 def compose(change: EventChange, user_id: int) -> Notice | None:
@@ -65,38 +81,41 @@ def compose(change: EventChange, user_id: int) -> Notice | None:
     return _word(change, dates) if dates else None
 
 
-def recipients_by_notice(change: EventChange) -> dict[Notice, list[int]]:
-    """``compose`` for everyone attending, grouped by what they are told."""
+def compose_all(change: EventChange) -> dict[int, Notice]:
+    """``compose`` for everyone who is told something, by user id."""
     dates_by_user: dict[int, list[DateChange]] = defaultdict(list)
     for row in change.dates:
         for user_id in row.attending_user_ids:
             dates_by_user[user_id].append(row)
-    groups: dict[Notice, list[int]] = defaultdict(list)
-    for user_id in sorted(dates_by_user):
-        if user_id not in (change.host_id, change.actor_id):
-            groups[_word(change, dates_by_user[user_id])].append(user_id)
-    return groups
+    return {
+        user_id: _word(change, dates_by_user[user_id])
+        for user_id in sorted(dates_by_user)
+        if user_id not in (change.host_id, change.actor_id)
+    }
 
 
 def on_event_changed(sender: Any, change: EventChange, **kwargs: Any) -> None:
     """The ``event_changed`` receiver. The rows are written with the edit, so
     they exist exactly when it does; reconciliation sends any whose task is
     lost."""
+    everyone = compose_all(change)
+    urgent = {pk: notice for pk, notice in everyone.items() if notice.urgent}
     batches: list[tuple[str, str, list[int]]] = []
-    for notice, user_ids in recipients_by_notice(change).items():
-        kinds = [delivery.Kind.EVENT_PUSH, delivery.Kind.EVENT_WEB_PUSH]
-        if notice.kind in URGENT_KINDS:
-            kinds.append(delivery.Kind.EVENT_EMAIL)
-        for kind in kinds:
-            batch_id = delivery.record_batch(
-                kind,
-                notice.kind,
-                user_ids,
-                asdict(notice),
-                subject_key=str(change.change_id),
-            )
-            if batch_id is not None:
-                batches.append((kind, batch_id, user_ids))
+    # Phone push first: its rows are the record a later attempt on any channel
+    # is checked against (``tasks._overtaken``).
+    for kind, notices in (
+        (delivery.Kind.EVENT_PUSH, everyone),
+        (delivery.Kind.EVENT_WEB_PUSH, everyone),
+        (delivery.Kind.EVENT_EMAIL, urgent),
+    ):
+        batch_id = delivery.record_each(
+            kind,
+            "event_notice",
+            {pk: asdict(notice) for pk, notice in notices.items()},
+            subject_key=str(change.change_id),
+        )
+        if batch_id is not None:
+            batches.append((kind, batch_id, list(notices)))
     if batches:
         transaction.on_commit(lambda: _enqueue(batches))
 
@@ -120,25 +139,46 @@ def _enqueue(batches: list[tuple[str, str, list[int]]]) -> None:
 def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
     """The notice for a person attending ``dates``, which is not empty."""
     kind = min((row.kind for row in dates), key=KIND_ORDER.index)
-    dates = [row for row in dates if row.kind == kind]
-    label, body = _copy(change, kind, dates)
-    urgent = kind in URGENT_KINDS
+    counted = [row for row in dates if row.kind == kind]
+    tells = {"status"}
+    if kind == ChangeKind.CHANGED:
+        # Another person's date may have moved when none of this person's did.
+        moved = [
+            row
+            for row in counted
+            if _start_moved(row) or row.ends_at != row.old_ends_at
+        ]
+        counted = moved or counted
+        tells = {"time"} if moved else set()
+    elif kind == ChangeKind.RESTORED:
+        tells.add("time")
+    if change.place_changed and kind not in URGENT_KINDS:
+        tells.add("place")
+    label, body = _copy(change, kind, counted, tells)
+    if any(row.kind != kind for row in dates):
+        body += " Other dates you planned to attend have changed too."
     return Notice(
+        change_id=str(change.change_id),
         slug=change.slug,
         kind=kind.value,
         title=f"{label}: {_one_line(change.title)}",
         body=body,
-        urgent=urgent,
+        urgent=kind in URGENT_KINDS,
         starts_at=min(
-            row.old_starts_at if urgent else row.starts_at for row in dates
+            min(row.old_starts_at, row.starts_at) for row in dates
         ).isoformat(),
+        date_ids=tuple(sorted(row.date_id for row in counted)),
+        tells=tuple(sorted(tells)),
     )
 
 
 def _copy(
-    change: EventChange, kind: ChangeKind, dates: Sequence[DateChange]
+    change: EventChange, kind: ChangeKind, dates: Sequence[DateChange], tells: set[str]
 ) -> tuple[str, str]:
-    """The title's label and the body."""
+    """The title's label and the body, about the counted ``dates``."""
+    # An online event has no place to take the zone from, and after a zone edit
+    # the old and the new clock could be confused.
+    named = change.online or change.timezone != change.old_timezone
     if kind == ChangeKind.REMOVED:
         return "Cancelled", "This event was removed and won't take place."
     if kind == ChangeKind.CANCELLED:
@@ -148,31 +188,39 @@ def _copy(
                 f"{len(dates)} dates you planned to attend are cancelled.",
             )
         # The date keeps the instant it had, so it shows on the clock its
-        # members knew, even when the same edit changed the zone.
-        when = _Clock(change.old_timezone, change.all_day).start(dates[0].old_starts_at)
-        return "Cancelled", f"{when} is cancelled."
-    clock = _Clock(change.timezone, change.all_day)
-    if kind == ChangeKind.RESTORED:
-        if len(dates) > 1:
-            return "Back on", f"{len(dates)} dates are back on."
-        return "Back on", f"{clock.start(dates[0].starts_at)} is back on."
+        # members knew, even when the same edit changed the zone or all-day.
+        clock = _Clock(change.old_timezone, change.old_all_day, named)
+        return "Cancelled", f"{clock.start(dates[0].old_starts_at)} is cancelled."
 
+    clock = _Clock(change.timezone, change.all_day, named)
     place = ", ".join(filter(None, map(_one_line, (change.venue_name, change.city))))
-    # Another person's date may have moved when none of this person's did.
-    moved = [
-        row for row in dates if _start_moved(row) or row.ends_at != row.old_ends_at
-    ]
-    if not moved:
+    if tells == {"place"}:
+        if not change.venue_changed:
+            return (
+                "Place updated",
+                "The address or link has changed. See the event page.",
+            )
         return "New place", "Now online." if change.online else f"Now at {place}."
-    if len(moved) > 1:
-        body = f"{len(moved)} dates you planned to attend have new times."
-    elif _start_moved(moved[0]):
-        body = f"Now {clock.start(moved[0].starts_at)}."
+    if kind == ChangeKind.RESTORED:
+        label = "Back on"
+        if len(dates) > 1:
+            body = f"{len(dates)} dates are back on."
+        else:
+            body = f"{clock.start(dates[0].starts_at)} is back on."
     else:
-        body = clock.new_end(moved[0])
-    if change.place_changed:
-        body += " It's now online." if change.online else f" New place: {place}."
-    return "New time", body
+        label = "New time"
+        if len(dates) > 1:
+            body = f"{len(dates)} dates you planned to attend have new times."
+        elif _start_moved(dates[0]):
+            body = f"Now {clock.start(dates[0].starts_at)}."
+        else:
+            body = clock.new_end(dates[0])
+    if "place" in tells:
+        if not change.venue_changed:
+            body += " The address or link has changed too."
+        else:
+            body += " It's now online." if change.online else f" New place: {place}."
+    return label, body
 
 
 def _start_moved(row: DateChange) -> bool:
@@ -187,11 +235,13 @@ def _one_line(text: str) -> str:
 
 
 class _Clock:
-    """Dates as they read in an event's zone, like "Sat, May 1, 9:00 AM"."""
+    """Dates as they read in an event's zone, like "Sat, May 1, 9:00 AM", or
+    "Sat, May 1, 9:00 AM MDT" when the zone is ``named``."""
 
-    def __init__(self, zone: str, all_day: bool):
+    def __init__(self, zone: str, all_day: bool, named: bool):
         self.zone = ZoneInfo(zone)
         self.all_day = all_day
+        self.named = named
         self.this_year = timezone.now().astimezone(self.zone).year
 
     def start(self, moment: datetime) -> str:
@@ -218,4 +268,15 @@ class _Clock:
         return f"{local:%a, %b} {local.day}{year}"
 
     def _time(self, local: datetime) -> str:
-        return f"{local.hour % 12 or 12}:{local:%M %p}"
+        zone = f" {_zone_label(local)}" if self.named else ""
+        return f"{local.hour % 12 or 12}:{local:%M %p}{zone}"
+
+
+def _zone_label(local: datetime) -> str:
+    """Like "MDT", or "GMT-3" for a zone with no lettered abbreviation."""
+    name = local.tzname() or ""
+    if name.isalpha():
+        return name
+    minutes = int((local.utcoffset() or timedelta()).total_seconds() // 60)
+    hours, rest = divmod(abs(minutes), 60)
+    return f"GMT{'-' if minutes < 0 else '+'}{hours}" + (f":{rest:02}" if rest else "")

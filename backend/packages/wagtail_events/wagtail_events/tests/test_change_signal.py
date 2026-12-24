@@ -359,3 +359,30 @@ def test_online_means_no_venue(single, sent):
     update_event(single, data, actor=None)
     assert [change.online for change in sent] == [False, True]
     assert [change.all_day for change in sent] == [False, False]
+
+
+@pytest.mark.parametrize(
+    "changes, venue_changed",
+    [
+        ({"venue_name": "Library"}, True),
+        ({"city": "Edmonton"}, True),
+        ({"country": "US", "region": "MT"}, True),
+        ({"address": "1 Main St"}, False),
+        ({"online_url": "https://example.com/live"}, False),
+    ],
+)
+def test_an_address_or_link_is_not_a_new_venue(changes, venue_changed, single, sent):
+    update_event(single, event_data(single, **changes), actor=None)
+    [change] = sent
+    assert (change.place_changed, change.venue_changed) == (True, venue_changed)
+
+
+def test_the_old_all_day_setting_is_kept(weekly_saturday, attendee, sent):
+    row = weekly_saturday.dates.order_by("starts_at").last()
+    make_attendance(row, attendee)
+    data = event_data(
+        weekly_saturday, all_day=True, rule=RepeatRule(1, (5,), date(2027, 5, 22))
+    )
+    event = update_event(weekly_saturday, data, actor=None)
+    cancel_event(event, actor=None)
+    assert [(c.old_all_day, c.all_day) for c in sent] == [(False, True), (True, True)]

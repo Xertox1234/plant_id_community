@@ -4,8 +4,9 @@ outbox."""
 
 import json
 import logging
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -18,14 +19,21 @@ from apps.forum_host import pacing
 from apps.users.models import PushSubscription
 from celery.exceptions import SoftTimeLimitExceeded
 from django.core import mail
-from django.db import OperationalError, transaction
+from django.db import OperationalError, connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from firebase_admin import exceptions as fb_exceptions
 from firebase_admin import messaging
 from freezegun import freeze_time
 from pywebpush import WebPushException
 from wagtail_events.models import Event
-from wagtail_events.services import cancel_event, remove_event, update_event
+from wagtail_events.recurrence import RepeatRule
+from wagtail_events.services import (
+    cancel_date,
+    cancel_event,
+    remove_event,
+    update_event,
+)
 from wagtail_events.signals import event_changed
 from wagtail_events.tests.factories import event_data, make_attendance, make_event
 from wagtail_forum.models import ForumProfile
@@ -144,6 +152,15 @@ def commit(django_capture_on_commit_callbacks):
     return run
 
 
+def weekly(host, user):
+    """Saturdays 1 to 22 May, ``user`` attending them all."""
+    event = make_event(host, rule=RepeatRule(1, (5,), date(2027, 5, 22)))
+    dates = list(event.dates.order_by("starts_at"))
+    for event_date in dates:
+        make_attendance(event_date, user)
+    return event, dates
+
+
 def later(event, hours=1):
     data = event_data(event)
     return event_data(
@@ -182,7 +199,7 @@ def test_a_cancellation_reaches_phone_browser_and_inbox(
     commit(cancel_event, event)
 
     [push] = fcm.sent
-    key = f"event-notice-{event.slug}"
+    key = f"event-notice-{row(Kind.EVENT_PUSH).subject_key}"
     assert push.data == {
         "type": "event_notice",
         "event_slug": event.slug,
@@ -228,11 +245,19 @@ def test_the_title_is_escaped_in_the_email_only(fcm, member, market, commit):
     assert "<b>&</b>" not in html
 
 
-def test_long_slugs_keep_their_own_collapse_key():
-    keys = {tasks.notice_key("a" * 113 + suffix) for suffix in ("-abc123", "-abc124")}
-    assert len(keys) == 2
-    assert {len(key.encode()) for key in keys} == {64}
-    assert all(key.startswith("event-notice-") for key in keys)
+def test_two_cancelled_dates_of_a_series_are_two_notifications(
+    fcm, web, member, make_user, commit
+):
+    """The second must not replace the first on the phone or in the browser."""
+    fern = member(phones=["phone"], browser=True)
+    first, second = weekly(make_user("host"), fern)[1][:2]
+    commit(cancel_date, first)
+    commit(cancel_date, second)
+    keys = [message.android.collapse_key for message in fcm.sent]
+    tags = [json.loads(c.kwargs["data"])["tag"] for c in web.call_args_list]
+    assert len(set(keys)) == 2
+    assert tags == keys
+    assert all(len(key.encode()) <= 64 for key in keys)  # the APNs limit
 
 
 def test_browser_push_reaches_a_member_with_no_phone(fcm, web, member, market, commit):
@@ -394,6 +419,197 @@ def test_changing_quiet_hours_moves_held_event_notices(member, market, commit, f
     assert fcm.tokens == ["phone"]
 
 
+def test_a_date_moved_later_reaches_the_member_before_the_old_start(
+    fcm, member, market, commit
+):
+    """It was at 07:00, when quiet hours end; it moves to 17:00."""
+    event = market(member(phones=["phone"], quiet=True), start="2027-04-20T07:00")
+    commit(update_event, event, later(event, hours=10))
+    assert fcm.tokens == ["phone"]
+
+
+# --- a newer notice overtakes an older one --------------------------------------
+
+
+@pytest.fixture
+def held(fcm, web, member, make_user, commit):
+    """A quiet member of a weekly series, and what they get in the morning."""
+    fern = member(phones=["phone"], browser=True, quiet=True)
+    event, dates = weekly(make_user("host"), fern)
+
+    def morning():
+        assert (fcm.sent, web.call_count, mail.outbox) == ([], 0, [])
+        with freeze_time(RELEASE):
+            redrive()
+        shown = [json.loads(call.kwargs["data"])["body"] for call in web.call_args_list]
+        heard = [message.notification.body for message in fcm.sent]
+        assert sorted(shown) == sorted(heard)
+        return heard
+
+    return SimpleNamespace(event=event, dates=dates, morning=morning, user=fern)
+
+
+def reasons(kind=Kind.EVENT_PUSH):
+    rows = DeliveryIntent.objects.filter(kind=kind).order_by("pk")
+    return [each.last_error for each in rows]
+
+
+def new_place(event, name="Library"):
+    return event_data(event, venue_name=name)
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_a_held_change_then_a_cancellation(deleted, held, commit):
+    commit(update_event, held.event, later(held.event))
+    held.event.refresh_from_db()
+    commit(cancel_event, held.event)
+    if deleted:
+        Event.objects.all().delete()
+    assert held.morning() == ["4 dates you planned to attend are cancelled."]
+    for kind in (Kind.EVENT_PUSH, Kind.EVENT_WEB_PUSH):
+        assert reasons(kind) == ["superseded", ""]
+    assert len(mail.outbox) == 1
+
+
+def test_a_cancellation_sent_at_once_is_the_last_thing_heard(
+    fcm, web, member, market, commit
+):
+    """The date starts within 24 hours, so only the change is held."""
+    fern = member(phones=["phone"], browser=True, quiet=True)
+    event = market(fern, start="2027-04-21T05:00")
+    commit(update_event, event, later(event))
+    assert fcm.sent == []
+    event.refresh_from_db()
+    commit(cancel_event, event)
+    with freeze_time(RELEASE):
+        redrive()
+    assert [message.data["kind"] for message in fcm.sent] == ["cancelled"]
+    assert web.call_count == len(mail.outbox) == 1
+
+
+def test_a_cancellation_email_in_retry_then_a_restore(member, make_user, commit):
+    fern = member()
+    event, dates = weekly(make_user("host"), fern)
+    shorter = event_data(event, rule=RepeatRule(1, (5,), date(2027, 5, 15)))
+    longer = event_data(event)
+    with patch(
+        "django.core.mail.backends.locmem.EmailBackend.send_messages",
+        side_effect=ConnectionError("refused"),
+    ):
+        commit(update_event, event, shorter)
+    assert outcome(Kind.EVENT_EMAIL) == (Status.PENDING, "smtp_transient")
+    commit(update_event, event, longer)
+    with freeze_time(timezone.now() + timedelta(hours=1)):
+        redrive()
+    assert mail.outbox == []
+    assert outcome(Kind.EVENT_EMAIL) == (Status.SUPPRESSED, "superseded")
+
+
+def test_of_two_held_time_changes_only_the_newer_arrives(held, commit):
+    for _ in range(2):
+        commit(update_event, held.event, later(held.event))
+        held.event.refresh_from_db()
+    assert held.morning() == ["4 dates you planned to attend have new times."]
+    assert reasons() == ["superseded", ""]
+
+
+def test_a_held_notice_about_another_date_survives(held, commit):
+    commit(cancel_date, held.dates[0])
+    commit(cancel_date, held.dates[1])
+    assert sorted(held.morning()) == [
+        "Sat, May 1, 9:00 AM is cancelled.",
+        "Sat, May 8, 9:00 AM is cancelled.",
+    ]
+
+
+def test_a_held_new_time_survives_a_place_only_edit(held, commit):
+    commit(update_event, held.event, later(held.event))
+    held.event.refresh_from_db()
+    commit(update_event, held.event, new_place(held.event))
+    assert sorted(held.morning()) == [
+        "4 dates you planned to attend have new times.",
+        "Now at Library, Calgary.",
+    ]
+
+
+def test_a_change_covering_only_some_of_its_dates_does_not_overtake(held, commit):
+    commit(update_event, held.event, later(held.event))
+    commit(cancel_date, held.dates[0])
+    assert len(held.morning()) == 2
+
+
+def test_dates_are_covered_by_several_notices_together(held, commit):
+    commit(update_event, held.event, later(held.event))
+    for event_date in held.dates:
+        commit(cancel_date, event_date)
+    assert "4 dates you planned to attend have new times." not in held.morning()
+
+
+def test_another_event_overtakes_nothing(held, make_user, commit):
+    commit(update_event, held.event, later(held.event))
+    other = make_event(held.event.host, title="Orchid night")
+    make_attendance(other.dates.get(), held.user)
+    commit(cancel_event, other)
+    assert len(held.morning()) == 2
+
+
+def test_another_member_overtakes_nothing(held, member, commit):
+    """The date is cancelled for both, but only the member is told of it."""
+    commit(update_event, held.event, later(held.event))
+    moss = member("moss", phones=["other"])
+    make_attendance(held.dates[0], moss)
+    push = row(Kind.EVENT_PUSH)
+    push.pk, push.recipient, push.batch_id = None, moss, None
+    push.payload = {**push.payload, "kind": "cancelled", "tells": ["status"]}
+    push.status = Status.SENT
+    push.save()
+    assert held.morning() == ["4 dates you planned to attend have new times."]
+
+
+def test_a_push_switched_off_still_overtakes_an_email(member, make_user, commit):
+    fern = member(event_push_notifications=False, quiet=True)
+    event, _ = weekly(make_user("host"), fern)
+    commit(
+        update_event,
+        event,
+        event_data(event, rule=RepeatRule(1, (5,), date(2027, 5, 15))),
+    )
+    event.refresh_from_db()
+    commit(
+        update_event,
+        event,
+        event_data(event, rule=RepeatRule(1, (5,), date(2027, 5, 22))),
+    )
+    with freeze_time(RELEASE):
+        redrive()
+    assert mail.outbox == []
+    assert outcome(Kind.EVENT_EMAIL) == (Status.SUPPRESSED, "superseded")
+
+
+def test_the_overtaking_check_costs_the_same_for_any_number(
+    fcm, member, market, commit
+):
+    def cost(count):
+        people = [member(f"p{count}-{n}") for n in range(count)]
+        event = make_event(None, title=f"Market {count}")
+        for user in people:
+            make_attendance(event.dates.get(), user)
+        with patch.object(tasks.send_event_push_batch, "delay"), patch.object(
+            tasks.send_event_web_push_batch, "delay"
+        ), patch.object(tasks.send_event_email_batch, "delay"):
+            commit(update_event, event, later(event))
+            event.refresh_from_db()
+            commit(update_event, event, later(event))
+        first = DeliveryIntent.objects.filter(
+            kind=Kind.EVENT_PUSH, recipient__in=people
+        ).order_by("pk")[0]
+        with CaptureQueriesContext(connection) as queries:
+            tasks.send_event_push_batch([u.pk for u in people], str(first.batch_id))
+        return len(queries)
+
+    assert cost(2) == cost(8)
+
+
 # --- the outbox -----------------------------------------------------------------
 
 
@@ -459,16 +675,34 @@ def test_reconcile_redrives_a_lost_task(fcm, web, member, market, commit, caplog
 
 
 def test_a_payload_missing_a_field_fails_alone(fcm, member, market, commit):
+    """Two people of one batch, and only one of the rows is unreadable."""
     fern, moss = member(phones=["phone"], quiet=True), member("moss", quiet=True)
     commit(cancel_event, market(fern, moss))
     broken = row(Kind.EVENT_EMAIL, fern)
     del broken.payload["starts_at"]
-    DeliveryIntent.objects.filter(kind=Kind.EVENT_EMAIL).update(payload=broken.payload)
+    broken.save()
     with freeze_time(RELEASE):
         redrive()
     assert outcome(Kind.EVENT_EMAIL, fern) == (Status.FAILED, "bad_payload")
-    assert outcome(Kind.EVENT_EMAIL, moss) == (Status.FAILED, "bad_payload")
+    assert outcome(Kind.EVENT_EMAIL, moss) == (Status.SENT, "")
+    assert [message.to for message in mail.outbox] == [[moss.email]]
     assert fcm.tokens == ["phone"]
+
+
+def test_one_batch_sends_each_person_their_own_text(fcm, member, make_user, commit):
+    fern, moss = member(phones=["one"]), member("moss", phones=["two"])
+    event, dates = weekly(make_user("host"), fern)
+    make_attendance(dates[1], moss)
+    commit(cancel_event, event)
+    assert DeliveryIntent.objects.values("batch_id").distinct().count() == 3
+    assert {m.token: m.notification.body for m in fcm.sent} == {
+        "one": "4 dates you planned to attend are cancelled.",
+        "two": "Sat, May 8, 9:00 AM is cancelled.",
+    }
+    assert {m.to[0]: "Sat, May 8" in m.body for m in mail.outbox} == {
+        fern.email: False,
+        moss.email: True,
+    }
 
 
 def test_recipients_are_split_into_chunks(member, market, commit):
@@ -512,25 +746,47 @@ def test_a_device_retry_gives_up_quietly(fcm, member, market, commit, caplog):
     assert TITLE not in caplog.text
 
 
-@pytest.mark.parametrize("moved_on", ["switch", "inactive", "token"])
-def test_a_device_retry_rechecks(moved_on, fcm, member):
-    fern = member(phones=["phone"])
+@pytest.fixture
+def retry(fcm, member, market, commit):
+    """Run the retry of the device "flaky", which its batch handed off."""
+    fern = member(phones=["good", "flaky"])
+    event = market(fern)
+    fcm.fail("flaky", unavailable())
+    with patch.object(tasks.send_event_push_to_device, "delay") as delay:
+        commit(update_event, event, later(event))
+    [call] = delay.call_args_list
+    fcm.tried.clear()
+
+    def run(**changes):
+        user_id, payload, token, row_id = call.args
+        tasks.send_event_push_to_device.delay(
+            user_id, {**payload, **changes}, token, row_id
+        )
+
+    return SimpleNamespace(run=run, event=event, user=fern)
+
+
+@pytest.mark.parametrize("moved_on", [None, "switch", "inactive", "token", "newer"])
+def test_a_device_retry_rechecks(moved_on, fcm, retry, commit):
+    users = type(retry.user).objects
     if moved_on == "switch":
-        type(fern).objects.update(event_push_notifications=False)
+        users.update(event_push_notifications=False)
     elif moved_on == "inactive":
-        type(fern).objects.update(is_active=False)
-    else:
-        PushDevice.objects.update(token="new-phone")
-    payload = {
-        "slug": "x-abc123",
-        "kind": "cancelled",
-        "title": "t",
-        "body": "b",
-        "urgent": True,
-        "starts_at": timezone.now().isoformat(),
-    }
-    tasks.send_event_push_to_device.delay(fern.pk, payload, "phone")
+        users.update(is_active=False)
+    elif moved_on == "token":
+        PushDevice.objects.filter(token="flaky").update(token="new-phone")
+    elif moved_on == "newer":
+        retry.event.refresh_from_db()
+        with patch.object(tasks.send_event_push_batch, "delay"):
+            commit(cancel_event, retry.event)
+    retry.run()
+    assert fcm.tried == ([] if moved_on else ["flaky"])
+
+
+def test_a_device_retry_drops_a_payload_it_cannot_read(fcm, retry, caplog):
+    retry.run(starts_at="soon")
     assert fcm.tried == []
+    assert "unreadable" in caplog.text
 
 
 def test_no_device_reached_and_a_dead_one_hands_the_other_off(
@@ -703,6 +959,22 @@ def test_a_browser_batch_out_of_time_releases_the_rest(web, three):
     assert statuses(Kind.EVENT_WEB_PUSH) == INTERRUPTED
 
 
+def test_a_browser_already_reached_counts_when_the_database_fails(web, three):
+    """The second browser is gone, and forgetting it fails: the task's retry
+    must not send to the first again."""
+    PushSubscription.objects.create(
+        user=three[0],
+        endpoint="https://push.example.com/second",
+        p256dh_key="p256dh",
+        auth_key="auth",  # pragma: allowlist secret
+    )
+    web.side_effect = [None, web_error(410)]
+    with patch.object(PushSubscription, "deactivate", side_effect=OperationalError):
+        with pytest.raises(OperationalError):
+            run(tasks.send_event_web_push_batch, Kind.EVENT_WEB_PUSH, three)
+    assert statuses(Kind.EVENT_WEB_PUSH) == INTERRUPTED
+
+
 def test_an_email_batch_out_of_time_releases_the_rest(three):
     from django.core.mail.backends.locmem import EmailBackend
 
@@ -752,20 +1024,6 @@ def test_a_lost_outcome_write_does_not_send_again(fcm, three):
         run(tasks.send_event_push_batch, Kind.EVENT_PUSH, three)
     assert fcm.tokens == ["phone0", "phone1", "phone2"]
     assert statuses(Kind.EVENT_PUSH) == [Status.CLAIMED] * 3
-
-
-def test_a_newer_notice_of_an_event_replaces_only_that_events(
-    fcm, member, market, make_user, commit
-):
-    fern = member(phones=["phone"])
-    one = market(fern)
-    two = make_event(one.host, title="Orchid night")
-    make_attendance(two.dates.get(), fern)
-    commit(update_event, one, later(one))
-    commit(cancel_event, two)
-    commit(cancel_event, one)
-    keys = [message.android.collapse_key for message in fcm.sent]
-    assert keys[0] == keys[2] != keys[1]
 
 
 def test_logs_name_nobody(fcm, member, market, commit, caplog):

@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from enum import Enum, auto
-from typing import Any
+from typing import Any, NamedTuple
 
 from apps.core import delivery
 from apps.core import fcm as core_fcm
@@ -49,6 +49,9 @@ logger = logging.getLogger(__name__)
 # An urgent notice about a date this close is sent through quiet hours.
 URGENT_WINDOW = timedelta(hours=24)
 
+# Newer notices about the same event cover all this one tells.
+REASON_SUPERSEDED = "superseded"
+
 # Sized to one chunk of recipients, as the forum's batch tasks are.
 BATCH_OPTIONS: dict[str, Any] = {
     "autoretry_for": (OperationalError,),
@@ -60,12 +63,10 @@ BATCH_OPTIONS: dict[str, Any] = {
 }
 
 
-def notice_key(slug: str) -> str:
-    """The collapse key and browser tag. One per event, so that a change at one
-    event never replaces an undelivered cancellation of another. APNs allows 64
-    bytes: the end of a slug is kept, since its last characters are random."""
-    prefix = "event-notice-"
-    return prefix + slug[-(64 - len(prefix)) :]
+def notice_key(change_id: str) -> str:
+    """The collapse key and browser tag. One per edit: a repeat of a notice
+    replaces itself, and two notices never replace each other."""
+    return f"event-notice-{change_id}"
 
 
 # --- the rows of one run ----------------------------------------------------------
@@ -119,23 +120,59 @@ class _Claim:
                 del self.rows[pk]
 
 
-def _read_notice(kind: str, batch_id: str, user_ids: list[int]) -> Notice | None:
-    """The batch's notice; its rows all hold the same one. None when there is
-    nothing to send. Rows that cannot be read are finished as failed."""
-    payload = (
-        DeliveryIntent.objects.filter(kind=kind, batch_id=batch_id)
-        .values_list("payload", flat=True)
-        .first()
-    )
-    if payload is None:
-        return None
-    try:
-        return Notice.from_payload(payload)
-    except ValueError:
-        logger.error("[DELIVERY] unreadable %s payload, not sent", kind)
-        with _Claim(kind, batch_id, user_ids) as claim:
-            claim.finish(delivery.mark_failed, user_ids, "bad_payload")
-        return None
+class _Row(NamedTuple):
+    pk: int
+    notice: Notice
+
+
+def _read_rows(kind: str, batch_id: str, user_ids: list[int]) -> dict[int, _Row]:
+    """Each member's own notice, for those who have one. Rows that cannot be
+    read are finished as failed."""
+    rows: dict[int, _Row] = {}
+    unreadable = []
+    for user_id, pk, payload in DeliveryIntent.objects.filter(
+        kind=kind, batch_id=batch_id, recipient_id__in=user_ids
+    ).values_list("recipient_id", "pk", "payload"):
+        try:
+            rows[user_id] = _Row(pk, Notice.from_payload(payload))
+        except ValueError:
+            unreadable.append(user_id)
+    if unreadable:
+        logger.error(
+            "[DELIVERY] %d unreadable %s payload(s), not sent", len(unreadable), kind
+        )
+        with _Claim(kind, batch_id, unreadable) as claim:
+            claim.finish(delivery.mark_failed, unreadable, "bad_payload")
+    return rows
+
+
+def _overtaken(rows: Mapping[int, _Row]) -> set[int]:
+    """The members whose notice is replaced by newer ones about the same event.
+    ``rows`` are all of one event.
+
+    The phone push rows are the record of notices for every channel: they are
+    written for everyone told and for every edit, whatever the switches, and
+    before the edit's other rows. So a push row with a higher pk is a later
+    edit's."""
+    slug = next(iter(rows.values())).notice.slug
+    later: dict[int, list[Notice]] = defaultdict(list)
+    for user_id, pk, payload in DeliveryIntent.objects.filter(
+        kind=delivery.Kind.EVENT_PUSH,
+        recipient_id__in=list(rows),
+        pk__gt=min(row.pk for row in rows.values()),
+        payload__slug=slug,
+    ).values_list("recipient_id", "pk", "payload"):
+        if user_id is None or pk <= rows[user_id].pk:
+            continue
+        try:
+            later[user_id].append(Notice.from_payload(payload))
+        except ValueError:
+            continue
+    return {
+        user_id
+        for user_id, notices in later.items()
+        if rows[user_id].notice.overtaken_by(notices)
+    }
 
 
 def _why_not(user: User | None, switch: str, destination: Any) -> str | None:
@@ -161,9 +198,8 @@ def _goes_now(notice: Notice, release: datetime, now: datetime) -> bool:
 def _claimed(
     kind: str,
     batch_id: str,
-    notice: Notice,
+    rows: Mapping[int, _Row],
     users: Mapping[int, User],
-    user_ids: list[int],
     switch: str,
     destinations: Mapping[int, Any],
 ) -> Iterator[tuple[_Claim, list[User]]]:
@@ -171,16 +207,20 @@ def _claimed(
 
     Every read is made before the claim, so a database error in one retries the
     task with nothing claimed."""
+    user_ids = list(rows)
+    overtaken = _overtaken(rows)
     refused: dict[str, list[int]] = defaultdict(list)
     for pk in user_ids:
         reason = _why_not(users.get(pk), switch, destinations.get(pk))
+        if reason is None and pk in overtaken:
+            reason = REASON_SUPERSEDED
         if reason is not None:
             refused[reason].append(pk)
     now = timezone.now()
     held = {
         pk: release
         for pk, release in pacing.quiet_releases(user_ids, now).items()
-        if not _goes_now(notice, release, now)
+        if not _goes_now(rows[pk].notice, release, now)
     }
     with _Claim(kind, batch_id, user_ids) as claim:
         for reason, pks in refused.items():
@@ -212,7 +252,7 @@ def _send_to_device(fcm: Any, user_id: int, token: str, notice: Notice) -> _Resu
     data = {"type": "event_notice", "event_slug": notice.slug, "kind": notice.kind}
     try:
         core_fcm.send_fcm_message(
-            fcm, token, data, (notice.title, notice.body), notice_key(notice.slug)
+            fcm, token, data, (notice.title, notice.body), notice_key(notice.change_id)
         )
     except SoftTimeLimitExceeded:
         raise
@@ -245,8 +285,8 @@ def send_event_push_batch(recipient_ids: list[int], batch_id: str) -> None:
     if not is_firebase_available():
         _channel_off(kind, batch_id, recipient_ids)
         return
-    notice = _read_notice(kind, batch_id, recipient_ids)
-    if notice is None:
+    rows = _read_rows(kind, batch_id, recipient_ids)
+    if not rows:
         return
     fcm = get_fcm_client()
     users = User.objects.in_bulk(recipient_ids)
@@ -254,9 +294,8 @@ def send_event_push_batch(recipient_ids: list[int], batch_id: str) -> None:
     with _claimed(
         kind,
         batch_id,
-        notice,
+        rows,
         users,
-        recipient_ids,
         "event_push_notifications",
         tokens,
     ) as (claim, sending):
@@ -269,7 +308,9 @@ def send_event_push_batch(recipient_ids: list[int], batch_id: str) -> None:
         anyone_reached = False
         credentials_failures = 0
         for user in sending:
-            result = _push_to_member(fcm, user.pk, tokens[user.pk], notice, claim)
+            result = _push_to_member(
+                fcm, user.pk, tokens[user.pk], rows[user.pk], claim
+            )
             anyone_reached = anyone_reached or result is _Result.SENT
             if result is not _Result.CREDENTIALS:
                 continue
@@ -291,7 +332,7 @@ def send_event_push_batch(recipient_ids: list[int], batch_id: str) -> None:
 
 
 def _push_to_member(
-    fcm: Any, user_id: int, tokens: list[str], notice: Notice, claim: _Claim
+    fcm: Any, user_id: int, tokens: list[str], row: _Row, claim: _Claim
 ) -> _Result:
     """Push to one member's devices and record the outcome. A device that failed
     for now while another got the push, or never can, retries alone: nobody who
@@ -300,7 +341,7 @@ def _push_to_member(
     out_of_time: SoftTimeLimitExceeded | None = None
     for token in tokens:
         try:
-            results[token] = _send_to_device(fcm, user_id, token, notice)
+            results[token] = _send_to_device(fcm, user_id, token, row.notice)
         except SoftTimeLimitExceeded as exc:
             if _Result.SENT not in results.values():
                 raise  # nobody has it: the row goes back
@@ -314,12 +355,12 @@ def _push_to_member(
     ]
     if _Result.SENT in results.values():
         claim.finish(delivery.mark_sent, [user_id])
-        _hand_off(user_id, again, notice)
+        _hand_off(user_id, again, row)
         if out_of_time:
             raise out_of_time
         return _Result.SENT
     if again:
-        if len(again) < len(tokens) and _hand_off(user_id, again, notice):
+        if len(again) < len(tokens) and _hand_off(user_id, again, row):
             claim.finish(delivery.mark_sent, [user_id], delivery.HANDED_OFF)
         else:
             claim.finish(delivery.mark_retry, [user_id], "fcm_transient")
@@ -332,12 +373,12 @@ def _push_to_member(
     return _Result.TRANSIENT if again else _Result.PERMANENT
 
 
-def _hand_off(user_id: int, tokens: list[str], notice: Notice) -> bool:
+def _hand_off(user_id: int, tokens: list[str], row: _Row) -> bool:
     """Give each device its own retry. False when the broker took none."""
     accepted = False
     for token in tokens:
         try:
-            send_event_push_to_device.delay(user_id, asdict(notice), token)
+            send_event_push_to_device.delay(user_id, asdict(row.notice), token, row.pk)
             accepted = True
         except SoftTimeLimitExceeded:
             raise
@@ -353,22 +394,29 @@ def _hand_off(user_id: int, tokens: list[str], notice: Notice) -> bool:
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True)
 def send_event_push_to_device(
-    self: Any, user_id: int, payload: dict[str, Any], token: str
+    self: Any, user_id: int, payload: dict[str, Any], token: str, row_id: int
 ) -> None:
     """One device's retry, after its member's outbox row was finished. Rechecks,
     and is never held: another device may already have shown the notice."""
     from apps.core.firebase_config import get_fcm_client
 
     try:
+        notice = Notice.from_payload(payload)
+    except ValueError:
+        logger.error("[FCM] unreadable event notice device retry (user=%s)", user_id)
+        return
+    try:
         user = User.objects.filter(pk=user_id).first()
         mine = token in device_tokens_for_users([user_id]).get(user_id, [])
         if _why_not(user, "event_push_notifications", mine) is not None:
+            return
+        if _overtaken({user_id: _Row(row_id, notice)}):
             return
         fcm = get_fcm_client()
         result = (
             _Result.TRANSIENT
             if fcm is None
-            else _send_to_device(fcm, user_id, token, Notice.from_payload(payload))
+            else _send_to_device(fcm, user_id, token, notice)
         )
     except OperationalError:
         result = _Result.TRANSIENT
@@ -392,8 +440,8 @@ def send_event_web_push_batch(recipient_ids: list[int], batch_id: str) -> None:
     if not web_push_enabled():
         _channel_off(kind, batch_id, recipient_ids)
         return
-    notice = _read_notice(kind, batch_id, recipient_ids)
-    if notice is None:
+    rows = _read_rows(kind, batch_id, recipient_ids)
+    if not rows:
         return
     users = User.objects.in_bulk(recipient_ids)
     browsers: dict[int, list[PushSubscription]] = defaultdict(list)
@@ -405,16 +453,17 @@ def send_event_web_push_batch(recipient_ids: list[int], batch_id: str) -> None:
         _claimed(
             kind,
             batch_id,
-            notice,
+            rows,
             users,
-            recipient_ids,
             "event_push_notifications",
             browsers,
         ) as (claim, sending),
         web_push_session() as session,
     ):
         for user in sending:
-            _push_to_browsers(user.pk, browsers[user.pk], notice, claim, session)
+            _push_to_browsers(
+                user.pk, browsers[user.pk], rows[user.pk].notice, claim, session
+            )
 
 
 def _push_to_browsers(
@@ -435,12 +484,12 @@ def _push_to_browsers(
                 icon="/favicon.svg",
                 badge="/favicon.svg",
                 data={"url": f"/events/{notice.slug}", "event": "event_notice"},
-                tag=notice_key(notice.slug),
+                tag=notice_key(notice.change_id),
                 requests_session=session,
                 mark_used=False,
             ):
                 reached.append(subscription.pk)
-    except SoftTimeLimitExceeded:
+    except (SoftTimeLimitExceeded, OperationalError):
         if reached:
             claim.finish(delivery.mark_sent, [user_id])
         raise
@@ -477,33 +526,34 @@ def send_event_email_batch(recipient_ids: list[int], batch_id: str) -> None:
     """Email. ``EmailService`` applies the account's email rules: the master
     switch, a verified address and suppressions."""
     kind = delivery.Kind.EVENT_EMAIL
-    notice = _read_notice(kind, batch_id, recipient_ids)
-    if notice is None:
+    rows = _read_rows(kind, batch_id, recipient_ids)
+    if not rows:
         return
     users = User.objects.in_bulk(recipient_ids)
-    context = {
-        "notice_title": notice.title,
-        "notice_body": notice.body,
-        "event_url": _event_url(notice.slug),
-    }
+    # A batch is one edit, so one event.
+    event_url = _event_url(next(iter(rows.values())).notice.slug)
     service = EmailService()
     with _claimed(
         kind,
         batch_id,
-        notice,
+        rows,
         users,
-        recipient_ids,
         "event_email_notifications",
         {pk: user.email for pk, user in users.items()},
     ) as (claim, sending):
         for user in sending:
+            notice = rows[user.pk].notice
             service.last_outcome = None
             sent = service.send_email(
                 EmailType.EVENT_NOTICE,
                 user,
                 notice.title,
                 "event_notice",
-                dict(context),
+                {
+                    "notice_title": notice.title,
+                    "notice_body": notice.body,
+                    "event_url": event_url,
+                },
             )
             logger.info("[EMAIL] event notice to user=%s: sent=%s", user.pk, sent)
             if sent:

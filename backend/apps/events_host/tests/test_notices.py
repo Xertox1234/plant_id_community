@@ -4,10 +4,12 @@ import uuid
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from datetime import timezone as dt_timezone
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from apps.core.models import DeliveryIntent
-from apps.events_host import notices
+from apps.events_host import notices, tasks
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from freezegun import freeze_time
@@ -56,12 +58,14 @@ def change(*dates, **fields):
         "timezone": "America/Edmonton",
         "old_timezone": "America/Edmonton",
         "all_day": False,
+        "old_all_day": False,
         "host_id": HOST,
         "actor_id": EDITOR,
         "venue_name": "Community hall",
         "city": "Calgary",
         "online": False,
         "place_changed": False,
+        "venue_changed": False,
         "time_changed": False,
         **fields,
     }
@@ -76,8 +80,15 @@ def rows(kind, count, **fields):
 REMOVED, CANCELLED = ChangeKind.REMOVED, ChangeKind.CANCELLED
 CHANGED, RESTORED = ChangeKind.CHANGED, ChangeKind.RESTORED
 MOVED = {"moved": HOUR}
-PLACE = {"place_changed": True}
-ONLINE = {"place_changed": True, "online": True, "venue_name": "", "city": ""}
+PLACE = {"place_changed": True, "venue_changed": True}
+# Only the address or the link.
+DETAILS = {"place_changed": True}
+ONLINE = {**PLACE, "online": True, "venue_name": "", "city": ""}
+ONLINE_TORONTO = {
+    **ONLINE,
+    "timezone": "America/Toronto",
+    "old_timezone": "America/Toronto",
+}
 GONE = "This event was removed and won't take place."
 
 
@@ -143,7 +154,7 @@ def test_copy_for_each_row(kind, count, row, event, title, body):
             PLACE,
             "Now Sat, May 1, 10:00 AM. New place: Community hall, Calgary.",
         ),
-        (1, MOVED, ONLINE, "Now Sat, May 1, 10:00 AM. It's now online."),
+        (1, MOVED, ONLINE_TORONTO, "Now Sat, May 1, 12:00 PM EDT. It's now online."),
         (
             2,
             MOVED,
@@ -189,11 +200,11 @@ def test_the_year_shows_when_it_is_not_this_one_in_the_event_zone():
     later = {"start": START + 365 * DAY, "end": END + 365 * DAY}
     timed = change(*rows(CANCELLED, 1, **later))
     assert "Sun, Apr 30, 2028, 9:00 AM is" in notices.compose(timed, MEMBER).body
-    all_day = change(*rows(CANCELLED, 1, **later), all_day=True)
+    all_day = replace(timed, all_day=True, old_all_day=True)
     assert "Sun, Apr 30, 2028 is" in notices.compose(all_day, MEMBER).body
     # 1 January in UTC, still New Year's Eve in Edmonton.
     eve = datetime(2028, 1, 1, 5, 30, tzinfo=dt_timezone.utc)
-    here = change(*rows(CANCELLED, 1, start=eve, end=eve + HOUR), all_day=True)
+    here = change(*rows(CANCELLED, 1, start=eve, end=eve + HOUR), old_all_day=True)
     with freeze_time("2027-12-20"):
         assert notices.compose(here, MEMBER).body == "Fri, Dec 31 is cancelled."
 
@@ -203,7 +214,10 @@ def test_cancelled_wins_over_changed():
     edit = change(*rows(CHANGED, 3, **MOVED), date_row(CANCELLED, by=30, who=[MEMBER]))
     notice = notices.compose(edit, MEMBER)
     assert notice.kind == "cancelled"
-    assert notice.body == "Mon, May 31, 9:00 AM is cancelled."
+    assert notice.body == (
+        "Mon, May 31, 9:00 AM is cancelled. "
+        "Other dates you planned to attend have changed too."
+    )
 
 
 def test_each_kind_wins_in_order():
@@ -235,17 +249,112 @@ def test_new_times_count_only_the_dates_that_moved():
     assert notice.body == (
         "Now Sat, May 8, 10:00 AM. New place: Community hall, Calgary."
     )
-    # The unmoved date is sooner, and its place is new too.
+    assert notice.date_ids == (8,)
+
+
+@pytest.mark.parametrize("moved", [HOUR, -HOUR])
+@pytest.mark.parametrize("kind", [CANCELLED, REMOVED, CHANGED, RESTORED])
+def test_starts_at_is_the_earliest_of_the_old_and_new_starts(kind, moved):
+    edit = change(*reversed(rows(kind, 2, moved=moved)))
+    want = START + min(moved, 0 * HOUR)
+    assert notices.compose(edit, MEMBER).starts_at == want.isoformat()
+
+
+@pytest.mark.parametrize("first, other", [(CANCELLED, CHANGED), (CHANGED, RESTORED)])
+def test_other_dates_that_changed_are_mentioned(first, other):
+    edit = change(
+        date_row(other, by=0, moved=HOUR, who=[MEMBER]),
+        date_row(first, by=7, moved=HOUR, who=[MEMBER, OTHER]),
+        **PLACE,
+    )
+    notice, plain = (notices.compose(edit, who) for who in (MEMBER, OTHER))
+    more = " Other dates you planned to attend have changed too."
+    assert notice.body == plain.body + more
+    assert notice.date_ids == (8,)
+    # The date it only mentions is sooner.
     assert notice.starts_at == START.isoformat()
 
 
 @pytest.mark.parametrize(
-    "kind, starts_at",
-    [(CANCELLED, START), (REMOVED, START), (CHANGED, START + HOUR)],
+    "kind, row, event, tells",
+    [
+        (CANCELLED, {}, {}, ("status",)),
+        (REMOVED, {}, {}, ("status",)),
+        (RESTORED, {}, {}, ("status", "time")),
+        (RESTORED, {}, PLACE, ("place", "status", "time")),
+        (CHANGED, MOVED, {}, ("time",)),
+        (CHANGED, MOVED, PLACE, ("place", "time")),
+        (CHANGED, {}, PLACE, ("place",)),
+        (CHANGED, {}, DETAILS, ("place",)),
+    ],
 )
-def test_starts_at_is_the_earliest_counted_date(kind, starts_at):
-    edit = change(*reversed(rows(kind, 2, moved=HOUR)))
-    assert notices.compose(edit, MEMBER).starts_at == starts_at.isoformat()
+def test_what_a_notice_tells(kind, row, event, tells):
+    notice = notices.compose(change(*rows(kind, 2, **row), **event), MEMBER)
+    assert (notice.tells, notice.date_ids) == (tells, (1, 8))
+
+
+@pytest.mark.parametrize(
+    "event, added",
+    [
+        (PLACE, " New place: Community hall, Calgary."),
+        (ONLINE, " It's now online."),
+        (DETAILS, " The address or link has changed too."),
+    ],
+)
+def test_a_restored_date_names_a_new_place(event, added):
+    # Two dates, so that no online zone label is in the way.
+    edit = change(*rows(RESTORED, 2), **event)
+    assert notices.compose(edit, MEMBER).body == "2 dates are back on." + added
+
+
+def test_only_the_address_or_link_changed():
+    notice = notices.compose(change(*rows(CHANGED, 1), **DETAILS), MEMBER)
+    assert (notice.title, notice.body) == (
+        f"Place updated: {TITLE}",
+        "The address or link has changed. See the event page.",
+    )
+    moved = notices.compose(change(*rows(CHANGED, 1, **MOVED), **DETAILS), MEMBER)
+    assert (moved.title, moved.body) == (
+        f"New time: {TITLE}",
+        "Now Sat, May 1, 10:00 AM. The address or link has changed too.",
+    )
+
+
+@pytest.mark.parametrize(
+    "zone, label",
+    [
+        ("America/Toronto", "11:00 AM EDT"),
+        ("Asia/Kathmandu", "8:45 PM GMT+5:45"),
+        ("America/Sao_Paulo", "12:00 PM GMT-3"),
+    ],
+)
+def test_online_dates_name_their_zone(zone, label):
+    """An online event has no place to take the zone from."""
+    online = {"online": True, "venue_name": "", "city": ""}
+    edit = change(*rows(CANCELLED, 1), **online, timezone=zone, old_timezone=zone)
+    assert notices.compose(edit, MEMBER).body == f"Sat, May 1, {label} is cancelled."
+    all_day = replace(edit, all_day=True, old_all_day=True)
+    assert notices.compose(all_day, MEMBER).body == "Sat, May 1 is cancelled."
+
+
+def test_a_new_zone_is_named():
+    zones = {"timezone": "America/Halifax", "old_timezone": "America/Toronto"}
+    moved = change(*rows(CHANGED, 1, moved=-HOUR), **zones)
+    assert notices.compose(moved, MEMBER).body == "Now Sat, May 1, 11:00 AM ADT."
+    dropped = change(*rows(CANCELLED, 1), **zones)
+    assert (
+        notices.compose(dropped, MEMBER).body
+        == "Sat, May 1, 11:00 AM EDT is cancelled."
+    )
+    longer = change(*rows(CHANGED, 1, end_moved=13 * HOUR), **zones)
+    assert notices.compose(longer, MEMBER).body == (
+        "Sat, May 1, 12:00 PM ADT now ends Sun, May 2, 5:00 AM ADT."
+    )
+
+
+def test_a_cancelled_date_reads_as_it_did_before_the_event_became_all_day():
+    edit = change(*rows(CANCELLED, 1), all_day=True)
+    assert notices.compose(edit, MEMBER).body == "Sat, May 1, 9:00 AM is cancelled."
 
 
 def test_the_title_is_one_line():
@@ -298,7 +407,7 @@ def test_one_notice_per_person_for_many_dates(series, people):
     assert intents().count() == 3
     for kind in (Kind.EVENT_PUSH, Kind.EVENT_WEB_PUSH, Kind.EVENT_EMAIL):
         row = intents(kind=kind).get()
-        assert (row.recipient_id, row.event) == (people["fern"].pk, "cancelled")
+        assert (row.recipient_id, row.event) == (people["fern"].pk, "event_notice")
         assert row.payload["body"] == "3 dates you planned to attend are cancelled."
         assert set(row.payload) == {
             "slug",
@@ -307,7 +416,11 @@ def test_one_notice_per_person_for_many_dates(series, people):
             "body",
             "urgent",
             "starts_at",
+            "change_id",
+            "date_ids",
+            "tells",
         }
+        assert row.payload["change_id"] == row.subject_key
 
 
 def test_each_person_hears_only_about_their_dates(series, people):
@@ -372,9 +485,11 @@ def test_a_cancelled_date_shows_the_clock_its_members_knew(series, people):
     bodies = dict(
         intents(kind=Kind.EVENT_PUSH).values_list("recipient_id", "payload__body")
     )
+    # Named, as the edit changed the zone. Which name depends on the zone data.
+    old_zone = START.astimezone(ZoneInfo("America/Edmonton")).tzname()
     assert bodies == {
-        people["fern"].pk: "Sat, May 29, 9:00 AM is cancelled.",
-        people["moss"].pk: "Now Sat, May 1, 9:00 AM.",
+        people["fern"].pk: f"Sat, May 29, 9:00 AM {old_zone} is cancelled.",
+        people["moss"].pk: "Now Sat, May 1, 9:00 AM EDT.",
     }
 
 
@@ -396,19 +511,28 @@ def test_a_removed_event_keeps_its_page_state_out_of_the_payload(series, people)
     assert intents(kind=Kind.EVENT_EMAIL).get().payload["body"] == GONE
 
 
-def test_queries_do_not_grow_with_the_people(series, make_user):
-    def queries_for(count, prefix):
-        for n in range(count):
-            attend(series, make_user(f"{prefix}{n}"), 0)
-        row = series.dates.order_by("starts_at").first()
-        edit = change(
-            date_row(
-                CANCELLED,
-                who=row.attendances.values_list("user_id", flat=True),
-            )
-        )
-        with CaptureQueriesContext(connection) as queries:
-            notices.on_event_changed(Event, change=edit)
-        return len(queries)
+def test_one_insert_and_one_task_per_channel_however_many_texts(
+    make_user, people, django_capture_on_commit_callbacks
+):
+    """Everyone attends different dates, so everyone's text differs."""
 
-    assert queries_for(2, "a") == queries_for(20, "b")
+    def cost(count):
+        event = make_event(people["host"], rule=RepeatRule(1, (5,), date(2027, 7, 31)))
+        for n in range(count):
+            attend(event, make_user(f"p{count}-{n}"), n)
+        intents().delete()
+        with patch.object(tasks.send_event_push_batch, "delay") as push, patch.object(
+            tasks.send_event_web_push_batch, "delay"
+        ) as web, patch.object(tasks.send_event_email_batch, "delay") as email:
+            with django_capture_on_commit_callbacks(execute=True):
+                with CaptureQueriesContext(connection) as queries:
+                    cancel_event(event, actor=None)
+        bodies = set(intents().values_list("payload__body", flat=True))
+        assert len(bodies) == count
+        inserts = [q for q in queries if "INSERT" in q["sql"]]
+        calls = [task.call_count for task in (push, web, email)]
+        return len(inserts), len(queries), calls
+
+    few, many = cost(2), cost(12)
+    assert few == many
+    assert (many[0], many[2]) == (3, [1, 1, 1])

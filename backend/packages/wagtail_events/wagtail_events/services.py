@@ -46,7 +46,8 @@ from .schedule import (
 )
 from .signals import ChangeKind, DateChange, EventChange, event_changed
 
-PLACE_FIELDS = ("venue_name", "address", "city", "region", "country", "online_url")
+VENUE_FIELDS = ("venue_name", "city", "region", "country")
+PLACE_FIELDS = (*VENUE_FIELDS, "address", "online_url")
 # The EventData fields that are saved as they are; the rest are the schedule.
 DETAIL_FIELDS = (
     "title",
@@ -114,7 +115,8 @@ def update_event(
     event = lock_live_event(event.pk)
     now = timezone.now()
     data = _normalised(data(event) if callable(data) else data)
-    old_place, old_timezone = _place(event), event.timezone
+    old_place, old_venue = _place(event), _venue(event)
+    old_timezone, old_all_day = event.timezone, event.all_day
     _set_details(event, data)
     place_changed = _place(event) != old_place
 
@@ -146,7 +148,9 @@ def update_event(
         actor,
         changes,
         old_timezone=old_timezone,
+        old_all_day=old_all_day,
         place_changed=place_changed,
+        venue_changed=_venue(event) != old_venue,
         time_changed=time_changed,
     )
     return event
@@ -451,6 +455,10 @@ def _place(event: Event) -> tuple[str, ...]:
     return tuple(getattr(event, name) for name in PLACE_FIELDS)
 
 
+def _venue(event: Event) -> tuple[str, ...]:
+    return tuple(getattr(event, name) for name in VENUE_FIELDS)
+
+
 # --- Cancelling and telling -------------------------------------------------
 
 
@@ -495,12 +503,15 @@ def _send(
     changes: list[DateChange],
     *,
     old_timezone: str | None = None,
+    old_all_day: bool | None = None,
     place_changed: bool = False,
+    venue_changed: bool = False,
     time_changed: bool = False,
 ) -> None:
     """Send the one signal for this write, unless no date is affected. The
     last step of the transaction: a receiver that raises undoes it.
-    ``old_timezone`` is given by a write that may change the zone."""
+    ``old_timezone`` and ``old_all_day`` are given by a write that may change
+    them."""
     if not changes:
         return
     change = EventChange(
@@ -511,12 +522,14 @@ def _send(
         timezone=event.timezone,
         old_timezone=old_timezone or event.timezone,
         all_day=event.all_day,
+        old_all_day=event.all_day if old_all_day is None else old_all_day,
         host_id=event.host_id,
         actor_id=actor.pk if actor is not None else None,
         venue_name=event.venue_name,
         city=event.city,
         online=not event.venue_name,
         place_changed=place_changed,
+        venue_changed=venue_changed,
         time_changed=time_changed,
         dates=tuple(sorted(changes, key=lambda row: (row.starts_at, row.date_id))),
     )

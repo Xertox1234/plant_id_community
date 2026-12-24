@@ -138,17 +138,37 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
 | `event_email` | email (`event_notice`) | cancelled and removed only |
 
 - **Copy.** Dates are in the event's zone; a cancelled date in an edit that also
-  changes the zone keeps the old zone's clock. When an edit does several things to
-  one person's dates, they hear the first of removed, cancelled, changed, restored,
-  and the count is of that kind's dates. A change is a new time when one of the
-  person's own dates moved, with the new place added if that changed too, and a new
-  place otherwise. Several changed dates count only the ones that moved.
+  changes the zone or all-day keeps the old clock. When an edit does several things
+  to one person's dates, they hear the first of removed, cancelled, changed,
+  restored, the count is of that kind's dates, and "Other dates you planned to
+  attend have changed too." is added. A change is a new time when one of the
+  person's own dates moved, and a new place otherwise. Several changed dates count
+  only the ones that moved. A new time or a restored date adds the new place if
+  that changed too.
+- **Address or link only.** When the place changed but not the venue, city, region,
+  country or online/in person, the notice is "Place updated" and points to the
+  event page instead of repeating the same venue.
+- **Zone names.** Times end with the zone ("10:00 AM MDT", or "GMT-3" where the zone
+  has no lettered name) when the event is online or the edit changed the zone.
+- **One batch per channel.** An edit costs one insert per channel, and each row
+  holds its own person's text (`delivery.record_each`).
+- **Overtaken notices.** Before every attempt, a notice ends `suppressed` /
+  `superseded` when later notices of the same event to the same person cover each of
+  its dates: a later one counts if it is a cancellation or removal, or states
+  everything this one does (`tells`: status, time, place). The `event_push` rows are
+  the record of notices for all three channels, so they are written whatever the
+  member's switches say. Known gap: a held new time and place followed by a
+  place-only edit is still sent, and can name the older place.
+- **Collapse key and browser tag.** One per edit (`event-notice-{change_id}`): a
+  repeat replaces itself, and two notices never replace each other. FCM keeps at
+  most 4 pending keys per offline device.
 - **Payload.** The finished text is stored in the outbox row, because the event may
   be deleted before it is sent. It holds the event's public title, dates and place,
   and the row is pruned after `DELIVERY_RETENTION_DAYS`.
 - **Quiet hours.** A notice waits for the member's quiet hours to end, with two
-  exceptions: its date starts before they end, or it is a cancellation or removal of
-  a date less than 24 hours away. Nothing is coalesced.
+  exceptions: a date starts before they end, or it is a cancellation or removal and
+  a date is less than 24 hours away. The date used is the earliest old or new start
+  of all the person's dates in the edit. Nothing is coalesced.
 - **Links.** A push always opens `/events/{slug}`. The email leaves the link out when
   the event was deleted or removed; a cancelled event keeps its page.
 - **Unconfigured channel.** Without Firebase or VAPID keys the rows end `suppressed`
