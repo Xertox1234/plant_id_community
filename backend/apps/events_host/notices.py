@@ -8,7 +8,7 @@ attends, writes it to the delivery outbox and queues the sends
 
 import logging
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from apps.core import delivery
 from apps.core.notification_ops import log_broker_failure
 from celery.exceptions import SoftTimeLimitExceeded
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 from wagtail_events.recurrence import last_day
 from wagtail_events.signals import ChangeKind, DateChange, EventChange
@@ -110,6 +110,8 @@ def on_event_changed(sender: Any, change: EventChange, **kwargs: Any) -> None:
     they exist exactly when it does; reconciliation sends any whose task is
     lost."""
     everyone = compose_all(change)
+    there = _hold_accounts(everyone)
+    everyone = {pk: notice for pk, notice in everyone.items() if pk in there}
     urgent = {pk: notice for pk, notice in everyone.items() if notice.urgent}
     batches: list[tuple[str, str, list[int]]] = []
     # Phone push first: its rows are the record a later attempt on any channel
@@ -129,6 +131,44 @@ def on_event_changed(sender: Any, change: EventChange, **kwargs: Any) -> None:
             batches.append((kind, batch_id, list(notices)))
     if batches:
         transaction.on_commit(lambda: _enqueue(batches))
+
+
+# Who still has an account. An outbox row for one deleted since the attendees
+# were read would fail its foreign key at COMMIT and undo the host's edit, so
+# each row is held until then. KEY SHARE is the weakest lock a deletion waits
+# for, and the one the foreign key takes itself: it lets sign-ins and
+# ``create_event`` (NO KEY UPDATE) through, and other edits. Django has no
+# option for it. It waits for a row that is locked, never skips it: skipping
+# would lose that person's notice.
+#
+# Lock order. An edit holds its event, then its dates, and comes here last. The
+# deletion job (``apps.users.deletion``) holds the user, then the events that
+# user hosts, and comes here too when it cancels them.
+#
+# * Two edits: only shared locks meet here, so neither waits, also when two
+#   hosts attend each other's events.
+# * An edit and the deletion of someone attending: the edit waits. The job wants
+#   that person's own events, never this one, whose host is not told. They can
+#   still deadlock over a row the edit has changed: that person's "not
+#   attending" reply on a date the edit deletes.
+# * Two deletions of hosts who attend each other's events: each holds its own
+#   user and wants the other's. A deadlock.
+#
+# The foreign key took the same locks at COMMIT, so neither deadlock is new.
+# PostgreSQL ends one of the two transactions, whichever finds the deadlock, and
+# nothing of it stays: an edit answers with an error and can be sent again; a
+# deletion step is not recorded, and its task runs it again. The notices are
+# written in the same transaction, so nobody is told of what did not happen.
+HOLD_ACCOUNTS = "SELECT id FROM auth_user WHERE id = ANY(%s) ORDER BY id FOR KEY SHARE"
+
+
+def _hold_accounts(user_ids: Iterable[int]) -> set[int]:
+    wanted = list(user_ids)
+    if not wanted:
+        return set()
+    with connection.cursor() as cursor:
+        cursor.execute(HOLD_ACCOUNTS, [wanted])
+        return {pk for (pk,) in cursor.fetchall()}
 
 
 def _enqueue(batches: list[tuple[str, str, list[int]]]) -> None:

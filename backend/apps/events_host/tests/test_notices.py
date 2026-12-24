@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from apps.core.models import DeliveryIntent
 from apps.events_host import notices, tasks
+from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from freezegun import freeze_time
@@ -568,3 +569,49 @@ def test_one_insert_and_one_task_per_channel_however_many_texts(
     few, many = cost(2), cost(12)
     assert few == many
     assert (many[0], many[2]) == (3, [1, 1, 1])
+
+
+def test_an_attendee_whose_account_goes_during_the_edit_does_not_undo_it(
+    series, people, monkeypatch
+):
+    """The deletion commits after the edit has read who is attending. The
+    outbox row's foreign key is only checked at commit."""
+    attend(series, people["fern"], 0)
+    attend(series, people["moss"], 0)
+    real = notices.compose_all
+
+    def deleted_meanwhile(change):
+        everyone = real(change)
+        assert people["fern"].pk in everyone
+        get_user_model().objects.filter(pk=people["fern"].pk).delete()
+        return everyone
+
+    monkeypatch.setattr(notices, "compose_all", deleted_meanwhile)
+
+    cancel_event(series, actor=None)
+
+    connection.check_constraints()  # As the commit does.
+    assert Event.objects.get().status == Event.CANCELLED
+    assert sorted(intents().values_list("kind", "recipient_id")) == [
+        (kind, people["moss"].pk)
+        for kind in sorted((Kind.EVENT_PUSH, Kind.EVENT_WEB_PUSH, Kind.EVENT_EMAIL))
+    ]
+
+
+def test_the_people_told_are_held_with_one_lock_that_waits(series, people):
+    """The weakest lock that stops a deletion, so an ordinary save of an account
+    is not in its way; never SKIP LOCKED, which would lose a notice."""
+    for name in ("moss", "fern"):
+        attend(series, people[name], 0)
+    with CaptureQueriesContext(connection) as queries:
+        cancel_event(series, actor=None)
+
+    [lock] = [q["sql"] for q in queries if "auth_user" in q["sql"]]
+    assert lock.endswith("ORDER BY id FOR KEY SHARE")
+
+
+def test_an_edit_nobody_hears_about_locks_nobody(series, people):
+    attend(series, people["host"], 0)
+    with CaptureQueriesContext(connection) as queries:
+        cancel_event(series, actor=None)
+    assert not [q for q in queries if "auth_user" in q["sql"]]
