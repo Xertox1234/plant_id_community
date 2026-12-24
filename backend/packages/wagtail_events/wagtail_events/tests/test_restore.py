@@ -159,9 +159,7 @@ def test_single_event_round_trip(single, sent):
 
 def test_restored_event_says_the_place_changed_while_it_was_off(weekly_saturday, sent):
     cancel_event(weekly_saturday, actor=None)
-    row = day(weekly_saturday, 15)
-    row.place_changed_while_off = True
-    row.save()
+    edit(weekly_saturday, venue_name="Library")
 
     event = restore_event(weekly_saturday, actor=None)
 

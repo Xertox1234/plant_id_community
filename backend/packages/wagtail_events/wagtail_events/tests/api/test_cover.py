@@ -172,15 +172,19 @@ def test_delete_without_a_cover_changes_nothing(client_for, host, event, sent):
     assert event.updated_at == before and sent == []
 
 
-def test_a_cancelled_event_is_409_and_keeps_its_cover(client_for, host, event):
+def test_a_cancelled_events_cover_can_change_and_go(client_for, host, event):
     with_cover(event)
     event.status = "cancelled"
     event.save(update_fields=["status"])
 
-    refused(put(client_for(host), event, files.jpeg()), 409, "not_live")
-    refused(delete(client_for(host), event), 409, "not_live")
+    old = event.cover
+
+    assert put(client_for(host), event, files.jpeg()).status_code == 200
     event.refresh_from_db()
-    assert event.cover is not None
+    assert event.cover not in (None, old)
+    assert delete(client_for(host), event).status_code == 200
+    event.refresh_from_db()
+    assert event.cover is None
 
 
 def test_a_removed_event_is_404(client_for, host, member, event):

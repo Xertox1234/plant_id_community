@@ -2,13 +2,19 @@
 have their own files."""
 
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from wagtail_events.models import Attendance, Event, EventCategory, EventReport
+from wagtail_events.models import (
+    Attendance,
+    Event,
+    EventCategory,
+    EventDate,
+    EventReport,
+)
 from wagtail_events.recurrence import RepeatRule
 from wagtail_events.services import (
     DailyLimitReached,
@@ -21,6 +27,7 @@ from wagtail_events.services import (
     dismiss_report,
     file_report,
     remove_event,
+    restore_event,
     set_attendance,
     update_date,
     update_event,
@@ -395,7 +402,7 @@ def test_remove_event_leaves_ended_dates(weekly_saturday, staff, clock):
 
 
 @pytest.mark.parametrize("end_event", [cancel_event, remove_event])
-def test_cancelled_or_removed_event_refuses_every_write_but_remove(
+def test_cancelled_or_removed_event_takes_no_cancelling_or_replies(
     weekly_saturday, attendee, staff, end_event
 ):
     row = weekly_saturday.dates.first()
@@ -403,15 +410,115 @@ def test_cancelled_or_removed_event_refuses_every_write_but_remove(
     end_event(weekly_saturday, actor=staff)
 
     # weekly_saturday still says "live": the locked row decides.
-    data = event_data(weekly_saturday, title="New title")
-    times = {"start_time": None, "end_time": None, "note": "Hi", "actor": staff}
-    refused("not_live", None, update_event, weekly_saturday, data, actor=staff)
     refused("not_live", None, cancel_event, weekly_saturday, actor=staff)
-    refused("not_live", None, update_date, row, **times)
     refused("not_live", None, cancel_date, row, actor=staff)
     refused("not_live", None, set_attendance, row, attendee, "attending")
     refused("not_live", None, clear_attendance, row, attendee)
     assert remove_event(weekly_saturday, actor=staff).status == Event.REMOVED
+
+
+# --- Editing what is cancelled ----------------------------------------------
+
+
+def set_date(row, start=None, end=None, note=None):
+    return update_date(row, start_time=start, end_time=end, note=note, actor=None)
+
+
+def test_details_of_a_cancelled_event_can_change(weekly_saturday, sent):
+    cancel_event(weekly_saturday, actor=None)
+    sent.clear()
+    changes = {"title": "Swap", "address": "1 Main St", "description": "Bring pots."}
+
+    # weekly_saturday still says "live": the locked row decides.
+    event = update_event(
+        weekly_saturday, event_data(weekly_saturday, **changes), actor=None
+    )
+
+    assert event.status == Event.CANCELLED
+    event.refresh_from_db()
+    assert {name: getattr(event, name) for name in changes} == changes
+    assert event.status == Event.CANCELLED
+    assert not event.dates.filter(cancelled_at=None).exists()
+    assert sent == []
+
+    restore_event(event, actor=None)
+    [change] = sent
+    assert change.place_changed
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"start": datetime(2027, 5, 1, 8)},
+        {"end": datetime(2027, 5, 1, 14)},
+        {"rule": RepeatRule(2, (5,), date(2027, 5, 29))},
+        {"rule": None},
+        {"timezone": "America/Toronto"},
+        {"all_day": True},
+    ],
+    ids=["start", "end", "rule", "no-rule", "zone", "all-day"],
+)
+def test_dates_of_a_cancelled_event_cannot(weekly_saturday, sent, changes):
+    set_date(weekly_saturday.dates.first(), time(11), time(15))
+    cancel_event(weekly_saturday, actor=None)
+    sent.clear()
+    before = [list(model.objects.values()) for model in (Event, EventDate)]
+
+    data = event_data(weekly_saturday, title="Swap", venue_name="Library", **changes)
+    refused("event_cancelled", None, update_event, weekly_saturday, data, actor=None)
+
+    assert [list(model.objects.values()) for model in (Event, EventDate)] == before
+    assert sent == []
+
+
+@pytest.mark.parametrize("whole_event", [True, False])
+def test_note_on_a_cancelled_date(weekly_saturday, clock, sent, whole_event):
+    row = weekly_saturday.dates.get(local_date=date(2027, 5, 8))
+    if whole_event:
+        cancel_event(weekly_saturday, actor=None)
+    else:
+        cancel_date(row, actor=None)
+    sent.clear()
+
+    clock.move_to("2027-05-08 18:59:00")  # its last minute
+    # A form sends the times too; unchanged, they are not an edit.
+    set_date(row, time(9), time(13), note=" Moved to June. ")
+
+    row.refresh_from_db()
+    assert row.note == "Moved to June."
+    assert row.cancelled_at is not None
+    assert sent == []
+
+    clock.move_to("2027-05-08 19:00:00")
+    refused("date_over", "note", set_date, row, note="Too late")
+
+
+@pytest.mark.parametrize("whole_event", [True, False])
+def test_times_on_a_cancelled_date_are_refused(weekly_saturday, whole_event):
+    row = weekly_saturday.dates.first()
+    if whole_event:
+        cancel_event(weekly_saturday, actor=None)
+    else:
+        cancel_date(row, actor=None)
+    before = EventDate.objects.filter(pk=row.pk).values().get()
+
+    refused("date_cancelled", "start_time", set_date, row, time(10), note="Hi")
+    refused("date_cancelled", "end_time", set_date, row, None, time(14))
+
+    assert EventDate.objects.filter(pk=row.pk).values().get() == before
+
+
+@pytest.mark.parametrize("cancelled_first", [True, False])
+def test_removed_event_is_never_editable(weekly_saturday, cancelled_first):
+    if cancelled_first:
+        cancel_event(weekly_saturday, actor=None)
+    remove_event(weekly_saturday, actor=None)
+
+    # weekly_saturday still says "live": the locked row decides.
+    data = event_data(weekly_saturday, title="Swap")
+    refused("not_live", None, update_event, weekly_saturday, data, actor=None)
+    row = weekly_saturday.dates.first()
+    refused("not_live", None, set_date, row, note="Hi")
 
 
 # --- Replies ----------------------------------------------------------------

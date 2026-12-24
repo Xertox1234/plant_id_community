@@ -2,6 +2,9 @@
 {% load i18n wagtailimages_tags %}
 
 {% block before_form %}
+    {% if object.status == object.CANCELLED %}
+        <p>{% trans "This event is cancelled. Its dates and times cannot be changed until it is put back on." %}</p>
+    {% endif %}
     {% if form.timezone.value %}
         <p>{% blocktranslate with zone=form.timezone.value %}All times are in {{ zone }}.{% endblocktranslate %}</p>
     {% endif %}

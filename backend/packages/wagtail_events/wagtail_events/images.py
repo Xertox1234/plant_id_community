@@ -22,7 +22,7 @@ from .conf import get_setting
 from .covers import delete_unused_cover, get_cover_collection
 from .inputs import EventError
 from .models import Event
-from .services import lock_live_event
+from .services import lock_editable_event
 
 logger = logging.getLogger("wagtail_events")
 
@@ -178,7 +178,7 @@ def replace_cover(
 ) -> None:
     """Give ``event`` the cover in ``upload``, or none when it is None, and
     delete the image it replaces. Raises ``EventError`` for a bad file or an
-    event that is not live. Permission is the caller's to check."""
+    event that has been removed. Permission is the caller's to check."""
     image = cleaned = None
     if upload is not None:
         # All the slow work on the file is done before any row is locked, and
@@ -198,7 +198,7 @@ def replace_cover(
             # can raise. Inside an outer transaction none runs in here, and an
             # exception then means this savepoint was rolled back.
             transaction.on_commit(lambda: committed.append(True))
-            locked = lock_live_event(event.pk)
+            locked = lock_editable_event(event.pk)
             old = locked.cover
             if image is None and old is None:
                 return

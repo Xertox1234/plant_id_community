@@ -912,11 +912,10 @@ def test_only_the_end_of_todays_date_can_change(weekly_saturday, clock):
     assert (row.starts_at.hour, row.ends_at.hour) == (15, 16)
 
 
-def test_cancelled_date_refuses_edits_and_a_second_cancel(weekly_saturday):
+def test_cancelled_date_refuses_a_second_cancel(weekly_saturday):
     row = day(weekly_saturday, 8)
     cancelled = cancel_date(row, actor=None)
     assert cancelled.cancelled_at is not None and not cancelled.cancelled_by_rule
-    refused("date_cancelled", None, set_times, row, None, None, note="Hi")
     refused("date_cancelled", None, cancel_date, row, actor=None)
 
 

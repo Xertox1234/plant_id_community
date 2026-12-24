@@ -187,14 +187,14 @@ class EventEditView(EventFormMixin, generic.EditView):
 
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
-        if self.object.status != Event.LIVE:
+        if self.object.status == Event.REMOVED:
             return self._read_only()
         # As the parent's get() does, without loading the event again.
         return self.render_to_response(self.get_context_data())
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
-        if self.object.status != Event.LIVE:
+        if self.object.status == Event.REMOVED:
             # What the services would say; the page then shows the status.
             messages.error(request, MESSAGES["not_live"])
             return redirect(self.edit_url_name, self.object.pk)
@@ -220,7 +220,7 @@ class EventEditView(EventFormMixin, generic.EditView):
         return [Button(_("Remove event"), url=url, icon_name="bin")]
 
     def _read_only(self):
-        """The page of an event that is not live: what it holds, and no form."""
+        """The page of a removed event: what it holds, and no form."""
         event = self.object
         remove_url = None
         if _can_be_removed(event):

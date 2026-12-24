@@ -114,10 +114,14 @@ def update_event(
     actor: AbstractBaseUser | None,
 ) -> Event:
     """``data`` may be a function of the locked event, so that a partial edit
-    keeps what another edit has just saved."""
-    event = lock_live_event(event.pk)
+    keeps what another edit has just saved. A cancelled event takes new details
+    but no new schedule: its dates come back at the times they have now."""
+    event = lock_editable_event(event.pk)
     now = timezone.now()
     data = _normalised(data(event) if callable(data) else data)
+    if event.status == Event.CANCELLED:
+        if schedule_changed(event, data) or data.all_day != event.all_day:
+            raise EventError("event_cancelled")
     old_place, old_venue = _place(event), _venue(event)
     old_timezone, old_all_day = event.timezone, event.all_day
     _set_details(event, data)
@@ -245,11 +249,11 @@ def update_date(
     """Change the local times or the note of one date. ``None`` leaves a value
     as it is, and so do times equal to the current ones. An end at or before
     the start is on the next day, but one time sent alone may not newly push
-    the date over midnight. A date of an all-day event takes no times."""
-    event, row = _lock_event_and_date(event_date)
+    the date over midnight. A date of an all-day event takes no times, and
+    neither does a cancelled date, which still takes a note."""
+    event = lock_editable_event(event_date.event_id)
+    row = _lock_date(event, event_date)
     now = timezone.now()
-    if row.cancelled_at is not None:
-        raise EventError("date_cancelled")
 
     zone = ZoneInfo(event.timezone)
     old_start = row.starts_at.astimezone(zone).time()
@@ -260,6 +264,8 @@ def update_date(
     old_times = (row.starts_at, row.ends_at)
     if time_changed:
         field = "start_time" if new_start != old_start else "end_time"
+        if row.cancelled_at is not None:
+            raise EventError("date_cancelled", field)
         if event.all_day:
             raise EventError("all_day_event", field)
         if not event.repeat_interval:
@@ -431,6 +437,14 @@ def _lock_event(pk: int) -> Event:
 def lock_live_event(pk: int) -> Event:
     event = _lock_event(pk)
     if event.status != Event.LIVE:
+        raise EventError("not_live")
+    return event
+
+
+def lock_editable_event(pk: int) -> Event:
+    """A live or a cancelled event."""
+    event = _lock_event(pk)
+    if event.status == Event.REMOVED:
         raise EventError("not_live")
     return event
 
