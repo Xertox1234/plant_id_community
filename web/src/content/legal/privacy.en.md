@@ -33,10 +33,9 @@ older and accept this policy and the Terms of Service; we record which version
 you accepted and when. We use this to run your account and show your profile.
 
 Your username and avatar are public. Your forum posts also show a display name:
-the one you set in your forum profile or, if you have not set one, your first
-and last name if you entered them. Your first and last name are also shown with
-a blog article you write or a community event you organise. We do not show your
-email address to other users. We remove the avatar photo's location and camera
+the one you set in your forum profile or, if you have not set one, your
+username. We do not show your first and last name or your email address to other
+users. We remove the avatar photo's location and camera
 data (EXIF) before storing it.
 
 **Plant scans.** The photos you take to identify a plant or check its health.

@@ -41,10 +41,8 @@ votre compte et à afficher votre profil.
 
 Votre nom d'utilisateur et votre avatar sont publics. Vos messages du forum
 affichent aussi un nom d'affichage : celui que vous définissez dans votre profil
-du forum ou, si vous n'en avez défini aucun, vos prénom et nom si vous les avez
-saisis. Vos prénom et nom sont aussi affichés avec un article de blogue que vous
-écrivez ou un événement communautaire que vous organisez. Nous ne montrons pas
-votre adresse courriel aux autres utilisateurs. Nous retirons de la photo de
+du forum ou, si vous n'en avez défini aucun, votre nom d'utilisateur. Nous ne
+montrons ni vos prénom et nom ni votre adresse courriel aux autres utilisateurs. Nous retirons de la photo de
 l'avatar les données de lieu et d'appareil (EXIF) avant de la conserver.
 
 **Analyses de plantes.** Les photos que vous prenez pour identifier une plante

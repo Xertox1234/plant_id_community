@@ -39,10 +39,8 @@ este aviso y los Términos de servicio; registramos qué versión aceptó y cuá
 
 Su nombre de usuario y su avatar son públicos. Sus publicaciones del foro
 muestran además un nombre visible: el que usted defina en su perfil del foro o,
-si no ha definido ninguno, su nombre y apellido si los escribió. Su nombre y
-apellido también se muestran junto a un artículo del blog que usted escriba o
-un evento comunitario que organice. No
-mostramos su correo electrónico a otros usuarios. Antes de guardar el avatar,
+si no ha definido ninguno, su nombre de usuario. No mostramos su nombre y
+apellido ni su correo electrónico a otros usuarios. Antes de guardar el avatar,
 quitamos de la foto los datos de ubicación y de la cámara (EXIF).
 
 **Escaneos de plantas.** Las fotos que toma para identificar una planta o

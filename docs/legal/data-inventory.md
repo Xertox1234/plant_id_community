@@ -74,7 +74,7 @@ version 2026-11-25 on 2026-11-25.
     the event's title, for 90 days (`PRIVACY_RETENTION_DAYS`).
 - **Forum.** Posts, topics, private messages, reports, blocks and mutes.
   A post shows the member's forum display name or, when none is set, their
-  first and last name.
+  username, never their first and last name.
   A private message a moderator removed keeps its text, for moderators only,
   for 90 days (nightly prune).
 - **Automated spam screen.** Posts and private messages from members who are
