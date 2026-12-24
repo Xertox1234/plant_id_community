@@ -154,11 +154,13 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
   holds its own person's text (`delivery.record_each`).
 - **Overtaken notices.** Before every attempt, a notice ends `suppressed` /
   `superseded` when later notices of the same event to the same person cover each of
-  its dates: a later one counts if it is a cancellation or removal, or states
-  everything this one does (`tells`: status, time, place). The `event_push` rows are
+  its dates: a later one counts if it states everything this one does (`tells`:
+  status, time, place, and venue when more than the address or link changed), or is
+  a cancellation or removal, for the dates no still later notice restores. The `event_push` rows are
   the record of notices for all three channels, so they are written whatever the
-  member's switches say. Known gap: a held new time and place followed by a
-  place-only edit is still sent, and can name the older place.
+  member's switches say. Known leftovers: a held notice can still state an older
+  place beside a newer one; a second edit can delay a new time when the first send
+  failed; a held notice covering several dates is sent whole or not at all.
 - **Collapse key and browser tag.** One per edit (`event-notice-{change_id}`): a
   repeat replaces itself, and two notices never replace each other. FCM keeps at
   most 4 pending keys per offline device.

@@ -156,12 +156,13 @@ def _overtaken(rows: Mapping[int, _Row]) -> set[int]:
     edit's."""
     slug = next(iter(rows.values())).notice.slug
     later: dict[int, list[Notice]] = defaultdict(list)
-    for user_id, pk, payload in DeliveryIntent.objects.filter(
+    newer = DeliveryIntent.objects.filter(
         kind=delivery.Kind.EVENT_PUSH,
         recipient_id__in=list(rows),
         pk__gt=min(row.pk for row in rows.values()),
         payload__slug=slug,
-    ).values_list("recipient_id", "pk", "payload"):
+    ).order_by("pk")
+    for user_id, pk, payload in newer.values_list("recipient_id", "pk", "payload"):
         if user_id is None or pk <= rows[user_id].pk:
             continue
         try:

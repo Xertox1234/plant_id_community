@@ -4,6 +4,7 @@ outbox."""
 
 import json
 import logging
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_timezone
 from types import SimpleNamespace
@@ -26,7 +27,7 @@ from firebase_admin import exceptions as fb_exceptions
 from firebase_admin import messaging
 from freezegun import freeze_time
 from pywebpush import WebPushException
-from wagtail_events.models import Event
+from wagtail_events.models import Attendance, Event
 from wagtail_events.recurrence import RepeatRule
 from wagtail_events.services import (
     cancel_date,
@@ -432,12 +433,10 @@ def test_a_date_moved_later_reaches_the_member_before_the_old_start(
 
 
 @pytest.fixture
-def held(fcm, web, member, make_user, commit):
-    """A quiet member of a weekly series, and what they get in the morning."""
-    fern = member(phones=["phone"], browser=True, quiet=True)
-    event, dates = weekly(make_user("host"), fern)
+def morning(fcm, web):
+    """End quiet hours: what the member then hears, on phone and browser alike."""
 
-    def morning():
+    def end():
         assert (fcm.sent, web.call_count, mail.outbox) == ([], 0, [])
         with freeze_time(RELEASE):
             redrive()
@@ -446,6 +445,14 @@ def held(fcm, web, member, make_user, commit):
         assert sorted(shown) == sorted(heard)
         return heard
 
+    return end
+
+
+@pytest.fixture
+def held(member, make_user, morning):
+    """A quiet member of a weekly series, and what they get in the morning."""
+    fern = member(phones=["phone"], browser=True, quiet=True)
+    event, dates = weekly(make_user("host"), fern)
     return SimpleNamespace(event=event, dates=dates, morning=morning, user=fern)
 
 
@@ -530,6 +537,78 @@ def test_a_held_new_time_survives_a_place_only_edit(held, commit):
         "4 dates you planned to attend have new times.",
         "Now at Library, Calgary.",
     ]
+
+
+def test_an_address_fix_does_not_hide_a_new_venue(held, commit):
+    commit(update_event, held.event, new_place(held.event))
+    held.event.refresh_from_db()
+    commit(update_event, held.event, event_data(held.event, address="2 Main St"))
+    assert sorted(held.morning()) == [
+        "Now at Library, Calgary.",
+        "The address or link has changed. See the event page.",
+    ]
+
+
+def test_a_new_venue_overtakes_an_address_fix(held, commit):
+    commit(update_event, held.event, event_data(held.event, address="2 Main St"))
+    held.event.refresh_from_db()
+    commit(update_event, held.event, new_place(held.event))
+    assert held.morning() == ["Now at Library, Calgary."]
+
+
+def test_a_new_venue_is_named_when_time_and_address_change_after_it(
+    member, market, morning, commit
+):
+    event = market(member(phones=["phone"], browser=True, quiet=True))
+    commit(update_event, event, replace(later(event), venue_name="Library"))
+    event.refresh_from_db()
+    commit(update_event, event, replace(later(event), address="2 Main St"))
+    assert sorted(morning()) == [
+        "Now Sat, May 1, 10:00 AM. New place: Library, Calgary.",
+        "Now Sat, May 1, 11:00 AM. The address or link has changed too.",
+    ]
+
+
+def drop_and_bring_back(held, commit, count):
+    """Two rule edits: the last ``count`` dates go and return."""
+    for until in (date(2027, 5, 22) - timedelta(weeks=count), date(2027, 5, 22)):
+        held.event.refresh_from_db()
+        rule = RepeatRule(1, (5,), until)
+        commit(update_event, held.event, event_data(held.event, rule=rule))
+
+
+def attend_only_the_last(held, count):
+    Attendance.objects.filter(event_date__in=held.dates[:-count]).delete()
+
+
+def test_a_new_venue_survives_a_cancellation_that_was_undone(held, commit):
+    attend_only_the_last(held, 1)
+    commit(update_event, held.event, new_place(held.event))
+    drop_and_bring_back(held, commit, 1)
+    assert sorted(held.morning()) == [
+        "Now at Library, Calgary.",
+        "Sat, May 22, 9:00 AM is back on.",
+    ]
+    assert mail.outbox == []
+
+
+def test_new_times_survive_dates_dropped_and_brought_back(held, commit):
+    attend_only_the_last(held, 2)
+    commit(update_event, held.event, later(held.event))
+    drop_and_bring_back(held, commit, 2)
+    assert sorted(held.morning()) == [
+        "2 dates are back on.",
+        "2 dates you planned to attend have new times.",
+    ]
+    assert mail.outbox == []
+
+
+def test_a_date_cancelled_again_stays_cancelled(held, commit):
+    attend_only_the_last(held, 1)
+    commit(update_event, held.event, new_place(held.event))
+    drop_and_bring_back(held, commit, 1)
+    commit(cancel_date, held.dates[-1])
+    assert held.morning() == ["Sat, May 22, 9:00 AM is cancelled."]
 
 
 def test_a_change_covering_only_some_of_its_dates_does_not_overtake(held, commit):

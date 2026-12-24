@@ -280,17 +280,25 @@ def test_other_dates_that_changed_are_mentioned(first, other):
     [
         (CANCELLED, {}, {}, ("status",)),
         (REMOVED, {}, {}, ("status",)),
-        (RESTORED, {}, {}, ("status", "time")),
-        (RESTORED, {}, PLACE, ("place", "status", "time")),
+        (RESTORED, {}, {}, ("status",)),
+        (RESTORED, {}, PLACE, ("place", "status", "venue")),
         (CHANGED, MOVED, {}, ("time",)),
-        (CHANGED, MOVED, PLACE, ("place", "time")),
-        (CHANGED, {}, PLACE, ("place",)),
+        (CHANGED, MOVED, PLACE, ("place", "time", "venue")),
+        (CHANGED, MOVED, DETAILS, ("place", "time")),
+        (CHANGED, {}, PLACE, ("place", "venue")),
         (CHANGED, {}, DETAILS, ("place",)),
     ],
 )
 def test_what_a_notice_tells(kind, row, event, tells):
     notice = notices.compose(change(*rows(kind, 2, **row), **event), MEMBER)
     assert (notice.tells, notice.date_ids) == (tells, (1, 8))
+
+
+def test_a_restore_tells_the_time_only_when_it_gives_one():
+    one = change(*rows(RESTORED, 1))
+    assert notices.compose(one, MEMBER).tells == ("status", "time")
+    all_day = replace(one, all_day=True, old_all_day=True)
+    assert notices.compose(all_day, MEMBER).tells == ("status",)
 
 
 @pytest.mark.parametrize(

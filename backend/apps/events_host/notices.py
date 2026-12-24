@@ -8,7 +8,7 @@ attends, writes it to the delivery outbox and queues the sends
 
 import logging
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -48,7 +48,7 @@ class Notice:
     # ISO: the earliest old or new start of the person's dates in this edit
     starts_at: str
     date_ids: tuple[int, ...]  # the dates it counts
-    tells: tuple[str, ...]  # what it states: "status", "time", "place"
+    tells: tuple[str, ...]  # what it states: "status", "time", "place", "venue"
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "Notice":
@@ -63,13 +63,19 @@ class Notice:
             raise ValueError("not a notice payload") from exc
         return notice
 
-    def overtaken_by(self, later: Iterable["Notice"]) -> bool:
-        """Whether ``later`` notices of the same event to the same person leave
-        this one with nothing true or new to say about any of its dates."""
+    def overtaken_by(self, later: Sequence["Notice"]) -> bool:
+        """Whether ``later`` notices of the same event to the same person, oldest
+        first, leave this one with nothing true or new to say about any of its
+        dates. A cancellation counts for the dates not brought back since."""
         covered: set[int] = set()
-        for notice in later:
-            if notice.kind in URGENT_KINDS or set(self.tells) <= set(notice.tells):
+        restored: set[int] = set()
+        for notice in reversed(later):
+            if set(self.tells) <= set(notice.tells):
                 covered.update(notice.date_ids)
+            elif notice.kind in URGENT_KINDS:
+                covered.update(set(notice.date_ids) - restored)
+            if notice.kind == ChangeKind.RESTORED:
+                restored.update(notice.date_ids)
         return covered.issuperset(self.date_ids)
 
 
@@ -150,10 +156,12 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
         ]
         counted = moved or counted
         tells = {"time"} if moved else set()
-    elif kind == ChangeKind.RESTORED:
+    elif kind == ChangeKind.RESTORED and len(counted) == 1 and not change.all_day:
         tells.add("time")
     if change.place_changed and kind not in URGENT_KINDS:
         tells.add("place")
+        if change.venue_changed:
+            tells.add("venue")
     label, body = _copy(change, kind, counted, tells)
     if any(row.kind != kind for row in dates):
         body += " Other dates you planned to attend have changed too."
@@ -194,7 +202,7 @@ def _copy(
 
     clock = _Clock(change.timezone, change.all_day, named)
     place = ", ".join(filter(None, map(_one_line, (change.venue_name, change.city))))
-    if tells == {"place"}:
+    if tells <= {"place", "venue"}:
         if not change.venue_changed:
             return (
                 "Place updated",
