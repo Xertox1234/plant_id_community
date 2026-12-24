@@ -469,3 +469,15 @@ class EmailClick(models.Model):
 
     def __str__(self):
         return f"EmailClick({self.link}) #{self.pk}"
+
+
+class MediaCachePurge(models.Model):
+    """A deleted public file whose cached copies Cloudflare has yet to clear
+    (``apps/core/media_cache.py``). The row goes once Cloudflare accepts."""
+
+    # Host and path, no scheme: the form Cloudflare purges by prefix.
+    address = models.TextField()
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    def __str__(self):
+        return f"MediaCachePurge #{self.pk}"

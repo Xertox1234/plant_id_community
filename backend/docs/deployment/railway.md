@@ -165,6 +165,7 @@ show:
 | `PLANTNET_API_KEY` | from `backend/.env` |
 | `USE_R2` | `True` once R2 cutover is verified (todo 305) — off keeps media on the local volume/`serve()` route |
 | `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT_URL`, `R2_CUSTOM_DOMAIN` | from the R2 bucket + scoped API token (Cloudflare dashboard) — **critical error if any is unset while `USE_R2=True` and `DEBUG=False`**. Must also be set on `forum-prune-cron` below — it imports the same settings |
+| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_CACHE_PURGE_TOKEN` | the zone id of the `R2_CUSTOM_DOMAIN` site, and an API token with only Zone > Cache Purge > Purge on that zone. Unset, deleted public photos can stay reachable at Cloudflare for up to a year; their addresses wait in the database and are purged once both are set. Only this service needs them. After setting them, declare both `preserve()` in `.railway/railway.ts`: an undeclared variable makes the next infrastructure plan propose deleting it |
 
 `CELERY_BROKER_URL` defaults to `REDIS_URL`; no need to set it unless using a
 separate broker. `TRUST_PROXY_SSL_HEADER=True` makes Django trust Railway's

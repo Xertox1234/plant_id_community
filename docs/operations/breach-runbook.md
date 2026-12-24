@@ -54,10 +54,12 @@ the other operator fields (owner decision 2026-11-17).
    - Bug exposing data: revert the change (`git revert`, a pull request, the
      normal deploy) or turn its feature flag off.
    - Public file that should be private: remove the object from R2 (and any
-     rendition or derived keys made from it), then purge its URL from the
-     Cloudflare cache for the `R2_CUSTOM_DOMAIN` zone. Deleting the object
-     alone leaves cached copies reachable. Confirm a fetch of the URL now
-     returns 404.
+     rendition or derived keys made from it). A file deleted through the app
+     is also cleared from Cloudflare's cache by a background job, normally
+     within about ten minutes, if `CLOUDFLARE_ZONE_ID` and
+     `CLOUDFLARE_CACHE_PURGE_TOKEN` are set. One deleted in the R2 dashboard
+     is not: purge its URL yourself for the `R2_CUSTOM_DOMAIN` zone. Either
+     way, confirm a fetch of the URL now returns 404.
 3. **Keep the evidence.** Save the Railway and Sentry logs for the window
    before they age out. Do not delete rows or logs that show what happened.
 4. **Find the scope.** Which tables, files or emails; which accounts; from

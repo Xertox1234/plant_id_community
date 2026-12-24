@@ -47,3 +47,19 @@ def prune_email_feedback() -> None:
         logger.info(
             "[EMAIL] feedback prune: clicks=%(clicks)s events=%(events)s", totals
         )
+
+
+@shared_task(
+    autoretry_for=(OperationalError,),
+    retry_backoff=60,
+    max_retries=2,
+    ignore_result=True,
+)
+def purge_deleted_media() -> None:
+    """Beat entry (settings.CELERY_BEAT_SCHEDULE): clear deleted public files
+    from Cloudflare's cache. A refused purge waits for the next run."""
+    from .media_cache import sweep
+
+    purged = sweep()
+    if purged:
+        logger.info("[MEDIA] purged %s deleted file(s) from the cache", purged)

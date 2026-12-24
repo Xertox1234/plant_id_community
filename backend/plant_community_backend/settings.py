@@ -632,10 +632,19 @@ R2_ACCESS_KEY_ID = config("R2_ACCESS_KEY_ID", default="")
 R2_SECRET_ACCESS_KEY = config("R2_SECRET_ACCESS_KEY", default="")
 R2_ENDPOINT_URL = config("R2_ENDPOINT_URL", default="")
 
+# Clears a deleted media file from Cloudflare's cache (apps/core/media_cache.py):
+# the zone id of R2_CUSTOM_DOMAIN's site, and an API token with only the "Cache
+# Purge" permission on that zone. Read by the Celery worker. Always empty under
+# test runs, so a local backend/.env can never purge the real site.
+CLOUDFLARE_ZONE_ID = "" if _IS_TEST_RUN else config("CLOUDFLARE_ZONE_ID", default="")
+CLOUDFLARE_CACHE_PURGE_TOKEN = (
+    "" if _IS_TEST_RUN else config("CLOUDFLARE_CACHE_PURGE_TOKEN", default="")
+)
+
 USE_R2 = config("USE_R2", default=False, cast=bool)
 if USE_R2:
     STORAGES["default"] = {
-        "BACKEND": "storages.backends.s3.S3Storage",
+        "BACKEND": "apps.core.media_storage.PublicMediaStorage",
         "OPTIONS": {
             "bucket_name": config("R2_BUCKET_NAME", default=""),
             "access_key": R2_ACCESS_KEY_ID,
@@ -1618,6 +1627,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.core.tasks.reconcile_deliveries",
         "schedule": crontab(minute="*/5"),
     },
+    # Clear deleted public files from Cloudflare's cache (apps/core/media_cache.py).
+    "media-cache-purge": {
+        "task": "apps.core.tasks.purge_deleted_media",
+        "schedule": crontab(),
+    },
     # Scan-2 audit M2: fail scan jobs stuck past SCAN_JOB_STALE_MINUTES (10)
     # even when their owner never polls again, and send the failed push.
     "scan-stale-sweep": {
@@ -2019,6 +2033,14 @@ def validate_environment():
                 critical_errors.append(message)
             else:
                 warnings.append(message)
+
+        if not (CLOUDFLARE_ZONE_ID and CLOUDFLARE_CACHE_PURGE_TOKEN):
+            # Not fatal: the site works, but deleted photos stay cached.
+            warnings.append(
+                "CLOUDFLARE_ZONE_ID and CLOUDFLARE_CACHE_PURGE_TOKEN are not set: "
+                "deleted public files can stay in Cloudflare's cache for a year. "
+                "Only the service that runs the Celery worker needs them."
+            )
 
         # The media bucket is public (custom domain, permanent URLs). Scans
         # pointed at it would make users' plant photos public. Raises in every

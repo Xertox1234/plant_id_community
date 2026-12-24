@@ -60,6 +60,8 @@ BROKER_MARKER = " (broker: %s)"
 # passed through these modules has a member, an event's title or a phone token
 # among its variables.
 PRIVATE_MODULES = (
+    "apps.core.media_cache",
+    "apps.core.media_storage",
     "apps.events_host.notices",
     "apps.events_host.tasks",
     "apps.users.deletion",
