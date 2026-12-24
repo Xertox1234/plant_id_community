@@ -13,10 +13,8 @@ from wagtail_events.tests.factories import make_category
 
 
 @pytest.fixture(autouse=True)
-def api_urls(settings, tmp_path):
+def api_urls(settings, local_media):
     settings.ROOT_URLCONF = "wagtail_events.tests.urls"
-    # Cover files and their renditions stay out of the checkout.
-    settings.MEDIA_ROOT = str(tmp_path)
     # Wagtail caches renditions by image id, in a cache that outlives the test
     # database: another run's entry would hide a rendition that is not there.
     settings.CACHES = {

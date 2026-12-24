@@ -11,6 +11,7 @@ from wagtail_events.models import Event
 from wagtail_events.recurrence import RepeatRule
 from wagtail_events.signals import event_changed
 from wagtail_events.tests.factories import make_event
+from wagtail_events.tests.media import local_media  # noqa: F401
 
 NOW = "2027-04-20 12:00:00"
 SATURDAYS = RepeatRule(1, (5,), date(2027, 5, 29))

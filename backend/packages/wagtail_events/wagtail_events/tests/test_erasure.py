@@ -36,8 +36,7 @@ DAY = timedelta(days=1)
 
 
 @pytest.fixture(autouse=True)
-def files(settings, tmp_path):
-    settings.MEDIA_ROOT = str(tmp_path)
+def files(settings, local_media):
     settings.CACHES = {
         **settings.CACHES,
         "renditions": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"},

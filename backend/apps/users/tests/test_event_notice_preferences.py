@@ -18,6 +18,7 @@ from apps.users.email_unsubscribe import LISTS, make_token, stop_all_optional_em
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -182,3 +183,23 @@ class EventNoticeUnsubscribeTest(TestCase):
 
         self.user.refresh_from_db()
         self.assertTrue(self.user.event_push_notifications)
+
+
+class PreviousReleaseTests(TestCase):
+    def test_the_database_fills_the_switches_in_by_itself(self):
+        """While a deploy runs, the old code still inserts accounts, and it
+        names neither column (migration 0027)."""
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT column_name, column_default FROM information_schema.columns "
+                "WHERE table_name = %s AND column_name = ANY(%s)",
+                [
+                    User._meta.db_table,
+                    ["event_email_notifications", "event_push_notifications"],
+                ],
+            )
+            defaults = dict(cursor.fetchall())
+        self.assertEqual(
+            defaults,
+            {"event_email_notifications": "true", "event_push_notifications": "true"},
+        )

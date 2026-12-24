@@ -26,14 +26,13 @@ WHITE = (255, 255, 255)
 
 
 @pytest.fixture(autouse=True)
-def media(settings, tmp_path):
+def media(settings, local_media):
     """Files stay in a throwaway folder, and renditions out of any cache."""
-    settings.MEDIA_ROOT = str(tmp_path)
     settings.CACHES = {
         **settings.CACHES,
         "renditions": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"},
     }
-    return tmp_path
+    return local_media
 
 
 def stored(media):

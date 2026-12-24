@@ -4,7 +4,7 @@ that ``services`` can use it: ``images`` imports the services."""
 import logging
 
 from django.apps import apps
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import ForeignObjectRel, Q
 from wagtail.images.models import AbstractImage
 from wagtail.models import Collection, DraftStateMixin, ReferenceIndex, Revision
@@ -91,12 +91,15 @@ def _draft_ids() -> list[int]:
 def _draft_uses(revision_id: int, image: AbstractImage) -> bool:
     """Whether that revision refers to ``image``, by Wagtail's own reading of its
     references: the one that fills the reference index. One that cannot be read
-    counts as using it."""
-    target = (ReferenceIndex._get_base_content_type(image).pk, str(image.pk))
+    counts as using it. A database error is raised: it has broken the caller's
+    transaction, so there is no going on."""
     try:
+        target = (ReferenceIndex._get_base_content_type(image).pk, str(image.pk))
         draft = Revision.objects.get(pk=revision_id).as_object()
         references = ReferenceIndex._extract_references_from_object(draft)
         return any(reference[:2] == target for reference in references)
+    except DatabaseError:
+        raise
     except Exception as error:
         # A worker's time limit is no fault of the draft. Matched by name: the
         # package does not import Celery.

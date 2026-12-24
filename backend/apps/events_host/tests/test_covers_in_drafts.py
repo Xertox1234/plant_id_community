@@ -6,12 +6,14 @@ from datetime import date, timedelta
 
 import pytest
 from apps.blog.models import BlogIndexPage, BlogPostPage
+from django.db import connection
 from django.utils import timezone
 from wagtail.images import get_image_model
-from wagtail.models import Collection, Revision, Site
+from wagtail.models import Collection, ReferenceIndex, Revision, Site
+from wagtail_events import covers
 from wagtail_events.erasure import erase_user_events, release_held_events
 from wagtail_events.images import replace_cover
-from wagtail_events.models import EventReport
+from wagtail_events.models import Event, EventReport
 from wagtail_events.services import remove_event
 from wagtail_events.tests import image_files as files
 from wagtail_events.tests.factories import make_event
@@ -181,6 +183,62 @@ def test_a_draft_that_cannot_be_read_keeps_the_cover(
     assert f"revision {draft.pk}" in line and f"image {cover.pk}" in line
     assert "ValueError" in line
     assert post.title not in line and event.title not in line
+
+
+@pytest.mark.parametrize("where", ["draft", "content type"])
+def test_a_database_error_is_not_a_draft_that_cannot_be_read(
+    event, cover, post, monkeypatch, caplog, where
+):
+    """It has broken the release's transaction: that event waits for the next
+    run, and the error is not taken for an answer."""
+
+    def broken(*args):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1 / 0")
+
+    post.save_revision()
+    EventReport.objects.create(event=event, reason=EventReport.UNSAFE)
+    erase_user_events(event.host, hold_until=timezone.now())
+    if where == "draft":
+        monkeypatch.setattr(Revision, "as_object", broken)
+    else:
+        # Only once the reference index, which asks the same, has answered.
+        monkeypatch.setattr(covers, "_draft_uses", asked_with(broken, monkeypatch))
+
+    with caplog.at_level(logging.DEBUG, logger="wagtail_events"):
+        assert release_held_events(timezone.now()) == 0
+
+    [line] = [r for r in caplog.records if r.name == "wagtail_events"]
+    assert line.levelno == logging.ERROR
+    assert line.getMessage() == (
+        f"[ERASURE] held event {event.pk} could not be erased: DataError"
+    )
+    assert Event.objects.filter(pk=event.pk).exists() and survives(cover)
+
+
+def asked_with(content_type, monkeypatch):
+    """``_draft_uses`` with the content type lookup replaced."""
+    real = covers._draft_uses
+
+    def ask(*args):
+        monkeypatch.setattr(ReferenceIndex, "_get_base_content_type", content_type)
+        return real(*args)
+
+    return ask
+
+
+def test_a_cover_whose_content_type_cannot_be_told_stays(
+    event, cover, post, monkeypatch, caplog
+):
+    def broken(*args):
+        raise ValueError
+
+    post.save_revision()
+    monkeypatch.setattr(covers, "_draft_uses", asked_with(broken, monkeypatch))
+    with caplog.at_level(logging.DEBUG, logger="wagtail_events"):
+        give_up(event, "removed")
+    assert survives(cover)
+    assert "could not be read: ValueError" in caplog.text
 
 
 def test_a_workers_time_limit_is_not_a_draft_that_cannot_be_read(

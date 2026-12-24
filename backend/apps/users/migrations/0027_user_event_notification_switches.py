@@ -14,13 +14,16 @@ class Migration(migrations.Migration):
             model_name="user",
             name="event_email_notifications",
             field=models.BooleanField(
-                default=True, help_text="Receive email about events you're attending"
+                db_default=True,
+                default=True,
+                help_text="Receive email about events you're attending",
             ),
         ),
         migrations.AddField(
             model_name="user",
             name="event_push_notifications",
             field=models.BooleanField(
+                db_default=True,
                 default=True,
                 help_text="Receive push notifications about events you're attending",
             ),

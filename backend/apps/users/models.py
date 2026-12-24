@@ -213,13 +213,17 @@ class User(AbstractUser):  # type: ignore[django-manager-missing]
 
     # Event notices have their own two switches, apart from the forum master
     # switch; the email one is also the ``event_notice`` unsubscribe list.
+    # ``db_default`` as well: the previous release inserts accounts without them.
     event_push_notifications = models.BooleanField(
         default=True,
+        db_default=True,
         help_text="Receive push notifications about events you're attending",
     )
 
     event_email_notifications = models.BooleanField(
-        default=True, help_text="Receive email about events you're attending"
+        default=True,
+        db_default=True,
+        help_text="Receive email about events you're attending",
     )
 
     # Account Statistics

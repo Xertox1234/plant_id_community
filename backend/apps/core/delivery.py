@@ -66,7 +66,9 @@ import logging
 import sys
 import uuid
 from collections import defaultdict
-from datetime import timedelta
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from typing import Any
 
 from django.db import transaction
 from django.db.models import Case, F, Q, Value, When
@@ -140,7 +142,13 @@ def record_batch(
 
 
 def record_each(
-    kind, event, payloads, *, subject_key, due_at=None, reason=""
+    kind: str,
+    event: str,
+    payloads: Mapping[int, Mapping[str, Any]],
+    *,
+    subject_key: str | int,
+    due_at: datetime | None = None,
+    reason: str = "",
 ) -> str | None:
     """``record_batch`` with a payload of their own for each recipient:
     ``{recipient id: payload}``. Still one batch and one insert."""

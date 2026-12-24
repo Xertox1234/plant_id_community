@@ -18,7 +18,7 @@ from apps.core.models import DeliveryIntent, PushDevice
 from apps.events_host import tasks
 from apps.forum_host import pacing
 from apps.users.models import PushSubscription
-from celery.exceptions import SoftTimeLimitExceeded
+from celery.exceptions import Retry, SoftTimeLimitExceeded
 from django.core import mail
 from django.db import OperationalError, connection, transaction
 from django.test.utils import CaptureQueriesContext
@@ -42,7 +42,7 @@ from wagtail_forum.models import ForumProfile
 pytestmark = [
     pytest.mark.django_db,
     # Optional email goes only to a verified address.
-    pytest.mark.usefixtures("verified_accounts", "run_event_tasks_inline"),
+    pytest.mark.usefixtures("verified_accounts"),
 ]
 
 Kind = DeliveryIntent.Kind
@@ -873,12 +873,71 @@ def test_reconcile_redrives_a_lost_task(fcm, web, member, market, commit, caplog
         tasks.send_event_email_batch, "delay", side_effect=lost
     ):
         commit(cancel_event, event)
+    assert caplog.text.count("events_host: failed to enqueue") == 3
+    assert "(broker: OSError)" in caplog.text
     assert "secret" not in caplog.text
     assert (fcm.tried, web.call_count, mail.outbox) == ([], 0, [])
 
     with freeze_time(timezone.now() + timedelta(hours=1)):
         delivery.reconcile()
     assert (fcm.tokens, web.call_count, len(mail.outbox)) == (["phone"], 1, 1)
+
+
+def test_the_time_limit_stops_the_queueing(member, market, commit, caplog):
+    """The account deletion job queues notices too, and its limit is no broker
+    failure. The rows wait for reconciliation."""
+    with patch.object(
+        tasks.send_event_push_batch, "delay", side_effect=SoftTimeLimitExceeded
+    ), patch.object(tasks.send_event_web_push_batch, "delay") as next_batch:
+        with pytest.raises(SoftTimeLimitExceeded):
+            commit(cancel_event, market(member()))
+    next_batch.assert_not_called()
+    assert "failed to enqueue" not in caplog.text
+    assert row(Kind.EVENT_PUSH).status == Status.PENDING
+
+
+def countdown(task, retries, *args):
+    """The countdown of the retry after ``retries`` earlier ones. ``.apply()``
+    ignores it, so ``retry`` is faked, and full jitter is at its most."""
+    task.push_request(retries=retries)
+    try:
+        with patch(
+            "celery.utils.time.random.randrange", side_effect=lambda n: n - 1
+        ), patch.object(task, "retry", side_effect=Retry("retried")) as retry:
+            with pytest.raises(Retry):
+                task.run(*args)
+    finally:
+        task.pop_request()
+    return retry.call_args.kwargs["countdown"]
+
+
+RETRIES = pytest.mark.parametrize("retries, wait", [(0, 30), (1, 60), (2, 120)])
+
+
+@RETRIES
+@pytest.mark.parametrize(
+    "task",
+    [
+        tasks.send_event_push_batch,
+        tasks.send_event_web_push_batch,
+        tasks.send_event_email_batch,
+    ],
+)
+def test_a_batch_waits_twice_as_long_for_each_retry(task, retries, wait, fcm):
+    with patch.object(tasks, "_read_rows", side_effect=OperationalError):
+        assert countdown(task, retries, [1], "batch") == wait
+
+
+@RETRIES
+def test_a_device_waits_twice_as_long_for_each_retry(
+    retries, wait, fcm, member, market, commit
+):
+    fern = member(phones=["flaky"])
+    commit(cancel_event, market(fern))
+    sent = row(Kind.EVENT_PUSH)
+    fcm.fail("flaky", unavailable())
+    args = (fern.pk, sent.payload, "flaky", sent.pk)
+    assert countdown(tasks.send_event_push_to_device, retries, *args) == wait
 
 
 def test_a_payload_missing_a_field_fails_alone(fcm, member, market, commit):
@@ -948,6 +1007,7 @@ def test_a_device_retry_gives_up_quietly(fcm, member, market, commit, caplog):
     fcm.fail("flaky", *[unavailable() for _ in range(9)])
     commit(cancel_event, market(fern))
     assert fcm.tried.count("flaky") == 5  # the batch, then a try and 3 retries
+    assert f"device retry gave up (user={fern.pk})" in caplog.text
     assert "flaky" not in caplog.text
     assert "try later" not in caplog.text
     assert TITLE not in caplog.text

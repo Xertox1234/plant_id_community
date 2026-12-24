@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from apps.core import delivery
 from apps.core.notification_ops import log_broker_failure
+from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
 from django.utils import timezone
 from wagtail_events.recurrence import last_day
@@ -137,6 +138,8 @@ def _enqueue(batches: list[tuple[str, str, list[int]]]) -> None:
         for chunk in recipient_chunks(user_ids):
             try:
                 BATCH_TASKS[kind].delay(chunk, batch_id)
+            except SoftTimeLimitExceeded:
+                raise
             except Exception:
                 log_broker_failure(
                     logger, "[CELERY] events_host: failed to enqueue %s", kind

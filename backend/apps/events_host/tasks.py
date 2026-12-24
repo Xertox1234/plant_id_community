@@ -12,7 +12,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import Enum, auto
 from typing import Any, NamedTuple
 
@@ -42,12 +42,10 @@ from django.utils import timezone
 from wagtail_events.conf import get_setting
 from wagtail_events.models import Event
 
+from .constants import DEVICE_MAX_RETRIES, DEVICE_RETRY_DELAY, URGENT_WINDOW
 from .notices import Notice
 
 logger = logging.getLogger(__name__)
-
-# An urgent notice about a date this close is sent through quiet hours.
-URGENT_WINDOW = timedelta(hours=24)
 
 # Newer notices about the same event cover all this one tells.
 REASON_SUPERSEDED = "superseded"
@@ -395,7 +393,12 @@ def _hand_off(user_id: int, tokens: list[str], row: _Row) -> bool:
     return accepted
 
 
-@shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True)
+@shared_task(
+    bind=True,
+    max_retries=DEVICE_MAX_RETRIES,
+    default_retry_delay=DEVICE_RETRY_DELAY,
+    ignore_result=True,
+)
 def send_event_push_to_device(
     self: Any, user_id: int, payload: dict[str, Any], token: str, row_id: int
 ) -> None:
