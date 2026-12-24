@@ -17,16 +17,15 @@ LINE_BYTES = 75
 def build(
     event: Event, dates: Iterable[EventDate], *, event_url: str, now: datetime
 ) -> bytes:
-    """One VEVENT for each of ``dates``, in the order given."""
+    """One VEVENT for each of ``dates``, in the order given. Each links to
+    ``event_url`` opened at its date."""
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
         "PRODID:-//wagtail_events//EN",
         "CALSCALE:GREGORIAN",
     ]
-    place = (event.venue_name, event.address)
-    if not event.venue_name:
-        place = (event.address, event.city)
+    place = (event.venue_name, event.address, event.city, event.region)
     location = event.online_url if event.is_online else ", ".join(filter(None, place))
     for row in dates:
         # The uuid alone identifies the date, so importing again updates it.
@@ -43,12 +42,17 @@ def build(
             lines.append(f"LOCATION:{_text(location)}")
         if event_url:
             # A URI is not escaped, only kept to its own line.
-            lines.append(f"URL:{_printable(event_url)}")
+            lines.append(f"URL:{_printable(_at_date(event_url, row))}")
         if row.cancelled_at is not None:
             lines.append("STATUS:CANCELLED")
         lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
     return b"".join(_folded(line) + b"\r\n" for line in lines)
+
+
+def _at_date(url: str, row: EventDate) -> str:
+    base, mark, fragment = url.partition("#")
+    return f"{base}{'&' if '?' in base else '?'}date={row.uuid}{mark}{fragment}"
 
 
 def _times(event: Event, row: EventDate) -> list[str]:

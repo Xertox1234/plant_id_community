@@ -132,7 +132,7 @@ Each is read as `WAGTAILEVENTS_<NAME>`. A callable is given as a dotted path.
 | `MEMBER_CARD` | `None` | `(user, request) -> dict`; `user` is `None` for a deleted account. `None` = `{"username", "display_name", "avatar_url": None}` |
 | `MEMBER_SELECT_RELATED` | `[]` | Relation paths from the user that `MEMBER_CARD` reads (`select_related`), so cards cost no query per member |
 | `CREATE_DAILY_LIMIT` | `10` | Daily limit on creating events |
-| `EVENT_URL_TEMPLATE` | `""` | An event's public URL, with `{slug}` |
+| `EVENT_URL_TEMPLATE` | `""` | An event's public URL, with `{slug}`; the calendar file adds `date`, a date's uuid, to its query |
 | `IMAGE_COLLECTION_NAME` | `"Event covers"` | Wagtail collection for cover images |
 | `IMAGE_ALLOWED_EXTENSIONS` | jpg, jpeg, png, gif, webp | Accepted upload extensions |
 | `IMAGE_ALLOWED_MIME_TYPES` | the matching `image/*` types | Accepted upload MIME types |
