@@ -146,17 +146,22 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
   only the ones that moved. A new time or a restored date adds the new place if
   that changed too. Several restored dates, any of them at new times, read "2 dates
   are back on, with new times."; one restored date gives its start and, if its times
-  are new, its end ("It now ends at 2:00 PM.", or only the day when all-day).
+  are new, its end ("It now ends at 2:00 PM EDT."). An all-day date gives its last
+  day instead, or no end when it lasts one day, unless that edit cut it to one.
 - **Changed while a date was off.** Members are not told of an edit to a cancelled
   date, so the date remembers that its place (`place_changed_while_off`) or its own
   times (`time_changed_while_off`) changed, and its "back on" says so. Only those
   attending that date are told, whatever else the same edit does. The marks are
-  cleared when it is put back on.
+  cleared when it is put back on. Accepted limit: a mark stays when the change is
+  undone while the date is off (a zone changed and changed back), so its members are
+  told its end or place again though it is the one they knew.
 - **Address or link only.** When the place changed but not the venue, city, region,
   country or online/in person, the notice is "Place updated" and points to the
   event page instead of repeating the same venue.
 - **Zone names.** Times end with the zone ("10:00 AM MDT", or "GMT-3" where the zone
-  has no lettered name) when the event is online or the edit changed the zone.
+  has no lettered name) when the event is online, the edit changed the zone, or a
+  restored date's times are new: the zone may have changed while it was off, and
+  the clock time would then read as before.
 - **One batch per channel.** An edit costs one insert per channel, and each row
   holds its own person's text (`delivery.record_each`).
 - **Overtaken notices.** Before every attempt, a notice ends `suppressed` /

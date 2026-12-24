@@ -265,6 +265,9 @@ def _copy(
         clock = _Clock(change.old_timezone, change.old_all_day, named)
         return "Cancelled", f"{clock.start(dates[0].old_starts_at)} is cancelled."
 
+    # The zone may have changed while a date was off. Its members would then read
+    # the same clock time and think that nothing had moved.
+    named = named or (kind == ChangeKind.RESTORED and any(map(_moved, dates)))
     clock = _Clock(change.timezone, change.all_day, named)
     place = ", ".join(filter(None, map(_one_line, (change.venue_name, change.city))))
     if tells <= {"place", "venue"}:
@@ -283,9 +286,7 @@ def _copy(
             times = ", with new times" if any(map(_moved, dates)) else ""
             body = f"{len(dates)} dates are back on{times}."
         else:
-            body = f"{clock.start(dates[0].starts_at)} is back on."
-            if _moved(dates[0]):
-                body += f" It now ends {clock.end(dates[0])}."
+            body = clock.back_on(dates[0])
     else:
         label = "New time"
         if len(dates) > 1:
@@ -343,12 +344,26 @@ class _Clock:
         """The body for a date of which only the end moved."""
         return f"{self.start(row.starts_at)} now ends {self.end(row)}."
 
+    def back_on(self, row: DateChange) -> str:
+        """The body for one restored date, with its end if its times are new."""
+        body = f"{self.start(row.starts_at)} is back on."
+        if not _moved(row):
+            return body
+        first = row.starts_at.astimezone(self.zone).date()
+        if self.all_day and last_day(row.ends_at, self.zone) == first:
+            # One day is what a date without an end says, unless this edit took
+            # days off. By length: its old times may be on another zone's clock,
+            # and a day can have 25 hours.
+            if row.old_ends_at - row.old_starts_at <= timedelta(hours=25):
+                return body
+            return f"{body} It now ends the same day."
+        return f"{body} It now ends {self.end(row)}."
+
     def end(self, row: DateChange) -> str:
         """Like "at 1:00 PM", "Sun, May 2, 2:00 AM" or, all day, "Sun, May 2"."""
         start, end = (at.astimezone(self.zone) for at in (row.starts_at, row.ends_at))
         if self.all_day:
-            last = last_day(row.ends_at, self.zone)
-            return "the same day" if last == start.date() else self._day(last)
+            return self._day(last_day(row.ends_at, self.zone))
         if start.date() == end.date():
             return f"at {self._time(end)}"
         return f"{self._day(end)}, {self._time(end)}"

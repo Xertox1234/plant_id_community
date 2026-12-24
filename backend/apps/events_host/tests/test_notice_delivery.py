@@ -9,6 +9,7 @@ from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_timezone
 from types import SimpleNamespace
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 import requests
@@ -41,6 +42,10 @@ from wagtail_events.services import (
 from wagtail_events.signals import event_changed
 from wagtail_events.tests.factories import event_data, make_attendance, make_event
 from wagtail_forum.models import ForumProfile
+
+# "MDT" or "CST", as the installed time zone data has it: Alberta's clocks stopped
+# changing in 2026.
+ZONE = datetime(2027, 5, 1, tzinfo=ZoneInfo("America/Edmonton")).tzname()
 
 pytestmark = [
     pytest.mark.django_db,
@@ -717,7 +722,7 @@ def test_a_date_restored_as_another_moves_is_not_called_cancelled(weekend, commi
     rule = replace(moved.rule, weekdays=tuple(whole))
     commit(update_event, weekend.event, replace(moved, rule=rule))
     assert weekend.morning() == [
-        "Sat, May 8, 10:00 AM is back on. It now ends at 2:00 PM. "
+        f"Sat, May 8, 10:00 AM {ZONE} is back on. It now ends at 2:00 PM {ZONE}. "
         "Other dates you planned to attend have changed too."
     ]
     assert [message.subject for message in mail.outbox] == [f"Back on: {TITLE}"]
@@ -740,7 +745,7 @@ def test_an_older_new_time_is_sent_beside_a_restore_that_moved_the_date_again(
     restore_saturday(weekend, commit, later(weekend.event))
     assert sorted(weekend.morning()) == [
         "Now Sun, May 9, 10:00 AM.",
-        "Sat, May 8, 11:00 AM is back on. It now ends at 3:00 PM. "
+        f"Sat, May 8, 11:00 AM {ZONE} is back on. It now ends at 3:00 PM {ZONE}. "
         "Other dates you planned to attend have changed too.",
     ]
 
@@ -757,7 +762,7 @@ def test_new_times_are_told_when_a_cancellation_that_moved_a_date_is_undone(
     restore_saturday(weekend, commit, event_data(weekend.event))
     assert sorted(weekend.morning()) == [
         "2 dates you planned to attend have new times.",
-        "Sat, May 8, 11:00 AM is back on. It now ends at 3:00 PM.",
+        f"Sat, May 8, 11:00 AM {ZONE} is back on. It now ends at 3:00 PM {ZONE}.",
     ]
 
 
@@ -986,7 +991,10 @@ def test_a_cancellation_of_another_date_does_not_count(held, last, commit):
 @pytest.mark.parametrize(
     "edit, body",
     [
-        (later, f"{BACK_ON_LATER} It now ends at 2:00 PM."),
+        (
+            later,
+            f"Sat, May 22, 10:00 AM {ZONE} is back on. It now ends at 2:00 PM {ZONE}.",
+        ),
         (new_place, f"{BACK_ON} New place: Library, Calgary."),
     ],
 )
@@ -1020,7 +1028,20 @@ def test_times_changed_while_off_are_told(last, commit):
     to_toronto(last, commit)
     commit(restore_date, last.date)
     assert last.morning() == [
-        "Sat, May 22, 11:00 AM is back on. It now ends at 1:00 PM."
+        "Sat, May 22, 11:00 AM EDT is back on. It now ends at 1:00 PM EDT."
+    ]
+    assert emailed() == [f"Back on: {TITLE}"]
+    for kind in CHANNELS:
+        assert reasons(kind) == ["superseded", ""]
+
+
+def test_a_zone_changed_while_off_is_named(last, commit):
+    """The clock reads as before, but the date starts two hours earlier."""
+    commit(cancel_date, last.date)
+    to_toronto(last, commit)
+    commit(restore_date, last.date)
+    assert last.morning() == [
+        "Sat, May 22, 9:00 AM EDT is back on. It now ends at 1:00 PM EDT."
     ]
     assert emailed() == [f"Back on: {TITLE}"]
     for kind in CHANNELS:
@@ -1045,7 +1066,7 @@ def test_a_shorter_date_back_on_says_when_it_ends(last, commit):
     commit(update_event, last.event, noon)
     commit(restore_date, last.date)
     assert last.morning() == [
-        "Sat, May 22, 9:00 AM is back on. It now ends at 12:00 PM."
+        f"Sat, May 22, 9:00 AM {ZONE} is back on. It now ends at 12:00 PM {ZONE}."
     ]
     assert emailed() == [f"Back on: {TITLE}"]
 
@@ -1079,7 +1100,7 @@ def test_a_place_changed_while_off_is_news_only_for_that_date(
     commit(update_event, event, replace(later(event), rule=whole))
 
     back_on = (
-        "Sat, May 8, 10:00 AM is back on. It now ends at 2:00 PM. "
+        f"Sat, May 8, 10:00 AM {ZONE} is back on. It now ends at 2:00 PM {ZONE}. "
         "New place: Library, Calgary."
     )
     more = " Other dates you planned to attend have changed too."

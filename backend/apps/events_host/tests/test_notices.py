@@ -33,6 +33,9 @@ DAY = timedelta(days=1)
 # Saturday 1 May 2027, 09:00 to 13:00 in Edmonton.
 START = datetime(2027, 5, 1, 15, tzinfo=dt_timezone.utc)
 END = START + 4 * HOUR
+# "MDT" or "CST", as the installed time zone data has it: Alberta's clocks stopped
+# changing in 2026.
+ZONE = START.astimezone(ZoneInfo("America/Edmonton")).tzname()
 HOST, EDITOR, MEMBER, OTHER = 1, 2, 3, 4
 TITLE = "Spring plant market"
 
@@ -415,19 +418,23 @@ def test_several_restored_dates_say_that_a_time_is_new(row, event, added):
 @pytest.mark.parametrize(
     "row, event, body",
     [
-        ({"end_moved": -HOUR}, {}, "9:00 AM is back on. It now ends at 12:00 PM."),
-        (MOVED, {}, "10:00 AM is back on. It now ends at 2:00 PM."),
+        (
+            {"end_moved": -HOUR},
+            {},
+            f"9:00 AM {ZONE} is back on. It now ends at 12:00 PM {ZONE}.",
+        ),
+        (MOVED, {}, f"10:00 AM {ZONE} is back on. It now ends at 2:00 PM {ZONE}."),
         # Its stored times say nothing of the change.
-        (TIME_OFF, {}, "9:00 AM is back on. It now ends at 1:00 PM."),
+        (TIME_OFF, {}, f"9:00 AM {ZONE} is back on. It now ends at 1:00 PM {ZONE}."),
         (
             {"end_moved": 13 * HOUR},
             {},
-            "9:00 AM is back on. It now ends Sun, May 2, 2:00 AM.",
+            f"9:00 AM {ZONE} is back on. It now ends Sun, May 2, 2:00 AM {ZONE}.",
         ),
         (
             {"end_moved": -HOUR, **PLACE_OFF},
             {},
-            "9:00 AM is back on. It now ends at 12:00 PM. "
+            f"9:00 AM {ZONE} is back on. It now ends at 12:00 PM {ZONE}. "
             "New place: Community hall, Calgary.",
         ),
     ],
@@ -438,16 +445,29 @@ def test_one_restored_date_gives_its_new_end(row, event, body):
 
 
 @pytest.mark.parametrize(
-    "days, body",
+    "days, row, ends",
     [
-        (2, "Sat, May 1 is back on. It now ends Sun, May 2."),
-        (1, "Sat, May 1 is back on. It now ends the same day."),
+        (2, TIME_OFF, " It now ends Sun, May 2."),
+        (1, TIME_OFF, ""),
+        (1, {"moved": DAY}, ""),
+        (1, {"end_moved": DAY}, " It now ends Sun, May 2."),
+        # Shortened from two days by this edit.
+        (2, {"end_moved": -DAY}, " It now ends the same day."),
     ],
 )
-def test_a_restored_all_day_date_gives_its_last_day(days, body):
-    dates = {"start": ALL_DAY_START, "end": ALL_DAY_START + days * DAY, **TIME_OFF}
+def test_a_restored_all_day_date_gives_its_last_day(days, row, ends):
+    dates = {"start": ALL_DAY_START, "end": ALL_DAY_START + days * DAY, **row}
     edit = change(*rows(RESTORED, 1, **dates), all_day=True, old_all_day=True)
-    assert notices.compose(edit, MEMBER).body == body
+    notice = notices.compose(edit, MEMBER)
+    day = "Sun, May 2" if row.get("moved") else "Sat, May 1"
+    assert notice.body == f"{day} is back on.{ends}"
+    assert notice.news
+
+
+def test_an_all_day_date_cut_to_one_day_names_that_day():
+    dates = {"start": ALL_DAY_START, "end": ALL_DAY_START + 2 * DAY, "end_moved": -DAY}
+    edit = change(*rows(CHANGED, 1, **dates), all_day=True, old_all_day=True)
+    assert notices.compose(edit, MEMBER).body == "Sat, May 1 now ends Sat, May 1."
 
 
 def test_a_place_changed_while_off_is_told_to_those_of_that_date():
