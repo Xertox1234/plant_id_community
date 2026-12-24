@@ -44,33 +44,38 @@ def release_held_events(now: datetime, *, dry_run: bool = False) -> int:
     """Erase each held event whose time is up or whose reports are all decided,
     and return how many. Each goes in its own transaction: one that fails is
     logged and stays held, and the rest still go. A dry run only counts."""
-    due = _due(now)
     if dry_run:
-        return due.count()
+        return _due(now).count()
     erased = 0
-    for pk in list(due.order_by("pk").values_list("pk", flat=True)):
+    # An error tracker reads the variables of every frame it is shown, and an
+    # event prints as its title. So this frame holds ids only, never an event
+    # or an error, and an error leaves without the frames it came from.
+    for pk in list(_due(now).order_by("pk").values_list("pk", flat=True)):
+        failure = ""
         try:
-            with transaction.atomic():
-                event = Event.objects.select_for_update().filter(pk=pk).first()
-                # Asked again now that nothing can change the answer.
-                if event is None or not _due(now).filter(pk=pk).exists():
-                    continue
-                _erase(event)
+            erased += _release(pk, now)
         except Exception as error:
+            failure = type(error).__name__
             # A worker's time limit ends the whole run, not this event. Matched
             # by name: the package does not import Celery.
-            if type(error).__name__ == "SoftTimeLimitExceeded":
-                raise
-            logger.error(
-                "[ERASURE] held event %s could not be erased: %s",
-                pk,
-                type(error).__name__,
-            )
-            continue
-        erased += 1
+            if failure == "SoftTimeLimitExceeded":
+                raise error.with_traceback(None) from None
+        if failure:
+            logger.error("[ERASURE] held event %s could not be erased: %s", pk, failure)
     if erased:
         logger.info("[ERASURE] erased %s held events", erased)
     return erased
+
+
+@transaction.atomic
+def _release(pk: int, now: datetime) -> bool:
+    """Erase one held event, unless it is no longer due."""
+    event = Event.objects.select_for_update().filter(pk=pk).first()
+    # Asked again now that nothing can change the answer.
+    if event is None or not _due(now).filter(pk=pk).exists():
+        return False
+    _erase(event)
+    return True
 
 
 def _open_reports(event: Event | OuterRef) -> QuerySet[EventReport]:
@@ -103,4 +108,4 @@ def _erase(event: Event) -> None:
     ModelLogEntry.objects.for_instance(event).delete()
     event.delete()
     if cover is not None:
-        delete_unused_cover(cover)
+        delete_unused_cover(cover, any_collection=event.erase_after is not None)

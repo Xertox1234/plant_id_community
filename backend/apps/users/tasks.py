@@ -333,8 +333,9 @@ def delete_account_task(self, record_id: int) -> None:
 def privacy_retention_prune() -> None:
     """Beat entry ``privacy-retention-prune`` (Plan B task 8): 90-day
     retention, the release of held posts and events, stalled-deletion
-    re-queue, the orphaned Firebase login prune, expired sessions, unreachable conversations, the
-    text of removed private messages and the thinning of old deletion records (``apps.users.retention``).
+    re-queue, the orphaned Firebase login prune, expired sessions, unreachable
+    conversations, the text of removed private messages and the thinning of old
+    deletion records (``apps.users.retention``).
     """
     from .retention import run_privacy_prune
 

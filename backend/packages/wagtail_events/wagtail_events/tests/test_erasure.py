@@ -1,7 +1,9 @@
 """Erasing a leaving member's events, and the ones held for a report."""
 
 import logging
+import sys
 from datetime import timedelta
+from traceback import walk_tb
 from unittest.mock import patch
 
 import pytest
@@ -12,7 +14,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from wagtail.images import get_image_model
 from wagtail.log_actions import log
-from wagtail.models import ModelLogEntry
+from wagtail.models import Collection, ModelLogEntry
 from wagtail_events import erasure
 from wagtail_events.erasure import erase_user_events, release_held_events
 from wagtail_events.images import replace_cover
@@ -340,6 +342,57 @@ def test_held_event_erased_when_time_is_up(held, clock):
     assert not EventReport.objects.exists()
 
 
+def move_out_of_the_cover_collection(image):
+    image.collection = Collection.get_first_root_node().add_child(name="Evidence")
+    image.save(update_fields=["collection"])
+
+
+@pytest.mark.parametrize("removed_first", [False, True])
+def test_a_former_cover_goes_wherever_staff_moved_it(
+    single,
+    host,
+    attendee,
+    clock,
+    staff,
+    removed_first,
+    django_capture_on_commit_callbacks,
+):
+    """Holding it cleared its uploader, so nothing else would ever find it."""
+    cover = cover_of(single, host)
+    storage, name = cover.file.storage, cover.file.name
+    report(single, attendee)
+    erase_user_events(host, hold_until=in_30_days())
+    cover.refresh_from_db()
+    move_out_of_the_cover_collection(cover)
+    assert storage.exists(name)
+    clock.tick(30 * DAY)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        if removed_first:
+            remove_event(single, actor=staff)
+        assert release_held_events(timezone.now()) == 1
+
+    assert not Image.objects.exists()
+    assert not storage.exists(name)
+
+
+def test_a_former_cover_in_use_elsewhere_stays_wherever_it_is(
+    single, host, attendee, clock
+):
+    cover = cover_of(single, host)
+    theirs = make_event(attendee, cover=cover)
+    report(single, attendee)
+    erase_user_events(host, hold_until=in_30_days())
+    cover.refresh_from_db()
+    move_out_of_the_cover_collection(cover)
+    clock.tick(30 * DAY)
+
+    assert release_held_events(timezone.now()) == 1
+
+    theirs.refresh_from_db()
+    assert theirs.cover == cover
+
+
 def test_dry_run_deletes_nothing(held, clock):
     clock.tick(30 * DAY)
 
@@ -409,6 +462,46 @@ def test_one_failing_erase_does_not_stop_the_rest(clock, host, attendee, caplog)
     assert "a private path" not in caplog.text
 
 
+def package_locals(frames):
+    """What an error tracker would read from this module's frames."""
+    return [
+        repr(value)
+        for frame in frames
+        if frame.f_code.co_filename == erasure.__file__
+        for value in frame.f_locals.values()
+    ]
+
+
+class FrameReader(logging.Handler):
+    """Reads the frames that lead to a logging call, as Sentry does."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.seen = []
+
+    def emit(self, record):
+        frame, frames = sys._getframe(), []
+        while frame is not None:
+            frames.append(frame)
+            frame = frame.f_back
+        self.seen += package_locals(frames)
+
+
+def test_a_failure_is_logged_from_a_frame_without_the_event(clock, host, attendee):
+    bad, _ = two_held_events(host, attendee)
+    clock.tick(30 * DAY)
+    reader = FrameReader()
+    logging.getLogger("wagtail_events").addHandler(reader)
+    try:
+        with failing_for(bad, OSError(f"cannot delete {bad.title}")):
+            release_held_events(timezone.now())
+    finally:
+        logging.getLogger("wagtail_events").removeHandler(reader)
+
+    assert str(bad.pk) in reader.seen
+    assert not [text for text in reader.seen if bad.title in text]
+
+
 def test_a_workers_time_limit_stops_the_release(clock, host, attendee):
     class SoftTimeLimitExceeded(Exception):
         """Billiard's, by name: the package does not import Celery."""
@@ -421,3 +514,21 @@ def test_a_workers_time_limit_stops_the_release(clock, host, attendee):
             release_held_events(timezone.now())
 
     assert Event.objects.count() == 2
+
+
+def test_a_workers_time_limit_carries_no_frame_with_the_event(clock, host, attendee):
+    """The worker reports it to an error tracker, with its traceback."""
+
+    class SoftTimeLimitExceeded(Exception):
+        pass
+
+    bad, _ = two_held_events(host, attendee)
+    clock.tick(30 * DAY)
+
+    with failing_for(bad, SoftTimeLimitExceeded()):
+        with pytest.raises(SoftTimeLimitExceeded) as stopped:
+            release_held_events(timezone.now())
+
+    seen = package_locals(frame for frame, _ in walk_tb(stopped.tb))
+    assert str(bad.pk) in seen
+    assert not [text for text in seen if bad.title in text]

@@ -967,6 +967,22 @@ def test_staff_read_a_held_event_and_its_report(admin, single, held):
         assert events_url("remove", single.pk) in content
 
 
+def test_a_held_event_says_why_it_is_kept_and_until_when(admin, single, held):
+    removed = make_event(None, status=Event.REMOVED)
+
+    page = admin.get(events_url("edit", single.pk)).content.decode()
+    ordinary = admin.get(events_url("edit", removed.pk)).content.decode()
+
+    for text in [
+        "held for its report",
+        "account was deleted",
+        "May 20, 2027",
+        "last open report is dismissed",
+    ]:
+        assert text in page
+        assert text not in ordinary
+
+
 def test_staff_dismiss_the_report_on_a_held_event(admin, single, held, sent):
     admin.post(reports_url("dismiss", held.pk))
 

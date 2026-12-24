@@ -28,8 +28,9 @@ from .models import Event, EventCategory, EventReport
 
 
 class EventViewSet(ModelViewSet):
-    """No delete, copy, usage or inspect: an event is removed, never deleted,
-    and only through the services."""
+    """No delete, copy, usage or inspect: the admin removes an event, only
+    through the services, and never deletes one. Deleting a member does; see
+    "Deleting a member" in the README."""
 
     model = Event
     name = EVENTS

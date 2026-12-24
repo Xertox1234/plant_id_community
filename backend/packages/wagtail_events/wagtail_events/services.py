@@ -177,7 +177,7 @@ def remove_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     event.cover = None
     event.save(update_fields=["status", "cover", "updated_at"])
     if cover is not None:
-        delete_unused_cover(cover)
+        delete_unused_cover(cover, any_collection=event.erase_after is not None)
     event.reports.filter(status=EventReport.OPEN).update(
         status=EventReport.REMOVED, resolved_by=actor, resolved_at=now
     )

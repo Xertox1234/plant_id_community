@@ -1,16 +1,21 @@
 """The events API as this app serves it: real URLs, settings and middleware."""
 
+from datetime import timedelta
+
 import pytest
 from apps.blog.models import BlogIndexPage, BlogSeries
 from apps.events_host import api_urls
 from apps.users.consent import record_policy_acceptance
 from django.test import override_settings
 from django.urls import include, path, resolve
+from django.utils import timezone
 from drf_spectacular.generators import SchemaGenerator
 from wagtail.images import get_image_model
 from wagtail.images.tests.utils import get_test_image_file
 from wagtail.models import Site
 from wagtail_events.api import urls as package_urls
+from wagtail_events.erasure import erase_user_events
+from wagtail_events.models import EventReport
 from wagtail_events.services import remove_event
 from wagtail_events.tests import image_files as files
 from wagtail_events.tests.factories import make_attendance, make_event
@@ -236,6 +241,32 @@ def test_only_an_unused_image_goes_with_its_cover(remove, use, make_user, client
     event.refresh_from_db()
     assert event.cover_id is None
     assert get_image_model().objects.filter(pk=old.pk).exists() is (use is not None)
+
+
+def test_an_event_held_for_its_report_is_on_none_of_these_routes(make_user, client_for):
+    host, viewer = make_user("host"), make_user("viewer")
+    event = make_event(host)
+    page = f"{EVENTS}{event.slug}/"
+    attendees = f"{page}dates/{event.dates.get().uuid}/attendees/"
+    client = client_for(viewer)
+    EventReport.objects.create(event=event, reporter=viewer, reason=EventReport.UNSAFE)
+
+    def answers():
+        return [
+            client.get(url).status_code
+            for url in (page, f"{page}calendar.ics", attendees)
+        ]
+
+    def listed():
+        return len(client.get(EVENTS).json()["results"])
+
+    assert (answers(), listed()) == ([200, 200, 200], 1)
+
+    erase_user_events(host, hold_until=timezone.now() + timedelta(days=30))
+
+    event.refresh_from_db()
+    assert event.erase_after is not None
+    assert (answers(), listed()) == ([404, 404, 404], 0)
 
 
 def test_the_calendar_file_links_to_the_web_app(make_user, client_for):

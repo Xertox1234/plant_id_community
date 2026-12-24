@@ -3,6 +3,15 @@
 
 {% block main_content %}
     <p>{% trans "This event cannot be edited." %}</p>
+    {% if event.erase_after %}
+        <p>
+            {% blocktrans trimmed with until=event.erase_after|date:"DATE_FORMAT" %}
+                It is held for its report until {{ until }}, because its host's
+                account was deleted. It is erased the night after that date, or
+                the night its last open report is dismissed if that is sooner.
+            {% endblocktrans %}
+        </p>
+    {% endif %}
     <dl>
         <dt>{% trans "Status" %}</dt>
         <dd>{{ event.get_status_display }}</dd>
