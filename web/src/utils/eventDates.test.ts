@@ -214,4 +214,63 @@ describe('zoneNote', () => {
   it('is empty for an all-day event', () => {
     expect(zoneNote(sale.event, 'Asia/Tokyo', sale)).toBe('');
   });
+
+  describe('when the zone name would not help', () => {
+    // local_start and starts_at put both events an hour ahead of the viewer.
+    const vancouver = row(
+      { starts_at: '2026-12-26T16:00:00Z', local_start: '2026-12-26T09:00' },
+      event({ city: 'Vancouver', region: 'BC', timezone: 'America/Vancouver' })
+    );
+
+    it("names the place when the viewer's own zone has the same name", () => {
+      expect(zoneNote(market.event, 'America/Denver', market)).toBe('Calgary time');
+      expect(zoneNote(vancouver.event, 'America/Los_Angeles', vancouver)).toBe('Vancouver time');
+    });
+
+    it('does without a city', () => {
+      const ev = event({ city: '' });
+      expect(zoneNote(ev, 'America/Denver', market)).toBe('local time there');
+    });
+
+    it("names the place when the browser does not know the event's zone", () => {
+      const ev = event({ timezone: 'posixrules' });
+      expect(zoneNote(ev, 'Asia/Tokyo', market)).toBe('Calgary time');
+      expect(zoneNote(ev, 'Etc/Unknown', market)).toBe('Calgary time');
+      expect(zoneNote({ ...ev, city: '' }, 'Asia/Tokyo', market)).toBe('local time there');
+      // The clocks can still be compared.
+      expect(zoneNote(ev, 'America/Chicago', market)).toBe('');
+    });
+
+    it("names the event's zone when the viewer's is unknown", () => {
+      expect(zoneNote(market.event, 'Etc/Unknown', market)).toBe('Mountain Time');
+      expect(zoneNote(talk.event, 'Etc/Unknown', talk)).toBe('Mountain Time');
+    });
+  });
+});
+
+describe('an online event in a browser with no known zone', () => {
+  it("reads in the event's zone, and says so", () => {
+    browserIn('Etc/Unknown');
+    expect(timeText(talk, talk.event)).toBe('8:00 PM to 9:00 PM');
+    expect(cardTime(talk, talk.event, NOW)).toBe('8:00 PM Mountain Time');
+    expect(dayKey(talk)).toBe('2026-12-28');
+  });
+
+  it('still tells whether it is happening now', () => {
+    browserIn('Etc/Unknown');
+    const long = {
+      ...talk,
+      ends_at: '2026-12-31T03:00:00Z',
+      local_end: '2026-12-30T21:00',
+    };
+    const during = new Date('2026-12-30T00:00:00Z');
+    expect(isHappeningNow(long, during)).toBe(true);
+    expect(cardTime(long, long.event, during)).toBe('Until Dec 30');
+  });
+
+  it("does not throw when the event's zone is unknown too", () => {
+    browserIn('Etc/Unknown');
+    const ev = { ...talk.event, timezone: 'posixrules' };
+    expect(cardTime(talk, ev, NOW)).toBe('8:00 PM local time there');
+  });
 });
