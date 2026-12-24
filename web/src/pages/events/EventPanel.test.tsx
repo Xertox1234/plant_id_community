@@ -517,6 +517,15 @@ describe('a refused write on a row past the first page', () => {
     expect(url()).toBe('/events/swap?date=2027-01-17');
   });
 
+  it('takes only that date off when the event cannot be asked for', async () => {
+    service.reply.mockRejectedValue(new EventGone());
+    await openLater(AROID_DAY.uuid, null);
+    service.get.mockRejectedValue(offline);
+    await userEvent.click(attending());
+    await waitFor(() => expect(link(AROID_DAY.uuid)).toBeNull());
+    expect(shownRows()).toEqual([...FIRST, '2027-01-17', '2027-01-24', '2027-03-06']);
+  });
+
   it('focuses the row that took the place of a removed one on closing', async () => {
     service.reply.mockRejectedValue(new EventGone());
     await openLater(AROID_DAY.uuid, detail(AROID, [AROID_LATER]));
@@ -608,6 +617,34 @@ describe('a refused write on a row past the first page', () => {
     else await panel('Cutting swap');
   });
 
+  /** Closes the panel with a reply on its way, which then finds the event gone. */
+  const closeBeforeGone = async (uuid: string, meanwhile?: () => void) => {
+    const answer = pending<never>();
+    service.reply.mockReturnValue(answer.promise);
+    await openLater(uuid, null);
+    await userEvent.click(attending());
+    await userEvent.click(button('Close'));
+    expect(link(uuid)).toHaveFocus();
+    meanwhile?.();
+    await act(async () => answer.reject(new EventGone()));
+    await waitFor(() => expect(link(uuid)).toBeNull());
+  };
+
+  it('moves focus from a card taken off to the nearest one left', async () => {
+    await closeBeforeGone(AROID_LATER.uuid);
+    expect(link(MAR6.uuid)).toHaveFocus();
+  });
+
+  it('leaves focus that was not on the card taken off', async () => {
+    await closeBeforeGone(AROID_DAY.uuid, () => link(DEC26.uuid).focus());
+    expect(link(DEC26.uuid)).toHaveFocus();
+  });
+
+  it('takes no focus for a card the reader had left', async () => {
+    await closeBeforeGone(AROID_DAY.uuid, () => link(AROID_DAY.uuid).blur());
+    expect(document.body).toHaveFocus();
+  });
+
   it('has the hidden list right on return from the page of a narrow screen', async () => {
     wide = false;
     service.reply.mockRejectedValue(new EventGone());
@@ -634,6 +671,35 @@ describe('closing with no card to go back to', () => {
     expect(next()).toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(button('Close'));
     expect(screen.getByRole('heading', { name: 'Events' })).toHaveFocus();
+  });
+
+  it('goes to the heading when the only card goes after closing', async () => {
+    const answer = pending<never>();
+    service.list.mockResolvedValue({ results: [ROWS[1]], next: null });
+    service.reply.mockReturnValue(answer.promise);
+    await open(SWAP_DAY.uuid);
+    await panel('Cutting swap');
+    service.get.mockRejectedValue(new EventGone());
+    await userEvent.click(attending());
+    await userEvent.click(button('Close'));
+    await act(async () => answer.reject(new EventGone()));
+    await waitFor(() => expect(link(SWAP_DAY.uuid)).toBeNull());
+    expect(screen.getByRole('heading', { name: 'Events' })).toHaveFocus();
+  });
+
+  it('leaves focus on Show more when a card goes after closing', async () => {
+    const answer = pending<never>();
+    service.list.mockResolvedValue({ results: ROWS, next: 'next-url' });
+    service.reply.mockReturnValue(answer.promise);
+    await open(SWAP_DAY.uuid);
+    await panel('Cutting swap');
+    service.get.mockRejectedValue(new EventGone());
+    await userEvent.click(attending());
+    await userEvent.click(button('Close'));
+    button('Show more').focus();
+    await act(async () => answer.reject(new EventGone()));
+    await waitFor(() => expect(link(SWAP_DAY.uuid)).toBeNull());
+    expect(button('Show more')).toHaveFocus();
   });
 
   it('still offers the rest when every loaded row is gone', async () => {

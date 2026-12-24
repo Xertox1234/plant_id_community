@@ -321,6 +321,26 @@ function EventList({ search, view, slug, wide }: EventListProps) {
     setPlace(null);
   }, [view, place, nearest]);
 
+  // A card with focus can be taken off, by an answer that comes after its event
+  // was closed. The browser tells no one, so the last card focused is kept here.
+  const focusedRef = useRef<string | null>(null);
+  const orderRef = useRef(order);
+  useEffect(() => {
+    const before = orderRef.current;
+    orderRef.current = order;
+    const focused = focusedRef.current;
+    if (focused === null || order.some((row) => row.uuid === focused)) return;
+    focusedRef.current = null;
+    // Not a card taken off, but another list on its way.
+    if (!loadedAt) return;
+    const i = before.findIndex((row) => row.uuid === focused);
+    const left = new Set(order.map((row) => row.uuid));
+    const near = [...before.slice(i + 1), ...before.slice(0, i).reverse()].find((row) =>
+      left.has(row.uuid)
+    );
+    (near ? cardLink(near.uuid) : headingRef.current)?.focus(STAY);
+  }, [order, loadedAt]);
+
   const open = (row: DateCard) => {
     const from: OpenedFromList = wide ? { panel: true, list: search } : { list: search };
     void navigate(datePath(row), { state: from });
@@ -457,7 +477,18 @@ function EventList({ search, view, slug, wide }: EventListProps) {
         signedIn={isAuthenticated}
         onChange={change}
       />
-      <div className="mt-8">{body}</div>
+      <div
+        className="mt-8"
+        onFocus={(e) => {
+          focusedRef.current = e.target.id.match(/^event-date-(.+)/)?.[1] ?? null;
+        }}
+        onBlur={(e) => {
+          // Still the active element when it is the window that lost focus.
+          if (document.activeElement !== e.target) focusedRef.current = null;
+        }}
+      >
+        {body}
+      </div>
       {/* Always mounted, so a screen reader hears a failed "Show more". */}
       <p
         aria-live="polite"

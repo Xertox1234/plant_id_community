@@ -78,7 +78,8 @@ export function useEventReplies({ event, shown, onEventChange, list, onReload, o
       setFailure({ date: null, text });
       announce(text, 'assertive');
       const now = await onReload();
-      if (now && now !== 'gone' && !findDate(now, uuid)) list?.removeRows(event.slug, uuid);
+      // With no answer, the refusal is all there is to go by.
+      if (now !== 'gone' && !(now && findDate(now, uuid))) list?.removeRows(event.slug, uuid);
       return;
     }
     const code = error instanceof EventRequestError ? error.code : undefined;

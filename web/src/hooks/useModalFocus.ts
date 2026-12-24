@@ -20,6 +20,21 @@ const tabStop = (el: HTMLElement, all: HTMLElement[]) =>
 const follows = (el: Node, other: Node) =>
   (other.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
+/** The dialogs now open, in the order they opened. */
+const openDialogs: RefObject<HTMLElement | null>[] = [];
+
+/** Whether another open dialog is over `mine`: inside it, or opened after it. */
+function isCovered(mine: RefObject<HTMLElement | null>): boolean {
+  const within = (outer: typeof mine, inner: typeof mine) =>
+    outer.current !== null && inner.current !== null && outer.current.contains(inner.current);
+  // One inside another that opens with it comes first here: child effects run first.
+  return openDialogs.some(
+    (other, i) =>
+      other !== mine &&
+      (within(mine, other) || (i > openDialogs.indexOf(mine) && !within(other, mine)))
+  );
+}
+
 /**
  * Modal focus management for a `role="dialog"` + `aria-modal` panel (todo 396).
  *
@@ -27,7 +42,7 @@ const follows = (el: Node, other: Node) =>
  *   - the element marked `data-autofocus` inside `dialogRef` is focused;
  *   - Escape calls `onClose`;
  *   - Tab / Shift+Tab wrap inside the dialog instead of leaving it for the
- *     inert page behind it.
+ *     inert page behind it, unless another such dialog is over this one.
  * On close, focus returns to whatever was focused when the dialog opened.
  *
  * The trigger is captured ONCE per open. The effect that captures it depends
@@ -55,12 +70,13 @@ export function useModalFocus(
     const previouslyFocused = document.activeElement as HTMLElement | null;
     dialogRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
 
+    openDialogs.push(dialogRef);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onCloseRef.current();
         return;
       }
-      if (e.key !== 'Tab') return;
+      if (e.key !== 'Tab' || isCovered(dialogRef)) return;
       const dialog = dialogRef.current;
       if (!dialog) return;
       const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
@@ -90,6 +106,7 @@ export function useModalFocus(
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
+      openDialogs.splice(openDialogs.indexOf(dialogRef), 1);
       // Restore synchronously, inside the cleanup. AppShell's widen auto-close
       // moves focus to <main> in an effect that must run AFTER this restore
       // (todos 488, 509); deferring it (rAF, timeout) would undo that.
