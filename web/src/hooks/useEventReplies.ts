@@ -7,18 +7,18 @@ import { useAnnounce } from '../contexts/AnnouncerContext';
 import { EventGone, EventRequestError, eventsService } from '../services/eventsService';
 import { dayText } from '../utils/eventDates';
 import { eventErrorText } from '../utils/eventErrors';
-import { patchDate } from '../utils/eventRows';
-import type { EventChange } from './useEvents';
-import type { EventDateRow, EventDetail, Reply } from '../types/events';
+import { findDate, patchDate } from '../utils/eventRows';
+import type { EventAnswer, EventChange } from './useEvents';
+import type { EventDateRow, EventDetail, EventsOutletContext, Reply } from '../types/events';
 
 interface Options {
   event: EventDetail;
   /** The uuid of the date on screen. */
   shown: string | undefined;
   onEventChange: (change: EventChange) => void;
-  /** The same change to one date, for a list that shows it. */
-  onRowChange?: (uuid: string, partial: Partial<EventDateRow>) => void;
-  onReload: () => Promise<void>;
+  /** The list behind, if there is one: it hears what became of a date. */
+  list?: EventsOutletContext | null;
+  onReload: () => Promise<EventAnswer>;
   /** Keeps the page on a date that is no longer the next one. */
   onStay: (uuid: string) => void;
 }
@@ -29,14 +29,7 @@ interface Failure {
   text: string;
 }
 
-export function useEventReplies({
-  event,
-  shown,
-  onEventChange,
-  onRowChange,
-  onReload,
-  onStay,
-}: Options) {
+export function useEventReplies({ event, shown, onEventChange, list, onReload, onStay }: Options) {
   const announce = useAnnounce();
   const [sending, setSending] = useState<Record<string, Reply | null>>({});
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -54,7 +47,7 @@ export function useEventReplies({
 
   const change = (uuid: string, partial: Partial<EventDateRow>) => {
     onEventChange((e) => patchDate(e, uuid, partial));
-    onRowChange?.(uuid, partial);
+    list?.patchRow(uuid, partial);
   };
 
   /** Pressing the reply already given withdraws it. */
@@ -84,7 +77,8 @@ export function useEventReplies({
       const text = 'The date you replied to was taken off.';
       setFailure({ date: null, text });
       announce(text, 'assertive');
-      await onReload();
+      const now = await onReload();
+      if (now && now !== 'gone' && !findDate(now, uuid)) list?.removeRows(event.slug, uuid);
       return;
     }
     const code = error instanceof EventRequestError ? error.code : undefined;
@@ -98,7 +92,8 @@ export function useEventReplies({
     if (!closed) return;
     if (!elsewhere) onStay(uuid);
     if (code === 'date_cancelled') change(uuid, { cancelled: true });
-    await onReload();
+    const now = await onReload();
+    if (code === 'not_live' && now && now !== 'gone') list?.cancelRows(now);
   };
 
   /** The row with the reply now being sent, if any. */

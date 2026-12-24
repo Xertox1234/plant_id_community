@@ -57,7 +57,7 @@ export default function EventPage() {
         dateUuid={date}
         onDateChange={showDate}
         onEventChange={setEvent}
-        onRowChange={list?.patchRow}
+        list={list}
         onReload={reload}
         layout="page"
       />

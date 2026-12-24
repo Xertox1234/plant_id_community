@@ -16,12 +16,12 @@ import ReplyCard from './ReplyCard';
 import ReportDialog from './ReportDialog';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEventReplies } from '../../hooks/useEventReplies';
-import { useAttendees, type EventChange } from '../../hooks/useEvents';
+import { useAttendees, type EventAnswer, type EventChange } from '../../hooks/useEvents';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { eventsService } from '../../services/eventsService';
 import { shownDate } from '../../utils/eventRows';
 import { safeExternalUrl } from '../../utils/externalUrl';
-import type { EventDateRow, EventDetail, Reply } from '../../types/events';
+import type { EventDetail, EventsOutletContext, Reply } from '../../types/events';
 
 interface EventBodyProps {
   event: EventDetail;
@@ -30,9 +30,9 @@ interface EventBodyProps {
   onDateChange: (uuid: string) => void;
   /** Takes a change to make to the event as it is by then. */
   onEventChange: (change: EventChange) => void;
-  /** Takes the outcome of a reply, for the card of that date in a list. */
-  onRowChange?: (uuid: string, partial: Partial<EventDateRow>) => void;
-  onReload: () => Promise<void>;
+  /** The list the event was opened from, if it is still there. */
+  list?: EventsOutletContext | null;
+  onReload: () => Promise<EventAnswer>;
   layout: 'page' | 'panel';
 }
 
@@ -41,7 +41,7 @@ export default function EventBody({
   dateUuid,
   onDateChange,
   onEventChange,
-  onRowChange,
+  list,
   onReload,
   layout,
 }: EventBodyProps) {
@@ -57,12 +57,17 @@ export default function EventBody({
   const over = event.past_dates.some((row) => row.uuid === uuid);
   const closed = cancelled || over;
 
+  const reload = async () => {
+    const now = await onReload();
+    if (now === 'gone') list?.removeRows(event.slug);
+    return now;
+  };
   const replies = useEventReplies({
     event,
     shown: uuid,
     onEventChange,
-    onRowChange,
-    onReload,
+    list,
+    onReload: reload,
     onStay: onDateChange,
   });
   const attendees = useAttendees(
@@ -211,7 +216,7 @@ export default function EventBody({
       }}
       onGone={() => {
         setReporting(false);
-        void onReload();
+        void reload();
       }}
     />
   );

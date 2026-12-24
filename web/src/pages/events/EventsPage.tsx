@@ -99,9 +99,9 @@ function emptyCopy({ when, mine }: Filters): [string, string] {
 interface Place {
   /** The row first opened. */
   opened: string;
-  /** The last row shown, and where it was. */
+  /** The last row shown, and the rows as they were with it. */
   uuid: string;
-  index: number;
+  among: DateCard[];
 }
 
 const STAY = { preventScroll: true };
@@ -196,6 +196,8 @@ function useListScroll(paged: boolean, search: string | undefined) {
     const keep = () => {
       leftRef.current = { search, top: window.scrollY };
     };
+    // A filter chosen or a place restored since may not scroll at all.
+    keep();
     window.addEventListener('scroll', keep, { passive: true });
     return () => window.removeEventListener('scroll', keep);
   }, [paged, search]);
@@ -236,7 +238,7 @@ function EventList({ search, view, slug, wide }: EventListProps) {
   const { when, category, city, mine } = filters;
   const { options, loading: optionsLoading } = useEventOptions();
   const list = useEventList(filters);
-  const { rows, loadedAt, error, firstAdded, patchRow, reload } = list;
+  const { rows, loadedAt, error, firstAdded, patchRow, removeRows, cancelRows, reload } = list;
   const [retrying, setRetrying] = useState(false);
 
   const change = (changes: Partial<Filters>) => {
@@ -270,7 +272,10 @@ function EventList({ search, view, slug, wide }: EventListProps) {
     () => (loadedAt ? timeline(rows, when, loadedAt) : { live: [], days: [] }),
     [rows, when, loadedAt]
   );
-  const outletContext = useMemo<EventsOutletContext>(() => ({ patchRow }), [patchRow]);
+  const outletContext = useMemo<EventsOutletContext>(
+    () => ({ patchRow, removeRows, cancelRows }),
+    [patchRow, removeRows, cancelRows]
+  );
 
   // The rows as they are on screen, and the one the open event is at. A date
   // that is not among them, or a row that has gone, leaves the place as it was.
@@ -278,19 +283,32 @@ function EventList({ search, view, slug, wide }: EventListProps) {
   const [place, setPlace] = useState<Place | null>(null);
   const date = slug === undefined ? null : params.get('date');
   const index = order.findIndex((row) => row.uuid === date);
-  if (date && index >= 0 && (place?.uuid !== date || place.index !== index)) {
-    setPlace({ opened: place?.opened ?? date, uuid: date, index });
+  if (date && index >= 0 && (place?.uuid !== date || place.among !== order)) {
+    setPlace({ opened: place?.opened ?? date, uuid: date, among: order });
   }
   const at = index >= 0 ? index : order.findIndex((row) => row.uuid === place?.uuid);
-  const [previous, next] =
-    at >= 0
-      ? [order[at - 1], order[at + 1]]
-      : [order[(place?.index ?? 0) - 1], order[place?.index ?? 0]];
+  // Where a row that has gone was: after those still here that came before it.
+  const gap = useMemo(() => {
+    if (!place) return 0;
+    const i = place.among.findIndex((row) => row.uuid === place.uuid);
+    const before = new Set(place.among.slice(0, i).map((row) => row.uuid));
+    return order.filter((row) => before.has(row.uuid)).length;
+  }, [place, order]);
+  const [previous, next] = at >= 0 ? [order[at - 1], order[at + 1]] : [order[gap - 1], order[gap]];
+  const nearest = place ? (next ?? previous)?.uuid : undefined;
 
-  // Back on the list, by whichever way: focus goes to the card last shown.
+  // Back on the list, by whichever way: focus goes to the card last shown, or
+  // as near to it as there still is one.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const leftRef = useRef(false);
   useEffect(() => {
-    if (view !== 'list' || !place) return;
-    const card = cardLink(place.uuid) ?? cardLink(place.opened);
+    if (view !== 'list') leftRef.current = true;
+    if (view !== 'list' || !leftRef.current) return;
+    leftRef.current = false;
+    const card =
+      (place && (cardLink(place.uuid) ?? cardLink(place.opened))) ??
+      (nearest ? cardLink(nearest) : null) ??
+      headingRef.current;
     card?.focus(STAY);
     // It can be out of sight after stepping far, or when the window has changed
     // size. Looked at a frame later: on Back the browser scrolls once more itself.
@@ -301,7 +319,7 @@ function EventList({ search, view, slug, wide }: EventListProps) {
       }
     });
     setPlace(null);
-  }, [view, place]);
+  }, [view, place, nearest]);
 
   const open = (row: DateCard) => {
     const from: OpenedFromList = wide ? { panel: true, list: search } : { list: search };
@@ -310,7 +328,9 @@ function EventList({ search, view, slug, wide }: EventListProps) {
 
   // The API refuses a value it could never match, such as a mistyped category.
   const filterRefused = error instanceof EventRequestError && error.status === 400;
-  const moreFailed = error !== null && rows.length > 0;
+  // Every row loaded so far can go while there are more to load.
+  const hasRows = rows.length > 0 || list.hasMore;
+  const moreFailed = error !== null && hasRows;
   const cards = (some: DateCard[], now: Date) =>
     some.map((row) => (
       <li key={row.uuid}>
@@ -326,7 +346,7 @@ function EventList({ search, view, slug, wide }: EventListProps) {
   let body;
   if (!loadedAt) {
     body = <ListSkeleton />;
-  } else if (rows.length > 0) {
+  } else if (hasRows) {
     body = (
       <>
         {live.length > 0 && (
@@ -403,7 +423,13 @@ function EventList({ search, view, slug, wide }: EventListProps) {
         />
       )}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="gt-h1 text-ink md:text-hero">Events</h1>
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="gt-h1 text-ink focus:outline-none md:text-hero"
+        >
+          Events
+        </h1>
         <div
           role="group"
           aria-label="When"
@@ -452,8 +478,7 @@ function EventList({ search, view, slug, wide }: EventListProps) {
           next={next}
           onStep={(row) => void navigate(datePath(row), { replace: true, state })}
           onClose={() => void navigate(`/events${search}`)}
-          onRowChange={patchRow}
-          onListStale={reload}
+          list={outletContext}
         />
       ) : (
         <Outlet context={outletContext} />

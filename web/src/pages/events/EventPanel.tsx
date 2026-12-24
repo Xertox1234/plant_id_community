@@ -16,7 +16,7 @@ import { useModalFocus } from '../../hooks/useModalFocus';
 import { useShownEvent } from '../../hooks/useShownEvent';
 import { dayText } from '../../utils/eventDates';
 import { eventErrorText } from '../../utils/eventErrors';
-import type { DateCard, EventDateRow } from '../../types/events';
+import type { DateCard, EventsOutletContext } from '../../types/events';
 
 const CONTROL =
   'inline-flex h-11 items-center justify-center rounded-pill text-ink-2 hover:bg-surface-3 hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary active:opacity-80';
@@ -29,9 +29,7 @@ interface EventPanelProps {
   next: DateCard | undefined;
   onStep: (row: DateCard) => void;
   onClose: () => void;
-  onRowChange: (uuid: string, partial: Partial<EventDateRow>) => void;
-  /** The API refused a write: the event is not as the list has it. */
-  onListStale: () => Promise<void>;
+  list: EventsOutletContext;
 }
 
 function PanelSkeleton() {
@@ -60,8 +58,7 @@ export default function EventPanel({
   next,
   onStep,
   onClose,
-  onRowChange,
-  onListStale,
+  list,
 }: EventPanelProps) {
   const { pathname, search } = useLocation();
   const announce = useAnnounce();
@@ -106,11 +103,8 @@ export default function EventPanel({
         dateUuid={date}
         onDateChange={showDate}
         onEventChange={setEvent}
-        onRowChange={onRowChange}
-        onReload={async () => {
-          await reload();
-          await onListStale();
-        }}
+        list={list}
+        onReload={reload}
         layout="panel"
       />
     );

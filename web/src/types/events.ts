@@ -128,9 +128,13 @@ export interface EventPage<T> {
   next: string | null;
 }
 
-/** What the list hands to an event's page shown in its place. */
+/** How an event opened from the list keeps the rows behind it right, without a new load. */
 export interface EventsOutletContext {
   patchRow: (uuid: string, partial: Partial<EventDateRow>) => void;
+  /** Takes out one date that is gone, or without a `uuid` every date of the event. */
+  removeRows: (slug: string, uuid?: string) => void;
+  /** For the dates the event now has as cancelled. */
+  cancelRows: (event: EventDetail) => void;
 }
 
 /** The history state of an event opened from the list; a direct visit has none. */

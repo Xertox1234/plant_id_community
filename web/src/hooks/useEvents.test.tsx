@@ -144,6 +144,98 @@ describe('useEventList', () => {
     expect(result.current.rows[1].my_reply).toBe('attending');
   });
 
+  describe('rows changed after a refusal', () => {
+    const NOW = new Date('2026-12-24T18:00:00Z');
+    const of = (slug: string, uuid: string, ends_at = '2027-01-01T00:00:00Z') =>
+      ({ uuid, ends_at, cancelled: false, event: { slug } }) as DateCard;
+    const cards = (...results: DateCard[]) => ({ results, next: null });
+    const off = (listed: Partial<EventDateRow>[], status = 'cancelled') =>
+      ({
+        slug: 'x',
+        status,
+        next_date: null,
+        upcoming_dates: listed,
+        past_dates: [],
+      }) as unknown as EventDetail;
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+      return () => vi.useRealTimers();
+    });
+
+    it('removes one date, or every date of an event', async () => {
+      list.mockResolvedValueOnce(cards(of('x', 'a'), of('y', 'b'), of('x', 'c'), of('x', 'd')));
+      const { result } = renderList();
+      await waitFor(() => expect(result.current.rows).toHaveLength(4));
+      act(() => result.current.removeRows('x', 'c'));
+      expect(uuids(result)).toEqual(['a', 'b', 'd']);
+      act(() => result.current.removeRows('x'));
+      expect(uuids(result)).toEqual(['b']);
+      expect(list).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes rows that a first page or Show more is bringing', async () => {
+      const first = pending();
+      const more = pending();
+      list.mockReturnValueOnce(first.promise).mockReturnValueOnce(more.promise);
+      const { result } = renderList();
+      act(() => result.current.removeRows('x'));
+      await act(async () => first.resolve({ ...cards(of('x', 'a'), of('y', 'b')), next: 'n' }));
+      expect(uuids(result)).toEqual(['b']);
+
+      act(() => void result.current.loadMore());
+      act(() => result.current.removeRows('z', 'c'));
+      await act(async () => more.resolve(cards(of('z', 'c'), of('z', 'd'))));
+      expect(uuids(result)).toEqual(['b', 'd']);
+      expect(result.current.firstAdded).toBe('d');
+    });
+
+    it('leaves another viewer’s rows alone', async () => {
+      list.mockResolvedValue(cards(of('x', 'a')));
+      const { result, rerender } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a']));
+      const { removeRows } = result.current;
+      auth.user = { id: 8 };
+      rerender({ when: 'upcoming' });
+      await waitFor(() => expect(uuids(result)).toEqual(['a']));
+      act(() => removeRows('x'));
+      expect(uuids(result)).toEqual(['a']);
+    });
+
+    it('takes cancelled dates out, those the event does not list too, but no past ones', async () => {
+      const past = of('x', 'over', '2026-12-01T00:00:00Z');
+      list.mockResolvedValueOnce(cards(past, of('x', 'a'), of('x', 'far'), of('y', 'b')));
+      const { result } = renderList();
+      await waitFor(() => expect(result.current.rows).toHaveLength(4));
+      act(() => result.current.cancelRows(off([{ uuid: 'a', cancelled: true }])));
+      expect(uuids(result)).toEqual(['over', 'b']);
+    });
+
+    it('leaves the dates of an event that is on again', async () => {
+      list.mockResolvedValueOnce(cards(of('x', 'a'), of('x', 'b'), of('x', 'far')));
+      const { result } = renderList();
+      await waitFor(() => expect(result.current.rows).toHaveLength(3));
+      const listed = [
+        { uuid: 'a', cancelled: true },
+        { uuid: 'b', cancelled: false },
+      ];
+      act(() => result.current.cancelRows(off(listed, 'live')));
+      expect(uuids(result)).toEqual(['b', 'far']);
+    });
+
+    it('goes by the filters of the page in flight, not those it was held from', async () => {
+      const mine = pending();
+      auth.user = { id: 7 };
+      list.mockResolvedValueOnce(cards(of('x', 'a'))).mockReturnValueOnce(mine.promise);
+      const { result, rerender } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a']));
+      const { cancelRows } = result.current;
+      rerender({ when: 'upcoming', mine: 'attending' });
+      act(() => cancelRows(off([{ uuid: 'a', cancelled: true }])));
+      await act(async () => mine.resolve(cards(of('x', 'a'))));
+      expect(result.current.rows.map((r) => r.cancelled)).toEqual([true]);
+    });
+  });
+
   it('waits to know who is asking, and asks again when that changes', async () => {
     list.mockResolvedValue(page(['a']));
     auth.isLoading = true;

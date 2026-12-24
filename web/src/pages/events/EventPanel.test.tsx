@@ -458,31 +458,219 @@ describe('replying in the panel', () => {
     expect(within(dialog).getByText('Saturday, January 9, 2027')).toBeInTheDocument();
     expect(within(dialog).queryByText(/was taken off/)).toBeNull();
   });
+});
 
-  it('loads the list again once a removed date has been answered for, and keeps its place', async () => {
-    await open(DEC26.uuid);
+describe('a refused write on a row past the first page', () => {
+  const SWAP_LATER = date('2027-01-17', { attending_count: 3 });
+  const AROID_LATER = date('2027-01-24', { attending_count: 4 });
+  const MORE = [LAST, card(SWAP_LATER, SWAP), card(AROID_LATER, AROID), card(MAR6, MARKET)];
+  const FIRST = ['2026-12-26', '2026-12-27', '2027-01-09'];
+  const refused = (code: string) =>
+    new EventRequestError('refused', 'No longer possible.', { status: 409, code });
+  const shownRows = () =>
+    [...document.querySelectorAll('[id^="event-date-"]')].map((el) => el.id.slice(11));
+
+  /** Loads both pages, opens a row of the second and has the API answer for it from now on. */
+  const openLater = async (uuid: string, now: EventDetail | null, path = '/events') => {
+    service.list
+      .mockResolvedValueOnce({ results: ROWS, next: 'next-url' })
+      .mockResolvedValueOnce({ results: MORE, next: null });
+    const both = detail(AROID, [AROID_DAY, AROID_LATER]);
+    service.get.mockImplementation((slug) =>
+      Promise.resolve(slug === 'aroid' ? both : DETAILS[slug])
+    );
+    renderAt('/before', path);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(link(uuid)).toBeVisible());
+    await userEvent.click(link(uuid));
+    await screen.findByRole('heading', { name: 'Rare aroid market', level: wide ? 2 : 1 });
+    service.get.mockImplementation((slug) => {
+      if (slug !== 'aroid') return Promise.resolve(DETAILS[slug]);
+      return now ? Promise.resolve(now) : Promise.reject(new EventGone());
+    });
+  };
+  /** Off now, as the API has a cancelled event. */
+  const CANCELLED: EventDetail = {
+    ...detail(AROID, [
+      { ...AROID_DAY, cancelled: true },
+      { ...AROID_LATER, cancelled: true },
+    ]),
+    status: 'cancelled',
+    next_date: null,
+  };
+  afterEach(() => {
+    // Both pages, and never the first again.
+    expect(service.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes a removed date off, and steps and closes from where it was', async () => {
+    service.reply.mockRejectedValue(new EventGone());
+    await openLater(AROID_DAY.uuid, detail(AROID, [AROID_LATER]));
+    await userEvent.click(attending());
+    await waitFor(() => expect(link(AROID_DAY.uuid)).toBeNull());
+    expect(shownRows()).toEqual([...FIRST, '2027-01-17', '2027-01-24', '2027-03-06']);
+
+    await userEvent.click(previous());
+    expect(url()).toBe('/events/market?date=2027-01-09');
     await panel('Riverside Farmers Market');
     await userEvent.click(next());
-    await panel('Cutting swap');
-    const event = pending<EventDetail>();
-    service.reply.mockRejectedValue(new EventGone());
-    service.get.mockReturnValueOnce(event.promise);
-    service.list.mockResolvedValue({ results: [ROWS[0], ROWS[2]], next: null });
-    await userEvent.click(attending());
-    await waitFor(() => expect(service.get).toHaveBeenCalledTimes(3));
-    expect(service.list).toHaveBeenCalledTimes(1);
+    expect(url()).toBe('/events/swap?date=2027-01-17');
+  });
 
-    await act(async () => event.reject(new EventGone()));
+  it('focuses the row that took the place of a removed one on closing', async () => {
+    service.reply.mockRejectedValue(new EventGone());
+    await openLater(AROID_DAY.uuid, detail(AROID, [AROID_LATER]));
+    await userEvent.click(attending());
+    await waitFor(() => expect(link(AROID_DAY.uuid)).toBeNull());
+    await userEvent.click(button('Close'));
+    expect(link(SWAP_LATER.uuid)).toHaveFocus();
+  });
+
+  it('takes every row of a removed event off, those before the open one too', async () => {
+    service.reply.mockRejectedValue(new EventGone());
+    await openLater(AROID_LATER.uuid, null);
+    await userEvent.click(attending());
     const dialog = await panel('This event isn’t available');
-    await waitFor(() => expect(link(SWAP_DAY.uuid)).toBeNull());
-    expect(service.list).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(shownRows()).toEqual([...FIRST, '2027-01-17', '2027-03-06']));
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
-    // The rows on either side of the one that went.
+
+    await userEvent.click(next());
+    expect(url()).toBe('/events/market?date=2027-03-06');
+    await userEvent.click(previous());
+    expect(url()).toBe('/events/swap?date=2027-01-17');
+    // The card first opened is gone, but the last one shown is not.
+    await userEvent.click(button('Close'));
+    expect(link(SWAP_LATER.uuid)).toHaveFocus();
+  });
+
+  it('does the same when a report finds the event gone', async () => {
+    service.report.mockRejectedValue(new EventGone());
+    await openLater(AROID_DAY.uuid, null);
+    await userEvent.click(button('Report'));
+    await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+    await userEvent.click(button('Send report'));
+    await panel('This event isn’t available');
+    await waitFor(() => expect(shownRows()).toEqual([...FIRST, '2027-01-17', '2027-03-06']));
+  });
+
+  it('marks a cancelled date in its place', async () => {
+    service.reply.mockRejectedValue(refused('date_cancelled'));
+    const off = { ...AROID_DAY, cancelled: true };
+    await openLater(AROID_DAY.uuid, detail(AROID, [off, AROID_LATER]));
+    await userEvent.click(attending());
+    await waitFor(() => expect(link(AROID_DAY.uuid)).toHaveTextContent('Cancelled'));
+    await waitFor(() => expect(service.get).toHaveBeenCalledTimes(2));
+    expect(shownRows()).toHaveLength(7);
+    expect(link(AROID_LATER.uuid)).not.toHaveTextContent('Cancelled');
     expect(previous()).not.toHaveAttribute('aria-disabled');
     expect(next()).not.toHaveAttribute('aria-disabled');
-    // Its card is gone, so focus goes to the one first pressed.
     await userEvent.click(button('Close'));
-    expect(link(DEC26.uuid)).toHaveFocus();
+    expect(link(AROID_DAY.uuid)).toHaveFocus();
+  });
+
+  it('takes a cancelled event out of a list that leaves those out', async () => {
+    service.reply.mockRejectedValue(refused('not_live'));
+    await openLater(AROID_DAY.uuid, CANCELLED);
+    await userEvent.click(attending());
+    await waitFor(() => expect(shownRows()).toEqual([...FIRST, '2027-01-17', '2027-03-06']));
+    expect(await screen.findByText('This event is cancelled')).toBeInTheDocument();
+  });
+
+  it('marks a cancelled event’s rows in a list of the reader’s own', async () => {
+    service.reply.mockRejectedValue(refused('not_live'));
+    await openLater(AROID_DAY.uuid, CANCELLED, '/events?mine=attending');
+    await userEvent.click(attending());
+    await waitFor(() => expect(link(AROID_DAY.uuid)).toHaveTextContent('Cancelled'));
+    expect(link(AROID_LATER.uuid)).toHaveTextContent('Cancelled');
+    expect(shownRows()).toHaveLength(7);
+  });
+
+  it('leaves the row of a date that is over', async () => {
+    service.reply.mockRejectedValue(refused('date_over'));
+    await openLater(AROID_DAY.uuid, {
+      ...detail(AROID, [AROID_LATER]),
+      past_dates: [AROID_DAY],
+    });
+    await userEvent.click(attending());
+    await screen.findByText('This date is over');
+    expect(shownRows()).toHaveLength(7);
+  });
+
+  it.each(['Next event', 'Close'])('hears of a removed event after %s', async (leave) => {
+    const answer = pending<never>();
+    service.reply.mockReturnValue(answer.promise);
+    await openLater(AROID_DAY.uuid, null);
+    await userEvent.click(attending());
+    await userEvent.click(button(leave));
+    await act(async () => answer.reject(new EventGone()));
+    await waitFor(() => expect(shownRows()).toEqual([...FIRST, '2027-01-17', '2027-03-06']));
+    if (leave === 'Close') expect(screen.queryByRole('dialog')).toBeNull();
+    else await panel('Cutting swap');
+  });
+
+  it('has the hidden list right on return from the page of a narrow screen', async () => {
+    wide = false;
+    service.reply.mockRejectedValue(new EventGone());
+    await openLater(AROID_DAY.uuid, null);
+    await userEvent.click(attending());
+    await screen.findByRole('heading', { name: 'This event isn’t available' });
+    await back();
+    expect(shownRows()).toEqual([...FIRST, '2027-01-17', '2027-03-06']);
+    expect(link(SWAP_LATER.uuid)).toHaveFocus();
+  });
+});
+
+describe('closing with no card to go back to', () => {
+  it('goes to the heading when the only row is gone', async () => {
+    service.list.mockResolvedValue({ results: [ROWS[1]], next: null });
+    service.reply.mockRejectedValue(new EventGone());
+    await open(SWAP_DAY.uuid);
+    await panel('Cutting swap');
+    service.get.mockRejectedValue(new EventGone());
+    await userEvent.click(attending());
+    await panel('This event isn’t available');
+    await waitFor(() => expect(link(SWAP_DAY.uuid)).toBeNull());
+    expect(previous()).toHaveAttribute('aria-disabled', 'true');
+    expect(next()).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(button('Close'));
+    expect(screen.getByRole('heading', { name: 'Events' })).toHaveFocus();
+  });
+
+  it('still offers the rest when every loaded row is gone', async () => {
+    service.list
+      .mockResolvedValueOnce({ results: [ROWS[1]], next: 'next-url' })
+      .mockRejectedValueOnce(offline)
+      .mockResolvedValueOnce({ results: [LAST], next: null });
+    service.reply.mockRejectedValue(new EventGone());
+    await open(SWAP_DAY.uuid);
+    await panel('Cutting swap');
+    service.get.mockRejectedValue(new EventGone());
+    await userEvent.click(attending());
+    await waitFor(() => expect(link(SWAP_DAY.uuid)).toBeNull());
+    await userEvent.click(button('Close'));
+    expect(screen.queryByText('No events coming up')).toBeNull();
+    await userEvent.click(button('Show more'));
+    expect(await screen.findByText(offline.message)).toBeVisible();
+    await userEvent.click(button('Show more'));
+    await waitFor(() => expect(link(LAST.uuid)).toHaveFocus());
+  });
+
+  it('goes to the heading after a reload on a row that is not on the first page', async () => {
+    renderAt({
+      pathname: '/events/market',
+      search: '?date=2027-03-06',
+      state: { panel: true, list: '' },
+    });
+    await panel('Riverside Farmers Market');
+    await waitFor(() => expect(link(DEC26.uuid)).toBeVisible());
+    await userEvent.click(button('Close'));
+    expect(screen.getByRole('heading', { name: 'Events' })).toHaveFocus();
+  });
+
+  it('takes no focus on a plain visit to the list', async () => {
+    renderAt('/events');
+    await waitFor(() => expect(link(DEC26.uuid)).toBeVisible());
+    expect(document.body).toHaveFocus();
   });
 });
 
@@ -531,6 +719,20 @@ describe('on a narrow screen', () => {
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, 640);
     expect(document.title).toBe('Events · Houseplant MD');
     expect(service.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the place in a list filtered since the last scroll', async () => {
+    renderAt('/events');
+    await waitFor(() => expect(link(DEC26.uuid)).toBeVisible());
+    vi.stubGlobal('scrollY', 130);
+    fireEvent.scroll(window);
+    await userEvent.click(button('Market'));
+    expect(url()).toBe('/events?category=market');
+    await waitFor(() => expect(link(DEC26.uuid)).toBeVisible());
+    await userEvent.click(link(DEC26.uuid));
+    await userEvent.click(await screen.findByRole('link', { name: 'Events' }));
+    expect(url()).toBe('/events?category=market');
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 130);
   });
 
   it('goes back to the filtered list from the page’s own link', async () => {

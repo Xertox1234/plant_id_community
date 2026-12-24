@@ -55,6 +55,8 @@ interface Loaded {
   /** The viewer and filters these rows answer: rows for others are not shown. */
   key: string;
   viewer: number | null;
+  /** Of the viewer's own events, which keeps cancelled dates; other lists leave them out. */
+  mine: boolean;
   rows: DateCard[];
   next: string | null;
   error: Error | null;
@@ -67,13 +69,11 @@ interface Loaded {
 const NO_ROWS: DateCard[] = [];
 const EMPTY = { rows: NO_ROWS, next: null, error: null, loadingMore: false, firstAdded: null };
 
-interface Patch {
-  uuid: string;
-  partial: Partial<DateCard>;
-}
+/** A change to whichever rows a list has by then. */
+type RowChange = (rows: DateCard[], mine: boolean) => DateCard[];
 
-const patched = (rows: DateCard[], { uuid, partial }: Patch) =>
-  rows.map((row) => (row.uuid === uuid ? { ...row, ...partial } : row));
+const changed = (rows: DateCard[], changes: RowChange[], mine: boolean) =>
+  changes.reduce((some, change) => change(some, mine), rows);
 
 export function useEventList({ when, category, city, mine }: EventFilters) {
   const viewer = useViewerId();
@@ -87,27 +87,28 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
   }, []);
   // Bumped by every new list and on unmount: an answer to an older one is dropped.
   const latestRef = useRef(0);
-  // The first page in flight, with the patches made since it was asked for.
-  const firstPageRef = useRef<{ viewer: number | null; patches: Patch[] } | null>(null);
-  // The patches made since "Show more" was last asked for a page.
-  const morePatchesRef = useRef<Patch[]>([]);
+  // The first page in flight, with the changes made since it was asked for.
+  const firstPageRef = useRef<{ viewer: number | null; changes: RowChange[] } | null>(null);
+  // The changes made since "Show more" was last asked for a page.
+  const moreChangesRef = useRef<RowChange[]>([]);
   const loadRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     if (viewer === undefined) return;
     const load = async () => {
       const id = ++latestRef.current;
-      const patches: Patch[] = [];
-      firstPageRef.current = { viewer, patches };
+      const changes: RowChange[] = [];
+      firstPageRef.current = { viewer, changes };
       let list: Loaded;
       try {
         const { results, next } = await eventsService.list({ when, category, city, mine });
-        const rows = patches.reduce(patched, results);
-        list = { ...EMPTY, key, viewer, rows, next, at: new Date() };
+        const rows = changed(results, changes, !!mine);
+        list = { ...EMPTY, key, viewer, mine: !!mine, rows, next, at: new Date() };
       } catch (e) {
         // A failed refresh keeps the rows already shown.
         const prev = loadedRef.current;
-        const kept = prev?.key === key ? prev : { ...EMPTY, key, viewer, at: new Date() };
+        const kept =
+          prev?.key === key ? prev : { ...EMPTY, key, viewer, mine: !!mine, at: new Date() };
         list = { ...kept, error: asError(e), loadingMore: false };
       }
       if (id !== latestRef.current) return;
@@ -137,8 +138,8 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     if (!next || list?.key !== key || list.next !== next) return;
     if (list.loadingMore || firstPageRef.current) return;
     const id = latestRef.current;
-    const patches: Patch[] = [];
-    morePatchesRef.current = patches;
+    const changes: RowChange[] = [];
+    moreChangesRef.current = changes;
     store({ ...list, error: null, loadingMore: true });
     let settle: (prev: Loaded) => Loaded;
     try {
@@ -146,10 +147,11 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
       settle = (prev) => {
         // A date moved between the two requests can come round again.
         const have = new Set(prev.rows.map((row) => row.uuid));
-        const added = page.results.filter((row) => !have.has(row.uuid));
+        const fresh = page.results.filter((row) => !have.has(row.uuid));
+        const added = changed(fresh, changes, prev.mine);
         return {
           ...prev,
-          rows: [...prev.rows, ...patches.reduce(patched, added)],
+          rows: [...prev.rows, ...added],
           next: page.next,
           at: new Date(),
           firstAdded: added[0]?.uuid ?? null,
@@ -163,16 +165,48 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
   }, [key, next, when, category, city, mine, store]);
 
   /** For any list of the same viewer's: a reply can land after the filters change. */
-  const patchRow = useCallback(
-    (uuid: string, partial: Partial<DateCard>) => {
-      const patch = { uuid, partial };
-      if (firstPageRef.current?.viewer === viewer) firstPageRef.current.patches.push(patch);
+  const changeRows = useCallback(
+    (change: RowChange) => {
+      if (firstPageRef.current?.viewer === viewer) firstPageRef.current.changes.push(change);
       const list = loadedRef.current;
       if (list?.viewer !== viewer) return;
-      morePatchesRef.current.push(patch);
-      store({ ...list, rows: patched(list.rows, patch) });
+      moreChangesRef.current.push(change);
+      store({ ...list, rows: change(list.rows, list.mine) });
     },
     [viewer, store]
+  );
+
+  const patchRow = useCallback(
+    (uuid: string, partial: Partial<DateCard>) =>
+      changeRows((rows) => rows.map((row) => (row.uuid === uuid ? { ...row, ...partial } : row))),
+    [changeRows]
+  );
+
+  /** Takes out one date that is gone, or without a `uuid` every date of the event. */
+  const removeRows = useCallback(
+    (slug: string, uuid?: string) =>
+      changeRows((rows) =>
+        rows.filter((row) => row.event.slug !== slug || (uuid !== undefined && row.uuid !== uuid))
+      ),
+    [changeRows]
+  );
+
+  /** Shows the dates `event` has cancelled the way a fresh list would. */
+  const cancelRows = useCallback(
+    (event: EventDetail) => {
+      const now = Date.now();
+      // An event lists only some of its dates. Cancelling it takes all that have not ended.
+      const isOff = (row: DateCard) =>
+        row.event.slug === event.slug &&
+        (findDate(event, row.uuid)?.cancelled ??
+          (event.status === 'cancelled' && Date.parse(row.ends_at) > now));
+      changeRows((rows, own) =>
+        own
+          ? rows.map((row) => (isOff(row) ? { ...row, cancelled: true } : row))
+          : rows.filter((row) => !isOff(row))
+      );
+    },
+    [changeRows]
   );
 
   return {
@@ -187,11 +221,16 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     loadMore,
     reload,
     patchRow,
+    removeRows,
+    cancelRows,
   };
 }
 
 /** A change to the event as it now is, not as it was when a request was sent. */
 export type EventChange = (event: EventDetail) => EventDetail;
+
+/** The event as the API has it now; null if it could not be asked. */
+export type EventAnswer = EventDetail | 'gone' | null;
 
 interface LoadedEvent {
   /** The viewer and slug this answers: it is not shown for another. */
@@ -223,7 +262,7 @@ export function useEvent(slug: string, date: string | null = null) {
   }, []);
   const latestRef = useRef(0);
   const inFlightRef = useRef<{ key: string; changes: EventChange[] } | null>(null);
-  const loadRef = useRef<(() => Promise<void>) | null>(null);
+  const loadRef = useRef<{ key: string; load: () => Promise<EventAnswer> } | null>(null);
   // Counted, so that coming back to a date that failed to load looks for it afresh.
   const [visit, setVisit] = useState({ date, id: 0 });
   if (visit.date !== date) setVisit({ date, id: visit.id + 1 });
@@ -234,23 +273,26 @@ export function useEvent(slug: string, date: string | null = null) {
 
   useEffect(() => {
     if (viewer === undefined) return;
-    const load = async () => {
+    const load = async (): Promise<EventAnswer> => {
       const id = ++latestRef.current;
       const { date: asked, id: tried } = visitRef.current;
       const changes: EventChange[] = [];
       inFlightRef.current = { key, changes };
       const shown = () => (loadedRef.current?.key === key ? loadedRef.current.event : null);
+      let answer: EventAnswer = null;
       let next: LoadedEvent;
       try {
-        const answer = await eventsService.get(slug, asked);
+        const fresh = await eventsService.get(slug, asked);
+        answer = fresh;
         const prev = shown();
         const event = changes.reduce(
           (e, change) => change(e),
-          prev ? withLaterDates(answer, prev, asked) : answer
+          prev ? withLaterDates(fresh, prev, asked) : fresh
         );
         next = { key, event, gone: false, error: null, tried, answered: asked };
       } catch (e) {
         const gone = e instanceof EventGone;
+        if (gone) answer = 'gone';
         // A failed refresh keeps the event already shown.
         next = {
           key,
@@ -261,11 +303,13 @@ export function useEvent(slug: string, date: string | null = null) {
           answered: loadedRef.current?.key === key ? loadedRef.current.answered : null,
         };
       }
-      if (id !== latestRef.current) return;
-      inFlightRef.current = null;
-      store(next);
+      if (id === latestRef.current) {
+        inFlightRef.current = null;
+        store(next);
+      }
+      return answer;
     };
-    loadRef.current = load;
+    loadRef.current = { key, load };
     void load();
     return () => {
       latestRef.current += 1;
@@ -274,9 +318,13 @@ export function useEvent(slug: string, date: string | null = null) {
     };
   }, [viewer, key, slug, store]);
 
-  const reload = useCallback(async () => {
-    await loadRef.current?.();
-  }, []);
+  /** Answers for this event even once another is shown, for a list that has its dates. */
+  const reload = useCallback(async (): Promise<EventAnswer> => {
+    if (loadRef.current?.key === key) return loadRef.current.load();
+    return eventsService
+      .get(slug, null)
+      .catch((e: unknown) => (e instanceof EventGone ? 'gone' : null));
+  }, [key, slug]);
 
   const setEvent = useCallback(
     (change: EventChange) => {
@@ -294,7 +342,7 @@ export function useEvent(slug: string, date: string | null = null) {
   const missing =
     date !== null && event !== null && current?.answered !== date && !findDate(event, date);
   useEffect(() => {
-    if (missing) void loadRef.current?.();
+    if (missing) void loadRef.current?.load();
   }, [missing, date]);
 
   const loading = current === null || (missing && current.tried !== visit.id);
