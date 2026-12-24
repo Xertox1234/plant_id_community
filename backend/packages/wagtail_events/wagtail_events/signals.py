@@ -47,7 +47,7 @@ class EventChange:
     actor_id: int | None
     venue_name: str
     city: str
-    online: bool  # no venue
+    online: bool  # only online: ``Event.is_online``
     place_changed: bool
     # The venue, city, region or country changed, or it moved online or back.
     # False with ``place_changed``: only the address or the link did.

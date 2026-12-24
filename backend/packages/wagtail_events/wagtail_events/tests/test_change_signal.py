@@ -361,6 +361,14 @@ def test_online_means_no_venue(single, sent):
     assert [change.all_day for change in sent] == [False, False]
 
 
+def test_an_event_in_a_city_is_not_online_for_want_of_a_venue_name(single, sent):
+    link = "https://example.com/live"
+    data = event_data(single, venue_name="", online_url=link)
+    update_event(single, data, actor=None)
+    [change] = sent
+    assert (change.online, change.venue_changed) == (False, True)
+
+
 @pytest.mark.parametrize(
     "changes, venue_changed",
     [

@@ -529,7 +529,7 @@ def _send(
         actor_id=actor.pk if actor is not None else None,
         venue_name=event.venue_name,
         city=event.city,
-        online=not event.venue_name,
+        online=event.is_online,
         place_changed=place_changed,
         venue_changed=venue_changed,
         time_changed=time_changed,

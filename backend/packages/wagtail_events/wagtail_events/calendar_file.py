@@ -24,8 +24,10 @@ def build(
         "PRODID:-//wagtail_events//EN",
         "CALSCALE:GREGORIAN",
     ]
-    place = ", ".join(part for part in (event.venue_name, event.address) if part)
-    location = place if event.venue_name else event.online_url
+    place = (event.venue_name, event.address)
+    if not event.venue_name:
+        place = (event.address, event.city)
+    location = event.online_url if event.is_online else ", ".join(filter(None, place))
     for row in dates:
         # The uuid alone identifies the date, so importing again updates it.
         lines += ["BEGIN:VEVENT", f"UID:{row.uuid}@wagtail-events"]

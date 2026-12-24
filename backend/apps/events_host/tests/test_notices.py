@@ -615,3 +615,37 @@ def test_an_edit_nobody_hears_about_locks_nobody(series, people):
     with CaptureQueriesContext(connection) as queries:
         cancel_event(series, actor=None)
     assert not [q for q in queries if "auth_user" in q["sql"]]
+
+
+@pytest.fixture
+def hybrid(people):
+    """In a city, with an address and a link to join from home, but no name for
+    the venue."""
+    event = make_event(
+        people["host"],
+        venue_name="",
+        address="12 Main St",
+        online_url="https://example.com/live",
+    )
+    attend(event, people["fern"], 0)
+    return event
+
+
+def test_an_event_in_a_city_without_a_venue_name_is_not_online(hybrid):
+    data = event_data(hybrid, city="Edmonton", address="1 Elm St")
+    update_event(hybrid, data, actor=None)
+
+    payload = intents(kind=Kind.EVENT_PUSH).get().payload
+    assert payload["title"] == f"New place: {TITLE}"
+    assert payload["body"] == "Now in Edmonton."
+
+
+def test_a_new_time_and_a_new_city_without_a_venue_name(hybrid):
+    data = replace(later(hybrid), city="Edmonton")
+    update_event(hybrid, data, actor=None)
+
+    # No zone either: that is for events with no place to take it from.
+    assert (
+        intents(kind=Kind.EVENT_PUSH).get().payload["body"]
+        == "Now Sat, May 1, 10:00 AM. New place: Edmonton."
+    )

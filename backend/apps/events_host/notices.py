@@ -260,7 +260,10 @@ def _copy(
                 "Place updated",
                 "The address or link has changed. See the event page.",
             )
-        return "New place", "Now online." if change.online else f"Now at {place}."
+        if change.online:
+            return "New place", "Now online."
+        at = "at" if _one_line(change.venue_name) else "in"
+        return "New place", f"Now {at} {place}."
     if kind == ChangeKind.RESTORED:
         label = "Back on"
         if len(dates) > 1:
