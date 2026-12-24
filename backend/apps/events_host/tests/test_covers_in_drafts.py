@@ -165,8 +165,9 @@ def test_another_things_equal_id_in_a_draft_does_not_keep_a_cover(
     assert not survives(cover)
 
 
+@BOTH
 def test_a_draft_that_cannot_be_read_keeps_the_cover(
-    event, cover, post, monkeypatch, caplog
+    event, cover, post, monkeypatch, caplog, how
 ):
     draft = post.save_revision()
 
@@ -175,8 +176,8 @@ def test_a_draft_that_cannot_be_read_keeps_the_cover(
 
     monkeypatch.setattr(Revision, "as_object", broken)
 
-    with caplog.at_level(logging.DEBUG, logger="wagtail_events"):
-        give_up(event, "removed")
+    with caplog.at_level(logging.WARNING, logger="wagtail_events"):
+        give_up(event, how)
 
     assert survives(cover)
     [line] = [r.getMessage() for r in caplog.records if r.name == "wagtail_events"]

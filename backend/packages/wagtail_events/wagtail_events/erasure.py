@@ -108,6 +108,7 @@ def _erase(event: Event) -> None:
     if cover is not None and delete_unused_cover(
         cover, any_collection=event.erase_after is not None
     ):
+        # Not when a draft could not be read: the host site then decides.
         _forget_uploader(cover)
 
 

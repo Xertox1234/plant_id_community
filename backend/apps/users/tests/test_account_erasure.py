@@ -1337,6 +1337,54 @@ def test_a_cover_only_a_blog_draft_uses_outlives_the_account(
     assert not Path(unused.file.path).exists()
 
 
+def _unreadable_draft(author):
+    """A blog page whose draft names an author who is gone."""
+    page = _blog_post(author)
+    page.author = User.objects.create_user(username="gone")
+    page.save_revision()
+    User.objects.filter(username="gone").delete()
+    return page
+
+
+def test_a_draft_that_cannot_be_read_keeps_no_leaving_members_cover(
+    target, other, market, django_capture_on_commit_callbacks, caplog
+):
+    _unreadable_draft(other)
+    cover = market(target).cover
+
+    with django_capture_on_commit_callbacks(execute=True):
+        _erase(target)
+
+    assert "could not be read" in caplog.text
+    assert not get_image_model().objects.filter(pk=cover.pk).exists()
+    assert not Path(cover.file.path).exists()
+
+
+def test_a_cover_in_use_is_found_past_a_draft_that_cannot_be_read(
+    target, other, market, django_capture_on_commit_callbacks, caplog
+):
+    page = _unreadable_draft(other)
+    cover = market(target).cover
+    user_of_it = type(page)(
+        title="Ferns",
+        slug="ferns",
+        author=other,
+        publish_date=page.publish_date,
+        introduction="intro",
+    )
+    page.get_parent().add_child(instance=user_of_it)
+    user_of_it.featured_image = cover
+    user_of_it.save_revision()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        _erase(target)
+
+    assert "could not be read" in caplog.text
+    cover.refresh_from_db()
+    assert cover.uploaded_by_user_id is None
+    assert Path(cover.file.path).exists()
+
+
 def test_under_13_events_are_never_held(target, other, market):
     event = market(target, other)
     cover_id = event.cover_id

@@ -36,7 +36,8 @@ def delete_unused_cover(image: AbstractImage, *, any_collection: bool = False) -
     """Delete ``image``, which its event has just stopped using. One from the
     library, or in use anywhere else, stays. Call it in the transaction that
     unlinked it: Wagtail deletes its files, and its renditions', on commit.
-    Returns whether it stays because something else uses it.
+    Returns whether something else was found to use it: False too for one that
+    stays because a draft could not be read.
 
     ``any_collection`` is for the cover of an event held for a report: the hold
     cleared its uploader, so one that staff have moved would never be found
@@ -45,10 +46,10 @@ def delete_unused_cover(image: AbstractImage, *, any_collection: bool = False) -
         collection = _find_cover_collection(Collection.get_first_root_node())
         if collection is None or image.collection_id != collection.pk:
             return False
-    if _is_used(image):
-        return True
-    image.delete()
-    return False
+    used = _is_used(image)
+    if used is False:
+        image.delete()
+    return used is True
 
 
 def _find_cover_collection(root: Collection) -> Collection | None:
@@ -56,9 +57,11 @@ def _find_cover_collection(root: Collection) -> Collection | None:
     return root.get_children().filter(name=name).first()
 
 
-def _is_used(image: AbstractImage) -> bool:
-    """Whether anything still refers to ``image``. Wagtail's reference index
-    knows the images inside pages and snippets, their text included. It does
+def _is_used(image: AbstractImage) -> bool | None:
+    """Whether anything still refers to ``image``; None when nothing was found
+    to, but a draft could not be read.
+
+    Wagtail's reference index knows the images inside pages and snippets, their text included. It does
     not follow a foreign key of any other model, this package's among them, so
     every relation to the image model is asked too. The index is current only
     while its updates run inside ``save()``, as they do by default. Neither
@@ -77,7 +80,13 @@ def _is_used(image: AbstractImage) -> bool:
             ).exists()
         ):
             return True
-    return any(_draft_uses(pk, image) for pk in _draft_ids())
+    unread = False
+    for pk in _draft_ids():
+        uses = _draft_uses(pk, image)
+        if uses:
+            return True
+        unread = unread or uses is None
+    return None if unread else False
 
 
 def _draft_ids() -> list[int]:
@@ -91,11 +100,11 @@ def _draft_ids() -> list[int]:
     return list(Revision.objects.filter(wanted).values_list("pk", flat=True))
 
 
-def _draft_uses(revision_id: int, image: AbstractImage) -> bool:
+def _draft_uses(revision_id: int, image: AbstractImage) -> bool | None:
     """Whether that revision refers to ``image``, by Wagtail's own reading of its
-    references: the one that fills the reference index. One that cannot be read
-    counts as using it. A database error is raised: it has broken the caller's
-    transaction, so there is no going on."""
+    references: the one that fills the reference index. None for one that cannot
+    be read. A database error is raised: it has broken the caller's transaction,
+    so there is no going on."""
     try:
         target = (ReferenceIndex._get_base_content_type(image).pk, str(image.pk))
         draft = Revision.objects.get(pk=revision_id).as_object()
@@ -115,4 +124,4 @@ def _draft_uses(revision_id: int, image: AbstractImage) -> bool:
             revision_id,
             type(error).__name__,
         )
-        return True
+        return None

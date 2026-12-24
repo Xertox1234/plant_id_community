@@ -149,12 +149,13 @@ def on_event_changed(sender: Any, change: EventChange, **kwargs: Any) -> None:
 #   hosts attend each other's events.
 # * An edit and the deletion of someone attending: the edit waits. The job wants
 #   that person's own events, never this one, whose host is not told. They can
-#   still deadlock over a row the edit has changed: that person's "not
-#   attending" reply on a date the edit deletes.
+#   still deadlock over a row both change, for example that person's "not
+#   attending" reply on a date the edit deletes, the event itself when they
+#   uploaded its cover, or their report on an event that staff remove.
 # * Two deletions of hosts who attend each other's events: each holds its own
 #   user and wants the other's. A deadlock.
 #
-# The foreign key took the same locks at COMMIT, so neither deadlock is new.
+# The foreign key took the same locks at COMMIT, so none of these deadlocks is new.
 # PostgreSQL ends one of the two transactions, whichever finds the deadlock, and
 # nothing of it stays: an edit answers with an error and can be sent again; a
 # deletion step is not recorded, and its task runs it again. The notices are
