@@ -767,8 +767,9 @@ describe('useAttendees', () => {
     await act(() => result.current.loadMore());
     expect(result.current).toMatchObject({ error: offline, moreFailed: true });
     rerender({ date: 'd1', mine: true });
-    await waitFor(() => expect(result.current.moreFailed).toBe(false));
-    expect(result.current.error).toBe(offline);
+    await waitFor(() =>
+      expect(result.current).toMatchObject({ error: offline, moreFailed: false, retrying: false })
+    );
     expect(names(result)).toEqual(['fern']);
   });
 });

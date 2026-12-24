@@ -635,6 +635,15 @@ describe('a refused write on a row past the first page', () => {
     expect(link(MAR6.uuid)).toHaveFocus();
   });
 
+  it('moves it too when the reader was in another window', async () => {
+    await closeBeforeGone(AROID_LATER.uuid, () => {
+      // The window loses focus: a blur, with the card still the active element.
+      fireEvent.focusOut(link(AROID_LATER.uuid));
+      expect(link(AROID_LATER.uuid)).toHaveFocus();
+    });
+    expect(link(MAR6.uuid)).toHaveFocus();
+  });
+
   it('leaves focus that was not on the card taken off', async () => {
     await closeBeforeGone(AROID_DAY.uuid, () => link(DEC26.uuid).focus());
     expect(link(DEC26.uuid)).toHaveFocus();

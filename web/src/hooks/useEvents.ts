@@ -365,7 +365,13 @@ interface LoadedPeople {
   /** Whether the error is a further page's, not the list's own. */
   moreFailed: boolean;
   loadingMore: boolean;
+  /** Whether the list itself is being asked for again after a failure. */
+  retrying: boolean;
 }
+
+/** The names with their error taken back, as they are asked for again. */
+const asked = (prev: LoadedPeople): LoadedPeople =>
+  prev.error ? { ...prev, error: null, moreFailed: false, retrying: !prev.moreFailed } : prev;
 
 /**
  * Who is attending a date; no request without one, as signed out. `replied` is
@@ -382,12 +388,14 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
     if (!date) return;
     const id = ++latestRef.current;
     busyRef.current = false;
+    setLoaded((prev) => (prev?.key === key ? asked(prev) : prev));
     const settle = (page: EventPage<MemberCard> | null, error: Error | null) => {
       if (id !== latestRef.current) return;
       setLoaded((prev) => {
         const kept = prev?.key === key ? prev : { people: null, next: null };
         const { people, next } = page ? { people: page.results, next: page.next } : kept;
-        return { key, people, next, error, moreFailed: false, loadingMore: false };
+        const idle = { moreFailed: false, loadingMore: false, retrying: false };
+        return { key, people, next, error, ...idle };
       });
     };
     eventsService.attendees(slug, date).then(
@@ -425,7 +433,10 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
     }
   }, [slug, date, next]);
 
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const retry = useCallback(() => {
+    setLoaded((prev) => prev && asked(prev));
+    setAttempt((n) => n + 1);
+  }, []);
 
   return {
     people: current?.people ?? null,
@@ -433,6 +444,7 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
     moreFailed: current?.moreFailed ?? false,
     hasMore: next !== null,
     loadingMore: current?.loadingMore ?? false,
+    retrying: current?.retrying ?? false,
     loadMore,
     retry,
   };

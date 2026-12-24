@@ -722,6 +722,201 @@ describe('EventPage: who is attending', () => {
   });
 });
 
+describe('EventPage: trying again', () => {
+  const again = () => screen.getByRole('button', { name: 'Try again' });
+  const loading = () => screen.getByRole('button', { name: 'Loading…' });
+  /** The live region with `text` in it, which must be there before the text is. */
+  const region = (text: RegExp) => {
+    const live = page().getByText(text).closest('[aria-live="polite"]');
+    expect(live).not.toBeNull();
+    return live!;
+  };
+  /**
+   * Presses the button by keyboard, twice, and fails the request; then again, and
+   * answers it. `ask` is the request, called once so far.
+   */
+  const failThenAnswer = async <T,>(
+    ask: { mock: { calls: unknown[] }; mockReturnValueOnce: (value: Promise<T>) => unknown },
+    said: RegExp,
+    answer: T,
+    leave?: () => void
+  ) => {
+    const calls = ask.mock.calls.length;
+    const live = region(said);
+    const second = pending<T>();
+    ask.mockReturnValueOnce(second.promise);
+    again().focus();
+    await userEvent.keyboard('{Enter}');
+    expect(loading()).toHaveFocus();
+    expect(loading()).toHaveAttribute('aria-disabled', 'true');
+    expect(loading()).toBeEnabled();
+    // Emptied, so that the same words are news again.
+    expect(live).toBeEmptyDOMElement();
+    await userEvent.keyboard('{Enter}');
+    expect(ask.mock.calls).toHaveLength(calls + 1);
+    await act(async () => second.reject(offline));
+    expect(again()).toHaveFocus();
+    expect(region(said)).toBe(live);
+
+    const third = pending<T>();
+    ask.mockReturnValueOnce(third.promise);
+    await userEvent.keyboard('{Enter}');
+    leave?.();
+    await act(async () => third.resolve(answer));
+    expect(screen.queryByRole('button', { name: /Try again|Loading/ })).toBeNull();
+    expect(live).toBeEmptyDOMElement();
+  };
+  const NAMES = /^The names didn’t load/;
+
+  describe.each([
+    ['beside the event', true],
+    ['under the count', false],
+  ])('for the names %s', (_where, wide) => {
+    const openNames = async () => {
+      if (wide) wideScreen();
+      signIn();
+      service.attendees.mockRejectedValueOnce(offline);
+      await renderPage();
+      if (!wide) await userEvent.click(screen.getByRole('button', { name: /18 attending/ }));
+      await screen.findByText(NAMES);
+    };
+
+    it('stays on the button, then goes to the first name', async () => {
+      await openNames();
+      await failThenAnswer(service.attendees, NAMES, {
+        results: [person('leaf_ledger'), person('late_one')],
+        next: null,
+      });
+      expect(screen.getByRole('link', { name: 'leaf_ledger' })).toHaveFocus();
+    });
+
+    it('goes to the note when there are no names', async () => {
+      await openNames();
+      await failThenAnswer(service.attendees, NAMES, { results: [], next: null });
+      expect(screen.getByText('No names to show you here.')).toHaveFocus();
+    });
+
+    it('leaves the reader who has moved on where they are', async () => {
+      await openNames();
+      await failThenAnswer(
+        service.attendees,
+        NAMES,
+        { results: [person('leaf_ledger')], next: null },
+        () => attending().focus()
+      );
+      expect(attending()).toHaveFocus();
+    });
+  });
+
+  it('says nothing before a failure', async () => {
+    wideScreen();
+    signIn();
+    const first = pending<{ results: MemberCard[]; next: string | null }>();
+    service.attendees.mockReturnValueOnce(first.promise);
+    await renderPage();
+    const live = [...screen.getByRole('main').querySelectorAll('[aria-live]')];
+    await act(async () => first.reject(offline));
+    // The region was there, with nothing in it.
+    expect(live).toContain(region(NAMES));
+  });
+
+  it('goes to the first new name when a refresh works after all', async () => {
+    wideScreen();
+    signIn();
+    service.reply.mockResolvedValue({ attending_count: 19, my_reply: 'attending' });
+    await renderPage();
+    await screen.findByRole('link', { name: 'leaf_ledger' });
+    service.attendees.mockRejectedValueOnce(offline);
+    await userEvent.click(attending());
+    await screen.findByText(/out of date/);
+    await failThenAnswer(service.attendees, /out of date/, {
+      results: [person('leaf_ledger'), person('fernkeeper')],
+      next: null,
+    });
+    expect(screen.getByRole('link', { name: 'fernkeeper' })).toHaveFocus();
+  });
+
+  it('says again that a refresh failed when the next reply finds the same', async () => {
+    wideScreen();
+    signIn();
+    service.reply
+      .mockResolvedValueOnce({ attending_count: 19, my_reply: 'attending' })
+      .mockResolvedValueOnce({ attending_count: 18, my_reply: null });
+    await renderPage();
+    await screen.findByRole('link', { name: 'leaf_ledger' });
+    service.attendees.mockRejectedValueOnce(offline);
+    await userEvent.click(attending());
+    const live = await waitFor(() => region(/out of date/));
+    const refresh = pending<{ results: MemberCard[]; next: string | null }>();
+    service.attendees.mockReturnValueOnce(refresh.promise);
+    await userEvent.click(attending());
+    await waitFor(() => expect(live).toBeEmptyDOMElement());
+    await act(async () => refresh.reject(offline));
+    expect(region(/out of date/)).toBe(live);
+  });
+
+  it('does the same for more names', async () => {
+    wideScreen();
+    signIn();
+    service.attendees
+      .mockResolvedValueOnce({ results: [person('leaf_ledger')], next: 'more' })
+      .mockRejectedValueOnce(offline);
+    await renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    await screen.findByText(/^The rest didn’t load/);
+    await failThenAnswer(service.attendees, /^The rest didn’t load/, {
+      results: [person('late_one')],
+      next: null,
+    });
+    expect(screen.getByRole('link', { name: 'late_one' })).toHaveFocus();
+  });
+
+  describe('for the other dates', () => {
+    const day = (i: number) => new Date(Date.UTC(2027, 0, 2 + i)).toISOString().slice(0, 10);
+    const all = Array.from({ length: 62 }, (_, i) => date(day(i)));
+    const cards = all.map((d) => ({ ...d, event: detail() }) as DateCard);
+    const REST = /^The rest didn’t load/;
+    const openDates = async (loaded: EventDateRow[], path?: string) => {
+      service.get.mockResolvedValue(
+        detail({ next_date: all[0], upcoming_dates: loaded, upcoming_dates_count: 62 })
+      );
+      service.datesOf.mockRejectedValueOnce(offline);
+      await renderPage(path);
+      await userEvent.click(screen.getByRole('button', { name: 'Show all 62 dates' }));
+      await screen.findByText(REST);
+    };
+    const row = (i: number) => otherDates().getAllByRole('listitem')[i];
+
+    it('stays on the button, then goes to the first new date', async () => {
+      await openDates(all.slice(0, 60));
+      await failThenAnswer(service.datesOf, REST, { results: cards, next: null });
+      expect(row(59)).toHaveTextContent('Mar 3, 2027');
+      expect(within(row(59)).getByRole('button')).toHaveFocus();
+    });
+
+    it('finds the first new date before one it had', async () => {
+      await openDates([...all.slice(0, 59), all[61]], `/events/${SLUG}?date=${day(0)}`);
+      await failThenAnswer(service.datesOf, REST, { results: cards, next: null });
+      expect(row(58)).toHaveTextContent('Mar 2, 2027');
+      expect(within(row(58)).getByRole('button')).toHaveFocus();
+    });
+
+    it('stays among the dates when none is new', async () => {
+      await openDates(all.slice(0, 60));
+      await failThenAnswer(service.datesOf, REST, { results: cards.slice(0, 60), next: null });
+      expect(within(row(0)).getByRole('button')).toHaveFocus();
+    });
+
+    it('leaves the reader who has moved on where they are', async () => {
+      await openDates(all.slice(0, 60));
+      await failThenAnswer(service.datesOf, REST, { results: cards, next: null }, () =>
+        attending().focus()
+      );
+      expect(attending()).toHaveFocus();
+    });
+  });
+});
+
 describe('EventPage: calendar, link and report', () => {
   it('downloads the shown date', async () => {
     await renderPage(`/events/${SLUG}?date=2027-01-09`);

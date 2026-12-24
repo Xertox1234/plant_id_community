@@ -1,4 +1,5 @@
-/* Browser (Web Push) notifications for forum events (todo 413).
+/* Browser (Web Push) notifications, for the forum (todo 413)
+ * and for events.
  *
  * The server sends {title, body, icon, badge, tag, data: {url, event}}
  * (apps/users/services.py NotificationService.send_web_push_notification).

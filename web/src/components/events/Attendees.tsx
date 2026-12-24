@@ -3,6 +3,7 @@ import Button from '../ui/Button';
 import { SkeletonBlock, SkeletonStatus } from '../forum/ForumSkeleton';
 import MemberName from './MemberName';
 import type { useAttendees } from '../../hooks/useEvents';
+import { useHeldFocus } from '../../hooks/useHeldFocus';
 
 const FIRST = 6;
 
@@ -14,47 +15,59 @@ interface AttendeesProps {
 
 /** The names of those attending: six, then all that are loaded, then more pages. */
 export default function Attendees({ attendees, count }: AttendeesProps) {
-  const { people, error, moreFailed, hasMore, loadingMore, loadMore, retry } = attendees;
+  const { people, error, moreFailed, hasMore, loadingMore, retrying, loadMore, retry } = attendees;
   const [expanded, setExpanded] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const shown = expanded ? people : people?.slice(0, FIRST);
   const length = shown?.length ?? 0;
   const folded = (people?.length ?? 0) - length;
 
-  // The button may go with the last page, so focus moves to the first new name.
-  const seenRef = useRef<number | null>(null);
+  // A button may go once it has done its work, so focus moves on from it: to the
+  // first new name, which is where the awaited function finds it.
+  const { heldRef, holder } = useHeldFocus();
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+  const awaitedRef = useRef<((names: string[]) => number) | null>(null);
   useEffect(() => {
-    if (error) seenRef.current = null;
-    const seen = seenRef.current;
-    if (seen === null || length <= seen) return;
-    seenRef.current = null;
-    const row = listRef.current?.children[seen];
-    (row?.querySelector('a') ?? (row as HTMLElement | undefined))?.focus({ preventScroll: true });
-  }, [length, error]);
+    const awaited = awaitedRef.current;
+    if (!awaited || loadingMore || retrying) return;
+    awaitedRef.current = null;
+    if (error || !heldRef.current) return;
+    const i = awaited(shown?.map((person) => person.username) ?? []);
+    if (i < 0 && document.activeElement !== document.body) return;
+    const row = listRef.current?.children[Math.max(i, 0)];
+    const target = row?.querySelector('a') ?? (row as HTMLElement | undefined) ?? emptyRef.current;
+    target?.focus({ preventScroll: true });
+  });
 
   const more = () => {
-    seenRef.current = length;
+    if (loadingMore) return;
+    awaitedRef.current = (names) => (names.length > length ? length : -1);
     if (folded > 0) setExpanded(true);
     else void loadMore();
   };
 
-  if (!people && !error) {
-    return (
-      <SkeletonStatus label="Loading who’s attending">
-        {[24, 32, 28].map((width) => (
-          <div key={width} className="flex min-h-11 items-center gap-2.5 sm:min-h-9">
-            <SkeletonBlock rounded="pill" className="h-7 w-7 flex-none" />
-            <SkeletonBlock className={width === 32 ? 'h-3.5 w-32' : 'h-3.5 w-24'} />
-          </div>
-        ))}
-      </SkeletonStatus>
-    );
-  }
+  const again = () => {
+    const before = new Set(shown?.map((person) => person.username));
+    awaitedRef.current = (names) => names.findIndex((name) => !before.has(name));
+    retry();
+  };
+
+  const loading = !people && !error && !retrying;
 
   return (
     <div className="flex flex-col items-start">
+      {loading && (
+        <SkeletonStatus label="Loading who’s attending">
+          {[24, 32, 28].map((width) => (
+            <div key={width} className="flex min-h-11 items-center gap-2.5 sm:min-h-9">
+              <SkeletonBlock rounded="pill" className="h-7 w-7 flex-none" />
+              <SkeletonBlock className={width === 32 ? 'h-3.5 w-32' : 'h-3.5 w-24'} />
+            </div>
+          ))}
+        </SkeletonStatus>
+      )}
       {people?.length === 0 && (
-        <p className="text-body text-ink-2">
+        <p ref={emptyRef} tabIndex={-1} className="text-body text-ink-2 focus:outline-none">
           {count === 0 ? 'No one has said they’re attending yet.' : 'No names to show you here.'}
         </p>
       )}
@@ -68,17 +81,25 @@ export default function Attendees({ attendees, count }: AttendeesProps) {
           ))}
         </ul>
       )}
-      {error && (
-        <p className="mt-1 text-body text-ink-2">
-          {moreFailed
+      {/* Always mounted, so a screen reader hears each failure. */}
+      <p aria-live="polite" className={error ? 'mt-1 text-body text-ink-2' : 'sr-only'}>
+        {error &&
+          (moreFailed
             ? 'The rest didn’t load.'
             : people
               ? 'These names may be out of date.'
-              : 'The names didn’t load.'}
-        </p>
-      )}
-      {error && !moreFailed && (
-        <Button variant="outline" size="sm" className="mt-2 min-h-11" onClick={retry}>
+              : 'The names didn’t load.')}
+      </p>
+      {((error && !moreFailed) || retrying) && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-2 min-h-11"
+          onClick={again}
+          loading={retrying}
+          loadingText="Loading…"
+          {...holder}
+        >
           Try again
         </Button>
       )}
@@ -87,6 +108,7 @@ export default function Attendees({ attendees, count }: AttendeesProps) {
           type="button"
           onClick={more}
           aria-disabled={loadingMore || undefined}
+          {...holder}
           className="min-h-11 rounded-xs text-body-sm font-medium text-primary underline underline-offset-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary active:opacity-80"
         >
           {loadingMore

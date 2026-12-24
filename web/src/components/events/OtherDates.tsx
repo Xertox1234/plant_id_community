@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarX2, Check } from 'lucide-react';
-import Button from '../ui/Button';
+import { buttonClassNames } from '../ui/buttonStyles';
+import { useHeldFocus } from '../../hooks/useHeldFocus';
 import { eventsService } from '../../services/eventsService';
 import { dayText, timeWithZone } from '../../utils/eventDates';
 import { eventErrorText } from '../../utils/eventErrors';
@@ -52,18 +53,23 @@ export default function OtherDates({
   const rows = open ? others : others.slice(0, FIRST);
   const more = rows.length < others.length || (!past && unloaded > 0);
 
-  // The button goes once every date shows, so focus moves to the first new one.
-  const seenRef = useRef<number | null>(null);
+  // The button goes once every date shows, so focus moves from it to the first new one.
+  const { heldRef, holder } = useHeldFocus();
+  const seenRef = useRef<Set<string> | null>(null);
   useEffect(() => {
     const seen = seenRef.current;
-    if (seen === null || rows.length <= seen) return;
+    if (!seen) return;
+    const i = rows.findIndex((row) => !seen.has(row.uuid));
+    if (i < 0 && (loading || more)) return;
     seenRef.current = null;
-    listRef.current?.children[seen]?.querySelector('button')?.focus({ preventScroll: true });
-  }, [rows.length]);
+    if (!heldRef.current) return;
+    const row = listRef.current?.children[Math.max(i, 0)];
+    row?.querySelector('button')?.focus({ preventScroll: true });
+  });
 
   const showAll = async () => {
     if (loadingRef.current) return;
-    seenRef.current = rows.length;
+    seenRef.current = new Set(rows.map((row) => row.uuid));
     setOpen(true);
     if (past || unloaded <= 0) return;
     loadingRef.current = true;
@@ -133,27 +139,26 @@ export default function OtherDates({
           </li>
         ))}
       </ul>
-      {error && <p className="mt-3 text-body text-ink-2">The rest didn’t load. {error}</p>}
-      {more &&
-        (error ? (
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-2 min-h-11"
-            onClick={() => void showAll()}
-          >
-            Try again
-          </Button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void showAll()}
-            aria-disabled={loading || undefined}
-            className="mt-1 min-h-11 rounded-xs text-body font-medium text-primary underline underline-offset-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary active:opacity-80"
-          >
-            {loading ? 'Loading…' : `Show all ${total} dates`}
-          </button>
-        ))}
+      {/* Always mounted, so a screen reader hears each failure. */}
+      <p aria-live="polite" className={error ? 'mt-3 text-body text-ink-2' : 'sr-only'}>
+        {error && `The rest didn’t load. ${error}`}
+      </p>
+      {more && (
+        // One button whatever it says, so that it keeps focus.
+        <button
+          type="button"
+          onClick={() => void showAll()}
+          aria-disabled={loading || undefined}
+          className={
+            error
+              ? buttonClassNames('outline', 'sm', 'mt-2 min-h-11')
+              : 'mt-1 min-h-11 rounded-xs text-body font-medium text-primary underline underline-offset-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary active:opacity-80'
+          }
+          {...holder}
+        >
+          {error ? 'Try again' : loading ? 'Loading…' : `Show all ${total} dates`}
+        </button>
+      )}
     </section>
   );
 }
