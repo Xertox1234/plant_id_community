@@ -81,6 +81,10 @@ const inUtc = (options: Intl.DateTimeFormatOptions) =>
 const MONTH_DAY = inUtc({ month: 'short', day: 'numeric' });
 const MONTH_DAY_YEAR = inUtc({ month: 'short', day: 'numeric', year: 'numeric' });
 const WEEKDAY = inUtc({ weekday: 'long' });
+const FULL_DAY = {
+  long: { weekday: 'long', month: 'long', day: 'numeric' },
+  short: { weekday: 'short', month: 'short', day: 'numeric' },
+} as const;
 
 /** "15:00" → "3:00 PM" */
 function clockText(local: string): string {
@@ -105,6 +109,34 @@ export function dayHeading(key: string, now = new Date()): { date: string; weekd
   const day = utcDay(key);
   const format = day.getUTCFullYear() === now.getFullYear() ? MONTH_DAY : MONTH_DAY_YEAR;
   return { date: format.format(day), weekday: WEEKDAY.format(day) };
+}
+
+/**
+ * "Saturday, December 26", or short "Sat, Dec 26", with the year when it is not
+ * this one. An all-day event of several days gives its first and last. One with
+ * hours gives the first only: `timeText` names the day it ends.
+ */
+export function dayText(
+  row: EventDateRow,
+  event: Zoned,
+  style: 'long' | 'short',
+  now = new Date()
+): string {
+  const name = (key: string) => {
+    const day = utcDay(key);
+    const year = day.getUTCFullYear() === now.getFullYear() ? undefined : 'numeric';
+    return inUtc({ ...FULL_DAY[style], year }).format(day);
+  };
+  const { start, end } = wall(row, event);
+  const first = dayOf(start);
+  const last = event.all_day ? addDays(dayOf(end), -1) : first;
+  return last > first ? `${name(first)} to ${name(last)}` : name(first);
+}
+
+/** "Dec" and "26", for the calendar tile. */
+export function dayTile(row: EventDateRow, event: Zoned): { month: string; day: string } {
+  const [month, day] = MONTH_DAY.format(utcDay(dayOf(wall(row, event).start))).split(' ');
+  return { month, day };
 }
 
 /** "9:00 AM to 3:00 PM" or "All day". `zoneNote` says whose time it is. */
@@ -158,4 +190,10 @@ export function zoneNote(event: Zoned, viewerZone: string, row: EventDateRow): s
   if (viewerStart === row.local_start) return '';
   if (!event.is_online) return placeTime(event);
   return viewerStart ? 'your time' : zoneTime(event, row);
+}
+
+/** "9:00 AM to 3:00 PM", then whose time it is if that is not plain. */
+export function timeWithZone(row: EventDateRow, event: Zoned): string {
+  const note = zoneNote(event, browserZone(), row);
+  return note ? `${timeText(row, event)} ${note}` : timeText(row, event);
 }

@@ -294,4 +294,10 @@ describe('eventsService', () => {
       expect((error as EventRequestError).status).toBeUndefined();
     });
   });
+
+  it('does not take the options answer for an event called "options"', async () => {
+    answer({ can_create: true });
+    expect(await errorFrom(eventsService.get('options'))).toBeInstanceOf(EventGone);
+    expect(adapter).not.toHaveBeenCalled();
+  });
 });

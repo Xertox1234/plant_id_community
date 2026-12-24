@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DateCard, EventSummary } from '../types/events';
-import { cardTime, dayHeading, dayKey, isHappeningNow, timeText, zoneNote } from './eventDates';
+import {
+  cardTime,
+  dayHeading,
+  dayKey,
+  dayText,
+  dayTile,
+  isHappeningNow,
+  timeText,
+  timeWithZone,
+  zoneNote,
+} from './eventDates';
 
 /** Node re-reads TZ when it is assigned, so this moves the browser's zone. */
 const browserIn = (zone: string) => vi.stubEnv('TZ', zone);
@@ -272,5 +282,48 @@ describe('an online event in a browser with no known zone', () => {
     browserIn('Etc/Unknown');
     const ev = { ...talk.event, timezone: 'posixrules' };
     expect(cardTime(talk, ev, NOW)).toBe('8:00 PM local time there');
+  });
+});
+
+describe('an event page', () => {
+  const sale = row(
+    {
+      starts_at: '2026-12-18T06:00:00Z',
+      ends_at: '2027-01-04T06:00:00Z',
+      local_start: '2026-12-18T00:00',
+      local_end: '2027-01-04T00:00',
+    },
+    event({ all_day: true })
+  );
+
+  it('names the day in full, with the year when it is another', () => {
+    expect(dayText(market, market.event, 'long', NOW)).toBe('Saturday, December 26');
+    expect(dayText(market, market.event, 'short', NOW)).toBe('Sat, Dec 26');
+    const later = new Date('2027-02-01T18:00:00Z');
+    expect(dayText(market, market.event, 'long', later)).toBe('Saturday, December 26, 2026');
+    expect(dayText(market, market.event, 'short', later)).toBe('Sat, Dec 26, 2026');
+  });
+
+  it('runs an all-day event to its last day, not the midnight after', () => {
+    expect(dayText(sale, sale.event, 'long', NOW)).toBe(
+      'Friday, December 18 to Sunday, January 3, 2027'
+    );
+    expect(dayText(sale, sale.event, 'short', NOW)).toBe('Fri, Dec 18 to Sun, Jan 3, 2027');
+    const oneDay = { ...sale, local_end: '2026-12-19T00:00' };
+    expect(dayText(oneDay, sale.event, 'long', NOW)).toBe('Friday, December 18');
+  });
+
+  it('gives an online event the viewer’s day', () => {
+    browserIn('Europe/London');
+    expect(dayText(talk, talk.event, 'long', NOW)).toBe('Tuesday, December 29');
+    expect(dayTile(talk, talk.event)).toEqual({ month: 'Dec', day: '29' });
+  });
+
+  it('says whose time it is only when that is not plain', () => {
+    browserIn('America/Vancouver');
+    expect(timeWithZone(market, market.event)).toBe('9:00 AM to 3:00 PM Calgary time');
+    browserIn('America/Edmonton');
+    expect(timeWithZone(market, market.event)).toBe('9:00 AM to 3:00 PM');
+    expect(timeWithZone(sale, sale.event)).toBe('All day');
   });
 });

@@ -1,0 +1,256 @@
+/**
+ * One event: what, when, where, the viewer's reply, the other dates. The same
+ * body serves the page and the side panel. Give it `key={event.slug}`: replies
+ * being sent and open lists belong to one event.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import Attendees from './Attendees';
+import EventActions from './EventActions';
+import EventCover from './EventCover';
+import EventFacts from './EventFacts';
+import ExternalLink from './ExternalLink';
+import MemberName from './MemberName';
+import OtherDates from './OtherDates';
+import ReplyCard from './ReplyCard';
+import ReportDialog from './ReportDialog';
+import { useAuth } from '../../contexts/AuthContext';
+import { useEventReplies } from '../../hooks/useEventReplies';
+import { useAttendees, type EventChange } from '../../hooks/useEvents';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { eventsService } from '../../services/eventsService';
+import { shownDate } from '../../utils/eventRows';
+import { safeExternalUrl } from '../../utils/externalUrl';
+import type { EventDetail, Reply } from '../../types/events';
+
+interface EventBodyProps {
+  event: EventDetail;
+  /** The date asked for, which the event may not have. */
+  dateUuid: string | null;
+  onDateChange: (uuid: string) => void;
+  /** Takes a change to make to the event as it is by then. */
+  onEventChange: (change: EventChange) => void;
+  onReload: () => Promise<void>;
+  layout: 'page' | 'panel';
+}
+
+export default function EventBody({
+  event,
+  dateUuid,
+  onDateChange,
+  onEventChange,
+  onReload,
+  layout,
+}: EventBodyProps) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const wide = useMediaQuery('(min-width: 1024px)') && layout === 'page';
+  const signedIn = user !== null;
+
+  const shown = shownDate(event, dateUuid);
+  const uuid = shown?.uuid;
+  const cancelled = event.status === 'cancelled' || !!shown?.cancelled;
+  const over = event.past_dates.some((row) => row.uuid === uuid);
+  const closed = cancelled || over;
+
+  const replies = useEventReplies({
+    event,
+    shown: uuid,
+    onEventChange,
+    onReload,
+    onStay: onDateChange,
+  });
+  const attendees = useAttendees(
+    event.slug,
+    signedIn && !cancelled && uuid ? uuid : null,
+    shown?.my_reply === 'attending'
+  );
+
+  // The row a reader picks leaves the list, so focus goes to the date it opened.
+  const whenRef = useRef<HTMLParagraphElement>(null);
+  const pickedRef = useRef<string | null>(null);
+  const pick = (picked: string) => {
+    pickedRef.current = picked;
+    replies.leaveDate();
+    onDateChange(picked);
+  };
+  useEffect(() => {
+    if (pickedRef.current === uuid) whenRef.current?.focus();
+    pickedRef.current = null;
+  }, [uuid]);
+
+  // A refused reply can take the pressed button away: its replacement has the news.
+  const closedRef = useRef<HTMLParagraphElement>(null);
+  const refusedHere = replies.refusedDate === uuid;
+  useEffect(() => {
+    if (closed && refusedHere && document.activeElement === document.body) {
+      closedRef.current?.focus({ preventScroll: true });
+    }
+  }, [closed, refusedHere]);
+
+  const [reporting, setReporting] = useState(false);
+  const [thanked, setThanked] = useState(false);
+  const thanksRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // The Report button has gone. A member who closed the dialog early may be elsewhere.
+    if (thanked && document.activeElement === document.body) {
+      thanksRef.current?.focus({ preventScroll: true });
+    }
+  }, [thanked]);
+
+  const reply = (pressed: Reply) => {
+    if (!signedIn) void navigate('/login', { state: { from: { pathname, search } } });
+    else if (shown) void replies.send(shown, pressed);
+  };
+
+  const page = layout === 'page';
+  const Title = page ? 'h1' : 'h2';
+  const Heading = page ? 'h2' : 'h3';
+  const website = safeExternalUrl(event.external_url);
+  const paragraphs = event.description.split(/\n\s*\n/).filter((text) => text.trim());
+  const isHost = signedIn && user.username === event.host.username;
+  const path = `/events/${encodeURIComponent(event.slug)}`;
+  // Only a date that was asked for: otherwise the link keeps opening the next one.
+  const query = uuid && uuid === dateUuid ? `?date=${encodeURIComponent(uuid)}` : '';
+  const people = shown && (
+    <Attendees key={uuid} attendees={attendees} count={shown.attending_count} />
+  );
+  const names = signedIn && !cancelled && people;
+
+  const cover = (
+    <EventCover
+      event={event}
+      iconClassName="h-14 w-14"
+      className={`w-full ${page ? 'rounded-lg' : 'rounded-md'} ${
+        event.cover_url ? 'aspect-video' : page ? 'h-40' : 'h-32'
+      }`}
+    />
+  );
+  const title = (
+    <div>
+      <Title
+        id="event-title"
+        className={`gt-h1 text-balance text-ink [overflow-wrap:anywhere] ${page ? 'md:text-hero' : ''}`}
+      >
+        {event.title}
+      </Title>
+      <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-body text-ink-2">
+        <span>{event.category.name}, hosted by</span>
+        <MemberName member={event.host} className="font-semibold text-ink" />
+      </div>
+    </div>
+  );
+  const facts = <EventFacts event={event} row={shown} whenRef={whenRef} />;
+  const card = shown && (
+    <ReplyCard
+      event={event}
+      row={replies.withReply(shown)}
+      over={over}
+      signedIn={signedIn}
+      faces={attendees.people?.slice(0, 3) ?? []}
+      people={wide ? undefined : names}
+      failure={replies.failureText}
+      onReply={reply}
+      closedRef={closedRef}
+    />
+  );
+  const about = (paragraphs.length > 0 || website) && (
+    <section>
+      <Heading className="gt-h3 text-ink">About</Heading>
+      <div className="mt-2.5 flex max-w-[68ch] flex-col items-start gap-3 text-body-lg leading-relaxed text-ink-2">
+        {paragraphs.map((text, i) => (
+          <p key={i} className="max-w-full whitespace-pre-line [overflow-wrap:anywhere]">
+            {text}
+          </p>
+        ))}
+        {website && <ExternalLink url={website} />}
+      </div>
+    </section>
+  );
+  const dates = uuid && (
+    <OtherDates
+      event={event}
+      shown={uuid}
+      withReply={replies.withReply}
+      onPick={pick}
+      onEventChange={onEventChange}
+      headingLevel={page ? 2 : 3}
+    />
+  );
+  const actions = (
+    <div>
+      <EventActions
+        calendarUrl={uuid && !closed ? eventsService.calendarUrl(event.slug, uuid) : undefined}
+        link={`${window.location.origin}${path}${query}`}
+        onReport={signedIn && !isHost && !event.has_reported ? () => setReporting(true) : undefined}
+      />
+      {thanked && (
+        <p ref={thanksRef} tabIndex={-1} className="mt-1 text-body text-ink-2 focus:outline-none">
+          Thanks for the report. We’ll take a look.
+        </p>
+      )}
+    </div>
+  );
+  // Outside the sticky column, which would keep it under the page header.
+  const dialog = (
+    <ReportDialog
+      open={reporting}
+      slug={event.slug}
+      onClose={() => setReporting(false)}
+      onSent={() => {
+        setReporting(false);
+        setThanked(true);
+        onEventChange((e) => ({ ...e, has_reported: true }));
+      }}
+      onGone={() => {
+        setReporting(false);
+        void onReload();
+      }}
+    />
+  );
+
+  if (!wide) {
+    return (
+      <div className={`flex flex-col ${page ? 'gap-7' : 'gap-6 p-5 pb-10'}`}>
+        {cover}
+        {title}
+        <div className="flex flex-col gap-5">
+          {facts}
+          {card}
+        </div>
+        {about}
+        {dates}
+        {actions}
+        {dialog}
+      </div>
+    );
+  }
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-x-10">
+      <div className="flex min-w-0 flex-col gap-7">
+        {cover}
+        {title}
+        {about}
+        {dates}
+      </div>
+      <aside
+        aria-label="Date, place and replies"
+        className="sticky top-24 flex flex-col gap-5 self-start"
+      >
+        {facts}
+        {card}
+        {actions}
+        {names && (
+          <section className="border-t border-line pt-5">
+            <Heading className="gt-h3 mb-2 text-ink">
+              {over ? 'Who was attending' : 'Who’s attending'}
+            </Heading>
+            {names}
+          </section>
+        )}
+      </aside>
+      {dialog}
+    </div>
+  );
+}

@@ -1,14 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { useEventList, useEventOptions } from './useEvents';
-import { EventRequestError, eventsService } from '../services/eventsService';
-import type { DateCard, EventFilters, EventOptions, EventPage } from '../types/events';
+import { useAttendees, useEvent, useEventList, useEventOptions } from './useEvents';
+import { EventGone, EventRequestError, eventsService } from '../services/eventsService';
+import type {
+  DateCard,
+  EventDateRow,
+  EventDetail,
+  EventFilters,
+  EventOptions,
+  EventPage,
+  MemberCard,
+} from '../types/events';
 
 const auth = vi.hoisted(() => ({ user: null as { id: number } | null, isLoading: false }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../services/eventsService', async (orig) => {
   const actual = await orig<typeof import('../services/eventsService')>();
-  return { ...actual, eventsService: { list: vi.fn(), options: vi.fn() } };
+  return {
+    ...actual,
+    eventsService: { list: vi.fn(), options: vi.fn(), get: vi.fn(), attendees: vi.fn() },
+  };
 });
 
 const list = vi.mocked(eventsService.list);
@@ -19,10 +30,10 @@ const page = (uuids: string[], next: string | null = null): EventPage<DateCard> 
 });
 const offline = new EventRequestError('offline', 'Check your connection and try again.');
 
-/** A list request answered by hand. */
-function pending() {
-  let resolve!: (value: EventPage<DateCard>) => void;
-  const promise = new Promise<EventPage<DateCard>>((r) => {
+/** A request answered by hand, the list's unless said otherwise. */
+function pending<T = EventPage<DateCard>>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
     resolve = r;
   });
   return { promise, resolve };
@@ -303,5 +314,183 @@ describe('useEventOptions', () => {
     const { result } = renderHook(() => useEventOptions());
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.options).toBeNull();
+  });
+});
+
+describe('useEvent', () => {
+  const get = vi.mocked(eventsService.get);
+  const date = (uuid: string, day = 1) =>
+    ({ uuid, starts_at: `2027-01-${10 + day}T15:00:00Z` }) as EventDateRow;
+  const detail = (slug: string, over: Partial<EventDetail> = {}) =>
+    ({
+      slug,
+      title: slug,
+      upcoming_dates: [],
+      upcoming_dates_count: 0,
+      ...over,
+    }) as unknown as EventDetail;
+  const renderEvent = (slug = 'a') =>
+    renderHook((s: string) => useEvent(s), { initialProps: slug });
+
+  it('waits for the sign-in check, and loads again when the member changes', async () => {
+    auth.isLoading = true;
+    get.mockResolvedValueOnce(detail('a', { can_edit: true }));
+    const { result, rerender } = renderEvent();
+    expect(get).not.toHaveBeenCalled();
+    expect(result.current.loading).toBe(true);
+
+    auth.isLoading = false;
+    auth.user = { id: 7 };
+    rerender('a');
+    await waitFor(() => expect(result.current.event?.can_edit).toBe(true));
+
+    get.mockResolvedValueOnce(detail('a', { can_edit: false }));
+    auth.user = null;
+    rerender('a');
+    expect(result.current.event).toBeNull();
+    await waitFor(() => expect(result.current.event?.can_edit).toBe(false));
+  });
+
+  it('never shows the last slug’s event, nor takes its late answer', async () => {
+    const slow = pending<EventDetail>();
+    get.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(detail('b'));
+    const { result, rerender } = renderEvent();
+    rerender('b');
+    expect(result.current.event).toBeNull();
+    await waitFor(() => expect(result.current.event?.slug).toBe('b'));
+    await act(async () => slow.resolve(detail('a')));
+    expect(result.current.event?.slug).toBe('b');
+  });
+
+  it('tells an event that is gone from one that failed to load', async () => {
+    get.mockRejectedValueOnce(offline).mockRejectedValueOnce(new EventGone());
+    const { result } = renderEvent();
+    await waitFor(() => expect(result.current.error).toBe(offline));
+    expect(result.current.gone).toBe(false);
+    await act(() => result.current.reload());
+    expect(result.current).toMatchObject({ gone: true, error: null, event: null });
+  });
+
+  it('keeps the event when a reload fails', async () => {
+    get.mockResolvedValueOnce(detail('a')).mockRejectedValueOnce(offline);
+    const { result } = renderEvent();
+    await waitFor(() => expect(result.current.event).not.toBeNull());
+    await act(() => result.current.reload());
+    expect(result.current.event?.slug).toBe('a');
+    expect(result.current.error).toBe(offline);
+  });
+
+  it('keeps a change made while a reload is in flight', async () => {
+    const again = pending<EventDetail>();
+    get.mockResolvedValueOnce(detail('a')).mockReturnValueOnce(again.promise);
+    const { result } = renderEvent();
+    await waitFor(() => expect(result.current.event).not.toBeNull());
+    act(() => void result.current.reload());
+    act(() => result.current.setEvent((e) => ({ ...e, has_reported: true })));
+    expect(result.current.event?.has_reported).toBe(true);
+    await act(async () => again.resolve(detail('a', { title: 'new', has_reported: false })));
+    expect(result.current.event).toMatchObject({ title: 'new', has_reported: true });
+  });
+
+  it('drops a change meant for another event', async () => {
+    get.mockResolvedValueOnce(detail('a')).mockResolvedValueOnce(detail('b'));
+    const { result, rerender } = renderEvent();
+    await waitFor(() => expect(result.current.event).not.toBeNull());
+    const held = result.current.setEvent;
+    rerender('b');
+    await waitFor(() => expect(result.current.event?.slug).toBe('b'));
+    act(() => held((e) => ({ ...e, title: 'wrong' })));
+    expect(result.current.event?.title).toBe('b');
+  });
+
+  it('keeps the dates loaded past the first 60 when it reloads', async () => {
+    const first = { upcoming_dates: [date('one', 1)], upcoming_dates_count: 2 };
+    get.mockResolvedValue(detail('a', first));
+    const { result } = renderEvent();
+    await waitFor(() => expect(result.current.event).not.toBeNull());
+    const uuidsNow = () => result.current.event?.upcoming_dates.map((d) => d.uuid);
+    act(() =>
+      result.current.setEvent((e) => ({
+        ...e,
+        upcoming_dates: [...e.upcoming_dates, date('two', 2)],
+      }))
+    );
+    await act(() => result.current.reload());
+    expect(uuidsNow()).toEqual(['one', 'two']);
+
+    // Everything fits in the first page now, so a date it lacks is no longer there.
+    get.mockResolvedValue(detail('a', { ...first, upcoming_dates_count: 1 }));
+    await act(() => result.current.reload());
+    expect(uuidsNow()).toEqual(['one']);
+  });
+});
+
+describe('useAttendees', () => {
+  const attendees = vi.mocked(eventsService.attendees);
+  const people = (...names: string[]): MemberCard[] =>
+    names.map((username) => ({ username, display_name: 'Real Name', avatar_url: null }));
+  const renderPeople = (date: string | null) =>
+    renderHook((p: { date: string | null; mine: boolean }) => useAttendees('a', p.date, p.mine), {
+      initialProps: { date, mine: false },
+    });
+  const names = (result: { current: ReturnType<typeof useAttendees> }) =>
+    result.current.people?.map((p) => p.username);
+
+  it('asks for nothing without a date', () => {
+    const { result } = renderPeople(null);
+    expect(attendees).not.toHaveBeenCalled();
+    expect(result.current.people).toBeNull();
+  });
+
+  it('drops the last date’s names, and its late answer', async () => {
+    const slow = pending<EventPage<MemberCard>>();
+    attendees
+      .mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce({ results: people('fern'), next: null });
+    const { result, rerender } = renderPeople('d1');
+    rerender({ date: 'd2', mine: false });
+    await waitFor(() => expect(names(result)).toEqual(['fern']));
+    await act(async () => slow.resolve({ results: people('moss'), next: null }));
+    expect(names(result)).toEqual(['fern']);
+  });
+
+  it('loads again after the viewer’s own reply, keeping the names meanwhile', async () => {
+    const again = pending<EventPage<MemberCard>>();
+    attendees
+      .mockResolvedValueOnce({ results: people('fern'), next: null })
+      .mockReturnValueOnce(again.promise);
+    const { result, rerender } = renderPeople('d1');
+    await waitFor(() => expect(names(result)).toEqual(['fern']));
+    rerender({ date: 'd1', mine: true });
+    expect(names(result)).toEqual(['fern']);
+    await act(async () => again.resolve({ results: people('fern', 'me'), next: null }));
+    expect(names(result)).toEqual(['fern', 'me']);
+  });
+
+  it('adds the next page once', async () => {
+    attendees
+      .mockResolvedValueOnce({ results: people('fern'), next: 'next-url' })
+      .mockResolvedValueOnce({ results: people('moss'), next: null });
+    const { result } = renderPeople('d1');
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    await act(async () => {
+      void result.current.loadMore();
+      void result.current.loadMore();
+    });
+    expect(attendees).toHaveBeenCalledTimes(2);
+    expect(attendees).toHaveBeenLastCalledWith('a', 'd1', 'next-url');
+    expect(names(result)).toEqual(['fern', 'moss']);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('reports a failure, and tries again', async () => {
+    attendees
+      .mockRejectedValueOnce(offline)
+      .mockResolvedValueOnce({ results: people('fern'), next: null });
+    const { result } = renderPeople('d1');
+    await waitFor(() => expect(result.current.error).toBe(offline));
+    await act(async () => result.current.retry());
+    await waitFor(() => expect(names(result)).toEqual(['fern']));
+    expect(result.current.error).toBeNull();
   });
 });

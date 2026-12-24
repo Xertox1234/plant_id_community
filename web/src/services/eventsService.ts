@@ -149,7 +149,9 @@ export const eventsService = {
     return call(request, false);
   },
 
-  get(slug: string): Promise<EventDetail> {
+  async get(slug: string): Promise<EventDetail> {
+    // That address answers with the list's options, not an event.
+    if (slug === 'options') throw new EventGone();
     return call(apiClient.get<EventDetail>(eventUrl(slug)));
   },
 
