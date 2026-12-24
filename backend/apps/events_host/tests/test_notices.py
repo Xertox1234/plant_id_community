@@ -127,7 +127,7 @@ GONE = "This event was removed and won't take place."
         ),
         (CHANGED, 1, {}, PLACE, "New place", "Now at Community hall, Calgary."),
         (CHANGED, 4, {}, PLACE, "New place", "Now at Community hall, Calgary."),
-        (RESTORED, 1, {}, {}, "Back on", "Sat, May 1, 9:00 AM is back on."),
+        (RESTORED, 1, {}, {}, "Back on", f"Sat, May 1, 9:00 AM {ZONE} is back on."),
         (RESTORED, 2, {}, {}, "Back on", "2 dates are back on."),
     ],
 )
@@ -248,7 +248,7 @@ def test_back_on_is_said_before_new_time():
     notice = notices.compose(edit, MEMBER)
     assert (notice.title, notice.body) == (
         f"Back on: {TITLE}",
-        "Sat, May 8, 9:00 AM is back on. "
+        f"Sat, May 8, 9:00 AM {ZONE} is back on. "
         "Other dates you planned to attend have changed too.",
     )
 
@@ -478,13 +478,13 @@ def test_a_place_changed_while_off_is_told_to_those_of_that_date():
     )
     member, other, third = (notices.compose(edit, pk) for pk in (MEMBER, OTHER, 5))
     assert member.body == (
-        "Sat, May 1, 9:00 AM is back on. New place: Community hall, Calgary. "
+        f"Sat, May 1, 9:00 AM {ZONE} is back on. New place: Community hall, Calgary. "
         "Other dates you planned to attend have changed too."
     )
     assert member.tells == ("place", "status", "time", "venue")
     assert other.body == "Now Sat, May 8, 10:00 AM."
     assert other.tells == ("time",)
-    assert third.body == "Sat, May 15, 9:00 AM is back on."
+    assert third.body == f"Sat, May 15, 9:00 AM {ZONE} is back on."
     assert third.news is False
 
 
@@ -673,7 +673,7 @@ def test_restore_is_emailed_to_those_attending(series, people):
     email = intents(kind=Kind.EVENT_EMAIL).get()
     assert email.recipient_id == people["fern"].pk
     assert email.payload["title"] == f"Back on: {TITLE}"
-    assert email.payload["body"] == "Sat, May 1, 9:00 AM is back on."
+    assert email.payload["body"] == f"Sat, May 1, 9:00 AM {ZONE} is back on."
     # It wakes nobody.
     assert email.payload["urgent"] is False
 

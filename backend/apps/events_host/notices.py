@@ -265,9 +265,9 @@ def _copy(
         clock = _Clock(change.old_timezone, change.old_all_day, named)
         return "Cancelled", f"{clock.start(dates[0].old_starts_at)} is cancelled."
 
-    # The zone may have changed while a date was off. Its members would then read
-    # the same clock time and think that nothing had moved.
-    named = named or (kind == ChangeKind.RESTORED and any(map(_moved, dates)))
+    # The zone may have changed since the members of a restored date last heard of
+    # it. They would then read the same clock time and think that nothing had moved.
+    named = named or kind == ChangeKind.RESTORED
     clock = _Clock(change.timezone, change.all_day, named)
     place = ", ".join(filter(None, map(_one_line, (change.venue_name, change.city))))
     if tells <= {"place", "venue"}:

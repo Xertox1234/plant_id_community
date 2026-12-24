@@ -160,7 +160,7 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
   event page instead of repeating the same venue.
 - **Zone names.** Times end with the zone ("10:00 AM MDT", or "GMT-3" where the zone
   has no lettered name) when the event is online, the edit changed the zone, or a
-  restored date's times are new: the zone may have changed while it was off, and
+  date is back on: the zone may have changed since its members last heard of it, and
   the clock time would then read as before.
 - **One batch per channel.** An edit costs one insert per channel, and each row
   holds its own person's text (`delivery.record_each`).

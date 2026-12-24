@@ -860,8 +860,8 @@ def test_the_overtaking_check_costs_the_same_for_any_number(
 # --- back on --------------------------------------------------------------------
 
 CHANNELS = (Kind.EVENT_PUSH, Kind.EVENT_WEB_PUSH, Kind.EVENT_EMAIL)
-BACK_ON = "Sat, May 22, 9:00 AM is back on."
-BACK_ON_LATER = "Sat, May 22, 10:00 AM is back on."
+BACK_ON = f"Sat, May 22, 9:00 AM {ZONE} is back on."
+BACK_ON_LATER = f"Sat, May 22, 10:00 AM {ZONE} is back on."
 
 
 @pytest.fixture
@@ -903,7 +903,7 @@ def test_event_email_reads_right_for_a_restored_date(member, market, commit):
     message = mail.outbox[1]
     html = message.alternatives[0][0]
     for text in (message.body, html):
-        assert "Sat, May 1, 9:00 AM is back on." in text
+        assert f"Sat, May 1, 9:00 AM {ZONE} is back on." in text
         assert "You get this email because you planned to attend." in text
         assert f"{SITE}/events/{event.slug}" in text
         assert "cancel" not in text.lower()
@@ -1048,6 +1048,15 @@ def test_a_zone_changed_while_off_is_named(last, commit):
         assert reasons(kind) == ["superseded", ""]
 
 
+def test_a_zone_changed_before_the_date_was_off_is_named(last, commit):
+    """The restore moves nothing, but overtakes the notice of the new zone."""
+    to_toronto(last, commit)
+    commit(cancel_date, last.date)
+    commit(restore_date, last.date)
+    assert last.morning() == ["Sat, May 22, 9:00 AM EDT is back on."]
+    assert reasons() == ["superseded", "superseded", ""]
+
+
 def test_a_time_changed_while_off_is_told_once(last, commit):
     own_time(last)
     last.yesterday(cancel_date, last.date)
@@ -1127,7 +1136,7 @@ def test_one_of_two_dates_whose_cancellation_waits_is_back_on(held, commit):
         commit(update_event, held.event, event_data(held.event, rule=rule))
     assert sorted(held.morning()) == [
         "2 dates you planned to attend are cancelled.",
-        "Sat, May 15, 9:00 AM is back on.",
+        f"Sat, May 15, 9:00 AM {ZONE} is back on.",
     ]
     assert sorted(emailed()) == [f"Back on: {TITLE}", f"Cancelled: {TITLE}"]
 
@@ -1217,7 +1226,7 @@ def test_back_on_is_sent_when_the_same_edit_moves_another_date(held, commit):
     first.refresh_from_db()
     assert first.starts_at.hour == 16  # 10:00 in Edmonton
     assert held.morning() == [
-        "Sat, May 22, 11:00 AM is back on. "
+        f"Sat, May 22, 11:00 AM {ZONE} is back on. "
         "Other dates you planned to attend have changed too."
     ]
     assert emailed() == [f"Back on: {TITLE}"]
@@ -1291,7 +1300,7 @@ def test_a_second_back_on_is_sent_when_the_first_is_overtaken_later(
     commit(restore_date, first)
     commit(cancel_date, second)
     assert sorted(held.morning()) == [
-        "Sat, May 15, 9:00 AM is back on.",
+        f"Sat, May 15, 9:00 AM {ZONE} is back on.",
         "Sat, May 22, 9:00 AM is cancelled.",
     ]
     assert sorted(emailed()) == [f"Back on: {TITLE}", f"Cancelled: {TITLE}"]
@@ -1311,7 +1320,7 @@ def test_a_new_time_in_a_back_on_that_is_overtaken_later_is_still_told(held, com
     commit(restore_date, first)
     commit(cancel_date, second)
     assert sorted(held.morning()) == [
-        "Sat, May 15, 10:00 AM is back on.",
+        f"Sat, May 15, 10:00 AM {ZONE} is back on.",
         "Sat, May 22, 10:00 AM is cancelled.",
     ]
 
