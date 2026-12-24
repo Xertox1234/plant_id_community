@@ -14,10 +14,10 @@ y al sitio web houseplant-md.com.
 El responsable de sus datos personales es Houseplant MD, con domicilio en
 Box 5752, Westlock, AB T7P 2P6, Canada.
 
-Correo de contacto: william.tower@gmail.com
+Correo de contacto: <william.tower@gmail.com>
 
 La persona designada para atender las solicitudes sobre datos personales es
-William Tower, CEO. Puede contactarla en william.tower@gmail.com. También
+William Tower, CEO. Puede contactarla en <william.tower@gmail.com>. También
 responde las preguntas sobre los proveedores de servicios fuera de Canadá que se
 indican más adelante.
 
@@ -41,7 +41,7 @@ Su nombre de usuario y su avatar son públicos. Sus publicaciones del foro
 muestran además un nombre visible: el que usted defina en su perfil del foro o,
 si no ha definido ninguno, su nombre y apellido si los escribió. Su nombre y
 apellido también se muestran junto a un artículo del blog que usted escriba o
-un evento que organice. No
+un evento comunitario que organice. No
 mostramos su correo electrónico a otros usuarios. Antes de guardar el avatar,
 quitamos de la foto los datos de ubicación y de la cámara (EXIF).
 
@@ -59,7 +59,8 @@ texto libre que usted decide escribir, de hasta 200 caracteres. Lo guardamos
 con su solicitud y solo usted puede verlo. Lo usamos para conservar su
 historial de diagnósticos.
 
-**Eventos comunitarios.** Si crea un evento, puede escribir el lugar, la
+**Eventos comunitarios.** Son los eventos que usted agrega al calendario
+comunitario. Si crea un evento, puede escribir el lugar, la
 dirección, las coordenadas (latitud y longitud) y un correo electrónico y un
 teléfono de contacto. Son datos que usted decide escribir; no los tomamos de su
 dispositivo. Usted elige quién puede ver el evento (cualquier persona, las
@@ -69,6 +70,35 @@ dirección y los datos de contacto; en un evento público, esto incluye a los
 visitantes que no han iniciado sesión. Los usamos para publicar el evento y
 para que otras personas puedan encontrarlo y contactarle.
 
+**Eventos y mercados.** Son los eventos que usted publica para todos. Un evento
+tiene un título, una categoría, sus fechas y horarios, y un lugar con su ciudad o
+un enlace en línea. También puede agregar una dirección, una descripción, un
+enlace web, una nota sobre una fecha y una foto de portada. Todo lo que escribe
+es público. Cualquier persona puede verlo, incluidos el lugar y la dirección,
+haya iniciado sesión o no, y también quien tenga el enlace. Por favor, no use la
+dirección de su casa. Mostramos con el evento su nombre de usuario y su avatar, y
+su nombre visible del foro si lo ha definido. Antes de guardar la foto de
+portada, quitamos los datos de ubicación y de la cámara. Usamos todo esto para
+publicar el evento y para que otras personas puedan encontrarlo.
+
+**Asistencia a eventos.** Puede responder que asistirá a una fecha, o que no
+asistirá. Todos pueden ver cuántas personas asistirán. Los miembros que han
+iniciado sesión también pueden ver quiénes asistirán. Los miembros que usted ha
+bloqueado no ven su nombre en esa lista. Usted tampoco ve el de ellos, salvo que
+el evento sea suyo. No mostramos a otras personas que usted respondió "no
+asistiré". Usamos su respuesta para mostrar al organizador y a otros miembros
+quién asistirá, y para enviarle avisos del evento.
+
+**Avisos de eventos.** Le avisamos cuando un evento al que asistirá se cancela o
+se retira, vuelve a estar programado, o cambia de horario o de lugar. Le enviamos
+una notificación push si las usa. Si el evento se cancela o se retira, también le
+enviamos un correo. Las notificaciones push y los correos tienen cada uno su
+propio interruptor, y cada correo incluye un enlace para cancelar la suscripción.
+
+**Reportes de eventos.** Si reporta un evento, guardamos el motivo y los detalles
+que escriba. Los moderadores pueden ver que el reporte es suyo. Lo usamos para
+moderar los eventos.
+
 **Foro.** Sus publicaciones, temas, mensajes privados, los reportes que hace y
 las personas que bloquea o silencia.
 
@@ -77,7 +107,7 @@ foro y los mensajes privados antes de entregarlos, para detectar spam. En el
 caso de los miembros nuevos o que aún no son de confianza, esta revisión puede
 enviar el texto a OpenAI. Una publicación que no pasa la revisión espera a un
 moderador. Un mensaje privado que no pasa la revisión no se envía ni se guarda.
-Si cree que fue un error, escriba a william.tower@gmail.com y una persona revisará lo
+Si cree que fue un error, escriba a <william.tower@gmail.com> y una persona revisará lo
 ocurrido.
 
 **Boletín.** Su suscripción, si se suscribe.
@@ -147,7 +177,9 @@ Son necesarias para el servicio que usted solicita:
 - guardar la nota de ubicación de sus revisiones de salud y publicar los
   eventos comunitarios que usted crea, con el lugar, la dirección y los datos
   de contacto que escribe;
-- operar y moderar el foro, incluida la revisión automática contra el spam;
+- operar y moderar el foro, incluida la revisión automática contra el spam, y
+  publicar y moderar los eventos y mercados, mostrar quién asistirá y enviar los
+  avisos de eventos;
 - enviarle las notificaciones push que active;
 - enviarle correos del servicio y saber si se entregaron;
 - prevenir abusos, como un exceso de solicitudes;
@@ -177,13 +209,14 @@ Usted puede:
 - cancelar el boletín con el enlace que aparece en cada correo;
 - desactivar los correos y las notificaciones push en la configuración de su
   cuenta;
-- elegir quién puede ver cada evento que crea;
+- elegir quién puede ver cada evento comunitario que crea (los eventos y mercados
+  siempre son públicos);
 - bloquear o silenciar a otros usuarios;
 - editar sus publicaciones del foro, o pedirnos que las eliminemos;
 - desactivar en la configuración de su cuenta el registro de los enlaces de
   correo en los que hace clic y de las páginas del blog que visita;
 - eliminar su cuenta;
-- escribir a william.tower@gmail.com para pedir que limitemos otro uso de sus datos.
+- escribir a <william.tower@gmail.com> para pedir que limitemos otro uso de sus datos.
 
 ## Encargados y transferencias
 
@@ -244,6 +277,19 @@ consultados conforme a las leyes de los países mencionados.
   y suscripción al boletín:** hasta que usted los elimine o elimine su cuenta.
 - **Escaneos:** un escaneo que no decidió conservar se elimina a las 24 horas.
   Un escaneo que conserva se guarda hasta que lo elimine o elimine su cuenta.
+- **Eventos y mercados:** hasta que elimine su cuenta. Puede cancelar un evento
+  que no ha terminado, pero no puede eliminarlo usted mismo. La página de un
+  evento cancelado o pasado sigue siendo pública. Si un moderador retira un
+  evento, solo nuestro equipo puede verlo. Conservamos lo que usted escribió, sin
+  la foto de portada.
+- **Sus respuestas de asistencia:** hasta que usted, o el organizador del evento,
+  elimine su cuenta. Puede retirar una respuesta hasta que esa fecha termine o se
+  cancele.
+- **Reportes de eventos:** hasta que se elimine el evento.
+- **Avisos de eventos:** 14 días naturales después de enviar uno, o de decidir no
+  enviarlo. Conservamos su texto: el título, las fechas y el lugar del evento. Si
+  le enviamos un correo, nuestro registro de correos conserva el asunto, que
+  incluye el título del evento, durante 90 días naturales.
 - **Registros de entrega y rebote de correos:** 90 días naturales.
 - **Registros de clics en correos:** 90 días naturales.
 - **Huella (hash) de "no enviar correos":** se conserva por tiempo indefinido.
@@ -259,12 +305,16 @@ consultados conforme a las leyes de los países mencionados.
 La eliminación es inmediata. Le enviamos un correo cuando termina.
 
 **Lo que se borra:** su cuenta, perfil y avatar; sus datos del jardín; sus
-escaneos y sus fotos; sus plantas guardadas y su inicio de sesión de Firebase;
-sus tokens push; su suscripción al boletín; sus listas de bloqueo y silencio; y
-su dirección en nuestro registro de correos. Sus publicaciones del foro se
-borran: el texto, las imágenes y el historial de ediciones se eliminan, y una
-marca "[deleted]" conserva el lugar de cada publicación para que las
-conversaciones se sigan entendiendo.
+escaneos y sus fotos; sus eventos, sus fotos de portada y los reportes sobre
+ellos; sus respuestas de asistencia a otros eventos; sus plantas guardadas y su
+inicio de sesión de Firebase; sus tokens push; su suscripción al boletín; sus
+listas de bloqueo y silencio; y su dirección en nuestro registro de correos. Sus
+publicaciones del foro se borran: el texto, las imágenes y el historial de
+ediciones se eliminan, y una marca "[deleted]" conserva el lugar de cada
+publicación para que las conversaciones se sigan entendiendo.
+
+Antes de borrar sus eventos, cancelamos los que aún no han terminado y avisamos a
+las personas que asistirán.
 
 Las entradas del registro de auditoría sobre su cuenta se eliminan en un plazo
 de 90 días naturales mediante nuestra limpieza periódica.
@@ -280,17 +330,27 @@ de 90 días naturales mediante nuestra limpieza periódica.
 - Los registros de moderación.
 - Las publicaciones con un reporte de abuso abierto, hasta que se cierre el
   reporte.
+- Un evento suyo con un reporte abierto. Retiramos su página y borramos las
+  respuestas de asistencia de inmediato. Conservamos lo demás para los
+  moderadores, con la foto de portada, hasta que se cierre el reporte, o durante
+  30 días naturales como máximo; después, nuestra limpieza periódica lo borra.
+  Hasta entonces, quien tenga el enlace directo a la foto de portada todavía
+  puede abrirla.
+- Los avisos sobre sus eventos que escribimos para las personas que asistirían,
+  durante los plazos indicados arriba.
+- Los reportes que hizo sobre eventos de otras personas, sin su nombre, hasta que
+  se elimine el evento.
 - Su texto citado por otras personas, y las menciones de usted, en las
   publicaciones de ellas.
 - La copia de sus mensajes privados que conserva la otra persona, mostrada como
   de "[deleted]".
 
 Cuando nuestro equipo elimina una cuenta porque su titular tenía menos de 14
-años, hacemos más: las publicaciones con un reporte se borran de inmediato, los
-mensajes que esa persona envió se eliminan de la copia de la otra persona, sus
-palabras se quitan de las citas hechas con el botón de citar del foro en otras
-publicaciones, y se borra el texto de
-los reportes que hizo.
+años, hacemos más: las publicaciones y los eventos con un reporte se borran de
+inmediato, los mensajes que esa persona envió se eliminan de la copia de la otra
+persona, sus palabras se quitan de las citas hechas con el botón de citar del
+foro en otras publicaciones, y se borra el texto de los reportes que hizo sobre
+publicaciones y eventos.
 
 ## Derechos ARCO
 
@@ -310,7 +370,7 @@ También puede pedir una copia de sus datos en un formato portable.
 ### Cómo ejercer sus derechos
 
 Usted o su representante legal pueden enviar una solicitud a
-william.tower@gmail.com. El trámite es gratuito. La solicitud debe incluir:
+<william.tower@gmail.com>. El trámite es gratuito. La solicitud debe incluir:
 
 1. su nombre y un medio para recibir nuestra respuesta, como un correo
    electrónico;
@@ -333,7 +393,7 @@ los datos de acceso en formato electrónico.
 ## Revocación del consentimiento
 
 Puede revocar su consentimiento para el uso de sus datos en cualquier momento,
-sin efectos retroactivos, escribiendo a william.tower@gmail.com con los mismos
+sin efectos retroactivos, escribiendo a <william.tower@gmail.com> con los mismos
 requisitos y plazos que una solicitud ARCO. Si revoca el consentimiento para un
 uso necesario para el servicio, tendremos que cerrar su cuenta.
 
