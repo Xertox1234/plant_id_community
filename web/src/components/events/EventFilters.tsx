@@ -78,20 +78,26 @@ export default function EventFilters({
         </Chip>
       ))}
       {/* First on phones, where the row scrolls. */}
-      <select
-        aria-label="City"
-        value={city ?? ''}
-        onChange={(e) => onChange({ city: e.target.value || undefined })}
-        className="min-h-11 max-w-56 rounded-pill border border-line bg-surface-2/60 px-4 text-body-sm font-medium text-ink-2 focus:outline-none focus:ring-2 focus:ring-secondary max-sm:order-first"
-      >
-        <option value="">All cities</option>
-        {city && !cities.some((c) => c.key === city) && <option value={city}>Selected city</option>}
-        {cities.map((c) => (
-          <option key={c.key} value={c.key}>
-            {c.label}
-          </option>
-        ))}
-      </select>
+      {loading && city ? (
+        <SkeletonBlock rounded="pill" className="h-11 w-40 max-sm:order-first" />
+      ) : (
+        <select
+          aria-label="City"
+          value={city ?? ''}
+          onChange={(e) => onChange({ city: e.target.value || undefined })}
+          className="min-h-11 max-w-56 rounded-pill border border-line bg-surface-2/60 px-4 text-body-sm font-medium text-ink-2 focus:outline-none focus:ring-2 focus:ring-secondary max-sm:order-first"
+        >
+          <option value="">All cities</option>
+          {city && !cities.some((c) => c.key === city) && (
+            <option value={city}>Selected city</option>
+          )}
+          {cities.map((c) => (
+            <option key={c.key} value={c.key}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }

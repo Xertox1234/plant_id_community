@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import EventsPage from './EventsPage';
 import { EventRequestError, eventsService } from '../../services/eventsService';
 import type { DateCard, EventOptions, EventPage, EventSummary } from '../../types/events';
@@ -84,7 +84,13 @@ const page = (results: DateCard[], next: string | null = null): EventPage<DateCa
 
 function Location() {
   const { pathname, search } = useLocation();
-  return <output data-testid="location">{pathname + search}</output>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="location">{pathname + search}</output>
+      <button onClick={() => void navigate(-1)}>Back</button>
+    </>
+  );
 }
 const url = () => screen.getByTestId('location').textContent;
 
@@ -170,7 +176,62 @@ describe('EventsPage: the days', () => {
   });
 });
 
+describe('EventsPage: focus after an unfinished Show more', () => {
+  // The next list holds the old last row and one after it.
+  const after = page([row('2026-12-26'), row('2027-01-02')]);
+
+  it('stays on the chip pressed after a failure', async () => {
+    list
+      .mockResolvedValueOnce(page([row('2026-12-26')], 'next-url'))
+      .mockRejectedValueOnce(new EventRequestError('offline', 'Check your connection.'))
+      .mockResolvedValueOnce(after);
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    await screen.findByText('Check your connection.');
+    const chip = screen.getByRole('button', { name: 'Store promo' });
+    await userEvent.click(chip);
+    await screen.findByRole('heading', { name: /Jan 2/ });
+    expect(chip).toHaveFocus();
+  });
+
+  it('stays on the chip pressed while the page is loading', async () => {
+    list
+      .mockResolvedValueOnce(page([row('2026-12-26')], 'next-url'))
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(after);
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    const chip = screen.getByRole('button', { name: 'Store promo' });
+    await userEvent.click(chip);
+    await screen.findByRole('heading', { name: /Jan 2/ });
+    expect(chip).toHaveFocus();
+  });
+});
+
 describe('EventsPage: the filters', () => {
+  it('adds nothing to the history when the chosen view is pressed again', async () => {
+    renderPage('/events?when=past');
+    await userEvent.click(screen.getByRole('button', { name: 'Upcoming' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Upcoming' }));
+    expect(url()).toBe('/events');
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(url()).toBe('/events?when=past');
+  });
+
+  it('does not call a listed city unlisted while the options load', async () => {
+    let answer!: (options: EventOptions) => void;
+    vi.mocked(eventsService.options).mockReturnValue(new Promise((r) => (answer = r)));
+    renderPage('/events?city=US%7CIL%7Cspringfield');
+    await screen.findByRole('link', { name: /Riverside/ });
+    expect(screen.queryByText('Selected city')).toBeNull();
+    // Nor does the menu claim every city meanwhile.
+    expect(screen.queryByRole('combobox', { name: 'City' })).toBeNull();
+    await act(async () => answer(OPTIONS));
+    expect(screen.getByRole('combobox', { name: 'City' })).toHaveDisplayValue(
+      'Springfield, IL, US'
+    );
+  });
+
   it('puts a chosen filter in the URL and in the request', async () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Store promo' }));

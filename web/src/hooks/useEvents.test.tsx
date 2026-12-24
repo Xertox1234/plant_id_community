@@ -152,6 +152,135 @@ describe('useEventList', () => {
     await waitFor(() => expect(uuids(result)).toEqual(['a']));
     expect(list).toHaveBeenCalledTimes(2);
   });
+
+  describe('when loads overlap', () => {
+    it('a reload held from other filters loads the current ones', async () => {
+      list
+        .mockResolvedValueOnce(page(['upcoming']))
+        .mockResolvedValueOnce(page(['past']))
+        .mockResolvedValueOnce(page(['past', 'newer']));
+      const { result, rerender } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['upcoming']));
+      const held = result.current.reload;
+      rerender({ when: 'past' });
+      await waitFor(() => expect(uuids(result)).toEqual(['past']));
+
+      await act(() => held());
+      expect(list).toHaveBeenLastCalledWith({ when: 'past' });
+      expect(uuids(result)).toEqual(['past', 'newer']);
+      expect(result.current.loading).toBe(false);
+    });
+
+    it('a held reload does not cancel the first page of the current filters', async () => {
+      list.mockResolvedValueOnce(page(['upcoming'])).mockResolvedValue(page(['past']));
+      const { result, rerender } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['upcoming']));
+      const held = result.current.reload;
+      rerender({ when: 'past' });
+      await act(() => held());
+      expect(uuids(result)).toEqual(['past']);
+    });
+
+    it('a held loadMore or patchRow leaves another list alone', async () => {
+      list
+        .mockResolvedValueOnce(page(['a'], 'upcoming-next'))
+        .mockResolvedValueOnce(page(['a'], 'past-next'))
+        .mockResolvedValueOnce(page(['stray']));
+      const { result, rerender } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a']));
+      const held = result.current;
+      rerender({ when: 'past' });
+      await waitFor(() => expect(uuids(result)).toEqual(['a']));
+
+      await act(async () => {
+        await held.loadMore();
+        held.patchRow('a', { attending_count: 9 });
+      });
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(result.current.rows).toEqual([row('a')]);
+      expect(result.current.hasMore).toBe(true);
+    });
+
+    it('a loadMore held from before a reload does not use its old cursor', async () => {
+      list
+        .mockResolvedValueOnce(page(['a', 'b'], 'old-next'))
+        .mockResolvedValueOnce(page(['new', 'a'], 'new-next'))
+        .mockResolvedValueOnce(page(['c', 'd']));
+      const { result } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a', 'b']));
+      const held = result.current.loadMore;
+      await act(() => result.current.reload());
+      await act(async () => void (await held()));
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(uuids(result)).toEqual(['new', 'a']);
+    });
+
+    it('does not page while a reload is in flight', async () => {
+      const refresh = pending();
+      list
+        .mockResolvedValueOnce(page(['a', 'b'], 'old-next'))
+        .mockReturnValueOnce(refresh.promise)
+        .mockResolvedValueOnce(page(['b', 'c']));
+      const { result } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a', 'b']));
+      act(() => void result.current.reload());
+      await act(async () => void (await result.current.loadMore()));
+      expect(list).toHaveBeenCalledTimes(2);
+
+      await act(async () => refresh.resolve(page(['new', 'a'], 'new-next')));
+      await act(async () => void (await result.current.loadMore()));
+      expect(list).toHaveBeenLastCalledWith({ when: 'upcoming' }, 'new-next');
+      expect(uuids(result)).toEqual(['new', 'a', 'b', 'c']);
+    });
+
+    it.each(['the page', 'the reload'])(
+      'a reload started during Show more wins when %s answers first',
+      async (first) => {
+        const more = pending();
+        const refresh = pending();
+        list
+          .mockResolvedValueOnce(page(['a', 'b'], 'old-next'))
+          .mockReturnValueOnce(more.promise)
+          .mockReturnValueOnce(refresh.promise);
+        const { result } = renderList();
+        await waitFor(() => expect(uuids(result)).toEqual(['a', 'b']));
+        act(() => void result.current.loadMore());
+        act(() => void result.current.reload());
+
+        const answers = [
+          () => more.resolve(page(['c', 'd'])),
+          () => refresh.resolve(page(['new', 'a'], 'new-next')),
+        ];
+        if (first === 'the reload') answers.reverse();
+        await act(async () => answers[0]());
+        // A page on the old cursor is never shown, not even until the reload lands.
+        expect(uuids(result)).not.toContain('c');
+        await act(async () => answers[1]());
+        expect(uuids(result)).toEqual(['new', 'a']);
+        expect(result.current.hasMore).toBe(true);
+        expect(result.current.loadingMore).toBe(false);
+      }
+    );
+
+    it('keeps a patch made while a reload is in flight', async () => {
+      const refresh = pending();
+      list
+        .mockResolvedValueOnce(page(['a', 'b']))
+        .mockReturnValueOnce(refresh.promise)
+        .mockResolvedValueOnce(page(['a', 'b']));
+      const { result } = renderList();
+      await waitFor(() => expect(result.current.rows).toHaveLength(2));
+      act(() => void result.current.reload());
+      act(() => result.current.patchRow('a', { attending_count: 2 }));
+      act(() => result.current.patchRow('a', { my_reply: 'attending' }));
+      await act(async () => refresh.resolve(page(['a', 'b'])));
+      expect(result.current.rows[0]).toMatchObject({ attending_count: 2, my_reply: 'attending' });
+
+      // A reload asked for after the patch has the last word.
+      await act(() => result.current.reload());
+      expect(result.current.rows[0].attending_count).toBe(1);
+    });
+  });
 });
 
 describe('useEventOptions', () => {

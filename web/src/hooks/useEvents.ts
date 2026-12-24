@@ -55,47 +55,75 @@ interface Loaded {
 
 const NO_ROWS: DateCard[] = [];
 
+interface Patch {
+  uuid: string;
+  partial: Partial<DateCard>;
+}
+
+const patched = (rows: DateCard[], { uuid, partial }: Patch) =>
+  rows.map((row) => (row.uuid === uuid ? { ...row, ...partial } : row));
+
 export function useEventList({ when, category, city, mine }: EventFilters) {
   const viewer = useViewerId();
   const key = JSON.stringify([viewer, when, category, city, mine]);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // The same list for callbacks to read, which may be older than the last render.
+  const loadedRef = useRef<Loaded | null>(null);
+  const store = useCallback((list: Loaded) => {
+    loadedRef.current = list;
+    setLoaded(list);
+  }, []);
   // Bumped by every new list and on unmount: an answer to an older one is dropped.
   const latestRef = useRef(0);
-  const pagingRef = useRef(false);
-
-  const reload = useCallback(async () => {
-    const id = ++latestRef.current;
-    pagingRef.current = false;
-    let settle: (prev: Loaded | null) => Loaded;
-    try {
-      const { results: rows, next } = await eventsService.list({ when, category, city, mine });
-      settle = () => ({ key, rows, next, error: null, loadingMore: false, at: new Date() });
-    } catch (e) {
-      const error = asError(e);
-      // A failed refresh keeps the rows already shown.
-      settle = (prev) =>
-        prev?.key === key
-          ? { ...prev, error, loadingMore: false }
-          : { key, rows: NO_ROWS, next: null, error, loadingMore: false, at: new Date() };
-    }
-    if (id === latestRef.current) setLoaded(settle);
-  }, [key, when, category, city, mine]);
+  // The first page in flight, with the patches made since it was asked for.
+  const firstPageRef = useRef<{ key: string; patches: Patch[] } | null>(null);
+  const loadRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
-    if (viewer !== undefined) void reload();
+    if (viewer === undefined) return;
+    const load = async () => {
+      const id = ++latestRef.current;
+      const patches: Patch[] = [];
+      firstPageRef.current = { key, patches };
+      let list: Loaded;
+      try {
+        const { results, next } = await eventsService.list({ when, category, city, mine });
+        const rows = patches.reduce(patched, results);
+        list = { key, rows, next, error: null, loadingMore: false, at: new Date() };
+      } catch (e) {
+        // A failed refresh keeps the rows already shown.
+        const prev = loadedRef.current;
+        const kept = prev?.key === key ? prev : { key, rows: NO_ROWS, next: null, at: new Date() };
+        list = { ...kept, error: asError(e), loadingMore: false };
+      }
+      if (id !== latestRef.current) return;
+      firstPageRef.current = null;
+      store(list);
+    };
+    loadRef.current = load;
+    void load();
     return () => {
       latestRef.current += 1;
+      firstPageRef.current = null;
+      loadRef.current = null;
     };
-  }, [viewer, reload]);
+  }, [viewer, key, when, category, city, mine, store]);
+
+  /** Loads the filters now chosen, whichever render it was taken from. */
+  const reload = useCallback(async () => {
+    await loadRef.current?.();
+  }, []);
 
   const current = loaded?.key === key ? loaded : null;
   const next = current?.next ?? null;
 
   const loadMore = useCallback(async () => {
-    if (!next || pagingRef.current) return;
+    const list = loadedRef.current;
+    // Only for the list whose cursor this is, and not while it is being replaced.
+    if (!next || list?.key !== key || list.next !== next) return;
+    if (list.loadingMore || firstPageRef.current) return;
     const id = latestRef.current;
-    pagingRef.current = true;
-    setLoaded((prev) => prev && { ...prev, error: null, loadingMore: true });
+    store({ ...list, error: null, loadingMore: true });
     let settle: (prev: Loaded) => Loaded;
     try {
       const page = await eventsService.list({ when, category, city, mine }, next);
@@ -108,20 +136,19 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     } catch (e) {
       settle = (prev) => ({ ...prev, error: asError(e) });
     }
-    if (id !== latestRef.current) return;
-    pagingRef.current = false;
-    setLoaded((prev) => prev && { ...settle(prev), loadingMore: false });
-  }, [next, when, category, city, mine]);
+    if (id !== latestRef.current || !loadedRef.current) return;
+    store({ ...settle(loadedRef.current), loadingMore: false });
+  }, [key, next, when, category, city, mine, store]);
 
-  const patchRow = useCallback((uuid: string, partial: Partial<DateCard>) => {
-    setLoaded(
-      (prev) =>
-        prev && {
-          ...prev,
-          rows: prev.rows.map((row) => (row.uuid === uuid ? { ...row, ...partial } : row)),
-        }
-    );
-  }, []);
+  const patchRow = useCallback(
+    (uuid: string, partial: Partial<DateCard>) => {
+      const patch = { uuid, partial };
+      if (firstPageRef.current?.key === key) firstPageRef.current.patches.push(patch);
+      const list = loadedRef.current;
+      if (list?.key === key) store({ ...list, rows: patched(list.rows, patch) });
+    },
+    [key, store]
+  );
 
   return {
     rows: current?.rows ?? NO_ROWS,

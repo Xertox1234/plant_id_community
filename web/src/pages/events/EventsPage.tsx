@@ -174,7 +174,8 @@ export default function EventsPage() {
   };
 
   // "Show more" may vanish with the last page, so focus moves on to the first
-  // card it added.
+  // card it added. A failure or another list ends the wait, or a later load
+  // would take focus from wherever the reader has gone.
   const lastSeenRef = useRef<string | null>(null);
   const showMore = () => {
     lastSeenRef.current = rows.at(-1)?.uuid ?? null;
@@ -183,10 +184,9 @@ export default function EventsPage() {
   useEffect(() => {
     const seen = rows.findIndex((row) => row.uuid === lastSeenRef.current);
     const added = seen < 0 ? undefined : rows[seen + 1];
-    if (!added) return;
-    lastSeenRef.current = null;
-    document.getElementById(`event-date-${added.uuid}`)?.focus({ preventScroll: true });
-  }, [rows]);
+    if (seen < 0 || error || added) lastSeenRef.current = null;
+    if (added) document.getElementById(`event-date-${added.uuid}`)?.focus({ preventScroll: true });
+  }, [rows, error]);
 
   const { live, days } = useMemo(
     () => (loadedAt ? timeline(rows, when, loadedAt) : { live: [], days: [] }),
@@ -299,7 +299,7 @@ export default function EventsPage() {
               key={value}
               type="button"
               aria-pressed={value === when}
-              onClick={() => change({ when: value })}
+              onClick={() => value !== when && change({ when: value })}
               className={`min-h-11 rounded-pill px-4 text-body-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary sm:min-h-9 ${
                 value === when ? 'bg-primary text-on-primary' : 'text-ink-2 hover:text-ink'
               }`}
