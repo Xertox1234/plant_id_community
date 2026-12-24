@@ -144,9 +144,14 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
   attend have changed too." is added. A change is a new time when one of the
   person's own dates moved, and a new place otherwise. Several changed dates count
   only the ones that moved. A new time or a restored date adds the new place if
-  that changed too, also when it changed while the date was off. Several restored
-  dates, any of them at new times, read "2 dates are back on, with new times."; one
-  restored date gives its time.
+  that changed too. Several restored dates, any of them at new times, read "2 dates
+  are back on, with new times."; one restored date gives its start and, if its times
+  are new, its end ("It now ends at 2:00 PM.", or only the day when all-day).
+- **Changed while a date was off.** Members are not told of an edit to a cancelled
+  date, so the date remembers that its place (`place_changed_while_off`) or its own
+  times (`time_changed_while_off`) changed, and its "back on" says so. Only those
+  attending that date are told, whatever else the same edit does. The marks are
+  cleared when it is put back on.
 - **Address or link only.** When the place changed but not the venue, city, region,
   country or online/in person, the notice is "Place updated" and points to the
   event page instead of repeating the same venue.

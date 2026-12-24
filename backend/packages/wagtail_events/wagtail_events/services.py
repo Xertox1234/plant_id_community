@@ -128,9 +128,9 @@ def update_event(
     place_changed = _place(event) != old_place
 
     changes: list[DateChange] = []
-    time_changed = place_changed_while_off = False
+    time_changed = False
     if schedule_changed(event, data):
-        changes, time_changed, place_changed_while_off = reschedule(event, data, now)
+        changes, time_changed = reschedule(event, data, now)
     if event.all_day:
         # Any a new schedule did not reach: a date left over from a repeat
         # rule, or every one of them when only the all-day flag changed.
@@ -160,8 +160,8 @@ def update_event(
         changes,
         old_timezone=old_timezone,
         old_all_day=old_all_day,
-        place_changed=place_changed or place_changed_while_off,
-        venue_changed=_venue(event) != old_venue or place_changed_while_off,
+        place_changed=place_changed,
+        venue_changed=_venue(event) != old_venue,
         time_changed=time_changed,
     )
     return event
@@ -192,24 +192,15 @@ def restore_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     event.save(update_fields=["status", "updated_at"])
 
     rows = [row for row in upcoming if row.cancelled_with_event]
-    place_changed = False
-    for row in rows:
-        if put_back_on(row):
-            place_changed = True
-    EventDate.objects.bulk_update(rows, CANCEL_FIELDS)
     attending = attending_user_ids(rows)
-    _send(
-        event,
-        actor,
-        [
-            date_change(
-                row, ChangeKind.RESTORED, (row.starts_at, row.ends_at), attending
-            )
-            for row in rows
-        ],
-        place_changed=place_changed,
-        venue_changed=place_changed,
-    )
+    changes = [
+        date_change(row, ChangeKind.RESTORED, (row.starts_at, row.ends_at), attending)
+        for row in rows
+    ]
+    for row in rows:
+        put_back_on(row)
+    EventDate.objects.bulk_update(rows, CANCEL_FIELDS)
+    _send(event, actor, changes)
     return event
 
 
@@ -345,17 +336,12 @@ def restore_date(event_date: EventDate, *, actor: AbstractBaseUser | None) -> Ev
     old_times = (row.starts_at, row.ends_at)
     if not row.time_overridden and min(row.starts_at, scheduled.starts_at) > now:
         row.starts_at, row.ends_at = scheduled.starts_at, scheduled.ends_at
-    place_changed = put_back_on(row)
-    row.save()
     attending = attending_user_ids([row])
-    _send(
-        event,
-        actor,
-        [date_change(row, ChangeKind.RESTORED, old_times, attending)],
-        place_changed=place_changed,
-        venue_changed=place_changed,
-        time_changed=(row.starts_at, row.ends_at) != old_times,
-    )
+    change = date_change(row, ChangeKind.RESTORED, old_times, attending)
+    put_back_on(row)
+    row.save()
+    time_changed = (row.starts_at, row.ends_at) != old_times
+    _send(event, actor, [change], time_changed=time_changed)
     return row
 
 

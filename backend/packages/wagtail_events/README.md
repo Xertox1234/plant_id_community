@@ -9,7 +9,10 @@ below.
 
 Write through `wagtail_events.services`, never through the models. When a write
 affects upcoming dates it sends one `wagtail_events.signals.event_changed`,
-inside its transaction: a receiver that raises undoes the write.
+inside its transaction: a receiver that raises undoes the write. Its
+`place_changed`, `venue_changed` and `time_changed` are about that write only. What
+changed while a date was cancelled comes with the write that puts it back on, as
+`place_changed_while_off` and `time_changed_while_off` on that date's `DateChange`.
 
 ## Requirements
 

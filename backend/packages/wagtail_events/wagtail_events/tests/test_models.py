@@ -39,9 +39,13 @@ def test_factory_stores_local_times_and_utc_dates():
 
 def test_old_code_can_insert_a_date_without_the_columns_it_does_not_know():
     """While a deploy runs, the previous release still inserts dates, and it
-    names neither column of migration 0002."""
+    names none of the columns of migration 0002."""
     row = make_event().dates.get()
-    new = {"cancelled_with_event", "place_changed_while_off"}
+    new = {
+        "cancelled_with_event",
+        "place_changed_while_off",
+        "time_changed_while_off",
+    }
     columns = [
         field.column
         for field in EventDate._meta.concrete_fields
@@ -58,7 +62,7 @@ def test_old_code_can_insert_a_date_without_the_columns_it_does_not_know():
         )
 
     row = EventDate.objects.get()
-    assert (row.cancelled_with_event, row.place_changed_while_off) == (False, False)
+    assert [getattr(row, name) for name in new] == [False] * 3
 
 
 def test_save_sets_city_key_and_keeps_it_current():

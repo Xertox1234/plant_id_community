@@ -209,9 +209,12 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
         tells = {"time"} if moved else set()
     elif kind == ChangeKind.RESTORED and len(counted) == 1 and not change.all_day:
         tells.add("time")
-    if change.place_changed and kind not in URGENT_KINDS:
-        tells.add("place")
-        if change.venue_changed:
+    if kind not in URGENT_KINDS:
+        # While a date was off, whichever part of the place changed.
+        off = any(row.place_changed_while_off for row in counted)
+        if change.place_changed or off:
+            tells.add("place")
+        if change.venue_changed or off:
             tells.add("venue")
     label, body = _copy(change, kind, counted, tells)
     others = any(row.kind != kind for row in dates)
@@ -237,7 +240,7 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
         news=kind == ChangeKind.CHANGED
         or (
             kind == ChangeKind.RESTORED
-            and (change.place_changed or others or any(map(_moved, counted)))
+            and ("place" in tells or others or any(map(_moved, counted)))
         ),
     )
 
@@ -265,7 +268,7 @@ def _copy(
     clock = _Clock(change.timezone, change.all_day, named)
     place = ", ".join(filter(None, map(_one_line, (change.venue_name, change.city))))
     if tells <= {"place", "venue"}:
-        if not change.venue_changed:
+        if "venue" not in tells:
             return (
                 "Place updated",
                 "The address or link has changed. See the event page.",
@@ -281,6 +284,8 @@ def _copy(
             body = f"{len(dates)} dates are back on{times}."
         else:
             body = f"{clock.start(dates[0].starts_at)} is back on."
+            if _moved(dates[0]):
+                body += f" It now ends {clock.end(dates[0])}."
     else:
         label = "New time"
         if len(dates) > 1:
@@ -290,7 +295,7 @@ def _copy(
         else:
             body = clock.new_end(dates[0])
     if "place" in tells:
-        if not change.venue_changed:
+        if "venue" not in tells:
             body += " The address or link has changed too."
         else:
             body += " It's now online." if change.online else f" New place: {place}."
@@ -303,8 +308,13 @@ def _start_moved(row: DateChange) -> bool:
 
 
 def _moved(row: DateChange) -> bool:
-    """The start or the end."""
-    return _start_moved(row) or row.ends_at != row.old_ends_at
+    """The start or the end, in this edit or while the date was off."""
+    moved: bool = (
+        _start_moved(row)
+        or row.ends_at != row.old_ends_at
+        or row.time_changed_while_off
+    )
+    return moved
 
 
 def _one_line(text: str) -> str:
@@ -331,14 +341,17 @@ class _Clock:
 
     def new_end(self, row: DateChange) -> str:
         """The body for a date of which only the end moved."""
+        return f"{self.start(row.starts_at)} now ends {self.end(row)}."
+
+    def end(self, row: DateChange) -> str:
+        """Like "at 1:00 PM", "Sun, May 2, 2:00 AM" or, all day, "Sun, May 2"."""
         start, end = (at.astimezone(self.zone) for at in (row.starts_at, row.ends_at))
         if self.all_day:
-            until = self._day(last_day(row.ends_at, self.zone))
-        elif start.date() == end.date():
-            until = f"at {self._time(end)}"
-        else:
-            until = f"{self._day(end)}, {self._time(end)}"
-        return f"{self.start(row.starts_at)} now ends {until}."
+            last = last_day(row.ends_at, self.zone)
+            return "the same day" if last == start.date() else self._day(last)
+        if start.date() == end.date():
+            return f"at {self._time(end)}"
+        return f"{self._day(end)}, {self._time(end)}"
 
     # Not ``%-d`` and ``%-I``: not every platform has them.
 

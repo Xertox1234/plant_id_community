@@ -37,7 +37,9 @@ HOST, EDITOR, MEMBER, OTHER = 1, 2, 3, 4
 TITLE = "Spring plant market"
 
 
-def date_row(kind, *, by=0, start=START, end=END, moved=0 * HOUR, end_moved=None, who):
+def date_row(
+    kind, *, by=0, start=START, end=END, moved=0 * HOUR, end_moved=None, who, **marks
+):
     """A date ``by`` days on, moved by ``moved`` (its end by ``end_moved``)."""
     start, end = start + by * DAY, end + by * DAY
     return DateChange(
@@ -48,6 +50,7 @@ def date_row(kind, *, by=0, start=START, end=END, moved=0 * HOUR, end_moved=None
         starts_at=start + moved,
         ends_at=end + (moved if end_moved is None else end_moved),
         attending_user_ids=tuple(who),
+        **marks,
     )
 
 
@@ -85,6 +88,8 @@ MOVED = {"moved": HOUR}
 PLACE = {"place_changed": True, "venue_changed": True}
 # Only the address or the link.
 DETAILS = {"place_changed": True}
+PLACE_OFF = {"place_changed_while_off": True}
+TIME_OFF = {"time_changed_while_off": True}
 ONLINE = {**PLACE, "online": True, "venue_name": "", "city": ""}
 ONLINE_TORONTO = {
     **ONLINE,
@@ -340,6 +345,8 @@ def test_what_a_notice_tells(kind, row, event, tells):
         ([(RESTORED, {}), (RESTORED, MOVED)], {}, True),
         ([(RESTORED, {"end_moved": HOUR})], {}, True),
         ([(RESTORED, {})], DETAILS, True),
+        ([(RESTORED, TIME_OFF)], {}, True),
+        ([(RESTORED, {}), (RESTORED, PLACE_OFF)], {}, True),
         # Its body then says that other dates have changed too.
         ([(RESTORED, {}), (CHANGED, MOVED)], {}, True),
         ([(CHANGED, MOVED)], {}, True),
@@ -386,7 +393,7 @@ def test_a_restored_date_names_a_new_place(event, added):
     assert notices.compose(edit, MEMBER).body == "2 dates are back on." + added
 
 
-@pytest.mark.parametrize("row", [MOVED, {"end_moved": HOUR}])
+@pytest.mark.parametrize("row", [MOVED, {"end_moved": HOUR}, TIME_OFF])
 @pytest.mark.parametrize(
     "event, added",
     [
@@ -403,6 +410,69 @@ def test_several_restored_dates_say_that_a_time_is_new(row, event, added):
     notice = notices.compose(change(*dates, **event), MEMBER)
     assert notice.body == "2 dates are back on, with new times." + added
     assert "time" not in notice.tells
+
+
+@pytest.mark.parametrize(
+    "row, event, body",
+    [
+        ({"end_moved": -HOUR}, {}, "9:00 AM is back on. It now ends at 12:00 PM."),
+        (MOVED, {}, "10:00 AM is back on. It now ends at 2:00 PM."),
+        # Its stored times say nothing of the change.
+        (TIME_OFF, {}, "9:00 AM is back on. It now ends at 1:00 PM."),
+        (
+            {"end_moved": 13 * HOUR},
+            {},
+            "9:00 AM is back on. It now ends Sun, May 2, 2:00 AM.",
+        ),
+        (
+            {"end_moved": -HOUR, **PLACE_OFF},
+            {},
+            "9:00 AM is back on. It now ends at 12:00 PM. "
+            "New place: Community hall, Calgary.",
+        ),
+    ],
+)
+def test_one_restored_date_gives_its_new_end(row, event, body):
+    notice = notices.compose(change(*rows(RESTORED, 1, **row), **event), MEMBER)
+    assert notice.body == f"Sat, May 1, {body}"
+
+
+@pytest.mark.parametrize(
+    "days, body",
+    [
+        (2, "Sat, May 1 is back on. It now ends Sun, May 2."),
+        (1, "Sat, May 1 is back on. It now ends the same day."),
+    ],
+)
+def test_a_restored_all_day_date_gives_its_last_day(days, body):
+    dates = {"start": ALL_DAY_START, "end": ALL_DAY_START + days * DAY, **TIME_OFF}
+    edit = change(*rows(RESTORED, 1, **dates), all_day=True, old_all_day=True)
+    assert notices.compose(edit, MEMBER).body == body
+
+
+def test_a_place_changed_while_off_is_told_to_those_of_that_date():
+    edit = change(
+        date_row(RESTORED, by=0, who=[MEMBER], **PLACE_OFF),
+        date_row(CHANGED, by=7, moved=HOUR, who=[MEMBER, OTHER]),
+        date_row(RESTORED, by=14, who=[5]),
+    )
+    member, other, third = (notices.compose(edit, pk) for pk in (MEMBER, OTHER, 5))
+    assert member.body == (
+        "Sat, May 1, 9:00 AM is back on. New place: Community hall, Calgary. "
+        "Other dates you planned to attend have changed too."
+    )
+    assert member.tells == ("place", "status", "time", "venue")
+    assert other.body == "Now Sat, May 8, 10:00 AM."
+    assert other.tells == ("time",)
+    assert third.body == "Sat, May 15, 9:00 AM is back on."
+    assert third.news is False
+
+
+def test_a_venue_changed_while_off_outweighs_an_address_fix_now():
+    edit = change(*rows(RESTORED, 2, **PLACE_OFF), **DETAILS)
+    assert notices.compose(edit, MEMBER).body == (
+        "2 dates are back on. New place: Community hall, Calgary."
+    )
 
 
 def test_only_the_address_or_link_changed():

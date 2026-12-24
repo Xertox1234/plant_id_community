@@ -443,7 +443,7 @@ def test_details_of_a_cancelled_event_can_change(weekly_saturday, sent):
 
     restore_event(event, actor=None)
     [change] = sent
-    assert change.place_changed
+    assert all(row.place_changed_while_off for row in change.dates)
 
 
 @pytest.mark.parametrize(

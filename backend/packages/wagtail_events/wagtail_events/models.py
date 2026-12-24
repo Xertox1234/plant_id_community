@@ -167,11 +167,14 @@ class EventDate(models.Model):
     cancelled_by_rule = models.BooleanField(default=False)
     # Cancelled with the whole event, so it comes back with it. ``db_default``
     # here and below: during a deploy the previous release inserts dates without
-    # these two columns.
+    # these three columns.
     cancelled_with_event = models.BooleanField(default=False, db_default=False)
     # The event's place changed while this date was cancelled. Those attending
     # were not told, so the notice that it is back on says so.
     place_changed_while_off = models.BooleanField(default=False, db_default=False)
+    # The same for the times stored here. Those of a date without times of its own
+    # are not touched while it is off: they change as it is put back on.
+    time_changed_while_off = models.BooleanField(default=False, db_default=False)
     note = models.CharField(max_length=140, blank=True)
     # The host changed this date's time by hand; series edits leave it alone.
     time_overridden = models.BooleanField(default=False)

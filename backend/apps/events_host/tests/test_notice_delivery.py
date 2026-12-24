@@ -717,7 +717,7 @@ def test_a_date_restored_as_another_moves_is_not_called_cancelled(weekend, commi
     rule = replace(moved.rule, weekdays=tuple(whole))
     commit(update_event, weekend.event, replace(moved, rule=rule))
     assert weekend.morning() == [
-        "Sat, May 8, 10:00 AM is back on. "
+        "Sat, May 8, 10:00 AM is back on. It now ends at 2:00 PM. "
         "Other dates you planned to attend have changed too."
     ]
     assert [message.subject for message in mail.outbox] == [f"Back on: {TITLE}"]
@@ -740,7 +740,7 @@ def test_an_older_new_time_is_sent_beside_a_restore_that_moved_the_date_again(
     restore_saturday(weekend, commit, later(weekend.event))
     assert sorted(weekend.morning()) == [
         "Now Sun, May 9, 10:00 AM.",
-        "Sat, May 8, 11:00 AM is back on. "
+        "Sat, May 8, 11:00 AM is back on. It now ends at 3:00 PM. "
         "Other dates you planned to attend have changed too.",
     ]
 
@@ -757,7 +757,7 @@ def test_new_times_are_told_when_a_cancellation_that_moved_a_date_is_undone(
     restore_saturday(weekend, commit, event_data(weekend.event))
     assert sorted(weekend.morning()) == [
         "2 dates you planned to attend have new times.",
-        "Sat, May 8, 11:00 AM is back on.",
+        "Sat, May 8, 11:00 AM is back on. It now ends at 3:00 PM.",
     ]
 
 
@@ -986,7 +986,7 @@ def test_a_cancellation_of_another_date_does_not_count(held, last, commit):
 @pytest.mark.parametrize(
     "edit, body",
     [
-        (later, BACK_ON_LATER),
+        (later, f"{BACK_ON_LATER} It now ends at 2:00 PM."),
         (new_place, f"{BACK_ON} New place: Library, Calgary."),
     ],
 )
@@ -998,6 +998,103 @@ def test_back_on_with_a_new_time_or_place_is_always_sent(edit, body, last, commi
     assert emailed() == [f"Back on: {TITLE}"]
     for kind in CHANNELS:
         assert reasons(kind) == ["superseded", ""]
+
+
+def own_time(held):
+    """Saturday 22 May from 11:00 by hand, and nothing said of it yet."""
+    date_id = held.date.pk
+    row = held.event.dates.get(pk=date_id)
+    update_date(row, start_time=time(11), end_time=None, note=None, actor=None)
+    DeliveryIntent.objects.all().delete()
+
+
+def to_toronto(held, commit):
+    held.event.refresh_from_db()
+    data = event_data(held.event, timezone="America/Toronto")
+    commit(update_event, held.event, data)
+
+
+def test_times_changed_while_off_are_told(last, commit):
+    own_time(last)
+    commit(cancel_date, last.date)
+    to_toronto(last, commit)
+    commit(restore_date, last.date)
+    assert last.morning() == [
+        "Sat, May 22, 11:00 AM is back on. It now ends at 1:00 PM."
+    ]
+    assert emailed() == [f"Back on: {TITLE}"]
+    for kind in CHANNELS:
+        assert reasons(kind) == ["superseded", ""]
+
+
+def test_a_time_changed_while_off_is_told_once(last, commit):
+    own_time(last)
+    last.yesterday(cancel_date, last.date)
+    to_toronto(last, commit)
+    last.yesterday(restore_date, last.date)
+    commit(cancel_date, last.date)
+    commit(restore_date, last.date)
+    assert last.morning() == []
+    assert mail.outbox == []
+
+
+def test_a_shorter_date_back_on_says_when_it_ends(last, commit):
+    commit(cancel_date, last.date)
+    data = event_data(last.event)
+    noon = replace(data, end=data.end - timedelta(hours=1))
+    commit(update_event, last.event, noon)
+    commit(restore_date, last.date)
+    assert last.morning() == [
+        "Sat, May 22, 9:00 AM is back on. It now ends at 12:00 PM."
+    ]
+    assert emailed() == [f"Back on: {TITLE}"]
+
+
+def test_a_place_changed_while_off_is_news_only_for_that_date(
+    fcm, web, member, make_user, commit
+):
+    """8 May is dropped, the venue moves, and one edit brings 8 May back and
+    changes the start. Those going on 15 May knew the venue."""
+    fern, moss, ivy = (
+        member(name, phones=[name], browser=True) for name in ("fern", "moss", "ivy")
+    )
+    whole = RepeatRule(1, (5,), date(2027, 5, 15))
+    event = make_event(make_user("host"), rule=whole)
+    _, eighth, fifteenth = event.dates.order_by("starts_at")
+    for event_date, user in (
+        (eighth, fern),
+        (fifteenth, moss),
+        (eighth, ivy),
+        (fifteenth, ivy),
+    ):
+        make_attendance(event_date, user)
+    commit(update_event, event, event_data(event, rule=replace(whole, interval=2)))
+    event.refresh_from_db()
+    commit(update_event, event, new_place(event))
+    event.refresh_from_db()
+    fcm.sent.clear()
+    web.reset_mock()
+    mail.outbox.clear()
+
+    commit(update_event, event, replace(later(event), rule=whole))
+
+    back_on = (
+        "Sat, May 8, 10:00 AM is back on. It now ends at 2:00 PM. "
+        "New place: Library, Calgary."
+    )
+    more = " Other dates you planned to attend have changed too."
+    bodies = {
+        "fern": back_on,
+        "moss": "Now Sat, May 15, 10:00 AM.",
+        "ivy": back_on + more,
+    }
+    assert {m.token: m.notification.body for m in fcm.sent} == bodies
+    shown = [json.loads(call.kwargs["data"])["body"] for call in web.call_args_list]
+    assert sorted(shown) == sorted(bodies.values())
+    assert {m.to[0]: back_on in m.body for m in mail.outbox} == {
+        fern.email: True,
+        ivy.email: True,
+    }
 
 
 def test_one_of_two_dates_whose_cancellation_waits_is_back_on(held, commit):
