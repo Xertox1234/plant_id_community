@@ -10,8 +10,9 @@ class PublicMediaStorage(S3Storage):
     (``media_cache``). Every erasure path deletes through the storage, which is
     why this is done here.
 
-    The address is recorded first: if that fails, the file is not deleted and
-    the caller gets the error, so no cached copy is ever forgotten."""
+    The address is recorded first: if that fails, this raises and the file is
+    not deleted. Some callers only log that (Wagtail's image deletion does),
+    and the file then stays, as it does when the bucket cannot be reached."""
 
     def delete(self, name: str) -> None:
         if self.custom_domain:

@@ -245,7 +245,9 @@ CLOUDFLARE_API_TIMEOUT_SECONDS = 15
 # 5 requests per minute. The sweep runs every minute.
 CLOUDFLARE_PURGE_MAX_ADDRESSES = 100
 CLOUDFLARE_PURGE_REQUESTS_PER_RUN = 5
-MEDIA_PURGE_DELAY_SECONDS = 60
+# Longer than a stalled deletion can take with its retries: an address purged
+# while its file is still there could be cached again.
+MEDIA_PURGE_DELAY_SECONDS = 10 * 60
 MEDIA_PURGE_ALERT_SECONDS = 60 * 60
 # The tag name that carries EmailNotification.uuid (hex). Resend allows
 # ASCII letters, digits, underscores and dashes in tag names and values.

@@ -47,7 +47,7 @@ def answer(status=200, success=True):
     return response
 
 
-def waiting(count=1, minutes=5):
+def waiting(count=1, minutes=15):
     created = timezone.now() - timedelta(minutes=minutes)
     MediaCachePurge.objects.bulk_create(
         MediaCachePurge(address=f"media.example.com/{n}.jpg", created_at=created)
@@ -107,7 +107,7 @@ def test_the_sweep_purges_by_prefix_and_forgets_the_addresses(configured, post):
 
 
 def test_a_file_that_may_still_be_being_deleted_waits(configured, post):
-    waiting(minutes=0)
+    waiting(minutes=9)
     purge_deleted_media()
     post.assert_not_called()
     assert MediaCachePurge.objects.count() == 1
