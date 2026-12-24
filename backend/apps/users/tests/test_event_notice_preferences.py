@@ -175,7 +175,7 @@ class EventNoticeUnsubscribeTest(TestCase):
         self.assertFalse(sent)
         self.assertEqual(service.last_suppression_reason, SUPPRESSED_PREFERENCE)
         self.assertEqual(mail.outbox, [])
-        self.assertIn("event cancellations", LISTS["all_optional"].label)
+        self.assertIn("event email", LISTS["all_optional"].label)
 
     def test_stop_all_keeps_the_push_switch(self):
         stop_all_optional_email(self.user)

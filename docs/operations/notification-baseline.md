@@ -75,8 +75,8 @@ Events acted on: `email.delivered`, `email.bounced`, `email.complained`,
 | `email.complained` (marked as spam) | The address gets **no optional mail**. Account mail still goes |
 | `email.bounced`, Transient or Undetermined | Recorded on the email. Nothing is suppressed |
 
-- **Optional mail** means forum notification emails, the forum digest and the blog
-  newsletter. **Account mail** means verification, password reset and sign-in
+- **Optional mail** means forum notification emails, event emails, the forum
+  digest and the blog newsletter. **Account mail** means verification, password reset and sign-in
   notices, account lockout and newsletter confirmation.
 - A suppression is keyed by an HMAC-SHA256 (server secret) of the normalized address, `+tag` dropped, so it outlives the
   account without keeping the address. That hash is a pseudonym, not anonymity:
@@ -141,7 +141,8 @@ Todo 703 (CASL s. 6(2) with SOR/2012-36 s. 2(1)(d); CAN-SPAM 15 U.S.C.
   optional email" (`POST /api/v1/auth/unsubscribe/all/`): it turns the account's
   `email_notifications` master switch off and unsubscribes a blog newsletter row
   for the account's address. Event email is covered by the master switch.
-  Account mail still goes. Settings turns the switch back on. The welcome email links to the same action (the `all_optional` list).
+  Account mail still goes. Settings turns the switch back on. The welcome email
+  links to the same action (the `all_optional` list).
 
 ## Click attribution and opens
 
