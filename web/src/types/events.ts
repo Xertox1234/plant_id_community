@@ -127,3 +127,10 @@ export interface EventPage<T> {
   results: T[];
   next: string | null;
 }
+
+/** What the list hands to an event opened over it. */
+export interface EventsOutletContext {
+  rows: DateCard[];
+  patchRow: (uuid: string, partial: Partial<DateCard>) => void;
+  reload: () => Promise<void>;
+}
