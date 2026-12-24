@@ -271,7 +271,9 @@ When staff delete an account because its owner was under 14, we go further:
 posts and events under a report are erased at once, the messages that person
 sent are deleted from the other person's copy, their words are removed from
 quotes made with the forum's quote button in other posts, and the text of all
-reports they filed, on events too, is erased.
+reports they filed, on events too, is erased. As with any account, the titles of
+their events stay for 14 days in the notices we wrote for the people attending,
+and for 90 days in the subject lines of our emails to them.
 
 ## Your rights
 

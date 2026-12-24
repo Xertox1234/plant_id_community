@@ -66,6 +66,11 @@ The person can edit their profile, garden data and posts themselves. For
 anything they cannot edit (username, a record with a wrong date), change it
 in the admin and reply saying what was changed.
 
+**An address or photo on a cancelled event.** Nobody can edit a cancelled event,
+its host and staff included. Remove the event instead ("Remove event" in the
+admin): its page is hidden from everyone and its cover photo is taken off. The
+rest stays in the database, visible to staff only. Say both in the reply.
+
 ## 4. Deletion
 
 - **Whole account.** Point them to the app's settings, the website's settings

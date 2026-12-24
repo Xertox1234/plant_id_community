@@ -323,7 +323,10 @@ signalement sont effacés tout de suite, les messages privés envoyés par cette
 personne sont supprimés de la copie de l'autre personne, ses mots sont retirés
 des citations faites avec le bouton de citation du forum dans d'autres messages,
 et le texte de tous les signalements qu'elle a faits, y compris sur des
-événements, est effacé.
+événements, est effacé. Comme pour tout compte, les titres de ses événements
+restent pendant 14 jours dans les avis que nous avons écrits pour les personnes qui
+y participaient, et pendant 90 jours dans l'objet des courriels que nous leur avons
+envoyés.
 
 ## Vos droits
 

@@ -357,7 +357,10 @@ años, hacemos más: las publicaciones y los eventos con un reporte se borran de
 inmediato, los mensajes que esa persona envió se eliminan de la copia de la otra
 persona, sus palabras se quitan de las citas hechas con el botón de citar del
 foro en otras publicaciones, y se borra el texto de todos los reportes que hizo,
-también los de eventos.
+también los de eventos. Como con cualquier cuenta, los títulos de sus eventos se
+conservan durante 14 días naturales en los avisos que escribimos para las personas
+que asistirían, y durante 90 días naturales en el asunto de los correos que les
+enviamos.
 
 ## Derechos ARCO
 

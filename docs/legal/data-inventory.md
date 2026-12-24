@@ -176,4 +176,6 @@ decisions 9–12).
   posts and events under a report are erased at once, the messages the person
   sent are deleted from the other side's copy, their words are removed from
   quotes made with the quote button, and the text of all reports they filed, on
-  posts, private messages and events, is erased (#1296).
+  posts, private messages and events, is erased (#1296). The titles of their
+  events still stay in the notices already written for members attending (14 days)
+  and in the email subject lines (90 days), as for any account.
