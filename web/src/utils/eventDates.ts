@@ -52,14 +52,13 @@ function wall(row: EventDateRow, event: Zoned): { start: string; end: string } {
   return start && end ? { start, end } : asSent;
 }
 
-/** Names the event's zone, or its place when the zone's name would not tell. */
-function zoneLabel(event: Zoned, viewerZone: string | undefined, row: EventDateRow): string {
-  const nameOf = (zone: string | undefined) =>
-    partsIn(zone, row.starts_at, { timeZoneName: 'longGeneric' }).timeZoneName;
-  const name = nameOf(event.timezone);
-  // Denver is on "Mountain Time" too, an hour behind Calgary in winter.
-  if (name && name !== nameOf(viewerZone)) return name;
-  return event.city ? `${event.city} time` : 'local time there';
+const placeTime = (event: Zoned) => (event.city ? `${event.city} time` : 'local time there');
+
+/** "Mountain Time", for an online event shown in its own zone. */
+function zoneTime(event: Zoned, row: EventDateRow): string {
+  const name = partsIn(event.timezone, row.starts_at, { timeZoneName: 'longGeneric' }).timeZoneName;
+  // Newer zone data says "Mountain Time (Canada)".
+  return name?.replace(/ \(.*\)$/, '') || placeTime(event);
 }
 
 const dayOf = (local: string) => local.slice(0, 10);
@@ -131,7 +130,7 @@ export function cardTime(row: EventDateRow, event: Zoned, now: Date): string {
   if (!event.is_online) return start;
   // With no known zone, `wall` gave the event's own time.
   const zone = browserZone();
-  return `${start} ${wallIn(zone, row.starts_at) ? 'your time' : zoneLabel(event, zone, row)}`;
+  return `${start} ${wallIn(zone, row.starts_at) ? 'your time' : zoneTime(event, row)}`;
 }
 
 /**
@@ -148,13 +147,15 @@ export function isHappeningNow(row: EventDateRow, now: Date): boolean {
 }
 
 /**
- * Whose time `timeText` gives: "Mountain Time" or "Calgary time", or "your
- * time" for an online event. Empty when both zones read the same as the date
- * starts.
+ * Whose time `timeText` gives: "Calgary time", or "your time" for an online
+ * event. Empty when both zones read the same as the date starts. In person it
+ * is never the zone's name: Denver is on "Mountain Time" too, an hour behind
+ * Calgary in winter.
  */
 export function zoneNote(event: Zoned, viewerZone: string, row: EventDateRow): string {
   if (event.all_day || viewerZone === event.timezone) return '';
   const viewerStart = wallIn(viewerZone, row.starts_at);
   if (viewerStart === row.local_start) return '';
-  return event.is_online && viewerStart ? 'your time' : zoneLabel(event, viewerZone, row);
+  if (!event.is_online) return placeTime(event);
+  return viewerStart ? 'your time' : zoneTime(event, row);
 }
