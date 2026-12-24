@@ -279,7 +279,10 @@ class DeliveryIntent(models.Model):
     worker died mid-send. See ``apps/core/delivery.py`` for the contract.
 
     ``payload`` holds ids and display fields only. Never a message body, a
-    token, a signed link or an email address: the row outlives the send.
+    token, a signed link or an email address: the row outlives the send. The
+    one exception is an event notice, whose finished text is stored because
+    the event may be deleted before it is sent: it is made of the event's
+    public title, dates and place.
     """
 
     class Kind(models.TextChoices):
@@ -294,6 +297,9 @@ class DeliveryIntent(models.Model):
             "Newsletter confirmation",
         )
         LOCKOUT_EMAIL = "lockout_email", "Account lockout email"
+        EVENT_PUSH = "event_push", "Event mobile push"
+        EVENT_WEB_PUSH = "event_web_push", "Event browser push"
+        EVENT_EMAIL = "event_email", "Event email"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -311,7 +317,8 @@ class DeliveryIntent(models.Model):
         on_delete=models.CASCADE,
         related_name="+",
     )
-    # What the delivery is about: a forum post pk, a newsletter subscriber pk.
+    # What the delivery is about: a forum post pk, a newsletter
+    # subscriber pk, the id of one event edit.
     subject_key = models.CharField(max_length=64, blank=True, default="")
     batch_id = models.UUIDField(null=True, blank=True, db_index=True)
     payload = models.JSONField(default=dict, blank=True)
@@ -346,6 +353,14 @@ class DeliveryIntent(models.Model):
                     kind__in=["forum_email", "forum_web_push", "forum_push"]
                 ),
                 name="uniq_core_forum_delivery",
+            ),
+            # One notice per channel, edit and recipient, whatever its kind.
+            models.UniqueConstraint(
+                fields=["kind", "subject_key", "recipient"],
+                condition=models.Q(
+                    kind__in=["event_push", "event_web_push", "event_email"]
+                ),
+                name="uniq_core_event_delivery",
             ),
         ]
 

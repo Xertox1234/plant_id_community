@@ -124,6 +124,38 @@ Events acted on: `email.delivered`, `email.bounced`, `email.complained`,
   whose address hard-bounced cannot recover the account by email alone. A complaint
   never blocks account mail.
 
+## Event notices
+
+When an edit cancels, removes, restores or changes a date, each member attending
+it gets one notice per edit, about their own dates only. The host and whoever made
+the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) and
+`tasks.py` (sending). Tests: `test_notices.py` and `test_notice_delivery.py` there.
+
+| Outbox kind | Channel | Written for |
+| --- | --- | --- |
+| `event_push` | phone push (FCM) | every notice |
+| `event_web_push` | browser push | every notice |
+| `event_email` | email (`event_notice`) | cancelled and removed only |
+
+- **Copy.** Dates are in the event's zone; a cancelled date in an edit that also
+  changes the zone keeps the old zone's clock. When an edit does several things to
+  one person's dates, they hear the first of removed, cancelled, changed, restored,
+  and the count is of that kind's dates. A change is a new time when one of the
+  person's own dates moved, with the new place added if that changed too, and a new
+  place otherwise. Several changed dates count only the ones that moved.
+- **Payload.** The finished text is stored in the outbox row, because the event may
+  be deleted before it is sent. It holds the event's public title, dates and place,
+  and the row is pruned after `DELIVERY_RETENTION_DAYS`.
+- **Quiet hours.** A notice waits for the member's quiet hours to end, with two
+  exceptions: its date starts before they end, or it is a cancellation or removal of
+  a date less than 24 hours away. Nothing is coalesced.
+- **Links.** A push always opens `/events/{slug}`. The email leaves the link out when
+  the event was deleted or removed; a cancelled event keeps its page.
+- **Unconfigured channel.** Without Firebase or VAPID keys the rows end `suppressed`
+  / `channel_off`, with no alert.
+- **Credentials stop.** After three members fail on a Firebase credentials error
+  with no success, the rest of the batch goes back to the outbox with backoff.
+
 ## Sender identity and stopping all optional email
 
 Todo 703 (CASL s. 6(2) with SOR/2012-36 s. 2(1)(d); CAN-SPAM 15 U.S.C.

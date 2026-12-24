@@ -148,7 +148,9 @@ deliveries that must not be lost now go through `apps/core/delivery.py`
   A newsletter signup or a lockout writes one only when the broker refuses
   the task. The task is still enqueued on commit; its `batch_id=` kwarg names
   the rows. Payloads hold ids and display fields, never bodies, signed links,
-  tokens or addresses.
+  tokens or addresses. Event notices (`apps/events_host/notices.py`) are the
+  exception: the finished text is stored, because the event may be deleted
+  before the send.
 - **Claim before send, outcome after.** One conditional `UPDATE` claims
   (`pending`, or `claimed` past `DELIVERY_CLAIM_LEASE_SECONDS`), so a
   duplicate enqueue or a racing re-drive finds nothing to send. Claim

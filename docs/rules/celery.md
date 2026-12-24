@@ -29,6 +29,10 @@ Compact checklist auto-injected before edits. Long-form:
   most 4 distinct collapse keys per offline device, so unique per-post keys
   silently drop all but 4 notifications accumulated offline; a fixed
   per-event key still dedupes the retry-after-timeout case it exists for.
+  **Exception:** event notices (`apps/events_host/tasks.py::notice_key`) use one
+  key per calendar event. With one shared key, a changed time at one event would
+  replace an undelivered cancellation of another, and that member would travel
+  to an event that is off. They are rare, so the limit of 4 is seldom reached.
 - **A retry config justified by "this loop can never raise" is load-bearing, and
   a change to any CALLEE can falsify it from another file.** `send_forum_email_batch`
   documents that all `OperationalError`-raising DB access happens before the send

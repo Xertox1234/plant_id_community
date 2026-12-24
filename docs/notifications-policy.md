@@ -50,10 +50,13 @@ an address the account has verified.
 | Weekly forum digest | email | `email_notifications` AND `forum_notifications` AND `digest_frequency = weekly` | `send_forum_digest` with `WAGTAILFORUM_DIGEST_RECIPIENT_FILTER` (`apps/users/notification_policy.py`) |
 | Blog newsletter | email | a confirmed, active `BlogNewsletter` row for the address | `send_blog_newsletter`; independent of every switch above |
 | Plant care reminder | push | `care_reminder_notifications` | `apps/garden_calendar/tasks.py` (todo 410) |
+| A date you're attending is cancelled or removed | email | `email_notifications` AND `event_email_notifications` | `apps/events_host/tasks.py`, `send_event_email_batch` then `EmailService` |
+| A date you're attending is cancelled, removed, changed or restored | push (mobile FCM and web push) | `event_push_notifications` | `send_event_push_batch`, `send_event_web_push_batch` |
 
 Every forum row except the digest, the moderation sync and care reminders
 is also subject to quiet hours, coalescing (replies only) and read-before-send
-below. None of them touches security mail or the in-app inbox.
+below. Event notices are subject to quiet hours only, with an exception for
+dates that are close. None of them touches security mail or the in-app inbox.
 
 ### Important-event email (todo 624)
 
@@ -83,6 +86,9 @@ below. None of them touches security mail or the in-app inbox.
   window ends, by reconciliation (every 5 minutes). On release the task
   rechecks everything, so a preference changed overnight is honoured. Turning
   quiet hours off, or moving the window, reschedules what is held.
+- An event notice goes out inside the window when its date starts before the
+  window ends, or when it is a cancellation or removal of a date less than 24
+  hours away. Later, the member could not act on it.
 - Exempt: security mail (verification, password reset, security alerts,
   lockout), which never goes through the forum tasks, and the in-app inbox.
   The tray-silent moderation sync is not held.
@@ -129,6 +135,7 @@ A link in an email turns off one list and nothing else (todo 408):
 | `forum_mention` | matrix `mention.email` | the Settings grid (web or mobile) |
 | `forum_quote` | matrix `quote.email` | the Settings grid (web or mobile) |
 | `forum_solution` | matrix `solution.email` | the Settings grid (web or mobile) |
+| `event_notice` | `event_email_notifications` | the profile API (and Settings, once it has the event switches) |
 
 A link never touches a master switch. With `email_notifications` off no list's
 email is sent, whatever the list itself says.

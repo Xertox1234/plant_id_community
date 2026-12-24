@@ -34,9 +34,9 @@ and never changes a delivery's status; opens are not collected.
 Where each path records it
 --------------------------
 - Forum reply/mention/quote/answer email, forum browser push, forum mobile
-  push, verification email, lockout email, newsletter confirmation: the
-  outbox row (``outcome_of_intent``; ``manage.py delivery_outcomes`` counts
-  them).
+  push, event notices (phone, browser, email), verification email, lockout
+  email, newsletter confirmation: the outbox row (``outcome_of_intent``;
+  ``manage.py delivery_outcomes`` counts them).
 - ``EmailService.send_email`` / ``send_transactional_email``: the
   ``EmailOutcome`` on ``last_outcome`` (``outcome_of_email``) and, for
   ``send_email``, the ``EmailNotification`` row (``outcome_of_notification``).

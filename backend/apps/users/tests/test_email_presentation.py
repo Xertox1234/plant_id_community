@@ -92,6 +92,22 @@ def forum_event():
     return _one(n)
 
 
+def event_notice():
+    n = len(mail.outbox)
+    assert EmailService().send_email(
+        EmailType.EVENT_NOTICE,
+        _user("attending"),
+        "Cancelled: Spring plant market",
+        "event_notice",
+        {
+            "notice_title": "Cancelled: Spring plant market",
+            "notice_body": "Sat, May 1, 9:00 AM is cancelled.",
+            "event_url": f"{SITE}/events/spring-plant-market-a1b2c3",
+        },
+    )
+    return _one(n)
+
+
 def forum_reply_coalesced():
     """Several replies folded into one email (todo 624)."""
     n = len(mail.outbox)
@@ -175,6 +191,7 @@ FAMILIES = {
     "forum_reply": forum_reply,
     "forum_reply_coalesced": forum_reply_coalesced,
     "forum_event": forum_event,
+    "event_notice": event_notice,
     "newsletter_confirm": newsletter_confirm,
     "newsletter_digest": newsletter_issue,
     "forum_digest": forum_digest,

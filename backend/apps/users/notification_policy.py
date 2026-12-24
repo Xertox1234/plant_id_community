@@ -11,7 +11,8 @@ forum's per-event matrix and digest choice and are never overwritten by them:
 - ``forum_notifications`` off: no forum push and no forum email.
 
 Neither switch opens an address nobody proved: optional forum email, the
-digest included, goes only to an account that verified its current address
+digest included, and event email go only to an account that verified its
+current address
 (``email_verification``; audit 2026-11-24 F211).
 
 ``EmailService._should_send_email`` applies the same rule to every email it

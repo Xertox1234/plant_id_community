@@ -11,12 +11,12 @@ written in the same transaction as its event.
 
 Contract
 --------
-- **Record.** ``record_batch`` (forum fan-out, one row per recipient) and
+- **Record.** ``record_batch`` (forum and event fan-out, one row per recipient) and
   ``record_one`` (account mail) write ``pending`` rows due for
   reconciliation only after ``DELIVERY_GRACE_SECONDS``: the normal enqueue
   gets there first. A forum row is unique per (kind, event, post,
-  recipient), so a duplicate dispatch inserts nothing and its batch claims
-  nothing.
+  recipient), and an event notice per (kind, edit, recipient), so a duplicate
+  dispatch inserts nothing and its batch claims nothing.
 - **Claim.** A worker claims rows with one conditional UPDATE
   (``pending``, or ``claimed`` past the lease, to ``claimed`` + a fresh
   token), then sends only to the rows that UPDATE matched. Two workers
@@ -90,6 +90,9 @@ REDRIVERS: dict[str, str] = {
     Kind.VERIFICATION_EMAIL: "apps.users.tasks.redrive_verification_emails",
     Kind.NEWSLETTER_CONFIRMATION: "apps.blog.tasks.redrive_newsletter_confirmations",
     Kind.LOCKOUT_EMAIL: "apps.users.tasks.redrive_lockout_emails",
+    Kind.EVENT_PUSH: "apps.events_host.tasks.redrive_event_deliveries",
+    Kind.EVENT_WEB_PUSH: "apps.events_host.tasks.redrive_event_deliveries",
+    Kind.EVENT_EMAIL: "apps.events_host.tasks.redrive_event_deliveries",
 }
 
 # A held row's ``last_error`` (todo 624): why it is waiting, not a failure.
