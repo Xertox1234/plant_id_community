@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wagtail-events"
+version = "0.1.0"
+description = "A reusable, Wagtail-native events section."
+readme = "README.md"
+requires-python = ">=3.11"
+# The same floor as wagtail-forum (bin/check_wagtail_forum_floor.py installs
+# that one version and fails if the two packages' floors differ), so keep it a
+# plain `>=X.Y.Z`.
+dependencies = ["Django>=4.2", "Wagtail>=8.1.1"]
+
+[project.optional-dependencies]
+api = ["djangorestframework>=3.14"]
+
+[tool.setuptools.packages.find]
+include = ["wagtail_events*"]
+
+# The non-Python files the package needs at runtime: a normal (non-editable)
+# install copies only .py files without this.
+[tool.setuptools.package-data]
+wagtail_events = ["templates/**/*"]

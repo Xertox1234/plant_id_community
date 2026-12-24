@@ -124,10 +124,10 @@ class StagedHookVenvTests(unittest.TestCase):
         self.assertIn("apps/core/tests/test_a.py", args1)
         self.assertIn("-m mypy", args2)
         self.assertIn("apps/core/models.py", args2)
-        # The worktree's own forum package comes first, not the main checkout's.
-        forum = str(self.wt / "backend" / "packages" / "wagtail_forum")
-        self.assertEqual(path1.split(":")[0], forum)
-        self.assertEqual(path2.split(":")[0], forum)
+        # The worktree's own packages come first, not the main checkout's.
+        packages = [str(self.wt / "backend" / "packages" / n) for n in ("wagtail_forum", "wagtail_events")]
+        self.assertEqual(path1.split(":")[:2], packages)
+        self.assertEqual(path2.split(":")[:2], packages)
         self.assertFalse((self.wt / "backend" / "venv").exists(), "no symlink was left behind")
 
     def test_fallback_works_under_a_commit_hook_git_dir(self) -> None:
@@ -148,8 +148,8 @@ class StagedHookVenvTests(unittest.TestCase):
         self.assertEqual(self.run_mypy_hook(self.wt).returncode, 0)
         calls = self.stub_calls()
         self.assertEqual([c[0] for c in calls], [str(own_py), str(own_py)])
-        forum = str(self.wt / "backend" / "packages" / "wagtail_forum")
-        self.assertEqual([c[2].split(":")[0] for c in calls], [forum, forum])
+        packages = [str(self.wt / "backend" / "packages" / n) for n in ("wagtail_forum", "wagtail_events")]
+        self.assertEqual([c[2].split(":")[:2] for c in calls], [packages, packages])
 
     def test_main_checkout_uses_its_own_venv(self) -> None:
         main_py = make_venv(self.main)

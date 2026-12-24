@@ -4,6 +4,8 @@
 #
 #    bash bin/compile-requirements.sh  (pip-compile --strip-extras --allow-unsafe --no-emit-index-url)
 #
+-e ./packages/wagtail_events
+    # via -r requirements.txt
 -e ./packages/wagtail_forum
     # via -r requirements.txt
 aiohappyeyeballs==2.7.1
@@ -195,6 +197,7 @@ django==6.1.4
     #   modelsearch
     #   wagtail
     #   wagtail-ai
+    #   wagtail-events
     #   wagtail-forum
 django-ai-core==0.1.7
     # via
@@ -816,6 +819,7 @@ wagtail==8.1.1
     # via
     #   -r requirements.txt
     #   wagtail-ai
+    #   wagtail-events
     #   wagtail-forum
     #   wagtail-headless-preview
 wagtail-ai==3.1.1

@@ -1,0 +1,13 @@
+{% extends "wagtailadmin/generic/edit.html" %}
+{% load i18n wagtailimages_tags %}
+
+{% block before_form %}
+    {% if form.timezone.value %}
+        <p>{% blocktranslate with zone=form.timezone.value %}All times are in {{ zone }}.{% endblocktranslate %}</p>
+    {% endif %}
+    {% if object.cover %}
+        <p>{% trans "Cover photo (it cannot be changed here):" %}</p>
+        {% trans "Cover photo" as cover_alt %}
+        {% image object.cover max-400x300 class="events-cover" alt=cover_alt %}
+    {% endif %}
+{% endblock %}

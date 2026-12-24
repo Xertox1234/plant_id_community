@@ -17,6 +17,7 @@ plugins = ["mypy_django_plugin.main"]
 files = [
     "apps/users",
     "apps/forum_host",
+    "apps/events_host",
     "apps/blog",
     "apps/core",
     "apps/garden_calendar",
@@ -24,6 +25,8 @@ files = [
     "plant_community_backend",
     # The reusable forum package's importable root (module `wagtail_forum.*`).
     "packages/wagtail_forum/wagtail_forum",
+    # The reusable events package (module `wagtail_events.*`).
+    "packages/wagtail_events/wagtail_events",
 ]
 # A module reached only by import is still analysed for types, but its own
 # errors are not reported; every file in `files` or named on the command line
@@ -50,15 +53,16 @@ ignore_errors = true
 # bare run would skip tests while the mypy-staged hook, which names staged
 # files on the command line, still blocked on them. ignore_errors applies in
 # both. `*` matches zero or more module components, so this covers
-# `apps.users.tests` and every submodule; `wagtail_forum.tests.*` does the same
-# for the forum package (warn_unused_configs flags either pattern once it
-# stops matching). A few older test modules sit at an app's root instead of
+# `apps.users.tests` and every submodule; `wagtail_forum.tests.*` and
+# `wagtail_events.tests.*` do the same for the two packages
+# (warn_unused_configs flags any of these patterns once it stops matching). A few older test modules sit at an app's root instead of
 # under tests/; `*` cannot match part of a component (`test_*`), so they are
 # named one by one (todo 659).
 [[tool.mypy.overrides]]
 module = [
     "apps.*.tests.*",
     "wagtail_forum.tests.*",
+    "wagtail_events.tests.*",
     "apps.core.test_basic",
     "apps.plant_identification.test_api",
     "apps.plant_identification.test_circuit_breaker_locks",

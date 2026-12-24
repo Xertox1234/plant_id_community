@@ -79,14 +79,16 @@ def main():
     check("slot 2 gets its own database",
           env["DATABASE_URL"] == "postgresql://u:p@localhost:5432/plant_community_w2?sslmode=disable", env)
     check("slot 2 gets Redis DB 11", env["REDIS_URL"] == "redis://127.0.0.1:6379/11")
-    check("PYTHONPATH puts the worktree's wagtail_forum first",
-          env["PYTHONPATH"] == "/wt/g1/backend/packages/wagtail_forum")
+    check("PYTHONPATH puts the worktree's packages first",
+          env["PYTHONPATH"] == os.pathsep.join(
+              ["/wt/g1/backend/packages/wagtail_forum", "/wt/g1/backend/packages/wagtail_events"]))
     check("other variables pass through", env["PATH"] == "/bin")
     check("SWEEP_SLOT is set", env["SWEEP_SLOT"] == "2")
 
     env = se.slot_env({"DATABASE_URL": "postgres://h/plant_community_w5", "PYTHONPATH": "/x"}, DOTENV, 3, "/wt", exists=NO_SOCKETS)
     check("an environment DATABASE_URL wins and is re-slotted", env["DATABASE_URL"] == "postgres://h/plant_community_w3")
-    check("an existing PYTHONPATH is kept after ours", env["PYTHONPATH"] == f"/wt/backend/packages/wagtail_forum{os.pathsep}/x")
+    check("an existing PYTHONPATH is kept after ours", env["PYTHONPATH"] == os.pathsep.join(
+        ["/wt/backend/packages/wagtail_forum", "/wt/backend/packages/wagtail_events", "/x"]))
 
     for bad in (0, 7):
         try:
@@ -194,11 +196,12 @@ def main():
         this_copy = [sys.executable, str(Path(__file__).with_name("slot_env.py"))]
         out = subprocess.run(
             this_copy + ["--worktree", str(wt), "2", "--", sys.executable, "-c",
-                         "import os; print(os.environ.get('FOO'), os.environ['PYTHONPATH'].split(os.pathsep)[0])"],
+                         "import os; print(os.environ.get('FOO'), *os.environ['PYTHONPATH'].split(os.pathsep)[:2])"],
             capture_output=True, text=True, env={k: v for k, v in os.environ.items()
                                                  if k not in ("FOO", "DATABASE_URL", "PYTHONPATH")})
-        check("--worktree uses that worktree's forum package and its main checkout's .env",
-              out.stdout.split() == ["bar", str(wt.resolve() / "backend" / "packages" / "wagtail_forum")],
+        check("--worktree uses that worktree's packages and its main checkout's .env",
+              out.stdout.split() == ["bar"] + [str(wt.resolve() / "backend" / "packages" / n)
+                                               for n in ("wagtail_forum", "wagtail_events")],
               (out.stdout, out.stderr))
         out = subprocess.run(this_copy + ["--worktree", str(Path(tmp) / "missing"), "1", "--", "true"],
                              capture_output=True, text=True)

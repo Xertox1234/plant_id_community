@@ -99,6 +99,13 @@ class UserAdmin(BaseUserAdmin):
             },
         ),
         (
+            "Premium",
+            {
+                "fields": ("is_premium",),
+                "description": "Staff and superusers have premium anyway.",
+            },
+        ),
+        (
             "Statistics",
             {
                 "fields": (

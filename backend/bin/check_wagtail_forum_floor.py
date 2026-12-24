@@ -1,14 +1,18 @@
-"""Prove wagtail_forum imports on the Wagtail its pyproject.toml declares (todo 737).
+"""Prove the local packages import on the Wagtail they declare (todo 737).
 
-The package declared ``Wagtail>=7.0`` for months while importing names that
+The packages are ``wagtail_forum`` and ``wagtail_events``. They share one floor,
+because CI installs one Wagtail version to prove both.
+
+The forum package declared ``Wagtail>=7.0`` for months while importing names that
 only exist from 8.0, and nothing noticed: this project always ran a newer
 Wagtail than the floor. CI therefore installs exactly the declared minimum and
 runs this script, which fails when
 
+- the two packages declare different minimums;
 - the installed Wagtail is not the declared minimum (the step did not swap it);
-- Django setup, any non-test module of the package, or ``manage.py check``
+- Django setup, any non-test module of either package, or ``manage.py check``
   fails to import or errors on that version;
-- the package triggers a ``RemovedInWagtail90Warning`` (an API that is gone in
+- a package triggers a ``RemovedInWagtail90Warning`` (an API that is gone in
   the next major, such as ``wagtail.images.permissions``).
 
 Run from backend/:
@@ -29,16 +33,17 @@ import warnings
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
-PYPROJECT = BACKEND / "packages" / "wagtail_forum" / "pyproject.toml"
+PACKAGES = ("wagtail_forum", "wagtail_events")
 FLOOR_RE = re.compile(r"^wagtail\s*>=\s*(\d+\.\d+\.\d+)$", re.IGNORECASE)
 
 
-def declared_floor() -> str:
-    """The X.Y.Z in the package's ``Wagtail>=X.Y.Z`` dependency."""
-    deps = tomllib.loads(PYPROJECT.read_text())["project"]["dependencies"]
+def package_floor(package: str) -> str:
+    """The X.Y.Z in one package's ``Wagtail>=X.Y.Z`` dependency."""
+    pyproject = BACKEND / "packages" / package / "pyproject.toml"
+    deps = tomllib.loads(pyproject.read_text())["project"]["dependencies"]
     specs = [d for d in deps if d.lower().replace(" ", "").startswith("wagtail")]
     if len(specs) != 1:
-        sys.exit(f"expected one Wagtail dependency in {PYPROJECT}, found {specs!r}")
+        sys.exit(f"expected one Wagtail dependency in {pyproject}, found {specs!r}")
     match = FLOOR_RE.match(specs[0].replace(" ", ""))
     if not match:
         sys.exit(
@@ -46,6 +51,14 @@ def declared_floor() -> str:
             "this check cannot tell which version to install"
         )
     return match.group(1)
+
+
+def declared_floor() -> str:
+    """The floor every package declares; exits non-zero when they differ."""
+    floors = {package: package_floor(package) for package in PACKAGES}
+    if len(set(floors.values())) != 1:
+        sys.exit(f"the packages declare different Wagtail floors: {floors}")
+    return floors[PACKAGES[0]]
 
 
 def check(floor: str) -> int:
@@ -70,16 +83,14 @@ def check(floor: str) -> int:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", RemovedInWagtail90Warning)
         django.setup()
-        import wagtail_forum
-
         modules = []
-        for info in pkgutil.walk_packages(
-            wagtail_forum.__path__, prefix="wagtail_forum."
-        ):
-            if ".tests" in info.name or info.name.endswith(".conftest"):
-                continue
-            importlib.import_module(info.name)
-            modules.append(info.name)
+        for package in PACKAGES:
+            path = importlib.import_module(package).__path__
+            for info in pkgutil.walk_packages(path, prefix=f"{package}."):
+                if ".tests" in info.name or info.name.endswith(".conftest"):
+                    continue
+                importlib.import_module(info.name)
+                modules.append(info.name)
         call_command("check")
 
     removed = [w for w in caught if issubclass(w.category, RemovedInWagtail90Warning)]
@@ -88,7 +99,7 @@ def check(floor: str) -> int:
     if removed:
         return 1
     print(
-        f"OK: Django setup, {len(modules)} wagtail_forum modules and `check` "
+        f"OK: Django setup, {len(modules)} modules of {', '.join(PACKAGES)} and `check` "
         f"on Wagtail {floor}, no RemovedInWagtail90Warning"
     )
     return 0
@@ -96,7 +107,7 @@ def check(floor: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Prove wagtail_forum imports on its declared minimum Wagtail."
+        description="Prove the local packages import on their declared minimum Wagtail."
     )
     parser.add_argument(
         "--print-floor", action="store_true", help="print the declared floor and exit"

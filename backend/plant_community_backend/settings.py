@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 import dj_database_url
 import sentry_sdk
+from apps.events_host.constants import event_url_template
 from celery.schedules import crontab
 from decouple import config
 from django.core.exceptions import ImproperlyConfigured
@@ -280,10 +281,13 @@ LOCAL_APPS = [
     "apps.core",
     "apps.garden_calendar",
     "wagtail_forum",
+    "wagtail_events",
     # MUST stay after "wagtail_forum": its post_migrate bootstrap filters
     # wagtail_forum permissions, which only exist once wagtail_forum's own
     # post_migrate (create_permissions) has run — registry order decides that.
     "apps.forum_host",
+    # Joins wagtail_events to this app; its migration seeds the categories.
+    "apps.events_host",
 ]
 INSTALLED_APPS = DJANGO_APPS + WAGTAIL_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
@@ -1054,6 +1058,10 @@ CORS_ALLOW_HEADERS = [
     "x-request-id",  # For distributed tracing (httpClient)
     "x-requested-with",
 ]
+# Response headers a cross-origin page may read beyond the safelisted ones.
+CORS_EXPOSE_HEADERS = [
+    "retry-after",  # how long a rate-limited client waits
+]
 
 # CSRF trusted origins - environment-driven for production security
 # In production, set CSRF_TRUSTED_ORIGINS env var with https URLs
@@ -1361,6 +1369,16 @@ EMAIL_USE_LOCALTIME = config("EMAIL_USE_LOCALTIME", default=False, cast=bool)
 # Site configuration for email templates
 SITE_NAME = config("SITE_NAME", default="Houseplant MD")
 SITE_URL = config("SITE_URL", default="https://plantcommunity.com")
+
+# The events package asks this app who may publish, whom a viewer has hidden and
+# how a member is shown (apps.events_host.hooks).
+WAGTAILEVENTS_CAN_CREATE = "apps.events_host.hooks.can_create"
+WAGTAILEVENTS_HIDDEN_USER_IDS = "apps.events_host.hooks.hidden_user_ids"
+WAGTAILEVENTS_HIDDEN_BY_USER_IDS = "apps.events_host.hooks.hidden_by_user_ids"
+WAGTAILEVENTS_MEMBER_CARD = "apps.events_host.hooks.member_card"
+# What that card reads, so a page of members costs no query per member.
+WAGTAILEVENTS_MEMBER_SELECT_RELATED = ["wagtail_forum_profile__avatar"]
+WAGTAILEVENTS_EVENT_URL_TEMPLATE = event_url_template(SITE_URL)
 
 # Who sends our email, printed in every email's footer (todo 703): CASL
 # s. 6(2) with SOR/2012-36 s. 2(1)(d) and CAN-SPAM 15 U.S.C. 7704(a)(5)(A)(iii)

@@ -202,3 +202,29 @@ def _plain_session_authentication_for_package_tests(request, monkeypatch):
         "authenticate",
         SessionAuthentication.authenticate,
     )
+
+
+# --- wagtail_events tests: the package's own defaults ----------------------
+#
+# The package's tests describe the package: any member may publish, nothing is
+# joined beyond the member, and a new database has no categories. This host
+# configures it otherwise and seeds four categories (``apps.events_host``), so
+# both are undone for those tests.
+
+
+@pytest.fixture(autouse=True)
+def _package_defaults_for_events_tests(request):
+    if _PACKAGES / "wagtail_events" not in Path(str(request.node.path)).parents:
+        return
+    from django.conf import settings as django_settings
+
+    settings = request.getfixturevalue("settings")
+    for name in dir(django_settings):
+        if name.startswith("WAGTAILEVENTS_"):
+            delattr(settings, name)
+    needs_db = request.node.get_closest_marker("django_db") is not None
+    if needs_db or "db" in request.fixturenames:
+        request.getfixturevalue("db")
+        from wagtail_events.models import EventCategory
+
+        EventCategory.objects.all().delete()

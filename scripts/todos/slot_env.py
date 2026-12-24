@@ -18,8 +18,9 @@ test_plant_community_wN -- and Redis DB 9+N, so the six slots of two
 overlapping waves never share test state (spec §7.3). Values are set in the
 process environment only, never written to .env: python-decouple lets the
 environment win over backend/.env, which the worktree has via
-.worktreeinclude. PYTHONPATH puts this worktree's wagtail_forum ahead of the
-main checkout's editable install, which otherwise gets collected twice.
+.worktreeinclude. PYTHONPATH puts this worktree's wagtail_forum and
+wagtail_events ahead of the main checkout's editable installs, which otherwise
+get collected twice.
 
 A worktree with no backend/.env (the 2026-09-28 pilot: .worktreeinclude is read
 from the main checkout, which may sit on a branch without it) reads the main
@@ -156,8 +157,9 @@ def slot_env(environ, dotenv_text, slot, worktree, inherit_dotenv=False, exists=
     if env.get("CELERY_BROKER_URL"):  # an explicit broker is the caller's choice
         socket_env.pop("CELERY_BROKER_URL", None)
     env.update(socket_env)
-    forum = str(Path(worktree) / "backend" / "packages" / "wagtail_forum")
-    env["PYTHONPATH"] = forum + (os.pathsep + environ["PYTHONPATH"] if environ.get("PYTHONPATH") else "")
+    packages = os.pathsep.join(
+        str(Path(worktree) / "backend" / "packages" / n) for n in ("wagtail_forum", "wagtail_events"))
+    env["PYTHONPATH"] = packages + (os.pathsep + environ["PYTHONPATH"] if environ.get("PYTHONPATH") else "")
     env["SWEEP_SLOT"] = str(slot)
     return env
 

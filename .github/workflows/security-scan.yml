@@ -395,8 +395,8 @@ jobs:
           mkdir -p /tmp/gate/base
           git show "$BASE_SHA:backend/requirements.txt" > /tmp/gate/base/requirements.txt
           git show "$BASE_SHA:backend/requirements-dev.txt" > /tmp/gate/base/requirements-dev.txt
-          # `cd backend` is load-bearing. requirements.txt ends with
-          # `-e ./packages/wagtail_forum`, a path relative to THAT directory, and
+          # `cd backend` is load-bearing. requirements.txt holds
+          # `-e ./packages/...` lines, paths relative to THAT directory, and
           # pip resolves relative requirement paths against the CURRENT WORKING
           # DIRECTORY, not against the requirements file. Auditing from the repo
           # root made pip reject it ("not a valid editable requirement"), so both
