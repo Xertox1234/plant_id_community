@@ -1296,7 +1296,7 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
       );
       await waitFor(async () => expect(await usageSwitch()).not.toBeChecked());
       // Off holds back no notification, so the "will not be delivered" note stays away.
-      expect(screen.queryByText(/some of the choices below will not be delivered/)).toBeNull();
+      expect(screen.queryByText(/choices below will not be delivered/)).toBeNull();
     });
   });
 
@@ -1316,7 +1316,9 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
     expect(screen.getByText(/the weekly digest included/)).toBeInTheDocument();
     expect(screen.getByText(/Security email .* always sends/)).toBeInTheDocument();
     // A master switch off explains why the choices below may not deliver.
-    expect(screen.getByText(/some of the choices below will not be delivered/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/some of the forum choices below will not be delivered/)
+    ).toBeInTheDocument();
   });
 
   it('saves only the toggled field and announces "Saved"', async () => {

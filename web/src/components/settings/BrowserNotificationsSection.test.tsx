@@ -24,6 +24,12 @@ describe('BrowserNotificationsSection', () => {
     expect(button).not.toHaveAttribute('aria-pressed');
   });
 
+  it('does not call browser push forum-only: event notices use it too', async () => {
+    service.getBrowserPushState.mockResolvedValue('on');
+    render(<BrowserNotificationsSection />);
+    expect(await screen.findByText(/shows your push notifications/)).toBeInTheDocument();
+  });
+
   it('explains a blocked permission and offers no button', async () => {
     service.getBrowserPushState.mockResolvedValue('denied');
     render(<BrowserNotificationsSection />);

@@ -21,8 +21,8 @@ never turn back on what a higher one turned off.
 | 5 | Quiet hours (opt-in window; holds, never drops) | `ForumProfile.quiet_hours_*`, `time_zone` | web Settings "Notifications"; mobile Profile "Quiet hours" |
 | - | Blog newsletter | `BlogNewsletter` (by address, double opt-in) | the newsletter sign-up and its own unsubscribe link |
 | - | Care reminders | `User.care_reminder_notifications` | mobile care settings |
-| - | Event email | `User.event_email_notifications`, held back by switch 1, not by switch 2 | profile API; its own unsubscribe link |
-| - | Event push | `User.event_push_notifications` | profile API |
+| - | Event email | `User.event_email_notifications`, held back by switch 1, not by switch 2 | web Settings "Events I'm attending"; its own unsubscribe link |
+| - | Event push | `User.event_push_notifications`, held back by neither | web Settings "Events I'm attending" |
 
 In-app notifications (the forum inbox) are always on and are not a preference.
 OS notification permission and device registration sit below all of this: a
@@ -119,12 +119,13 @@ including when a held delivery is released.
 
 ### What each master switch means
 
-- **`email_notifications` off**: no optional email at all, the weekly forum
-  digest included. Security mail still sends. The blog newsletter is not
-  affected; it is its own consent with its own unsubscribe link. Push is not
-  affected.
+- **`email_notifications` off**: no optional email at all, event email and the
+  weekly forum digest included. Security mail still sends. The blog newsletter
+  is not affected; it is its own consent with its own unsubscribe link. Push is
+  not affected.
 - **`forum_notifications` off**: no forum push (mobile or browser) and no
-  forum email, the digest included. In-app notifications stay.
+  forum email, the digest included. In-app notifications and event notices
+  stay.
 - Either switch off leaves the member's per-event matrix and digest cadence
   exactly as stored. Turning the switch back on restores them; nothing is
   reset and nobody is silently subscribed.
@@ -140,7 +141,7 @@ A link in an email turns off one list and nothing else (todo 408):
 | `forum_mention` | matrix `mention.email` | the Settings grid (web or mobile) |
 | `forum_quote` | matrix `quote.email` | the Settings grid (web or mobile) |
 | `forum_solution` | matrix `solution.email` | the Settings grid (web or mobile) |
-| `event_notice` | `event_email_notifications` | the profile API (and Settings, once it has the event switches) |
+| `event_notice` | `event_email_notifications` | web Settings "Events I'm attending" |
 
 A link never touches a master switch. With `email_notifications` off no list's
 email is sent, whatever the list itself says.

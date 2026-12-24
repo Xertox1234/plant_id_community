@@ -41,12 +41,21 @@ export interface UserProfile {
   /** Off stops new email click and blog view records for this account
    * (todo 701). Optional for the same deploy-skew reason. */
   usage_records?: boolean;
+  /** Notices about event dates the member is attending, on by default.
+   * Optional for the same deploy-skew reason. */
+  event_push_notifications?: boolean;
+  event_email_notifications?: boolean;
 }
 
 /** The account-wide switches on the Settings page: the two notification
  * master switches (todo 620) and the usage-records switch (todo 701). */
 export type MasterNotificationSwitch =
   'email_notifications' | 'forum_notifications' | 'usage_records';
+
+export type EventNotificationSwitch = 'event_push_notifications' | 'event_email_notifications';
+
+/** Every on/off choice the Settings page saves on the account. */
+export type AccountSwitch = MasterNotificationSwitch | EventNotificationSwitch;
 
 /**
  * The fields the web profile page may change via PATCH /api/v1/auth/user/update/.
@@ -58,8 +67,8 @@ export type ProfileUpdate = Partial<
 >;
 
 /** Every field PATCH /api/v1/auth/user/update/ takes from the web: the profile
- * form's, plus the Settings page's master switches (todo 620). */
-export type AccountUpdate = ProfileUpdate & Partial<Record<MasterNotificationSwitch, boolean>>;
+ * form's, plus the Settings page's account switches (todo 620). */
+export type AccountUpdate = ProfileUpdate & Partial<Record<AccountSwitch, boolean>>;
 
 /**
  * The signed-in user's forum totals from GET /api/v1/auth/me/dashboard-stats/.

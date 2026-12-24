@@ -13,14 +13,14 @@ const EXPLANATION: Record<BrowserPushState, string> = {
   unavailable: 'Browser notifications are not available yet.',
   denied:
     "Notifications are blocked for this site in your browser's settings. Allow them there to turn this on.",
-  off: 'Get forum replies, mentions and answers on this device, even when the tab is closed.',
-  on: 'This browser shows your forum notifications. The Push column above picks which ones.',
+  off: 'Get forum replies, mentions, answers and event notices on this device, even when the tab is closed.',
+  on: 'This browser shows your push notifications. The push choices above pick which ones.',
 };
 
 /**
  * Browser (Web Push) notifications for this device (todo 413). Which events
- * push is the existing Notifications table's "Push" column; this section
- * only turns the channel on or off for THIS browser.
+ * push is the Notifications table's "Push" column and the event push switch;
+ * this section only turns the channel on or off for THIS browser.
  */
 export default function BrowserNotificationsSection() {
   const [state, setState] = useState<BrowserPushState | null>(null);
