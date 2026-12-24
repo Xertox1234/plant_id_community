@@ -196,7 +196,11 @@ def reschedule(
             for row in rows
         ):
             raise EventError("in_past", "until")
-    return _match_dates(event, rows, occurrences, now, old_zone)
+    result = _match_dates(event, rows, occurrences, now, old_zone)
+    if data.rule is not None:
+        changed = "start" if start_changed else "end" if times_changed else None
+        _check_series(rows, occurrences, now, changed)
+    return result
 
 
 def _move_single_date(row: EventDate, new: Occurrence) -> tuple[list[DateChange], bool]:
@@ -230,6 +234,40 @@ def _check_single_day(
     if new.starts_at <= now or (row is not None and row.starts_at <= now):
         if row is None or (row.starts_at, row.ends_at) != (new.starts_at, new.ends_at):
             raise EventError("already_started", "start")
+
+
+def _check_series(
+    rows: list[EventDate],
+    occurrences: list[Occurrence],
+    now: datetime,
+    changed: str | None,
+) -> None:
+    """Refuse to leave a series with every date cancelled, or with new times
+    that none of its dates has. ``rows`` are the dates as ``_match_dates`` left
+    them: only then is it known which are on. The service's transaction undoes
+    what it wrote. ``changed`` is the field with the new times, if any."""
+    times = {new.local_date: (new.starts_at, new.ends_at) for new in occurrences}
+    to_come = {new.local_date for new in occurrences if new.starts_at > now}
+    if to_come - {row.local_date for row in rows}:
+        return  # A date was added: it is on, at the new times.
+    # One to come on a day no longer in the rule was deleted.
+    left = [
+        row
+        for row in rows
+        if row.cancelled_at is None
+        and (row.starts_at <= now or row.local_date in times)
+    ]
+    if not left:
+        # Every day still to come is one the host cancelled.
+        raise EventError("date_cancelled" if to_come else "in_past", "until")
+    # A date to come that the host gave its own times keeps them, and that is no
+    # reason to refuse the series new ones.
+    if changed and not any(
+        times.get(row.local_date) == (row.starts_at, row.ends_at)
+        or (row.starts_at > now and row.time_overridden)
+        for row in left
+    ):
+        raise EventError("already_started", changed)
 
 
 def _hand_set_times(
