@@ -7,6 +7,7 @@ from wagtail_events.recurrence import (
     RepeatRule,
     ScheduleError,
     expand,
+    last_day,
     occurrence,
 )
 
@@ -162,3 +163,18 @@ def test_each_error_code(start, end, zone, rule, code):
 def test_impossible_rules_are_programming_errors(interval, weekdays):
     with pytest.raises(ValueError):
         expand(NINE, TEN, TORONTO, weekly(date(2027, 5, 12), weekdays, interval))
+
+
+@pytest.mark.parametrize(
+    "ends_at, zone, day",
+    [
+        # Midnight after the last day.
+        (datetime(2027, 5, 3, 6, tzinfo=timezone.utc), "America/Edmonton", (5, 2)),
+        # During the last day: it ran before the event became all-day.
+        (datetime(2027, 5, 2, 20, tzinfo=timezone.utc), "America/Edmonton", (5, 2)),
+        # A clock change skips that midnight, so it reads 01:00.
+        (datetime(2027, 4, 29, 22, tzinfo=timezone.utc), "Africa/Cairo", (4, 29)),
+    ],
+)
+def test_last_day_of_an_all_day_date(ends_at, zone, day):
+    assert last_day(ends_at, ZoneInfo(zone)) == date(2027, *day)

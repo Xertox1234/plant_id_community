@@ -5,11 +5,11 @@ It holds what anyone may read on the event page and nothing about people.
 
 import unicodedata
 from collections.abc import Iterable
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .models import Event, EventDate
-from .recurrence import wall_to_utc
+from .recurrence import last_day
 
 LINE_BYTES = 75
 
@@ -54,14 +54,8 @@ def _times(event: Event, row: EventDate) -> list[str]:
         return [f"DTSTART:{_utc(row.starts_at)}", f"DTEND:{_utc(row.ends_at)}"]
     zone = ZoneInfo(event.timezone)
     start = row.starts_at.astimezone(zone)
-    end = row.ends_at.astimezone(zone)
-    # DTEND is the day after the last: the date of the midnight the event ends
-    # at, which where a clock change skips it reads as a later time. A date
-    # that ran before the event became all-day keeps its hours and ends during
-    # its last day.
-    after = end.date()
-    if row.ends_at != wall_to_utc(datetime.combine(after, time.min), zone):
-        after += timedelta(days=1)
+    # DTEND is the day after the last.
+    after = last_day(row.ends_at, zone) + timedelta(days=1)
     return [f"DTSTART;VALUE=DATE:{start:%Y%m%d}", f"DTEND;VALUE=DATE:{after:%Y%m%d}"]
 
 

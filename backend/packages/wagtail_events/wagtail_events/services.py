@@ -114,7 +114,7 @@ def update_event(
     event = lock_live_event(event.pk)
     now = timezone.now()
     data = _normalised(data(event) if callable(data) else data)
-    old_place = _place(event)
+    old_place, old_timezone = _place(event), event.timezone
     _set_details(event, data)
     place_changed = _place(event) != old_place
 
@@ -135,11 +135,20 @@ def update_event(
         rows = lock_dates(event, ends_at__gt=now, cancelled_at=None)
         attending = attending_user_ids(rows)
         changes += [
-            date_change(row, ChangeKind.CHANGED, row.starts_at, attending)
+            date_change(
+                row, ChangeKind.CHANGED, (row.starts_at, row.ends_at), attending
+            )
             for row in rows
             if row.pk not in told
         ]
-    _send(event, actor, changes, place_changed=place_changed, time_changed=time_changed)
+    _send(
+        event,
+        actor,
+        changes,
+        old_timezone=old_timezone,
+        place_changed=place_changed,
+        time_changed=time_changed,
+    )
     return event
 
 
@@ -199,7 +208,7 @@ def update_date(
     new_start = old_start if start_time is None else _to_minute(start_time)
     new_end = old_end if end_time is None else _to_minute(end_time)
     time_changed = (new_start, new_end) != (old_start, old_end)
-    old_starts_at = row.starts_at
+    old_times = (row.starts_at, row.ends_at)
     if time_changed:
         field = "start_time" if new_start != old_start else "end_time"
         if event.all_day:
@@ -233,7 +242,7 @@ def update_date(
 
     if time_changed:
         attending = attending_user_ids([row])
-        change = date_change(row, ChangeKind.CHANGED, old_starts_at, attending)
+        change = date_change(row, ChangeKind.CHANGED, old_times, attending)
         _send(event, actor, [change], time_changed=True)
     return row
 
@@ -473,7 +482,10 @@ def _cancel_dates(
     _send(
         event,
         actor,
-        [date_change(row, kind, row.starts_at, attending) for row in rows],
+        [
+            date_change(row, kind, (row.starts_at, row.ends_at), attending)
+            for row in rows
+        ],
     )
 
 
@@ -482,11 +494,13 @@ def _send(
     actor: AbstractBaseUser | None,
     changes: list[DateChange],
     *,
+    old_timezone: str | None = None,
     place_changed: bool = False,
     time_changed: bool = False,
 ) -> None:
     """Send the one signal for this write, unless no date is affected. The
-    last step of the transaction: a receiver that raises undoes it."""
+    last step of the transaction: a receiver that raises undoes it.
+    ``old_timezone`` is given by a write that may change the zone."""
     if not changes:
         return
     change = EventChange(
@@ -495,10 +509,13 @@ def _send(
         slug=event.slug,
         title=event.title,
         timezone=event.timezone,
+        old_timezone=old_timezone or event.timezone,
+        all_day=event.all_day,
         host_id=event.host_id,
         actor_id=actor.pk if actor is not None else None,
         venue_name=event.venue_name,
         city=event.city,
+        online=not event.venue_name,
         place_changed=place_changed,
         time_changed=time_changed,
         dates=tuple(sorted(changes, key=lambda row: (row.starts_at, row.date_id))),

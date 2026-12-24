@@ -39,14 +39,18 @@ def attending_user_ids(rows: Iterable[EventDate]) -> dict[int, tuple[int, ...]]:
 def date_change(
     row: EventDate,
     kind: ChangeKind,
-    old_starts_at: datetime,
+    old_times: tuple[datetime, datetime],
     attending: dict[int, tuple[int, ...]],
 ) -> DateChange:
+    """``old_times`` are the start and end before the write; ``row`` has the new
+    ones."""
     return DateChange(
         date_id=row.pk,
         kind=kind,
-        old_starts_at=old_starts_at,
+        old_starts_at=old_times[0],
+        old_ends_at=old_times[1],
         starts_at=row.starts_at,
+        ends_at=row.ends_at,
         attending_user_ids=attending.get(row.pk, ()),
     )
 
@@ -196,8 +200,8 @@ def reschedule(
 
 
 def _move_single_date(row: EventDate, new: Occurrence) -> tuple[list[DateChange], bool]:
-    old_starts_at = row.starts_at
-    moved = (row.starts_at, row.ends_at) != (new.starts_at, new.ends_at)
+    old_times = (row.starts_at, row.ends_at)
+    moved = old_times != (new.starts_at, new.ends_at)
     row.local_date = new.local_date
     row.starts_at, row.ends_at = new.starts_at, new.ends_at
     row.time_overridden = False
@@ -205,7 +209,7 @@ def _move_single_date(row: EventDate, new: Occurrence) -> tuple[list[DateChange]
     if not moved:
         return [], False
     attending = attending_user_ids([row])
-    return [date_change(row, ChangeKind.CHANGED, old_starts_at, attending)], True
+    return [date_change(row, ChangeKind.CHANGED, old_times, attending)], True
 
 
 def _check_single_day(
@@ -265,9 +269,7 @@ def drop_hand_set_times(event: Event, now: datetime) -> list[DateChange]:
         _take_event_times(row, event, now)
         row.save()
         if row.cancelled_at is None and (row.starts_at, row.ends_at) != old_times:
-            changes.append(
-                date_change(row, ChangeKind.CHANGED, old_times[0], attending)
-            )
+            changes.append(date_change(row, ChangeKind.CHANGED, old_times, attending))
     return changes
 
 
@@ -308,7 +310,7 @@ def _match_dates(
                 row.cancelled_at = now
                 row.cancelled_by_rule = True
                 changes.append(
-                    date_change(row, ChangeKind.CANCELLED, row.starts_at, attending)
+                    date_change(row, ChangeKind.CANCELLED, old_times, attending)
                 )
             if drop_times:
                 _take_event_times(row, event, now)
@@ -345,7 +347,7 @@ def _match_dates(
         row.cancelled_by_rule = False
         to_save.append(row)
         kind = ChangeKind.RESTORED if restored else ChangeKind.CHANGED
-        changes.append(date_change(row, kind, old_times[0], attending))
+        changes.append(date_change(row, kind, old_times, attending))
 
     EventDate.objects.filter(pk__in=to_delete).delete()
     EventDate.objects.bulk_update(

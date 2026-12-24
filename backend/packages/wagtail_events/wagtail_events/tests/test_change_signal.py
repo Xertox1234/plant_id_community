@@ -279,3 +279,83 @@ def test_queries_do_not_grow_with_the_number_of_dates(
     # Django deletes in batches of 100, hence one more for 106 dates. One of the
     # 8 that cancel asks whether any date is still to end.
     assert [len(move), len(shorten), len(cancel)] == [8, shorten_queries, 8]
+
+
+def test_a_date_carries_its_old_and_new_end(weekly_saturday, sent):
+    row = weekly_saturday.dates.order_by("starts_at").first()
+    update_date(row, start_time=None, end_time=time(14), note=None, actor=None)
+
+    [changed] = sent[0].dates
+    assert (changed.old_starts_at, changed.old_ends_at) == (row.starts_at, row.ends_at)
+    assert (changed.starts_at, changed.ends_at) == (row.starts_at, row.ends_at + HOUR)
+
+
+def test_a_single_event_carries_its_old_and_new_end(single, sent):
+    row = single.dates.get()
+    update_event(single, later(single), actor=None)
+
+    [changed] = sent[0].dates
+    assert changed.old_ends_at == row.ends_at
+    assert changed.ends_at == row.ends_at + HOUR
+
+
+def test_a_moved_series_carries_each_old_and_new_end(weekly_saturday, sent):
+    ends = list(weekly_saturday.dates.order_by("pk").values_list("ends_at", flat=True))
+    update_event(weekly_saturday, later(weekly_saturday), actor=None)
+
+    assert [row.old_ends_at for row in sent[0].dates] == ends
+    assert [row.ends_at for row in sent[0].dates] == [end + HOUR for end in ends]
+
+
+def test_making_an_event_all_day_reports_the_hand_set_end(weekly_saturday, sent):
+    row = weekly_saturday.dates.order_by("starts_at").first()
+    update_date(row, start_time=None, end_time=time(15), note=None, actor=None)
+    row.refresh_from_db()
+    sent.clear()
+
+    update_event(weekly_saturday, event_data(weekly_saturday, all_day=True), actor=None)
+
+    [change] = sent
+    [changed] = change.dates
+    assert change.all_day is True
+    assert changed.old_ends_at == row.ends_at
+    assert changed.ends_at == row.ends_at - 2 * HOUR
+
+
+def test_a_dropped_date_keeps_its_old_instant_and_the_old_zone(
+    weekly_saturday, attendee, sent
+):
+    """Its members knew it on the clock of the zone the edit replaced."""
+    row = weekly_saturday.dates.order_by("starts_at").last()
+    make_attendance(row, attendee)
+    data = event_data(
+        weekly_saturday,
+        timezone="America/Toronto",
+        rule=RepeatRule(1, (5,), date(2027, 5, 22)),
+    )
+    update_event(weekly_saturday, data, actor=None)
+
+    [change] = sent
+    assert change.old_timezone == "America/Edmonton"
+    assert change.timezone == "America/Toronto"
+    [dropped] = [r for r in change.dates if r.kind == ChangeKind.CANCELLED]
+    assert (dropped.starts_at, dropped.ends_at) == (row.starts_at, row.ends_at)
+    assert (dropped.old_starts_at, dropped.old_ends_at) == (row.starts_at, row.ends_at)
+
+
+def test_the_old_zone_equals_the_zone_when_it_did_not_change(single, sent):
+    update_event(single, later(single), actor=None)
+    cancel_event(single, actor=None)
+    assert {(c.old_timezone, c.timezone) for c in sent} == {("America/Edmonton",) * 2}
+
+
+def test_online_means_no_venue(single, sent):
+    update_event(single, event_data(single, venue_name="Library"), actor=None)
+    data = event_data(
+        single,
+        **dict.fromkeys(("venue_name", "address", "city", "region", "country"), ""),
+        online_url="https://example.com/live",
+    )
+    update_event(single, data, actor=None)
+    assert [change.online for change in sent] == [False, True]
+    assert [change.all_day for change in sent] == [False, False]

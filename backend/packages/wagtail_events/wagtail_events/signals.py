@@ -25,7 +25,9 @@ class DateChange:
     date_id: int
     kind: ChangeKind
     old_starts_at: datetime
+    old_ends_at: datetime
     starts_at: datetime
+    ends_at: datetime
     # Read before any row is deleted. Members who said "not attending" are out.
     attending_user_ids: tuple[int, ...]
 
@@ -37,10 +39,14 @@ class EventChange:
     slug: str
     title: str
     timezone: str
+    # The zone before this edit. A cancelled date keeps the instant it had there.
+    old_timezone: str
+    all_day: bool
     host_id: int | None
     actor_id: int | None
     venue_name: str
     city: str
+    online: bool  # no venue
     place_changed: bool
     # The start or the end of a date moved.
     time_changed: bool
