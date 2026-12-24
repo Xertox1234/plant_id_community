@@ -135,16 +135,18 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
 | --- | --- | --- |
 | `event_push` | phone push (FCM) | every notice |
 | `event_web_push` | browser push | every notice |
-| `event_email` | email (`event_notice`) | cancelled and removed only |
+| `event_email` | email (`event_notice`) | cancelled, removed and restored ("back on") only |
 
 - **Copy.** Dates are in the event's zone; a cancelled date in an edit that also
   changes the zone or all-day keeps the old clock. When an edit does several things
-  to one person's dates, they hear the first of removed, cancelled, changed,
-  restored, the count is of that kind's dates, and "Other dates you planned to
+  to one person's dates, they hear the first of removed, cancelled, restored,
+  changed, the count is of that kind's dates, and "Other dates you planned to
   attend have changed too." is added. A change is a new time when one of the
   person's own dates moved, and a new place otherwise. Several changed dates count
   only the ones that moved. A new time or a restored date adds the new place if
-  that changed too.
+  that changed too, also when it changed while the date was off. Several restored
+  dates, any of them at new times, read "2 dates are back on, with new times."; one
+  restored date gives its time.
 - **Address or link only.** When the place changed but not the venue, city, region,
   country or online/in person, the notice is "Place updated" and points to the
   event page instead of repeating the same venue.
@@ -165,6 +167,31 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
   when the first send failed; a held notice covering several dates is sent whole or
   not at all; a held change of an end time can be overtaken by a later change of the
   start, or by a restore, and the new end is then never stated.
+- **"Back on" only to those who heard "cancelled".** A "back on" that says nothing
+  else ends `suppressed` / `cancel_not_sent` when, on that channel, the member was
+  never told that the date was off. One with news always goes out: a new time, a
+  new place, or other dates of theirs changed in the same edit. Otherwise the
+  member's earlier notices about each date on that channel are read, newest first:
+  - The latest one that reached them decides. After a cancellation they are told;
+    after a "back on" they are not, as they already know.
+  - A cancellation counts as heard unless it was dropped (`superseded` or
+    `cancel_not_sent`) or is still waiting and already overtaken. So one refused by
+    a switch, or that failed, still counts. Any other notice counts only once it
+    was really sent.
+  - An earlier new time or place that did not reach them means they are told.
+  - A new time that was sent before a cancellation they never heard of means they
+    are not told: they know the date is on, and when.
+  - With no notice left to read they are told, unless a dropped cancellation was
+    found on the way.
+
+  The notice is sent if any of its dates needs it. The reasons for a member's own
+  switch, for a missing destination and for `superseded` are recorded first.
+  Accepted limits: a cancellation that has passed its checks but not yet claimed
+  its row looks unsent to a "back on" deciding at that instant, so the member can
+  hear only "cancelled"; now and then someone gets a "back on" they did not need; a
+  retry to a single device can be dropped by a later cancel and restore; and when
+  one edit restores one date and moves another, an older held "new time" for the
+  moved date still goes out, beside a notice that says other dates changed too.
 - **Collapse key and browser tag.** One per edit (`event-notice-{change_id}`): a
   repeat replaces itself, and two notices never replace each other. FCM keeps at
   most 4 pending keys per offline device.
