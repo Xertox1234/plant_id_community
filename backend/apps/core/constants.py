@@ -241,6 +241,12 @@ RESEND_API_TIMEOUT_SECONDS = 15
 # Clearing a deleted public file from Cloudflare's cache (``media_cache``).
 CLOUDFLARE_PURGE_URL = "https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache"
 CLOUDFLARE_API_TIMEOUT_SECONDS = 15
+# The free plan's limits for a purge by prefix: 100 addresses per request and
+# 5 requests per minute. The sweep runs every minute.
+CLOUDFLARE_PURGE_MAX_ADDRESSES = 100
+CLOUDFLARE_PURGE_REQUESTS_PER_RUN = 5
+MEDIA_PURGE_DELAY_SECONDS = 60
+MEDIA_PURGE_ALERT_SECONDS = 60 * 60
 # The tag name that carries EmailNotification.uuid (hex). Resend allows
 # ASCII letters, digits, underscores and dashes in tag names and values.
 RESEND_NOTIFICATION_TAG = "hpmd_notification"

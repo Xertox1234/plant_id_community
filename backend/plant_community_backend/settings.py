@@ -1627,6 +1627,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.core.tasks.reconcile_deliveries",
         "schedule": crontab(minute="*/5"),
     },
+    # Clear deleted public files from Cloudflare's cache (apps/core/media_cache.py).
+    "media-cache-purge": {
+        "task": "apps.core.tasks.purge_deleted_media",
+        "schedule": crontab(),
+    },
     # Scan-2 audit M2: fail scan jobs stuck past SCAN_JOB_STALE_MINUTES (10)
     # even when their owner never polls again, and send the failed push.
     "scan-stale-sweep": {

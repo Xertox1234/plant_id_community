@@ -165,7 +165,7 @@ show:
 | `PLANTNET_API_KEY` | from `backend/.env` |
 | `USE_R2` | `True` once R2 cutover is verified (todo 305) — off keeps media on the local volume/`serve()` route |
 | `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT_URL`, `R2_CUSTOM_DOMAIN` | from the R2 bucket + scoped API token (Cloudflare dashboard) — **critical error if any is unset while `USE_R2=True` and `DEBUG=False`**. Must also be set on `forum-prune-cron` below — it imports the same settings |
-| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_CACHE_PURGE_TOKEN` | the zone id of the `R2_CUSTOM_DOMAIN` site, and an API token with only Zone > Cache Purge > Purge on that zone. Unset, deleted public photos can stay reachable at Cloudflare for up to a year. Only this service needs them |
+| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_CACHE_PURGE_TOKEN` | the zone id of the `R2_CUSTOM_DOMAIN` site, and an API token with only Zone > Cache Purge > Purge on that zone. Unset, deleted public photos can stay reachable at Cloudflare for up to a year; their addresses wait in the database and are purged once both are set. Only this service needs them. After setting them, declare both `preserve()` in `.railway/railway.ts`: an undeclared variable makes the next infrastructure plan propose deleting it |
 
 `CELERY_BROKER_URL` defaults to `REDIS_URL`; no need to set it unless using a
 separate broker. `TRUST_PROXY_SSL_HEADER=True` makes Django trust Railway's
@@ -473,7 +473,6 @@ requirements.txt (line 201))`.
    | `CORS_ALLOWED_ORIGINS` | `${{plant_id_community.CORS_ALLOWED_ORIGINS}}` | critical when unset or left at the placeholder default |
    | `DEBUG` | `${{plant_id_community.DEBUG}}` | keeps the cron on the same branch as the web service |
    | `USE_R2`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT_URL`, `R2_CUSTOM_DOMAIN` | `${{plant_id_community.*}}` (same names) | same `validate_environment()` block as the web service — omitting these while `USE_R2=True` crash-loops the cron identically to a missing `REDIS_URL` above (todo 305) |
-   | `CELERY_BROKER_URL` | `${{plant_id_community.CELERY_BROKER_URL}}` | not needed to start, but without it the jobs this service queues (clearing a deleted preview image from Cloudflare's cache, for one) go to Redis db 0, and the worker reads db 1 |
 
    An earlier revision of this runbook said "`REDIS_URL` is not required for
    pruning" — that was wrong. Pruning itself touches no cache, but settings
@@ -512,8 +511,7 @@ celery -A plant_community_backend worker --loglevel=info --concurrency=2 --max-t
 ```
 
 Add `--beat` (or a separate beat service) only if you move scheduling off the
-cron service above. `CELERY_BROKER_URL` defaults to `REDIS_URL`, which is not
-the db the worker reads: set it there too.
+cron service above. `CELERY_BROKER_URL` defaults to `REDIS_URL`.
 
 **Media storage** is on Cloudflare R2 (`USE_R2=True`, see the env var
 tables above) — served from `media.houseplant-md.com`, not gunicorn.

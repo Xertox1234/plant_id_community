@@ -56,7 +56,7 @@ the other operator fields (owner decision 2026-11-17).
    - Public file that should be private: remove the object from R2 (and any
      rendition or derived keys made from it). A file deleted through the app
      is also cleared from Cloudflare's cache by a background job, normally
-     within a minute, if `CLOUDFLARE_ZONE_ID` and
+     within two minutes, if `CLOUDFLARE_ZONE_ID` and
      `CLOUDFLARE_CACHE_PURGE_TOKEN` are set. One deleted in the R2 dashboard
      is not: purge its URL yourself for the `R2_CUSTOM_DOMAIN` zone. Either
      way, confirm a fetch of the URL now returns 404.
