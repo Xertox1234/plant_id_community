@@ -32,10 +32,11 @@ def get_cover_collection() -> Collection:
         return locked_root.add_child(name=get_setting("IMAGE_COLLECTION_NAME"))
 
 
-def delete_unused_cover(image: AbstractImage, *, any_collection: bool = False) -> None:
+def delete_unused_cover(image: AbstractImage, *, any_collection: bool = False) -> bool:
     """Delete ``image``, which its event has just stopped using. One from the
     library, or in use anywhere else, stays. Call it in the transaction that
     unlinked it: Wagtail deletes its files, and its renditions', on commit.
+    Returns whether it stays because something else uses it.
 
     ``any_collection`` is for the cover of an event held for a report: the hold
     cleared its uploader, so one that staff have moved would never be found
@@ -43,9 +44,11 @@ def delete_unused_cover(image: AbstractImage, *, any_collection: bool = False) -
     if not any_collection:
         collection = _find_cover_collection(Collection.get_first_root_node())
         if collection is None or image.collection_id != collection.pk:
-            return
-    if not _is_used(image):
-        image.delete()
+            return False
+    if _is_used(image):
+        return True
+    image.delete()
+    return False
 
 
 def _find_cover_collection(root: Collection) -> Collection | None:

@@ -11,6 +11,7 @@ from datetime import datetime
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, QuerySet
+from wagtail.images.models import AbstractImage
 from wagtail.models import ModelLogEntry
 
 from .covers import delete_unused_cover
@@ -94,12 +95,9 @@ def _hold(event: Event, until: datetime) -> None:
     event.status = Event.REMOVED
     event.erase_after = event.erase_after or until
     event.save(update_fields=["status", "erase_after", "updated_at"])
-    cover = event.cover
-    if cover is not None and cover.uploaded_by_user_id is not None:
-        # The host site may delete a leaving member's uploads. This one goes
-        # with the event.
-        cover.uploaded_by_user = None
-        cover.save(update_fields=["uploaded_by_user"])
+    if event.cover is not None:
+        # It goes with the event.
+        _forget_uploader(event.cover)
 
 
 def _erase(event: Event) -> None:
@@ -107,5 +105,15 @@ def _erase(event: Event) -> None:
     # Their label is the event's title.
     ModelLogEntry.objects.for_instance(event).delete()
     event.delete()
-    if cover is not None:
-        delete_unused_cover(cover, any_collection=event.erase_after is not None)
+    if cover is not None and delete_unused_cover(
+        cover, any_collection=event.erase_after is not None
+    ):
+        _forget_uploader(cover)
+
+
+def _forget_uploader(cover: AbstractImage) -> None:
+    """The host site may delete a leaving member's uploads. This one is still
+    needed, if only by a draft, which the site need not know about."""
+    if cover.uploaded_by_user_id is not None:
+        cover.uploaded_by_user = None
+        cover.save(update_fields=["uploaded_by_user"])

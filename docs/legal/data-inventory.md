@@ -167,6 +167,8 @@ decisions 9–12).
     deleted at once; the rest and the cover are kept until the report is closed
     or 30 days have passed (`FORUM_HELD_POST_DAYS`), then erased by the next
     nightly prune. The cover file still opens at its public address until then;
+  - a cover photo that something else on the site uses, a draft included, without
+    the link to who uploaded it;
   - notices already written about their events, for the times above;
   - reports they filed on other members' events, with the reporter blanked, until
     the event is deleted;

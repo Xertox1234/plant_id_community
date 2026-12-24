@@ -1314,6 +1314,29 @@ def test_a_reported_event_is_held_with_its_cover_through_the_forum_step(
     assert _notices() == _one_each(other)
 
 
+@pytest.mark.parametrize("erase", [_erase, _erase_child])
+def test_a_cover_only_a_blog_draft_uses_outlives_the_account(
+    target, other, market, django_capture_on_commit_callbacks, erase
+):
+    """Without its uploader, or the forum step would delete it. Their other
+    uploads are treated as before, whether or not a draft uses them."""
+    drafted, unused = market(target).cover, market(target).cover
+    photo = _image(target, "never a cover")
+    page = _blog_post(other)
+    page.featured_image = drafted
+    embed = f'<embed embedtype="image" id="{photo.pk}" format="left" alt="A"/>'
+    page.introduction = f"<p>{embed}</p>"
+    page.save_revision()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        erase(target)
+
+    left = get_image_model().objects.filter(pk__in=[drafted.pk, unused.pk, photo.pk])
+    assert list(left.values_list("pk", "uploaded_by_user")) == [(drafted.pk, None)]
+    assert Path(drafted.file.path).exists()
+    assert not Path(unused.file.path).exists()
+
+
 def test_under_13_events_are_never_held(target, other, market):
     event = market(target, other)
     cover_id = event.cover_id

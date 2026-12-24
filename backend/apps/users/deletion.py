@@ -727,7 +727,8 @@ def _erase_events(user: User, under_13: bool = False) -> None:
     Whoever planned to attend is told: the notices' outbox rows are written in
     this step's transaction. An event with an open report is taken down and
     held for ``FORUM_HELD_POST_DAYS``, as a forum post is, and its cover loses
-    its uploader so that the ``forum`` step keeps it.
+    its uploader so that the ``forum`` step keeps it. So does the cover of an
+    erased event that something else still uses, a draft included.
 
     With ``under_13`` nothing is held, and the detail they typed into a report
     on an event is blanked.
