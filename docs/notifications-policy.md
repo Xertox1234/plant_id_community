@@ -21,6 +21,8 @@ never turn back on what a higher one turned off.
 | 5 | Quiet hours (opt-in window; holds, never drops) | `ForumProfile.quiet_hours_*`, `time_zone` | web Settings "Notifications"; mobile Profile "Quiet hours" |
 | - | Blog newsletter | `BlogNewsletter` (by address, double opt-in) | the newsletter sign-up and its own unsubscribe link |
 | - | Care reminders | `User.care_reminder_notifications` | mobile care settings |
+| - | Event email | `User.event_email_notifications`, held back by switch 1, not by switch 2 | profile API; its own unsubscribe link |
+| - | Event push | `User.event_push_notifications` | profile API |
 
 In-app notifications (the forum inbox) are always on and are not a preference.
 OS notification permission and device registration sit below all of this: a
@@ -30,8 +32,8 @@ reach (diagnostics: todo 621).
 ## Effective opt-in for every live event
 
 "On" means the member gets it. Every row also needs an active account; email
-needs an address on file, and forum email (the digest included) an address the
-account has verified.
+needs an address on file, and forum email (the digest included) and event email
+an address the account has verified.
 
 | Event | Channel | Sent when | Code |
 |-------|---------|-----------|------|

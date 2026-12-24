@@ -140,8 +140,8 @@ Todo 703 (CASL s. 6(2) with SOR/2012-36 s. 2(1)(d); CAN-SPAM 15 U.S.C.
 - **Stop all optional email.** Any signed unsubscribe link's page offers "Stop all
   optional email" (`POST /api/v1/auth/unsubscribe/all/`): it turns the account's
   `email_notifications` master switch off and unsubscribes a blog newsletter row
-  for the account's address. Account mail still goes. Settings turns the switch
-  back on. The welcome email links to the same action (the `all_optional` list).
+  for the account's address. Event email is covered by the master switch.
+  Account mail still goes. Settings turns the switch back on. The welcome email links to the same action (the `all_optional` list).
 
 ## Click attribution and opens
 

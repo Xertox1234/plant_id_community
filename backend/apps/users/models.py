@@ -211,6 +211,17 @@ class User(AbstractUser):  # type: ignore[django-manager-missing]
         default=True, help_text="Receive push notifications for plant care reminders"
     )
 
+    # Event notices have their own two switches, apart from the forum master
+    # switch; the email one is also the ``event_notice`` unsubscribe list.
+    event_push_notifications = models.BooleanField(
+        default=True,
+        help_text="Receive push notifications about events you're attending",
+    )
+
+    event_email_notifications = models.BooleanField(
+        default=True, help_text="Receive email about events you're attending"
+    )
+
     # Account Statistics
     plants_identified = models.PositiveIntegerField(
         default=0, help_text="Number of plants identified by this user"
