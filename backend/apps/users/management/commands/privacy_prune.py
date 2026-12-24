@@ -14,8 +14,8 @@ from django.core.management.base import BaseCommand
 class Command(BaseCommand):
     help = (
         "Delete email records, blog views and audit rows past retention, "
-        "release held forum posts, re-queue stalled deletions and prune "
-        "orphaned Firebase logins, expired sessions and unreachable "
+        "release held forum posts and events, re-queue stalled deletions and "
+        "prune orphaned Firebase logins, expired sessions and unreachable "
         "conversations, and thin old deletion records."
     )
 
@@ -33,6 +33,7 @@ class Command(BaseCommand):
         retention = " ".join(f"{k}={v}" for k, v in counts["retention"].items())
         self.stdout.write(f"retention ({verb} delete): {retention}")
         self.stdout.write(f"held posts ({verb} erase): {counts['held_posts']}")
+        self.stdout.write(f"held events ({verb} erase): {counts['held_events']}")
         self.stdout.write(
             f"stale deletions ({verb} re-queue): {counts['stale_deletions']}"
         )

@@ -57,6 +57,15 @@ def _host_name(event: Event) -> str:
     return event.host.get_username() if event.host else gettext("Deleted account")
 
 
+def _can_be_removed(event: Event) -> bool:
+    """A removed event only while a report on it is open: it was taken down
+    with its host's account and held for that report (``erasure``)."""
+    return (
+        event.status != Event.REMOVED
+        or event.reports.filter(status=EventReport.OPEN).exists()
+    )
+
+
 def _next_date(event: Any) -> str:
     """The next date on the event's own clock, naming the zone."""
     if event.next_date is None:
@@ -214,7 +223,7 @@ class EventEditView(EventFormMixin, generic.EditView):
         """The page of an event that is not live: what it holds, and no form."""
         event = self.object
         remove_url = None
-        if event.status != Event.REMOVED:
+        if _can_be_removed(event):
             remove_url = reverse(f"{EVENTS}:remove", args=[event.pk])
         context = {
             "breadcrumbs_items": self.get_breadcrumbs_items(),
@@ -259,7 +268,7 @@ class RemoveEventView(PermissionCheckedMixin, WagtailAdminTemplateMixin, Templat
 
     def get(self, request, pk):
         event = get_object_or_404(Event, pk=pk)
-        if event.status == Event.REMOVED:
+        if not _can_be_removed(event):
             return self._already_removed()
         self.event = event
         return self.render_to_response(self.get_context_data())
@@ -268,7 +277,7 @@ class RemoveEventView(PermissionCheckedMixin, WagtailAdminTemplateMixin, Templat
         with transaction.atomic():
             # Locked, so that two staff cannot both remove it.
             event = get_object_or_404(Event.objects.select_for_update(), pk=pk)
-            if event.status == Event.REMOVED:
+            if not _can_be_removed(event):
                 return self._already_removed()
             remove_event(event, actor=request.user)
             log(instance=event, action=REMOVE_ACTION, user=request.user)

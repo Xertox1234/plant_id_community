@@ -162,7 +162,7 @@ def cancel_event(event: Event, *, actor: AbstractBaseUser | None) -> Event:
     event = lock_live_event(event.pk)
     if not event.dates.filter(ends_at__gt=timezone.now()).exists():
         raise EventError("event_over")
-    return _cancel_event(event, actor)
+    return cancel_locked_event(event, actor)
 
 
 @transaction.atomic
@@ -264,7 +264,7 @@ def cancel_date(event_date: EventDate, *, actor: AbstractBaseUser | None) -> Eve
     # An event that used to repeat may still have an older date under way,
     # which is not the event's own.
     if not event.repeat_interval and row.local_date == first_start(event).date():
-        _cancel_event(event, actor)
+        cancel_locked_event(event, actor)
         row.refresh_from_db()
         return row
     _cancel_dates(event, [row], ChangeKind.CANCELLED, actor, now)
@@ -462,7 +462,9 @@ def _venue(event: Event) -> tuple[str, ...]:
 # --- Cancelling and telling -------------------------------------------------
 
 
-def _cancel_event(event: Event, actor: AbstractBaseUser | None) -> Event:
+def cancel_locked_event(event: Event, actor: AbstractBaseUser | None) -> Event:
+    """For a caller that has locked ``event`` and found it live. Sends nothing
+    when every date has ended."""
     event.status = Event.CANCELLED
     event.save(update_fields=["status", "updated_at"])
     _cancel_upcoming_dates(event, ChangeKind.CANCELLED, actor, timezone.now())

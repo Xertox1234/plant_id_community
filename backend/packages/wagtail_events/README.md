@@ -45,6 +45,16 @@ removing a cover through the API, or removing the event, deletes the image only
 if it is in that collection and nothing else uses it; otherwise it is only taken
 off the event.
 
+## Deleting a member
+
+Before you delete an account, call
+`wagtail_events.erasure.erase_user_events(user, hold_until=...)`; deleting the
+user alone leaves their events up without a host. It cancels what is still to
+come, which sends `event_changed`, then deletes their events and covers, and
+their replies elsewhere. With a `hold_until` time, an event with an open report
+is taken down and kept for staff until the report is decided or that time comes;
+run `release_held_events(now)` daily to erase those. `None` holds nothing.
+
 ## API
 
 Include `wagtail_events.api.urls` under your API prefix. The views have no
