@@ -45,9 +45,11 @@ class Notice:
     title: str
     body: str
     urgent: bool
-    # ISO: the earliest old or new start of the person's dates in this edit
+    # ISO: the earliest old or new start of the person's dates in this edit. When
+    # not urgent, a start already past counts only if there is no other.
     starts_at: str
     date_ids: tuple[int, ...]  # the dates it counts
+    restored_ids: tuple[int, ...]  # the dates it brings back, counted or not
     tells: tuple[str, ...]  # what it states: "status", "time", "place", "venue"
 
     @classmethod
@@ -55,7 +57,7 @@ class Notice:
         """Raises ``ValueError`` for a payload this version cannot read."""
         try:
             values = {field.name: payload[field.name] for field in fields(cls)}
-            for name in ("date_ids", "tells"):  # JSON has no tuples
+            for name in ("date_ids", "restored_ids", "tells"):  # JSON has no tuples
                 values[name] = tuple(values[name])
             notice = cls(**values)
             datetime.fromisoformat(notice.starts_at)
@@ -66,7 +68,8 @@ class Notice:
     def overtaken_by(self, later: Sequence["Notice"]) -> bool:
         """Whether ``later`` notices of the same event to the same person, oldest
         first, leave this one with nothing true or new to say about any of its
-        dates. A cancellation counts for the dates not brought back since."""
+        dates. A cancellation counts for the dates not brought back since, and is
+        itself overtaken for a date that any later edit brought back."""
         covered: set[int] = set()
         restored: set[int] = set()
         for notice in reversed(later):
@@ -74,8 +77,9 @@ class Notice:
                 covered.update(notice.date_ids)
             elif notice.kind in URGENT_KINDS:
                 covered.update(set(notice.date_ids) - restored)
-            if notice.kind == ChangeKind.RESTORED:
-                restored.update(notice.date_ids)
+            restored.update(notice.restored_ids)
+            if self.urgent:
+                covered.update(notice.restored_ids)
         return covered.issuperset(self.date_ids)
 
 
@@ -165,6 +169,10 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
     label, body = _copy(change, kind, counted, tells)
     if any(row.kind != kind for row in dates):
         body += " Other dates you planned to attend have changed too."
+    starts = [at for row in dates for at in (row.old_starts_at, row.starts_at)]
+    if kind not in URGENT_KINDS:
+        now = timezone.now()
+        starts = [at for at in starts if at > now] or starts
     return Notice(
         change_id=str(change.change_id),
         slug=change.slug,
@@ -172,10 +180,11 @@ def _word(change: EventChange, dates: Sequence[DateChange]) -> Notice:
         title=f"{label}: {_one_line(change.title)}",
         body=body,
         urgent=kind in URGENT_KINDS,
-        starts_at=min(
-            min(row.old_starts_at, row.starts_at) for row in dates
-        ).isoformat(),
+        starts_at=min(starts).isoformat(),
         date_ids=tuple(sorted(row.date_id for row in counted)),
+        restored_ids=tuple(
+            sorted(row.date_id for row in dates if row.kind == ChangeKind.RESTORED)
+        ),
         tells=tuple(sorted(tells)),
     )
 

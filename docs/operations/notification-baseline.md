@@ -156,15 +156,15 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
   `superseded` when later notices of the same event to the same person cover each of
   its dates: a later one counts if it states everything this one does (`tells`:
   status, time, place, and venue when more than the address or link changed), or is
-  a cancellation or removal, for the dates no still later notice restores. The
+  a cancellation or removal, for the dates no still later notice restores. A
+  cancellation is itself overtaken for each date that a later edit restores, even
+  when that edit's notice is about something else (`restored_ids`). The
   `event_push` rows are the record of notices for all three channels, so they are
   written whatever the member's switches say. Known leftovers: a held notice can
   still state an older place beside a newer one; a second edit can delay a new time
   when the first send failed; a held notice covering several dates is sent whole or
   not at all; a held change of an end time can be overtaken by a later change of the
-  start, or by a restore, and the new end is then never stated; one edit that
-  restores one date while it moves or cancels another is not seen as a restore, so a
-  held "cancelled" for the restored date can still go out.
+  start, or by a restore, and the new end is then never stated.
 - **Collapse key and browser tag.** One per edit (`event-notice-{change_id}`): a
   repeat replaces itself, and two notices never replace each other. FCM keeps at
   most 4 pending keys per offline device.
@@ -172,9 +172,12 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
   be deleted before it is sent. It holds the event's public title, dates and place,
   and the row is pruned after `DELIVERY_RETENTION_DAYS`.
 - **Quiet hours.** A notice waits for the member's quiet hours to end, with two
-  exceptions: a date starts before they end, or it is a cancellation or removal and
-  a date is less than 24 hours away. The date used is the earliest old or new start
-  of all the person's dates in the edit. Nothing is coalesced.
+  exceptions: a date has yet to start and does so before they end, or it is a
+  cancellation or removal and a date is less than 24 hours away or under way. The
+  date used is the earliest old or new start of all the person's dates in the edit;
+  for any other change, the earliest still to come. So a change to a date already
+  under way waits for the morning. When the member changes their quiet hours, held
+  notices are due at once and decided again. Nothing is coalesced.
 - **Links.** A push always opens `/events/{slug}`. The email leaves the link out when
   the event was deleted or removed; a cancelled event keeps its page.
 - **Unconfigured channel.** Without Firebase or VAPID keys the rows end `suppressed`

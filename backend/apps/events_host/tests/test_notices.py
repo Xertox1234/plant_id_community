@@ -260,6 +260,29 @@ def test_starts_at_is_the_earliest_of_the_old_and_new_starts(kind, moved):
     assert notices.compose(edit, MEMBER).starts_at == want.isoformat()
 
 
+@pytest.mark.parametrize("kind", [CANCELLED, REMOVED, CHANGED, RESTORED])
+def test_a_start_already_past_gives_way_unless_the_date_is_off(kind):
+    under_way = date_row(kind, start=START, end=START + DAY, who=[MEMBER])
+    tomorrow = date_row(kind, by=1, who=[MEMBER])
+    with freeze_time(START + HOUR):
+        both = notices.compose(change(under_way, tomorrow), MEMBER)
+        alone = notices.compose(change(under_way), MEMBER)
+    want = START if both.urgent else START + DAY
+    assert both.starts_at == want.isoformat()
+    assert alone.starts_at == START.isoformat()
+
+
+@pytest.mark.parametrize("wins", [RESTORED, CHANGED, CANCELLED])
+def test_the_dates_brought_back_are_listed_whatever_wins(wins):
+    edit = change(
+        date_row(wins, by=0, moved=HOUR, who=[MEMBER, OTHER]),
+        date_row(RESTORED, by=7, who=[MEMBER]),
+    )
+    want = (1, 8) if wins == RESTORED else (8,)
+    assert notices.compose(edit, MEMBER).restored_ids == want
+    assert notices.compose(edit, OTHER).restored_ids == want[:-1]
+
+
 @pytest.mark.parametrize("first, other", [(CANCELLED, CHANGED), (CHANGED, RESTORED)])
 def test_other_dates_that_changed_are_mentioned(first, other):
     edit = change(
@@ -426,6 +449,7 @@ def test_one_notice_per_person_for_many_dates(series, people):
             "starts_at",
             "change_id",
             "date_ids",
+            "restored_ids",
             "tells",
         }
         assert row.payload["change_id"] == row.subject_key

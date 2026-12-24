@@ -462,23 +462,34 @@ def reschedule_quiet_holds(profile, now=None) -> int:
     (todo 624): turning quiet hours off, or moving the window so that now
     is outside it, makes them due now; a changed window moves them to its
     new end. Reconciliation then releases them; the owning task rechecks
-    everything else on release. Returns the rows moved."""
+    everything else on release. Returns the rows moved.
+
+    An event notice is due now whatever the window: one that a longer window
+    would hold past its date's start must go before it, which its task decides
+    (``apps.events_host.tasks``). It holds the others again, at no attempt."""
     from apps.core import delivery
     from apps.core.models import DeliveryIntent
     from wagtail_forum.quiet_hours import profile_release
 
     now = now or timezone.now()
     release = profile_release(profile, now) or now
-    return DeliveryIntent.objects.filter(
+    held = DeliveryIntent.objects.filter(
         recipient_id=profile.user_id,
+        status=delivery.Status.PENDING,
+        last_error=delivery.HOLD_QUIET_HOURS,
+    )
+    forum = held.filter(
         kind__in=[
             delivery.Kind.FORUM_EMAIL,
             delivery.Kind.FORUM_WEB_PUSH,
             delivery.Kind.FORUM_PUSH,
+        ]
+    ).update(next_attempt_at=release)
+    events = held.filter(
+        kind__in=[
             delivery.Kind.EVENT_EMAIL,
             delivery.Kind.EVENT_WEB_PUSH,
             delivery.Kind.EVENT_PUSH,
-        ],
-        status=delivery.Status.PENDING,
-        last_error=delivery.HOLD_QUIET_HOURS,
-    ).update(next_attempt_at=release)
+        ]
+    ).update(next_attempt_at=now)
+    return forum + events

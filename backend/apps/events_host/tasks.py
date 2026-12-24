@@ -190,9 +190,11 @@ def _why_not(user: User | None, switch: str, destination: Any) -> str | None:
 def _goes_now(notice: Notice, release: datetime, now: datetime) -> bool:
     """Whether a notice is sent inside quiet hours that end at ``release``."""
     starts_at = datetime.fromisoformat(notice.starts_at)
-    if starts_at <= release:
-        return True  # later would be too late to be of use
-    return notice.urgent and starts_at <= now + URGENT_WINDOW
+    if notice.urgent and starts_at <= now + URGENT_WINDOW:
+        return True
+    # Later would be too late to be of use. Of a date under way, only its
+    # cancellation is worth waking anyone for.
+    return now < starts_at <= release
 
 
 @contextmanager

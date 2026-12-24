@@ -135,8 +135,8 @@ RELEASE = datetime(2027, 4, 20, 13, tzinfo=dt_timezone.utc)
 
 @pytest.fixture
 def market(make_user):
-    def build(*people, start="2027-05-01T09:00"):
-        event = make_event(make_user("host"), start=start)
+    def build(*people, start="2027-05-01T09:00", **fields):
+        event = make_event(make_user("host"), start=start, **fields)
         for user in people:
             make_attendance(event.dates.get(), user)
         return event
@@ -429,6 +429,85 @@ def test_a_date_moved_later_reaches_the_member_before_the_old_start(
     assert fcm.tokens == ["phone"]
 
 
+def corrected_link(event):
+    return event_data(event, address="2 Main St")
+
+
+def test_a_change_to_a_date_under_way_waits_for_the_morning(
+    fcm, web, member, market, commit
+):
+    """A promo that has run for weeks: nobody is about to set off for it."""
+    event = market(
+        member(phones=["phone"], browser=True, quiet=True),
+        start="2027-04-01T09:00",
+        hours=24 * 28,
+    )
+    commit(update_event, event, corrected_link(event))
+    assert (fcm.tokens, web.call_count) == ([], 0)
+    with freeze_time(RELEASE):
+        redrive()
+    assert (fcm.tokens, web.call_count) == (["phone"], 1)
+
+
+def test_a_cancellation_of_a_date_under_way_goes_now(fcm, member, market, commit):
+    fern = member(phones=["phone"], quiet=True)
+    commit(cancel_event, market(fern, start="2027-04-20T01:00", hours=12))
+    assert fcm.tokens == ["phone"]
+
+
+def test_a_date_under_way_does_not_hide_one_about_to_start(
+    fcm, member, make_user, commit
+):
+    """Monday's runs until 06:15 on Tuesday, and Tuesday's starts at 06:30."""
+    fern = member(phones=["phone"], quiet=True)
+    event = make_event(
+        make_user("host"),
+        start="2027-04-19T06:30",
+        hours=23.75,
+        rule=RepeatRule(1, (0, 1), date(2027, 4, 20)),
+    )
+    for event_date in event.dates.all():
+        make_attendance(event_date, fern)
+    commit(update_event, event, new_place(event))
+    assert fcm.tokens == ["phone"]
+
+
+def quiet_until(user, hour):
+    profile = ForumProfile.for_user(user)
+    profile.quiet_hours_end = time(hour)
+    profile.save()
+
+
+def test_longer_quiet_hours_do_not_hold_a_notice_past_its_date(
+    fcm, web, member, market, commit
+):
+    """Held until 07:00, for a date at 08:00."""
+    fern = member(phones=["phone"], browser=True, quiet=True)
+    event = market(fern, start="2027-04-20T08:00")
+    commit(update_event, event, later(event))
+    assert row(Kind.EVENT_PUSH).next_attempt_at == RELEASE
+    quiet_until(fern, 10)
+    delivery.reconcile()
+    assert (fcm.tokens, web.call_count) == (["phone"], 1)
+
+
+def test_a_notice_that_can_wait_is_held_again_at_no_cost(fcm, member, market, commit):
+    fern = member(phones=["phone"], quiet=True)
+    event = market(fern)
+    commit(update_event, event, later(event))
+    quiet_until(fern, 10)
+    for _ in range(3):
+        delivery.reconcile()
+        held = row(Kind.EVENT_PUSH)
+        assert (held.status, held.last_error) == (Status.PENDING, "quiet_hours")
+        assert held.next_attempt_at == RELEASE + timedelta(hours=3)
+        assert held.attempts == 0
+    assert fcm.tried == []
+    with freeze_time(RELEASE + timedelta(hours=3)):
+        delivery.reconcile()
+    assert fcm.tokens == ["phone"]
+
+
 # --- a newer notice overtakes an older one --------------------------------------
 
 
@@ -609,6 +688,55 @@ def test_a_date_cancelled_again_stays_cancelled(held, commit):
     drop_and_bring_back(held, commit, 1)
     commit(cancel_date, held.dates[-1])
     assert held.morning() == ["Sat, May 22, 9:00 AM is cancelled."]
+
+
+@pytest.fixture
+def weekend(member, make_user, morning):
+    """A quiet member of a market on Sun 2, Sat 8 and Sun 9 May, going to the
+    last two."""
+    fern = member(phones=["phone"], browser=True, quiet=True)
+    event = make_event(
+        make_user("host"),
+        start="2027-05-02T09:00",
+        rule=RepeatRule(1, (5, 6), date(2027, 5, 9)),
+    )
+    for event_date in event.dates.order_by("starts_at")[1:]:
+        make_attendance(event_date, fern)
+    return SimpleNamespace(event=event, morning=morning)
+
+
+def drop_saturday(weekend, commit):
+    """Held as "Sat, May 8, 9:00 AM is cancelled."."""
+    rule = RepeatRule(1, (6,), date(2027, 5, 9))
+    commit(update_event, weekend.event, event_data(weekend.event, rule=rule))
+    weekend.event.refresh_from_db()
+    assert row(Kind.EVENT_PUSH).payload["kind"] == "cancelled"
+
+
+def test_a_date_restored_as_another_moves_is_not_called_cancelled(weekend, commit):
+    whole = weekend.event.repeat_weekdays
+    drop_saturday(weekend, commit)
+    moved = later(weekend.event)
+    rule = replace(moved.rule, weekdays=tuple(whole))
+    commit(update_event, weekend.event, replace(moved, rule=rule))
+    assert weekend.morning() == [
+        "Now Sun, May 9, 10:00 AM. Other dates you planned to attend have changed too."
+    ]
+    assert mail.outbox == []
+    assert outcome(Kind.EVENT_EMAIL) == (Status.SUPPRESSED, "superseded")
+
+
+def test_a_date_restored_as_another_is_cancelled_is_not_called_cancelled(
+    weekend, commit
+):
+    drop_saturday(weekend, commit)
+    rule = RepeatRule(1, (5, 6), date(2027, 5, 8))
+    commit(update_event, weekend.event, event_data(weekend.event, rule=rule))
+    assert weekend.morning() == [
+        "Sun, May 9, 9:00 AM is cancelled. "
+        "Other dates you planned to attend have changed too."
+    ]
+    assert len(mail.outbox) == 1
 
 
 def test_a_change_covering_only_some_of_its_dates_does_not_overtake(held, commit):

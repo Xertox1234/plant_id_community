@@ -10,6 +10,7 @@ missing push configuration and missed beat runs each raise a Sentry alert
 Cron Monitor check-in), with no secret or address in it.
 """
 
+import dataclasses
 import json
 import logging
 from datetime import timedelta
@@ -42,6 +43,9 @@ SECRET_BROKER_URL = (
 )
 ADDRESS = "reader@example.com"
 DEVICE_TOKEN = "fake-device-token-abc123"
+# Up here: a frame also ships the source lines around it.
+EVENT_TITLE = "Fern swap at the library"
+USERNAME = "private-fern"
 
 
 @pytest.fixture
@@ -1026,3 +1030,102 @@ def test_alert_events_carry_no_frame_variables(sentry_prod_capture):
     # The scrubber is narrow: the control event still has its locals, so
     # the alerts above lost theirs to before_send, not to the SDK config.
     assert any("vars" in frame for frame in _frames(control))
+
+
+def _assert_stripped(event, *secrets):
+    """The alert is whole but for its frame variables."""
+    frames = list(_frames(event))
+    assert frames
+    assert all(frame["function"] and frame["filename"] for frame in frames)
+    assert not any("vars" in frame for frame in frames)
+    sent = json.dumps(event)
+    for secret in secrets:
+        assert secret not in sent
+
+
+@pytest.mark.parametrize("marker", ["[FCM]", "[EMAIL]", "[ACCOUNT DELETE]"])
+def test_a_marked_alert_from_any_logger_carries_no_frame_variables(
+    marker, sentry_prod_capture
+):
+    def send_like(token, address):
+        # Not one of the alert loggers: only the marker can decide.
+        logging.getLogger("apps.core.tests.markers").error(f"{marker} send failed")
+
+    send_like(DEVICE_TOKEN, ADDRESS)
+    sentry_sdk.flush()
+
+    [event] = sentry_prod_capture.items("event")
+    assert event["logentry"]["message"] == f"{marker} send failed"
+    _assert_stripped(event, DEVICE_TOKEN, ADDRESS)
+
+
+def test_an_event_notice_alert_carries_no_title_or_token(sentry_prod_capture):
+    from apps.events_host.tasks import _hand_off, _Row, send_event_push_to_device
+
+    notice = _notice()
+    with patch.object(
+        send_event_push_to_device, "delay", side_effect=OSError(SECRET_BROKER_URL)
+    ):
+        assert _hand_off(7, [DEVICE_TOKEN], _Row(1, notice)) is False
+    logging.getLogger("apps.events_host.tasks").error("no marker at all")
+    sentry_sdk.flush()
+
+    marked, unmarked = sentry_prod_capture.items("event")
+    assert marked["logger"] == "apps.events_host.tasks"
+    assert "OSError" in marked["logentry"]["formatted"]
+    _assert_stripped(marked, EVENT_TITLE, DEVICE_TOKEN, SECRET_BROKER_URL)
+    _assert_stripped(unmarked)
+
+
+def _notice():
+    from apps.events_host.notices import Notice
+
+    values = {field.name: "" for field in dataclasses.fields(Notice)}
+    return Notice(**{**values, "title": EVENT_TITLE, "slug": "fern-swap-a1b2c3"})
+
+
+def test_an_error_that_ends_an_event_task_carries_no_title(sentry_prod_capture):
+    """No log line: the Celery integration captures it."""
+    from apps.events_host import notices
+
+    notice = _notice()
+    try:
+        notice.overtaken_by([None])  # type: ignore[list-item]
+    except AttributeError as exc:
+        sentry_sdk.capture_exception(exc)
+    sentry_sdk.flush()
+
+    [event] = sentry_prod_capture.items("event")
+    assert event["exception"]["values"][0]["type"] == "AttributeError"
+    assert notices.__name__ in [frame["module"] for frame in _frames(event)]
+    _assert_stripped(event, EVENT_TITLE)
+
+
+@pytest.mark.django_db
+def test_a_failed_account_deletion_carries_no_member_or_title(sentry_prod_capture):
+    """Through a real last attempt: the task's own capture, the log line before
+    it, and what the Celery integration makes of the same error."""
+    from apps.users.constants import ACCOUNT_DELETE_MAX_RETRIES
+    from apps.users.models import DeletedAccount
+    from apps.users.tasks import delete_account_task
+    from wagtail_events.tests.factories import make_event
+
+    user = User.objects.create_user(username=USERNAME, email=ADDRESS)
+    make_event(user, title=EVENT_TITLE)
+    record = DeletedAccount.objects.create(user_id=user.pk, email=ADDRESS)
+    with patch(
+        "wagtail_events.erasure._erase", side_effect=RuntimeError("disk")
+    ) as erase:
+        delete_account_task.apply((record.pk,), retries=ACCOUNT_DELETE_MAX_RETRIES)
+    erase.assert_called_once()
+    sentry_sdk.flush()
+
+    events = sentry_prod_capture.items("event")
+    [captured] = [e for e in events if "exception" in e]
+    [error] = captured["exception"]["values"]
+    assert (error["type"], error["value"]) == ("RuntimeError", "disk")
+    functions = [frame["function"] for frame in _frames(captured)]
+    assert "delete_account_task" in functions and "erase_user_events" in functions
+    [logged] = [e for e in events if "failed after" in str(e.get("logentry"))]
+    for sent in (captured, logged):
+        _assert_stripped(sent, USERNAME, ADDRESS, EVENT_TITLE)

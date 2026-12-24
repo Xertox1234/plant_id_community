@@ -86,9 +86,10 @@ dates that are close. None of them touches security mail or the in-app inbox.
   window ends, by reconciliation (every 5 minutes). On release the task
   rechecks everything, so a preference changed overnight is honoured. Turning
   quiet hours off, or moving the window, reschedules what is held.
-- An event notice goes out inside the window when its date starts before the
-  window ends, or when it is a cancellation or removal of a date less than 24
-  hours away. Later, the member could not act on it.
+- An event notice goes out inside the window when its date has yet to start and
+  does so before the window ends, or when it is a cancellation or removal of a
+  date less than 24 hours away or already under way. Later, the member could not
+  act on it. Any other change to a date already under way waits for the morning.
 - Exempt: security mail (verification, password reset, security alerts,
   lockout), which never goes through the forum tasks, and the in-app inbox.
   The tray-silent moderation sync is not held.

@@ -42,9 +42,28 @@ def sentry_integrations() -> list:
 # ``token`` kwarg, a bound broker exception whose text holds the broker URL.
 # The alerts promise counts and class names only, so their events lose frame
 # variables here. Every other event keeps them: this is narrow on purpose.
-ALERT_LOGGERS = ("apps.core.notification_ops", "apps.core.delivery")
-ALERT_MARKERS = ("[PUSH]", "[DELIVERY]", "[OUTCOME]")
+ALERT_LOGGERS = (
+    "apps.core.notification_ops",
+    "apps.core.delivery",
+    "apps.events_host",
+)
+ALERT_MARKERS = (
+    "[PUSH]",
+    "[DELIVERY]",
+    "[OUTCOME]",
+    "[FCM]",
+    "[EMAIL]",
+    "[ACCOUNT DELETE]",
+)
 BROKER_MARKER = " (broker: %s)"
+# An error captured as an exception has no logger or message to go by. One that
+# passed through these modules has a member, an event's title or a phone token
+# among its variables.
+PRIVATE_MODULES = (
+    "apps.events_host.notices",
+    "apps.events_host.tasks",
+    "apps.users.deletion",
+)
 
 
 def is_alert_event(event: dict) -> bool:
@@ -57,10 +76,13 @@ def is_alert_event(event: dict) -> bool:
     )
 
 
-def _strip_frame_vars(container) -> None:
-    for entry in (container or {}).get("values") or []:
-        for frame in (entry.get("stacktrace") or {}).get("frames") or []:
-            frame.pop("vars", None)
+def _frames(event: dict) -> list[dict]:
+    return [
+        frame
+        for key in ("exception", "threads")
+        for entry in (event.get(key) or {}).get("values") or []
+        for frame in (entry.get("stacktrace") or {}).get("frames") or []
+    ]
 
 
 # Request headers that hold a credential the SDK does not know to strip
@@ -78,9 +100,12 @@ def _strip_secret_headers(event) -> None:
 
 def before_send(event, hint):
     """Filter credential headers from every event, and drop frame variables
-    from the operational-alert events only."""
+    from the operational alerts and from errors out of ``PRIVATE_MODULES``."""
     _strip_secret_headers(event)
-    if is_alert_event(event):
-        _strip_frame_vars(event.get("exception"))
-        _strip_frame_vars(event.get("threads"))
+    frames = _frames(event)
+    if is_alert_event(event) or any(
+        frame.get("module") in PRIVATE_MODULES for frame in frames
+    ):
+        for frame in frames:
+            frame.pop("vars", None)
     return event
