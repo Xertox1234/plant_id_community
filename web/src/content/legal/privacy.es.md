@@ -279,7 +279,8 @@ consultados conforme a las leyes de los países mencionados.
   Un escaneo que conserva se guarda hasta que lo elimine o elimine su cuenta.
 - **Eventos y mercados:** hasta que elimine su cuenta. Puede cancelar un evento
   que no ha terminado, pero no puede eliminarlo usted mismo. Puede volver a
-  programar un evento cancelado, o una fecha cancelada, si no ha terminado.
+  programar un evento cancelado, o una fecha cancelada, si no ha terminado. En
+  el caso de una fecha, su día también debe seguir en el calendario del evento.
   Puede cambiar los datos de un evento, como la dirección, y cambiar o quitar su
   foto, incluso después de cancelarlo. No puede cambiar las fechas de un evento
   cancelado hasta que lo vuelva a programar. Una nota sobre una fecha se puede

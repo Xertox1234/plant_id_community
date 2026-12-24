@@ -106,8 +106,8 @@ def cancel_scope(event: Event, now: datetime) -> dict[str, int]:
 
 def city_options(hidden: set[int]) -> list[dict[str, str]]:
     """The cities with the most upcoming dates, each labelled with its most
-    common spelling. Cities with the same label also name their region, and
-    their country if the region's code is the same too."""
+    common spelling. Cities with the same label, whatever its case, also name
+    their region, and their country if the region's code is the same too."""
     rows = (
         EventDate.objects.filter(
             event__status=Event.LIVE,
@@ -128,14 +128,14 @@ def city_options(hidden: set[int]) -> list[dict[str, str]]:
         country, region, _ = key.split("|", 2)
         label = min(spellings[key].items(), key=lambda s: (-s[1], s[0]))[0]
         cities.append((key, label, region, country))
-    same_label = Counter(label for _, label, _, _ in cities)
-    same_region = Counter((label, region) for _, label, region, _ in cities)
+    same_label = Counter(label.casefold() for _, label, _, _ in cities)
+    same_region = Counter((label.casefold(), region) for _, label, region, _ in cities)
     options = []
     for key, label, region, country in cities:
         parts = [label]
-        if same_label[label] > 1:
+        if same_label[label.casefold()] > 1:
             parts.append(region)
-        if same_region[label, region] > 1:
+        if same_region[label.casefold(), region] > 1:
             parts.append(country)
         options.append({"key": key, "label": ", ".join(parts)})
     return options

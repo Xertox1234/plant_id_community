@@ -157,6 +157,30 @@ def test_event_over_409(client_for, host, weekly_saturday, clock):
     refused(restore(client, weekly_saturday), 409, "event_over")
 
 
+def test_event_whose_dates_were_cancelled_one_by_one(client_for, host, weekly_saturday):
+    client = client_for(host)
+    rows = list(weekly_saturday.dates.order_by("starts_at"))
+    for row in rows:
+        cancel_date(row, actor=host)
+    days = [str(row.local_date) for row in rows]
+
+    body = page(client, weekly_saturday)
+    assert (body["status"], body["can_restore"]) == ("live", False)
+    assert restorable(body) == days
+
+    off = client.post(url("event-cancel", weekly_saturday.slug)).json()
+    assert (off["status"], off["can_restore"]) == ("cancelled", True)
+    assert restorable(off) == []
+
+    response = restore(client, weekly_saturday)
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert (body["status"], body["can_restore"]) == ("live", False)
+    assert [row["cancelled"] for row in body["upcoming_dates"]] == [True] * 5
+    assert restorable(body) == days
+
+
 # --- What the page offers -----------------------------------------------------
 
 

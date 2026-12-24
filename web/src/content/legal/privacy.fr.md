@@ -241,14 +241,15 @@ William Tower, CEO, à <william.tower@gmail.com>.
 - **Événements et marchés :** jusqu'à ce que vous supprimiez votre compte. Vous
   pouvez annuler un événement qui n'est pas terminé, mais vous ne pouvez pas le
   supprimer vous-même. Vous pouvez rétablir un événement annulé, ou une date
-  annulée, si l'événement ou la date n'est pas terminé. Vous pouvez modifier les
-  détails d'un événement, comme l'adresse, et changer ou retirer sa photo, même
-  après l'avoir annulé. Vous ne pouvez pas modifier les dates d'un événement
-  annulé tant que vous ne l'avez pas rétabli. Une note sur une date peut être
-  modifiée jusqu'à ce que cette date soit terminée, même si la date est annulée.
-  La page d'un événement annulé ou passé reste publique. Si un modérateur retire
-  un événement, seule notre équipe peut encore le voir. Nous conservons ce que
-  vous avez saisi, sans la photo de couverture.
+  annulée, si l'événement ou la date n'est pas terminé. Pour une date, son jour
+  doit aussi faire encore partie du calendrier de l'événement. Vous pouvez
+  modifier les détails d'un événement, comme l'adresse, et changer ou retirer sa
+  photo, même après l'avoir annulé. Vous ne pouvez pas modifier les dates d'un
+  événement annulé tant que vous ne l'avez pas rétabli. Une note sur une date
+  peut être modifiée jusqu'à ce que cette date soit terminée, même si la date
+  est annulée. La page d'un événement annulé ou passé reste publique. Si un
+  modérateur retire un événement, seule notre équipe peut encore le voir. Nous
+  conservons ce que vous avez saisi, sans la photo de couverture.
 - **Vos réponses de participation :** jusqu'à ce que vous, ou l'organisateur de
   l'événement, supprimiez votre compte. Vous pouvez retirer une réponse tant que
   cette date n'est ni terminée ni annulée. Ensuite, la réponse est conservée et,

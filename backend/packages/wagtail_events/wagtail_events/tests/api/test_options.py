@@ -79,6 +79,13 @@ def test_only_cities_with_the_same_label_name_their_region(client_for, host):
     assert labels(client_for()) == ["Calgary", "Springfield, IL", "Springfield, MO"]
 
 
+def test_labels_that_differ_only_by_case_name_their_region(client_for, host):
+    make_event(host, city="Springfield", region="IL", country="US")
+    make_event(host, city="springfield", region="MO", country="US")
+
+    assert labels(client_for()) == ["Springfield, IL", "springfield, MO"]
+
+
 def test_same_label_and_region_code_also_name_the_country(client_for, host):
     # No two regions share a code today, so this writes one that is not listed.
     make_event(host, city="Springfield", region="IL", country="US")

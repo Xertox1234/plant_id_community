@@ -201,13 +201,14 @@ For questions about them, contact William Tower, CEO at
   scan you keep stays until you remove it or delete your account.
 - **Events and markets:** until you delete your account. You can cancel an event
   that is not over, but you cannot delete it yourself. You can put a cancelled
-  event, or a cancelled date, back on if it is not over. You can change an
-  event's details, such as the address, and change or take off its photo, even
-  after you cancel it. You cannot change the dates of a cancelled event until
-  you put it back on. A note about a date can be changed until that date is
-  over, even if the date is cancelled. The page of a cancelled or past event
-  stays public. If a moderator removes an event, only our staff can still see
-  it. We keep what you entered, without the cover photo.
+  event, or a cancelled date, back on if it is not over. For a date, its day
+  must also still be in the event's schedule. You can change an event's details,
+  such as the address, and change or take off its photo, even after you cancel
+  it. You cannot change the dates of a cancelled event until you put it back on.
+  A note about a date can be changed until that date is over, even if the date
+  is cancelled. The page of a cancelled or past event stays public. If a
+  moderator removes an event, only our staff can still see it. We keep what you
+  entered, without the cover photo.
 - **Your answers about attending:** until you, or the event's host, delete your
   account. You can withdraw an answer until that date is over or cancelled.
   After that, the answer stays, and if you were attending, signed-in members can

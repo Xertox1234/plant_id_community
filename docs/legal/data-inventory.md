@@ -61,14 +61,14 @@ version 2026-11-25 on 2026-11-25.
   - **Reports.** Reporter, reason and optional detail (max 1,000 characters),
     read by moderators. Kept, closed ones too, as long as the event.
   - **How long.** A host can cancel an event that is not over, but not delete
-    it. They can put a cancelled event or date that is not over back on. The
-    details (address included) and the cover can be changed or removed after
-    cancelling too; the dates of a cancelled event only once it is back on. A
-    note on a date can be changed until the date is over, cancelled or not. A
-    cancelled or past event stays public. Events and replies stay until the
-    account is deleted. An event staff remove answers 404 to everyone on the
-    API, staff included, and shows only in the admin; its row stays, without the
-    cover.
+    it. They can put a cancelled event or date that is not over back on; for a
+    date, its day must also still be in the event's schedule. The details
+    (address included) and the cover can be changed or removed after cancelling
+    too; the dates of a cancelled event only once it is back on. A note on a
+    date can be changed until the date is over, cancelled or not. A cancelled or
+    past event stays public. Events and replies stay until the account is
+    deleted. An event staff remove answers 404 to everyone on the API, staff
+    included, and shows only in the admin; its row stays, without the cover.
   - **Notices.** Phone push, browser push and, when a date is cancelled, removed
     or back on, email, to members attending. Switches:
     `User.event_push_notifications` and `User.event_email_notifications` (both
