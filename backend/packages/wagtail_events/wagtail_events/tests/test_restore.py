@@ -214,6 +214,44 @@ def test_hand_set_time_survives_cancel_zone_edit_and_restore(weekly_saturday):
     assert restored.time_overridden
 
 
+@pytest.fixture
+def own_time_today(weekly_saturday, attendee, clock):
+    """8 May at 11:00 to 12:00 by hand, now 10:30: in Toronto 11:00 is over."""
+    row = day(weekly_saturday, 8)
+    make_attendance(row, attendee)
+    update_date(row, start_time=time(11), end_time=time(12), note=None, actor=None)
+    clock.move_to("2027-05-08 16:30:00")
+    row.refresh_from_db()
+    return row
+
+
+def test_zone_edit_does_not_move_a_cancelled_dates_own_time_into_the_past(
+    weekly_saturday, own_time_today
+):
+    cancel_date(own_time_today, actor=None)
+    edit(weekly_saturday, timezone=TORONTO)
+
+    restored = restore_date(own_time_today, actor=None)
+
+    assert restored.cancelled_at is None
+    assert (restored.starts_at, restored.ends_at) == (
+        own_time_today.starts_at,
+        own_time_today.ends_at,
+    )
+
+
+def test_nor_that_of_a_date_the_rule_drops(weekly_saturday, own_time_today):
+    edit(weekly_saturday, rule=FORTNIGHTLY, timezone=TORONTO)
+    edit(weekly_saturday, rule=WEEKLY)
+
+    row = day(weekly_saturday, 8)
+    assert row.cancelled_at is None
+    assert (row.starts_at, row.ends_at) == (
+        own_time_today.starts_at,
+        own_time_today.ends_at,
+    )
+
+
 def test_running_date_comes_back_at_its_own_times(weekly_saturday, clock, sent):
     row = cancel_date(day(weekly_saturday, 8), actor=None)
     later(weekly_saturday)

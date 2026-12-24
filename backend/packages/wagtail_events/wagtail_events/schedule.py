@@ -326,6 +326,16 @@ def _hand_set_times(
     return moved.starts_at, moved.ends_at
 
 
+def _move_hand_set_times(
+    row: EventDate, old_zone: str, new_zone: str, now: datetime
+) -> None:
+    """For a cancelled date. If the start has already passed in ``new_zone``, the
+    times are kept, as for a date that is on, so that it can still come back."""
+    times = _hand_set_times(row, old_zone, new_zone)
+    if times[0] > now:
+        row.starts_at, row.ends_at = times
+
+
 def _take_event_times(row: EventDate, event: Event, now: datetime) -> None:
     """Give ``row`` the event's own times on its day, in place of hand-set
     ones. If that start has already passed, the times are kept and only the
@@ -382,9 +392,7 @@ def _match_dates(
                 _take_event_times(row, event, now)
                 to_save.append(row)
             elif row.time_overridden:
-                row.starts_at, row.ends_at = _hand_set_times(
-                    row, old_zone, event.timezone
-                )
+                _move_hand_set_times(row, old_zone, event.timezone, now)
                 to_save.append(row)
             continue
         old_times = (row.starts_at, row.ends_at)
@@ -402,9 +410,7 @@ def _match_dates(
                 _take_event_times(row, event, now)
             elif row.time_overridden:
                 # Should the day return, it returns at the time the host set.
-                row.starts_at, row.ends_at = _hand_set_times(
-                    row, old_zone, event.timezone
-                )
+                _move_hand_set_times(row, old_zone, event.timezone, now)
             to_save.append(row)
             continue
 

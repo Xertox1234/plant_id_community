@@ -321,9 +321,12 @@ def restore_date(event_date: EventDate, *, actor: AbstractBaseUser | None) -> Ev
     """Put one cancelled date of a live event back on, at the times the event
     now has on that day. It keeps its own times if the host set them by hand,
     or if either start has passed."""
-    if _lock_event(event_date.event_id).status == Event.CANCELLED:
+    event = _lock_event(event_date.event_id)
+    if event.status == Event.CANCELLED:
         raise EventError("event_cancelled")
-    event, row = _lock_event_and_date(event_date)
+    if event.status != Event.LIVE:
+        raise EventError("not_live")
+    row = _lock_date(event, event_date)
     now = timezone.now()
     if row.cancelled_at is None:
         raise EventError("not_cancelled")
@@ -432,10 +435,13 @@ def lock_live_event(pk: int) -> Event:
     return event
 
 
+def _lock_date(event: Event, event_date: EventDate) -> EventDate:
+    return EventDate.objects.select_for_update().get(pk=event_date.pk, event=event)
+
+
 def _lock_event_and_date(event_date: EventDate) -> tuple[Event, EventDate]:
     event = lock_live_event(event_date.event_id)
-    row = EventDate.objects.select_for_update().get(pk=event_date.pk, event=event)
-    return event, row
+    return event, _lock_date(event, event_date)
 
 
 def _lock_date_open_for_replies(event_date: EventDate) -> EventDate:

@@ -48,9 +48,13 @@ class EventChange:
     venue_name: str
     city: str
     online: bool  # only online: ``Event.is_online``
+    # In this edit or, for a restored date, in an earlier one made while the date
+    # was off. After an earlier one both this and ``venue_changed`` are true,
+    # whichever part of the place changed.
     place_changed: bool
     # The venue, city, region or country changed, or it moved online or back.
-    # False with ``place_changed``: only the address or the link did.
+    # False with ``place_changed``: only the address or the link did, in this
+    # edit.
     venue_changed: bool
     # The start or the end of a date moved.
     time_changed: bool
