@@ -724,20 +724,41 @@ def test_a_date_restored_as_another_moves_is_not_called_cancelled(weekend, commi
     assert reasons(Kind.EVENT_EMAIL) == ["superseded", ""]
 
 
-def test_a_new_time_is_not_told_when_the_date_moved_again(weekend, commit):
-    """The second move came with a restore, which only mentions it."""
-    whole = weekend.event.repeat_weekdays
+def restore_saturday(weekend, commit, data):
+    rule = RepeatRule(1, (5, 6), date(2027, 5, 9))
+    commit(update_event, weekend.event, replace(data, rule=rule))
+
+
+def test_an_older_new_time_is_sent_beside_a_restore_that_moved_the_date_again(
+    weekend, commit
+):
+    """An accepted limit: Sunday is at 11:00 by now, which the restore of
+    Saturday only mentions."""
     drop_saturday(weekend, commit)
     commit(update_event, weekend.event, later(weekend.event))
     weekend.event.refresh_from_db()
-    moved = later(weekend.event)
-    rule = replace(moved.rule, weekdays=tuple(whole))
-    commit(update_event, weekend.event, replace(moved, rule=rule))
-    assert weekend.morning() == [
+    restore_saturday(weekend, commit, later(weekend.event))
+    assert sorted(weekend.morning()) == [
+        "Now Sun, May 9, 10:00 AM.",
         "Sat, May 8, 11:00 AM is back on. "
-        "Other dates you planned to attend have changed too."
+        "Other dates you planned to attend have changed too.",
     ]
-    assert reasons() == ["superseded", "superseded", ""]
+
+
+def test_new_times_are_told_when_a_cancellation_that_moved_a_date_is_undone(
+    weekend, commit
+):
+    """Only the first notice still says that Sunday moved."""
+    commit(update_event, weekend.event, later(weekend.event))
+    weekend.event.refresh_from_db()
+    rule = RepeatRule(1, (6,), date(2027, 5, 9))
+    commit(update_event, weekend.event, replace(later(weekend.event), rule=rule))
+    weekend.event.refresh_from_db()
+    restore_saturday(weekend, commit, event_data(weekend.event))
+    assert sorted(weekend.morning()) == [
+        "2 dates you planned to attend have new times.",
+        "Sat, May 8, 11:00 AM is back on.",
+    ]
 
 
 def test_a_date_restored_as_another_is_cancelled_is_not_called_cancelled(

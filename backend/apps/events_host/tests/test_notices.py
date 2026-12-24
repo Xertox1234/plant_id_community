@@ -405,64 +405,6 @@ def test_several_restored_dates_say_that_a_time_is_new(row, event, added):
     assert "time" not in notice.tells
 
 
-@pytest.mark.parametrize("wins", [CANCELLED, RESTORED])
-def test_the_dates_moved_but_not_counted_are_listed(wins):
-    edit = change(
-        date_row(wins, by=0, moved=HOUR, who=[MEMBER]),
-        date_row(CHANGED, by=7, moved=HOUR, who=[MEMBER]),
-        date_row(CHANGED, by=14, end_moved=HOUR, who=[MEMBER]),
-        date_row(CHANGED, by=21, who=[MEMBER]),
-        date_row(CHANGED, by=28, moved=HOUR, who=[OTHER]),
-        **PLACE,
-    )
-    assert notices.compose(edit, MEMBER).moved_ids == (8, 15)
-    # These it counts.
-    assert notices.compose(edit, OTHER).moved_ids == ()
-
-
-def test_a_payload_from_before_moved_ids_has_none():
-    payload = asdict(notices.compose(change(*rows(CHANGED, 1, **MOVED)), MEMBER))
-    del payload["moved_ids"]
-    assert notices.Notice.from_payload(payload).moved_ids == ()
-
-
-@pytest.mark.parametrize(
-    "first, first_event, moves, later_event, overtaken",
-    [
-        (MOVED, {}, MOVED, {}, True),
-        (MOVED, {}, MOVED, PLACE, True),
-        # Only the place changed, so the new time still stands.
-        (MOVED, {}, {}, PLACE, False),
-        # The later one does not tell the place.
-        (MOVED, PLACE, MOVED, {}, False),
-        (MOVED, PLACE, MOVED, PLACE, True),
-        ({}, PLACE, MOVED, {}, False),
-    ],
-)
-def test_a_date_moved_again_as_another_is_restored(
-    first, first_event, moves, later_event, overtaken
-):
-    old = change(date_row(CHANGED, by=7, who=[MEMBER], **first), **first_event)
-    new = change(
-        date_row(RESTORED, by=0, who=[MEMBER]),
-        date_row(CHANGED, by=7, who=[MEMBER], **moves),
-        **later_event,
-    )
-    earlier, later = (notices.compose(edit, MEMBER) for edit in (old, new))
-    assert earlier.overtaken_by([later]) is overtaken
-
-
-def test_a_back_on_is_not_overtaken_by_a_move_of_its_date():
-    old = change(*rows(RESTORED, 1))
-    new = change(
-        date_row(CHANGED, by=0, moved=HOUR, who=[MEMBER]),
-        date_row(RESTORED, by=7, who=[MEMBER]),
-    )
-    earlier, later = (notices.compose(edit, MEMBER) for edit in (old, new))
-    assert earlier.tells == ("status", "time")
-    assert not earlier.overtaken_by([later])
-
-
 def test_only_the_address_or_link_changed():
     notice = notices.compose(change(*rows(CHANGED, 1), **DETAILS), MEMBER)
     assert (notice.title, notice.body) == (
@@ -575,7 +517,6 @@ def test_one_notice_per_person_for_many_dates(series, people):
             "change_id",
             "date_ids",
             "restored_ids",
-            "moved_ids",
             "tells",
             "news",
         }
