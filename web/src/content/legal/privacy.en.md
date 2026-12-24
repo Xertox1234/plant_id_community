@@ -63,14 +63,15 @@ public event that includes visitors who are not signed in. We use them to list
 the event and let people find and contact you about it.
 
 **Events and markets.** These are events you publish for everyone. An event has
-a title, a category, its dates and times, and a venue with its city, or an online
-link. You can also add a street address, a description, a web link, a note about
-a date, and a cover photo. Everything you enter is public. Anyone can see it,
-including the venue and address, whether or not they are signed in, and so can
-anyone who has the link. Please do not use your home address. We show your
-username and avatar with the event, and your forum display name if you have set
-one. We remove a cover photo's location and camera data before storing it. We
-use all this to list the event and let people find it.
+a title, a category, its dates and times, and a venue with its city, or an
+online link. You can also add a street address, a description, a web link, a
+note about a date, and a cover photo. Everything you add, including the photo,
+is public. Anyone can see it, including the venue and address, whether or not
+they are signed in, and so can anyone who has the link. Please do not use your
+home address. We show your username and avatar with the event, and your forum
+display name if you have set one. We remove a cover photo's location and camera
+data before storing it. We use all this to list the event and let people find
+it.
 
 **Attending an event.** You can answer that you are attending a date, or that you
 are not. Everyone can see how many people are attending. Signed-in members can
@@ -81,8 +82,9 @@ host and other members who is coming, and to send you event notices.
 
 **Event notices.** We tell you when an event you are attending is cancelled or
 removed, is back on, or has a new time or place. We send a push notification if
-you use them. For a cancelled or removed event, we also send an email. Push and
-email each have their own switch, and each email has an unsubscribe link.
+you use them. If the event or your date is cancelled or removed, we also send an
+email. Push and email each have their own switch, and each email has an
+unsubscribe link.
 
 **Event reports.** If you report an event, we store your reason and any details
 you write. Moderators can see that the report is from you. We use it to moderate
@@ -199,15 +201,22 @@ For questions about them, contact William Tower, CEO at
 - **Scans:** a scan you have not decided to keep is deleted after 24 hours. A
   scan you keep stays until you remove it or delete your account.
 - **Events and markets:** until you delete your account. You can cancel an event
-  that is not over, but you cannot delete it yourself. The page of a cancelled or
-  past event stays public. If a moderator removes an event, only our staff can
-  still see it. We keep what you entered, without the cover photo.
+  that is not over, but you cannot delete it yourself. You can change its
+  details, such as the address, or take off its photo until you cancel it. After
+  that, you cannot, so remove anything you do not want to stay public before you
+  cancel. A note about a date can be changed only until that date is over or
+  cancelled. The page of a cancelled or past event stays public. If a moderator
+  removes an event, only our staff can still see it. We keep what you entered,
+  without the cover photo.
 - **Your answers about attending:** until you, or the event's host, delete your
   account. You can withdraw an answer until that date is over or cancelled.
+  After that, the answer stays, and if you were attending, signed-in members can
+  still see it.
 - **Event reports:** until the event is deleted.
-- **Event notices:** 14 days after we send one, or decide not to send it. We keep
-  its text: the event's title, dates and venue. If we emailed you, our email log
-  keeps the subject line, which has the event's title, for 90 days.
+- **Event notices:** 14 days after we send one, decide not to send it, or stop
+  trying. We keep its text: the event's title, dates and venue. If we emailed
+  you, our email log keeps the subject line, which has the event's title, for 90
+  days.
 - **Email delivery and bounce records:** 90 days.
 - **Email click records:** 90 days.
 - **Hashed "do not email" marker:** kept indefinitely.
@@ -261,8 +270,8 @@ clean-up.
 When staff delete an account because its owner was under 14, we go further:
 posts and events under a report are erased at once, the messages that person
 sent are deleted from the other person's copy, their words are removed from
-quotes made with the forum's quote button in other posts, and the text of
-reports they filed on posts and events is erased.
+quotes made with the forum's quote button in other posts, and the text of all
+reports they filed, on events too, is erased.
 
 ## Your rights
 

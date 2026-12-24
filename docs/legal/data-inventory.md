@@ -53,13 +53,18 @@ version 2026-11-25 on 2026-11-25.
     `not_attending`. The attending count is public. Signed-in members see who is
     attending, past dates included, except members they blocked or who blocked
     them; a host still sees members they blocked who attend their event. A
-    `not_attending` reply is shown only to the member who gave it. A reply can be
-    withdrawn until the date is over or cancelled.
+    `not_attending` reply is shown only to the member who gave it. A reply can
+    be withdrawn until the date is over or cancelled; after that it stays. A
+    `not_attending` reply also goes when an edit of the repeat rule deletes its
+    date (a date somebody attends is cancelled instead, and keeps its replies).
   - **Reports.** Reporter, reason and optional detail (max 1,000 characters),
     read by moderators. Kept, closed ones too, as long as the event.
-  - **How long.** A host can cancel an event that is not over, but not delete it.
-    Events and replies stay until the account is deleted. An event staff remove
-    is hidden from everyone but staff; its row stays, without the cover.
+  - **How long.** A host can cancel an event that is not over, but not delete
+    it. A cancelled event cannot be edited, nor its cover removed, so what it
+    says stays public. A note on a date is fixed once the date is over or
+    cancelled. Events and replies stay until the account is deleted. An event
+    staff remove answers 404 to everyone on the API, staff included, and shows
+    only in the admin; its row stays, without the cover.
   - **Notices.** Phone push, browser push and, for a cancellation or removal,
     email, to members attending. Switches: `User.event_push_notifications` and
     `User.event_email_notifications` (both on by default). The finished text
@@ -157,18 +162,18 @@ decisions 9–12).
   - the hashed "don't email this address" marker;
   - moderation records;
   - posts under an open abuse report, until the report is closed;
-  - a hosted event under an open report: status `removed` (404 to everyone but
-    staff) and its replies deleted at once; the rest and the cover are kept until
-    the report is closed or 30 days have passed (`FORUM_HELD_POST_DAYS`), then
-    erased by the next nightly prune. The cover file still opens at its public
-    address until then;
+  - a hosted event under an open report: status `removed` (404 to everyone on
+    the API, staff included; staff see it only in the admin) and its replies
+    deleted at once; the rest and the cover are kept until the report is closed
+    or 30 days have passed (`FORUM_HELD_POST_DAYS`), then erased by the next
+    nightly prune. The cover file still opens at its public address until then;
   - notices already written about their events, for the times above;
   - reports they filed on other members' events, with the reporter blanked, until
     the event is deleted;
   - quoted text and mentions in other people's posts;
   - the other person's copy of private messages, shown as from "[deleted]".
-- **Under the minimum age (14).** A staff deletion for this reason goes
-  further: posts and events under a report are erased at once, the messages the person
+- **Under the minimum age (14).** A staff deletion for this reason goes further:
+  posts and events under a report are erased at once, the messages the person
   sent are deleted from the other side's copy, their words are removed from
-  quotes made with the quote button, and the text of reports they filed,
-  on posts and on events, is erased (#1296).
+  quotes made with the quote button, and the text of all reports they filed, on
+  posts, private messages and events, is erased (#1296).

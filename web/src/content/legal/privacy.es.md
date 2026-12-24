@@ -71,15 +71,16 @@ visitantes que no han iniciado sesión. Los usamos para publicar el evento y
 para que otras personas puedan encontrarlo y contactarle.
 
 **Eventos y mercados.** Son los eventos que usted publica para todos. Un evento
-tiene un título, una categoría, sus fechas y horarios, y un lugar con su ciudad o
-un enlace en línea. También puede agregar una dirección, una descripción, un
-enlace web, una nota sobre una fecha y una foto de portada. Todo lo que escribe
-es público. Cualquier persona puede verlo, incluidos el lugar y la dirección,
-haya iniciado sesión o no, y también quien tenga el enlace. Por favor, no use la
-dirección de su casa. Mostramos con el evento su nombre de usuario y su avatar, y
-su nombre visible del foro si lo ha definido. Antes de guardar la foto de
-portada, quitamos los datos de ubicación y de la cámara. Usamos todo esto para
-publicar el evento y para que otras personas puedan encontrarlo.
+tiene un título, una categoría, sus fechas y horarios, y un lugar con su ciudad,
+o un enlace para participar en línea. También puede agregar una dirección, una
+descripción, un enlace web, una nota sobre una fecha y una foto de portada. Todo
+lo que agrega, incluida la foto, es público. Cualquier persona puede verlo,
+incluidos el lugar y la dirección, haya iniciado sesión o no, y también quien
+tenga el enlace. Por favor, no use la dirección de su casa. Mostramos con el
+evento su nombre de usuario y su avatar, y su nombre visible del foro si lo ha
+definido. Antes de guardar la foto de portada, quitamos los datos de ubicación y
+de la cámara. Usamos todo esto para publicar el evento y para que otras personas
+puedan encontrarlo.
 
 **Asistencia a eventos.** Puede responder que asistirá a una fecha, o que no
 asistirá. Todos pueden ver cuántas personas asistirán. Los miembros que han
@@ -90,10 +91,11 @@ asistiré". Usamos su respuesta para mostrar al organizador y a otros miembros
 quién asistirá, y para enviarle avisos del evento.
 
 **Avisos de eventos.** Le avisamos cuando un evento al que asistirá se cancela o
-se retira, vuelve a estar programado, o cambia de horario o de lugar. Le enviamos
-una notificación push si las usa. Si el evento se cancela o se retira, también le
-enviamos un correo. Las notificaciones push y los correos tienen cada uno su
-propio interruptor, y cada correo incluye un enlace para cancelar la suscripción.
+se retira, vuelve a estar programado, o cambia de horario o de lugar. Le
+enviamos una notificación push si las usa. Si el evento o su fecha se cancela o
+se retira, también le enviamos un correo. Las notificaciones push y los correos
+tienen cada uno su propio interruptor, y cada correo incluye un enlace para
+cancelar la suscripción.
 
 **Reportes de eventos.** Si reporta un evento, guardamos el motivo y los detalles
 que escriba. Los moderadores pueden ver que el reporte es suyo. Lo usamos para
@@ -278,18 +280,23 @@ consultados conforme a las leyes de los países mencionados.
 - **Escaneos:** un escaneo que no decidió conservar se elimina a las 24 horas.
   Un escaneo que conserva se guarda hasta que lo elimine o elimine su cuenta.
 - **Eventos y mercados:** hasta que elimine su cuenta. Puede cancelar un evento
-  que no ha terminado, pero no puede eliminarlo usted mismo. La página de un
-  evento cancelado o pasado sigue siendo pública. Si un moderador retira un
-  evento, solo nuestro equipo puede verlo. Conservamos lo que usted escribió, sin
-  la foto de portada.
-- **Sus respuestas de asistencia:** hasta que usted, o el organizador del evento,
-  elimine su cuenta. Puede retirar una respuesta hasta que esa fecha termine o se
-  cancele.
+  que no ha terminado, pero no puede eliminarlo usted mismo. Puede cambiar sus
+  datos, como la dirección, o quitar la foto hasta que lo cancele. Después ya no
+  podrá hacerlo, así que quite antes de cancelar todo lo que no quiera que siga
+  siendo público. Una nota sobre una fecha solo se puede cambiar hasta que esa
+  fecha termine o se cancele. La página de un evento cancelado o pasado sigue
+  siendo pública. Si un moderador retira un evento, solo nuestro equipo puede
+  verlo. Conservamos lo que usted escribió, sin la foto de portada.
+- **Sus respuestas de asistencia:** hasta que usted, o el organizador del
+  evento, elimine su cuenta. Puede retirar una respuesta hasta que esa fecha
+  termine o se cancele. Después, la respuesta se conserva y, si usted iba a
+  asistir, los miembros que han iniciado sesión todavía pueden verla.
 - **Reportes de eventos:** hasta que se elimine el evento.
-- **Avisos de eventos:** 14 días naturales después de enviar uno, o de decidir no
-  enviarlo. Conservamos su texto: el título, las fechas y el lugar del evento. Si
-  le enviamos un correo, nuestro registro de correos conserva el asunto, que
-  incluye el título del evento, durante 90 días naturales.
+- **Avisos de eventos:** 14 días naturales después de enviar uno, de decidir no
+  enviarlo o de dejar de intentarlo. Conservamos su texto: el título, las fechas
+  y el lugar del evento. Si le enviamos un correo, nuestro registro de correos
+  conserva el asunto, que incluye el título del evento, durante 90 días
+  naturales.
 - **Registros de entrega y rebote de correos:** 90 días naturales.
 - **Registros de clics en correos:** 90 días naturales.
 - **Huella (hash) de "no enviar correos":** se conserva por tiempo indefinido.
@@ -349,8 +356,8 @@ Cuando nuestro equipo elimina una cuenta porque su titular tenía menos de 14
 años, hacemos más: las publicaciones y los eventos con un reporte se borran de
 inmediato, los mensajes que esa persona envió se eliminan de la copia de la otra
 persona, sus palabras se quitan de las citas hechas con el botón de citar del
-foro en otras publicaciones, y se borra el texto de los reportes que hizo sobre
-publicaciones y eventos.
+foro en otras publicaciones, y se borra el texto de todos los reportes que hizo,
+también los de eventos.
 
 ## Derechos ARCO
 

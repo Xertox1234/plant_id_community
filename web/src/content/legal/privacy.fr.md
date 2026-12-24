@@ -78,15 +78,16 @@ sujet.
 
 **Événements et marchés.** Ce sont les événements que vous publiez pour tout le
 monde. Un événement a un titre, une catégorie, ses dates et heures, et un lieu
-avec sa ville, ou un lien en ligne. Vous pouvez aussi ajouter une adresse
-postale, une description, un lien Web, une note sur une date et une photo de
-couverture. Tout ce que vous saisissez est public. Tout le monde peut le voir, y
-compris le lieu et l'adresse, avec ou sans connexion, tout comme les personnes
-qui ont le lien. Veuillez ne pas utiliser l'adresse de votre domicile. Nous
-affichons avec l'événement votre nom d'utilisateur et votre avatar, ainsi que
-votre nom d'affichage du forum si vous en avez défini un. Nous retirons de la
-photo de couverture les données de lieu et d'appareil avant de la conserver. Tout
-cela sert à publier l'événement et à permettre aux gens de le trouver.
+avec sa ville, ou un lien pour y participer en ligne. Vous pouvez aussi ajouter
+une adresse postale, une description, un lien Web, une note sur une date et une
+photo de couverture. Tout ce que vous ajoutez, y compris la photo, est public.
+Tout le monde peut le voir, y compris le lieu et l'adresse, que la personne soit
+connectée à un compte ou non, tout comme les personnes qui ont le lien. Veuillez
+ne pas utiliser l'adresse de votre domicile. Nous affichons avec l'événement
+votre nom d'utilisateur et votre avatar, ainsi que votre nom d'affichage du
+forum si vous en avez défini un. Nous retirons de la photo de couverture les
+données de lieu et d'appareil avant de la conserver. Tout cela sert à publier
+l'événement et à permettre aux gens de le trouver.
 
 **Participation aux événements.** Vous pouvez répondre que vous participez à une
 date, ou que vous n'y participez pas. Tout le monde peut voir combien de personnes
@@ -99,13 +100,13 @@ d'événement.
 
 **Avis d'événement.** Nous vous prévenons quand un événement auquel vous
 participez est annulé ou retiré, est rétabli, ou change d'heure ou de lieu. Nous
-vous envoyons une notification push si vous les utilisez. Si l'événement est
-annulé ou retiré, nous vous envoyons aussi un courriel. Les notifications push et
-les courriels ont chacun leur interrupteur, et chaque courriel contient un lien
-de désabonnement.
+vous envoyons une notification push si vous les utilisez. Si l'événement ou
+votre date est annulé ou retiré, nous vous envoyons aussi un courriel. Les
+notifications push et les courriels ont chacun leur interrupteur, et chaque
+courriel contient un lien de désabonnement.
 
-**Signalements d'événements.** Si vous signalez un événement, nous conservons la
-raison et les détails que vous écrivez. Les modérateurs peuvent voir que le
+**Signalements d'événements.** Si vous signalez un événement, nous conservons le
+motif et les détails que vous écrivez. Les modérateurs peuvent voir que le
 signalement vient de vous. Il sert à modérer les événements.
 
 **Forum.** Vos messages, sujets, messages privés, les signalements que vous
@@ -241,17 +242,23 @@ William Tower, CEO, à <william.tower@gmail.com>.
   vous la supprimiez ou que vous supprimiez votre compte.
 - **Événements et marchés :** jusqu'à ce que vous supprimiez votre compte. Vous
   pouvez annuler un événement qui n'est pas terminé, mais vous ne pouvez pas le
-  supprimer vous-même. La page d'un événement annulé ou passé reste publique. Si
-  un modérateur retire un événement, seule notre équipe peut encore le voir. Nous
-  conservons ce que vous avez saisi, sans la photo de couverture.
+  supprimer vous-même. Vous pouvez modifier ses détails, comme l'adresse, ou
+  retirer sa photo jusqu'à ce que vous l'annuliez. Ensuite, ce n'est plus
+  possible; retirez donc avant d'annuler tout ce que vous ne voulez pas laisser
+  public. Une note sur une date ne peut être modifiée que tant que cette date
+  n'est ni terminée ni annulée. La page d'un événement annulé ou passé reste
+  publique. Si un modérateur retire un événement, seule notre équipe peut encore
+  le voir. Nous conservons ce que vous avez saisi, sans la photo de couverture.
 - **Vos réponses de participation :** jusqu'à ce que vous, ou l'organisateur de
   l'événement, supprimiez votre compte. Vous pouvez retirer une réponse tant que
-  cette date n'est ni terminée ni annulée.
+  cette date n'est ni terminée ni annulée. Ensuite, la réponse est conservée et,
+  si vous participiez, les membres connectés peuvent encore la voir.
 - **Signalements d'événements :** jusqu'à ce que l'événement soit supprimé.
-- **Avis d'événement :** 14 jours après l'envoi, ou après la décision de ne pas
-  l'envoyer. Nous conservons son texte : le titre, les dates et le lieu de
-  l'événement. Si nous vous avons écrit par courriel, notre registre de courriels
-  conserve l'objet, qui contient le titre de l'événement, pendant 90 jours.
+- **Avis d'événement :** 14 jours après l'envoi, la décision de ne pas envoyer
+  l'avis ou l'abandon des tentatives. Nous conservons son texte : le titre, les
+  dates et le lieu de l'événement. Si nous vous avons écrit par courriel, notre
+  registre de courriels conserve l'objet, qui contient le titre de l'événement,
+  pendant 90 jours.
 - **Registres de livraison et de refus de courriels :** 90 jours.
 - **Registres de clics dans les courriels :** 90 jours.
 - **Marque hachée « ne pas écrire » :** conservée indéfiniment.
@@ -315,8 +322,8 @@ ans, nous allons plus loin : les messages et les événements visés par un
 signalement sont effacés tout de suite, les messages privés envoyés par cette
 personne sont supprimés de la copie de l'autre personne, ses mots sont retirés
 des citations faites avec le bouton de citation du forum dans d'autres messages,
-et le texte des signalements qu'elle a faits sur des messages et des événements
-est effacé.
+et le texte de tous les signalements qu'elle a faits, y compris sur des
+événements, est effacé.
 
 ## Vos droits
 

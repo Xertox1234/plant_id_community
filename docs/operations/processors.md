@@ -16,7 +16,7 @@ it is a gap to close by asking the service, not a guess.
 
 | Processor | What it receives | What the job removes there | What stays, and for how long |
 |-----------|------------------|----------------------------|------------------------------|
-| Railway (servers, Postgres, Redis; United States) | Everything in the database | Every row of the account (steps `events`, `forum`, `email`, `django`) | An event or forum post with an open report: 30 days at most, then the nightly prune. Database backups: unsourced |
+| Railway (servers, Postgres, Redis; United States) | Everything in the database | Every row of the account (steps `events`, `forum`, `email`, `django`) | An event or forum post with an open report: 30 days at most, then the nightly prune. Notices about the member's events, written for the people attending: 14 days, and 90 days for the email subject. Reports they filed on other members' posts, messages and events, without their name. Database backups: unsourced |
 | Cloudflare (website, R2 file storage) | Avatars, forum images and event cover photos (public bucket), scan photos (private bucket), web requests | Avatar files, scan photos, and forum images and event covers that nothing still uses | The images of an event or forum post held for an open report, as in the row above. Request logs: unsourced |
 | Google Firebase (login, Firestore, push) | Email, password hash or Google sign-in, saved plants under `users/{uid}`, push token, notification text | `users/{uid}` and everything under it (step `firestore`); the login (step `firebase_auth`) | Google's own logs and backups: unsourced |
 | Apple (push) | Device push token, notification text | Nothing to remove: we blank our copy of the token | Unsourced |
