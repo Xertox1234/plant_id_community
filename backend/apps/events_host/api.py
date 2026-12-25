@@ -115,20 +115,23 @@ def ensure_thread(event: Event, board: Forum, request: Request) -> bool:
     return True
 
 
+def failure(code: str) -> dict[str, str]:
+    return {"code": code, "message": str({**MESSAGES, **THREAD_ERRORS}[code])}
+
+
 def thread_error(event: Event, board: Forum, request: Request) -> dict | None:
     """Start a published event's thread. Nothing that goes wrong may fail the
     request: the event is already up."""
     try:
         ensure_thread(event, board, request)
-        return None
     except Ratelimited:
-        code = "rate_limited"
+        return failure("rate_limited")
     except ThreadRefused as refusal:
-        code = refusal.code
+        return failure(refusal.code)
     except Exception:
         logger.exception("[EVENTS] No forum thread for new event %s", event.pk)
-        code = "failed"
-    return {"code": code, "message": str({**MESSAGES, **THREAD_ERRORS}[code])}
+        return failure("failed")
+    return None
 
 
 # The package already documents a 429 on create (its daily limit), so the schema
