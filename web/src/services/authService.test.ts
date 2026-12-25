@@ -159,6 +159,25 @@ describe('authService', () => {
       expect(sessionStorageMock.setItem).not.toHaveBeenCalledWith('user', expect.anything());
     });
 
+    it('succeeds when localStorage is full or blocked, and so does a refresh after it', async () => {
+      const blocked = () => {
+        throw new DOMException('no storage', 'QuotaExceededError');
+      };
+      const original = Object.getOwnPropertyDescriptor(window, 'localStorage')!;
+      Object.defineProperty(window, 'localStorage', {
+        value: { getItem: blocked, setItem: blocked },
+        configurable: true,
+      });
+      try {
+        fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => mockAuthResponse });
+
+        await expect(login(mockLoginCredentials)).resolves.toEqual(mockUser);
+        await expect(refreshSession()).resolves.toBe('ok');
+      } finally {
+        Object.defineProperty(window, 'localStorage', original);
+      }
+    });
+
     it('should authenticate with valid credentials', async () => {
       // Arrange
       fetchMock.mockResolvedValueOnce({

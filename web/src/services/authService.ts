@@ -476,16 +476,29 @@ const REFRESH_WAIT_MS = 10_000;
  * answered after it is about a session that is no longer the one in use.
  */
 const SESSION_MARK = 'houseplant-md:session-change';
-const markSessionChange = () =>
-  localStorage.setItem(SESSION_MARK, `${Date.now()}-${Math.random()}`);
+function markSessionChange(): void {
+  try {
+    localStorage.setItem(SESSION_MARK, `${Date.now()}-${Math.random()}`);
+  } catch (error) {
+    // Full or blocked storage must not fail a login the server has accepted.
+    logger.warn('[authService] Session change not marked', { error });
+  }
+}
+function sessionMark(): string | null {
+  try {
+    return localStorage.getItem(SESSION_MARK);
+  } catch {
+    return null;
+  }
+}
 
 /** How many refreshes this tab has seen succeed. */
 let renewals = 0;
 
 async function refreshOnce(): Promise<RefreshOutcome> {
-  const mark = localStorage.getItem(SESSION_MARK);
+  const mark = sessionMark();
   const outcome = await postRefresh();
-  if (localStorage.getItem(SESSION_MARK) === mark) {
+  if (sessionMark() === mark) {
     if (outcome === 'ok') renewals += 1;
     return outcome;
   }
