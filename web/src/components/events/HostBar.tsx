@@ -138,8 +138,8 @@ export default function HostBar({
           <p
             ref={newsRef}
             tabIndex={-1}
-            // Clear of the page's header, which the panel does not have.
-            className="mt-0.5 scroll-mt-20 in-[.event-panel]:scroll-mt-2 text-pretty text-body text-ink-2 [overflow-wrap:anywhere] focus:outline-none"
+            // With the line above it, and clear of the header a page has.
+            className="mt-0.5 scroll-mt-32 in-[.event-panel]:scroll-mt-12 text-pretty text-body text-ink-2 [overflow-wrap:anywhere] focus:outline-none"
           >
             {host.news}
           </p>

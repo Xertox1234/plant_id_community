@@ -196,7 +196,7 @@ export default function EventBody({
       <p
         ref={newsRef}
         tabIndex={-1}
-        className="scroll-mt-20 rounded-md border border-line-2 bg-surface-3 p-3 px-4 text-body text-ink focus:outline-none in-[.event-panel]:scroll-mt-2"
+        className="scroll-mt-32 rounded-md border border-line-2 bg-surface-3 p-3 px-4 text-body text-ink focus:outline-none in-[.event-panel]:scroll-mt-12"
       >
         {host.news}
       </p>
