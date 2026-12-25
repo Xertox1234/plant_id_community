@@ -11,6 +11,13 @@ import '../../../shared/widgets/clay_button.dart';
 import '../../forum/models/forum_author.dart';
 import '../../forum/widgets/author_identity.dart';
 
+/// The reader's text scale, measured at body size: Android scales large type
+/// less than small type.
+double textScaleOf(BuildContext context) {
+  final body = AppTypography.body.fontSize ?? 14;
+  return MediaQuery.textScalerOf(context).scale(body) / body;
+}
+
 /// Side by side while the width, divided by the text scale, is at least
 /// [need]; else one above the other.
 class Pair extends StatelessWidget {
@@ -35,9 +42,7 @@ class Pair extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Measured at body size: Android scales large type less than small type.
-    final body = AppTypography.body.fontSize ?? 14;
-    final scale = MediaQuery.textScalerOf(context).scale(body) / body;
+    final scale = textScaleOf(context);
     return LayoutBuilder(
       builder: (context, box) => box.maxWidth / scale < need
           ? Column(

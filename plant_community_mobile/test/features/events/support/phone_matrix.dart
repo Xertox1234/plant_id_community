@@ -49,9 +49,10 @@ Future<void> loadAppFonts() async {
 Future<void> pumpOnPhone(
   WidgetTester tester,
   TestPhone phone,
-  Widget child,
-) async {
-  tester.view.physicalSize = Size(phone.width, 852);
+  Widget child, {
+  double height = 852,
+}) async {
+  tester.view.physicalSize = Size(phone.width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(

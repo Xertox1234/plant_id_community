@@ -27,14 +27,27 @@ class ReplyButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final send = busy ? null : onReply;
-    final buttons = Pair(
-      need: 250,
-      first: _ReplyButton(value: Reply.attending, reply: reply, onReply: send),
-      second: _ReplyButton(
-        value: Reply.notAttending,
-        reply: reply,
-        onReply: send,
-      ),
+    final scale = textScaleOf(context);
+    final buttons = LayoutBuilder(
+      builder: (context, box) {
+        // On a narrow phone "Not attending" gets more of the row, so it keeps
+        // to one line when chosen. Set by the width alone: nothing moves on a
+        // press.
+        final narrow = box.maxWidth / scale < 290;
+        Widget button(Reply value) => _ReplyButton(
+          value: value,
+          reply: reply,
+          onReply: send,
+          narrow: narrow,
+        );
+        return Pair(
+          need: 250,
+          firstFlex: narrow ? 4 : 1,
+          secondFlex: narrow ? 5 : 1,
+          first: button(Reply.attending),
+          second: button(Reply.notAttending),
+        );
+      },
     );
     // The app's look for a control that takes no presses.
     return Opacity(opacity: send == null ? 0.5 : 1, child: buttons);
@@ -46,8 +59,10 @@ class _ReplyButton extends StatelessWidget {
     required this.value,
     required this.reply,
     required this.onReply,
+    required this.narrow,
   });
 
+  final bool narrow;
   final Reply value;
   final Reply? reply;
   final ValueChanged<Reply>? onReply;
@@ -98,7 +113,7 @@ class _ReplyButton extends StatelessWidget {
             child: Container(
               constraints: const BoxConstraints(minHeight: 48),
               alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: EdgeInsets.symmetric(horizontal: narrow ? 4 : 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -108,7 +123,7 @@ class _ReplyButton extends StatelessWidget {
                       size: 18,
                       color: yes ? canopy.statusOk : ink,
                     ),
-                    const SizedBox(width: 6),
+                    SizedBox(width: narrow ? 4 : 6),
                   ],
                   Flexible(
                     child: Text(

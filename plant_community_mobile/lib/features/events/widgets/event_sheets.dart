@@ -10,6 +10,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
 import '../../../shared/widgets/canopy_notice.dart';
 import '../../../shared/widgets/clay_button.dart';
+import 'event_parts.dart';
 
 /// Opens an [EventSheet], over the tabs.
 ///
@@ -32,6 +33,9 @@ Future<T?> showEventSheet<T>(
 ///
 /// While [busy] nothing closes it: not the buttons, an outside tap, a drag or
 /// the system back. The caller still pops it when the work is done.
+///
+/// It leaves a tenth of the screen free to tap, keyboard up or not. Its handle
+/// stays put above what scrolls, and so does the title where there is room.
 class EventSheet extends StatelessWidget {
   const EventSheet({
     super.key,
@@ -44,7 +48,12 @@ class EventSheet extends StatelessWidget {
     this.danger = false,
     this.busy = false,
     this.error,
-  });
+  }) : assert(
+         !busy || confirm != null,
+         'Progress is shown in the confirm button.',
+       );
+
+  static const _working = 'In progress';
 
   final String title;
   final List<Widget> children;
@@ -74,6 +83,16 @@ class EventSheet extends StatelessWidget {
     final trouble = error;
     // Held in place: a tree that changed shape would lose what was typed.
     final holdDrag = busy ? (Object _) {} : null;
+    final largeText = textScaleOf(context) > 1.3;
+    final heading = Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: AppTypography.h2.copyWith(
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
+      ),
+    );
     return PopScope(
       canPop: !busy,
       child: GestureDetector(
@@ -82,64 +101,111 @@ class EventSheet extends StatelessWidget {
         onVerticalDragStart: holdDrag,
         onVerticalDragUpdate: holdDrag,
         onVerticalDragEnd: holdDrag,
-        child: Padding(
-          padding: EdgeInsets.only(bottom: keyboard),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              10,
-              20,
-              keyboard > 0 ? 20 : math.max(media.padding.bottom, 20),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 32,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: canopy.line2,
-                      borderRadius: BorderRadius.circular(AppSpacing.rPill),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final screen = media.size.height;
+            // At least a fingertip of scrim, and a tenth of the screen.
+            final height = math.max(
+              0.0,
+              math.min(box.maxHeight - 48, screen * 0.9) - keyboard,
+            );
+            // A title of large text, or over a keyboard on a small phone,
+            // would leave nothing to scroll in.
+            final fixed = !largeText && height >= 240;
+            // Empty, not absent: what is typed below keeps its place.
+            Widget titled(bool here) =>
+                here ? heading : const SizedBox.shrink();
+            return Padding(
+              padding: EdgeInsets.only(bottom: keyboard),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Alone up here, the handle is 48 to drag by.
+                          SizedBox(
+                            height: fixed ? 32 : 48,
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: Container(
+                                width: 32,
+                                height: 4,
+                                margin: const EdgeInsets.only(top: 10),
+                                decoration: BoxDecoration(
+                                  color: canopy.line2,
+                                  borderRadius: BorderRadius.circular(
+                                    AppSpacing.rPill,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          titled(fixed),
+                        ],
+                      ),
                     ),
-                  ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          0,
+                          20,
+                          keyboard > 0
+                              ? 20
+                              : math.max(media.padding.bottom, 20),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            titled(!fixed),
+                            ...children,
+                            if (trouble != null) ...[
+                              const SizedBox(height: 16),
+                              CanopyNotice(
+                                tone: CanopyNoticeTone.error,
+                                message: trouble,
+                              ),
+                            ],
+                            if (yes != null || no != null)
+                              const SizedBox(height: 22),
+                            if (yes != null) _confirmButton(context, yes),
+                            if (yes != null && no != null)
+                              const SizedBox(height: 8),
+                            if (no != null)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 48,
+                                ),
+                                child: ClayButton(
+                                  label: no,
+                                  variant: ClayButtonVariant.outline,
+                                  size: ClayButtonSize.medium,
+                                  fullWidth: true,
+                                  wrap: true,
+                                  onPressed: busy
+                                      ? null
+                                      : onBack ??
+                                            () => Navigator.of(
+                                              context,
+                                            ).maybePop(),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 18),
-                Semantics(
-                  header: true,
-                  child: Text(
-                    title,
-                    style: AppTypography.h2.copyWith(
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                ...children,
-                if (trouble != null) ...[
-                  const SizedBox(height: 16),
-                  CanopyNotice(tone: CanopyNoticeTone.error, message: trouble),
-                ],
-                if (yes != null || no != null) const SizedBox(height: 22),
-                if (yes != null) _confirmButton(context, yes),
-                if (yes != null && no != null) const SizedBox(height: 8),
-                if (no != null)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: ClayButton(
-                      label: no,
-                      variant: ClayButtonVariant.outline,
-                      size: ClayButtonSize.medium,
-                      fullWidth: true,
-                      wrap: true,
-                      onPressed: busy
-                          ? null
-                          : onBack ?? () => Navigator.of(context).maybePop(),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -155,6 +221,7 @@ class EventSheet extends StatelessWidget {
           fullWidth: true,
           wrap: true,
           loading: busy,
+          loadingSemanticsLabel: _working,
           onPressed: onConfirm,
         ),
       );
@@ -184,6 +251,7 @@ class EventSheet extends StatelessWidget {
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
                     color: colors.onError,
+                    semanticsLabel: _working,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -217,8 +285,9 @@ class PickRow extends StatelessWidget {
     final canopy = context.canopy;
     final colors = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(AppSpacing.rMd);
-    return Semantics(
+    final row = Semantics(
       container: true,
+      enabled: onTap != null,
       inMutuallyExclusiveGroup: true,
       checked: selected,
       label: subtitle.isEmpty ? title : '$title\n$subtitle',
@@ -293,5 +362,7 @@ class PickRow extends StatelessWidget {
         ),
       ),
     );
+    // The app's look for a control that takes no presses.
+    return Opacity(opacity: onTap == null ? 0.5 : 1, child: row);
   }
 }

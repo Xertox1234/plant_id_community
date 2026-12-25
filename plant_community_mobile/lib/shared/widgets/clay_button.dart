@@ -36,6 +36,7 @@ class ClayButton extends StatelessWidget {
     this.loading = false,
     this.loadingLabel,
     this.wrap = false,
+    this.loadingSemanticsLabel,
   });
 
   final String label;
@@ -56,6 +57,9 @@ class ClayButton extends StatelessWidget {
   /// Lets a long label take a second line, where it would otherwise end in an
   /// ellipsis: a narrow phone with large text.
   final bool wrap;
+
+  /// What a screen reader is told the spinner means, while [loading].
+  final String? loadingSemanticsLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -136,6 +140,7 @@ class ClayButton extends StatelessWidget {
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       valueColor: AlwaysStoppedAnimation(foreground),
+                      semanticsLabel: loadingSemanticsLabel,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),

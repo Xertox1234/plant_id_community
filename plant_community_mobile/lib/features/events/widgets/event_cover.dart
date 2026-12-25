@@ -62,7 +62,7 @@ class EventCover extends StatelessWidget {
       child: SizedBox(
         width: width ?? double.infinity,
         height: height,
-        child: photo == null
+        child: photo == null || photo.isEmpty
             ? tile
             : CachedNetworkImage(
                 imageUrl: photo,

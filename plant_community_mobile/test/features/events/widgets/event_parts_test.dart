@@ -11,6 +11,7 @@ import 'package:plant_community_mobile/features/events/widgets/event_sheets.dart
 import 'package:plant_community_mobile/features/events/widgets/reply_buttons.dart';
 import 'package:plant_community_mobile/features/forum/widgets/author_identity.dart';
 import 'package:plant_community_mobile/shared/widgets/canopy_notice.dart';
+import 'package:plant_community_mobile/shared/widgets/canopy_surfaces.dart';
 
 import '../support/phone_matrix.dart';
 
@@ -145,12 +146,19 @@ final _parts = <String, Widget Function()>{
 Future<ValueNotifier<bool>> _openSheet(
   WidgetTester tester, {
   required bool busy,
+  TestPhone phone = usualPhone,
+  double height = 852,
+  String title = 'Report this event',
+  String? confirm = 'Send report',
+  String? back = 'Back',
+  List<Widget> children = const [TextField()],
 }) async {
   final notifier = ValueNotifier(busy);
   addTearDown(notifier.dispose);
   await pumpOnPhone(
     tester,
-    usualPhone,
+    phone,
+    height: height,
     Builder(
       builder: (context) => TextButton(
         onPressed: () => showEventSheet<void>(
@@ -158,12 +166,12 @@ Future<ValueNotifier<bool>> _openSheet(
           builder: (_) => ValueListenableBuilder<bool>(
             valueListenable: notifier,
             builder: (_, value, _) => EventSheet(
-              title: 'Report this event',
-              confirm: 'Send report',
-              back: 'Back',
+              title: title,
+              confirm: confirm,
+              back: back,
               busy: value,
               onConfirm: () {},
-              children: const [TextField()],
+              children: children,
             ),
           ),
         ),
@@ -243,7 +251,6 @@ void main() {
       testWidgets('cover_without_photo_shows_the_category: $slug', (
         tester,
       ) async {
-        final handle = tester.ensureSemantics();
         await pumpOnPhone(
           tester,
           usualPhone,
@@ -251,9 +258,38 @@ void main() {
         );
         expect(find.byIcon(icon), findsOneWidget);
         expect(find.byType(CachedNetworkImage), findsNothing);
-        // Decorative.
-        expect(find.semantics.byFlag(SemanticsFlag.isImage), findsNothing);
-        handle.dispose();
+      });
+    }
+
+    testWidgets('an_empty_address_is_no_photo', (tester) async {
+      await pumpOnPhone(
+        tester,
+        usualPhone,
+        const EventCover(url: '', categorySlug: 'market', height: 120),
+      );
+      expect(find.byType(CachedNetworkImage), findsNothing);
+      expect(find.byIcon(LucideIcons.tag), findsOneWidget);
+    });
+
+    for (final url in [null, 'https://example.test/cover.jpg']) {
+      testWidgets('is_hidden_from_screen_readers: ${url ?? 'no photo'}', (
+        tester,
+      ) async {
+        await pumpOnPhone(
+          tester,
+          usualPhone,
+          EventCover(url: url, categorySlug: 'market', height: 120),
+        );
+        // Around the whole picture, whatever it holds.
+        final around = find.descendant(
+          of: find.byType(EventCover),
+          matching: find.ancestor(
+            of: find.byType(ClipRRect),
+            matching: find.byType(ExcludeSemantics),
+          ),
+        );
+        expect(around, findsOneWidget);
+        expect(tester.widget<ExcludeSemantics>(around).excluding, isTrue);
       });
     }
 
@@ -365,6 +401,42 @@ void main() {
         isSemantics(isButton: true, isEnabled: false, hasTapAction: false),
       );
       handle.dispose();
+    });
+  });
+
+  group('reply buttons on a narrow phone', () {
+    for (final reply in [null, ...Reply.values]) {
+      testWidgets('keep each label on one line at 320: $reply', (tester) async {
+        await pumpOnPhone(
+          tester,
+          (width: 320, scale: 1, brightness: Brightness.light),
+          CanopyCard(
+            padding: const EdgeInsets.all(16),
+            child: ReplyButtons(reply: reply, onReply: (_) {}),
+          ),
+        );
+        final tops = <double>{};
+        for (final label in ['Attending', 'Not attending']) {
+          final text = find.text(label);
+          expect(tester.getSize(text).height, lessThan(30), reason: label);
+          tops.add(tester.getTopLeft(text).dy);
+        }
+        // Side by side, chosen or not.
+        expect(tops, hasLength(1));
+      });
+    }
+
+    testWidgets('are_equal_where_there_is_room', (tester) async {
+      await pumpOnPhone(
+        tester,
+        usualPhone,
+        ReplyButtons(reply: Reply.notAttending, onReply: (_) {}),
+      );
+      final widths = tester
+          .widgetList<InkWell>(find.byType(InkWell))
+          .map((w) => tester.getSize(find.byWidget(w)).width)
+          .toSet();
+      expect(widths, hasLength(1));
     });
   });
 
@@ -550,14 +622,222 @@ void main() {
       expect(find.text('Wrong day'), findsOneWidget);
     });
 
-    testWidgets('stays_above_the_keyboard_and_scrolls', (tester) async {
-      await _openSheet(tester, busy: false);
-      tester.view.viewInsets = const FakeViewPadding(bottom: 700);
-      await _settle(tester);
-      expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.text('Back'));
-      await _settle(tester);
-      expect(tester.getBottomLeft(find.text('Back')).dy, lessThan(852 - 700));
+    for (final (phone, height, keyboard) in [
+      (usualPhone, 852.0, 336.0),
+      (smallLargeText, 568.0, 300.0),
+    ]) {
+      testWidgets('stays_above_the_keyboard_and_scrolls: ${phoneName(phone)}', (
+        tester,
+      ) async {
+        await _openSheet(tester, busy: false, phone: phone, height: height);
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        // There is still somewhere to tap outside it.
+        expect(
+          tester.getTopLeft(find.byType(EventSheet)).dy,
+          greaterThanOrEqualTo(48),
+        );
+        await tester.ensureVisible(find.text('Back'));
+        await _settle(tester);
+        expect(
+          tester.getBottomLeft(find.text('Back')).dy,
+          lessThan(height - keyboard),
+        );
+        await tester.tapAt(const Offset(160, 10));
+        await _settle(tester);
+        expect(find.byType(EventSheet), findsNothing);
+      });
+    }
+
+    group('long, on a small phone', () {
+      final chosen = <int>[];
+      final rows = [
+        for (var i = 1; i <= 12; i++)
+          PickRow(
+            title: 'City $i',
+            selected: i == 1,
+            onTap: () => chosen.add(i),
+          ),
+      ];
+      Future<void> open(
+        WidgetTester tester, {
+        required double scale,
+        bool busy = false,
+      }) => _openSheet(
+        tester,
+        busy: busy,
+        phone: (width: 320, scale: scale, brightness: Brightness.light),
+        height: 568,
+        title: 'City',
+        confirm: busy ? 'Save' : null,
+        back: null,
+        children: rows,
+      );
+      Offset top(WidgetTester tester) =>
+          tester.getTopLeft(find.byType(EventSheet));
+
+      for (final scale in [1.0, 2.0]) {
+        testWidgets('leaves_the_scrim_and_reaches_its_last_row: ${scale}x', (
+          tester,
+        ) async {
+          chosen.clear();
+          await open(tester, scale: scale);
+          expect(top(tester).dy, greaterThanOrEqualTo(48));
+          await tester.ensureVisible(find.text('City 12'));
+          await _settle(tester);
+          await tester.tap(find.text('City 12'));
+          expect(chosen, [12]);
+          await tester.tapAt(const Offset(160, 10));
+          await _settle(tester);
+          expect(find.byType(EventSheet), findsNothing);
+        });
+
+        testWidgets('closes_by_its_handle: ${scale}x', (tester) async {
+          await open(tester, scale: scale);
+          await tester.flingFrom(
+            top(tester) + const Offset(160, 12),
+            const Offset(0, 400),
+            2000,
+          );
+          await _settle(tester);
+          expect(find.byType(EventSheet), findsNothing);
+        });
+      }
+
+      testWidgets('closes_by_its_title', (tester) async {
+        await open(tester, scale: 1);
+        await tester.flingFrom(
+          tester.getCenter(find.text('City')),
+          const Offset(0, 400),
+          2000,
+        );
+        await _settle(tester);
+        expect(find.byType(EventSheet), findsNothing);
+      });
+
+      testWidgets('with_large_text_the_handle_alone_is_48_to_drag', (
+        tester,
+      ) async {
+        await open(tester, scale: 2);
+        await tester.flingFrom(
+          top(tester) + const Offset(20, 44),
+          const Offset(0, 400),
+          2000,
+        );
+        await _settle(tester);
+        expect(find.byType(EventSheet), findsNothing);
+      });
+
+      testWidgets('holds_its_handle_while_busy', (tester) async {
+        await open(tester, scale: 1, busy: true);
+        final before = top(tester);
+        await tester.flingFrom(
+          before + const Offset(160, 12),
+          const Offset(0, 400),
+          2000,
+        );
+        await _settle(tester);
+        expect(top(tester), before);
+      });
+    });
+
+    for (final danger in [false, true]) {
+      final kind = danger ? 'danger' : 'plain';
+      EventSheet sheet({
+        VoidCallback? onConfirm,
+        VoidCallback? onBack,
+        bool busy = false,
+      }) => EventSheet(
+        title: 'Cancel?',
+        confirm: 'Yes',
+        back: 'No',
+        danger: danger,
+        busy: busy,
+        onConfirm: onConfirm,
+        onBack: onBack,
+        children: const [],
+      );
+
+      testWidgets('its_buttons_call_back: $kind', (tester) async {
+        var confirmed = 0;
+        var declined = 0;
+        await pumpOnPhone(
+          tester,
+          usualPhone,
+          sheet(onConfirm: () => confirmed++, onBack: () => declined++),
+        );
+        await tester.tap(find.text('Yes'));
+        await tester.tap(find.text('No'));
+        expect((confirmed, declined), (1, 1));
+      });
+
+      testWidgets('confirm_is_off_without_a_callback: $kind', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpOnPhone(tester, usualPhone, sheet());
+        expect(
+          tester.getSemantics(find.text('Yes')),
+          isSemantics(isButton: true, isEnabled: false, hasTapAction: false),
+        );
+        handle.dispose();
+      });
+
+      testWidgets('busy_takes_no_press_and_says_so: $kind', (tester) async {
+        final handle = tester.ensureSemantics();
+        var confirmed = 0;
+        await pumpOnPhone(
+          tester,
+          usualPhone,
+          sheet(onConfirm: () => confirmed++, busy: true),
+        );
+        await tester.tap(find.text('Yes'), warnIfMissed: false);
+        expect(confirmed, 0);
+        final node = tester.getSemantics(find.text('Yes'));
+        expect(node, isSemantics(isEnabled: false));
+        expect(node.label, contains('In progress'));
+        handle.dispose();
+      });
+    }
+
+    test('busy_needs_a_confirm_button_to_show_it', () {
+      expect(
+        () => EventSheet(
+          title: 'City',
+          confirm: null,
+          back: null,
+          busy: true,
+          children: const [],
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    testWidgets('a_choice_that_cannot_be_made_says_so', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpOnPhone(
+        tester,
+        usualPhone,
+        Column(
+          children: [
+            PickRow(title: 'Open', selected: false, onTap: () {}),
+            const PickRow(title: 'Closed', selected: false, onTap: null),
+          ],
+        ),
+      );
+      for (final (label, enabled) in [('Open', true), ('Closed', false)]) {
+        expect(
+          tester.getSemantics(find.bySemanticsLabel(label)),
+          isSemantics(isEnabled: enabled, hasTapAction: enabled),
+        );
+        final faded = find.ancestor(
+          of: find.text(label),
+          matching: find.byWidgetPredicate(
+            (w) => w is Opacity && w.opacity == 0.5,
+          ),
+        );
+        expect(faded, enabled ? findsNothing : findsOneWidget);
+      }
+      handle.dispose();
     });
 
     testWidgets('announces_its_error', (tester) async {
