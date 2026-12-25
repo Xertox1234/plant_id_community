@@ -142,7 +142,10 @@ def is_supported_url(url: str) -> bool:
         return False
     if not _URL_CHARS.match(url):
         return False
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:  # "http://[::1"
+        return False
     if parts.scheme not in ("http", "https") or not parts.netloc:
         return False
     from wagtail.embeds.finders import get_finders

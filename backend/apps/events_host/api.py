@@ -119,8 +119,9 @@ class IsHost(BasePermission):
 
 
 def ensure_thread(event: Event, board: Forum, request: Request) -> bool:
-    """Start the event's thread if it has none, and say whether it had none. Only
-    a start spends the member's budget for forum topics."""
+    """Start the event's thread if it has none, and say whether it had none. Every
+    attempt to start one spends the member's budget for forum topics, a refused one
+    included; finding one that exists spends nothing."""
     if EventThread.objects.filter(event=event).exists():
         return False
     spend_topic_create(request)

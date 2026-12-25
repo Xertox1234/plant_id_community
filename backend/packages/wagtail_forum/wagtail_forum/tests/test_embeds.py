@@ -97,6 +97,7 @@ def test_is_supported_url_is_the_hosts_finder_allowlist_plus_scheme_and_length()
     # Accepted by the provider regex (`.+$`) but not a URL: never stored.
     assert is_supported_url('https://youtu.be/dQw4w9WgXcQ"><script>') is False
     assert is_supported_url("https://youtu.be/dQw4w9WgXcQ <b>") is False
+    assert is_supported_url("http://[::1") is False
 
 
 # warm_embed's worker thread commits on its OWN DB connection, outside the

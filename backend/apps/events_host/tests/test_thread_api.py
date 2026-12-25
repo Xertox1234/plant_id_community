@@ -167,22 +167,26 @@ def test_no_free_slug_on_create_keeps_the_event(client, board, monkeypatch):
     assert Event.objects.get().status == Event.LIVE
 
 
+@pytest.mark.parametrize("repeat_in", ["meetups", "trades"])
 @pytest.mark.parametrize("first_fails", [False, True])
 def test_repeated_key_makes_one_event_and_one_thread(
-    first_fails, client, board, monkeypatch
+    first_fails, repeat_in, client, board, monkeypatch
 ):
+    make_forum(name="Trades", slug="trades")
     key = uuid.uuid4()
     with monkeypatch.context() as patched:
         if first_fails:
             break_start(patched)
         first = create(client, key, forum="meetups")
-    again = create(client, key, forum="meetups")
+    again = create(client, key, forum=repeat_in)
 
     assert (first.status_code, again.status_code) == (201, 200)
     assert first.json()["slug"] == again.json()["slug"]
     assert again.json()["thread_error"] is None
     assert again.json()["discussion"]["state"] == "open"
     assert Event.objects.count() == Topic.objects.count() == 1
+    started_in = repeat_in if first_fails else "meetups"
+    assert Topic.objects.get().board.slug == started_in
 
 
 def test_a_repeated_key_with_a_refused_forum(client, board):
@@ -304,6 +308,15 @@ def test_a_description_too_big_for_the_forum_is_400(client, host, board):
     body = response.json()
     assert list(body["errors"]) == ["non_field_errors"]
     assert body["message"] == body["errors"]["non_field_errors"][0]
+
+
+def test_a_description_that_is_a_malformed_link(client, host, board):
+    event = make_event(host, description="http://[::1")
+
+    response = start(client, event)
+
+    assert response.status_code == 201, response.content
+    assert Topic.objects.get().live
 
 
 def test_no_free_slug_is_409_and_another_forum_works(
