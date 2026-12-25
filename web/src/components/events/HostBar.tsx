@@ -13,7 +13,7 @@ import Button from '../ui/Button';
 import ButtonLink from '../ui/ButtonLink';
 import type { EventAnswer, EventChange } from '../../hooks/useEvents';
 import type { HostActions } from '../../hooks/useHostActions';
-import { dayName, dayText } from '../../utils/eventDates';
+import { dayText } from '../../utils/eventDates';
 import { patchDate } from '../../utils/eventRows';
 import type { DateInput, EventDateRow, EventDetail, EventsOutletContext } from '../../types/events';
 
@@ -98,7 +98,7 @@ export default function HostBar({
     ? [
         {
           value: 'date',
-          label: `Only ${dayName(row.local_date, 'short')}`,
+          label: `Only ${dayText(row, event, 'short')}`,
           hint: timed ? 'Its time, or a short note' : 'A short note',
         },
         off
@@ -208,7 +208,7 @@ export default function HostBar({
             host.wrote(now.uuid);
             onEventChange((e) => patchDate(e, now.uuid, now));
             list?.patchRow(now.uuid, now);
-            say(`Your changes to ${dayName(now.local_date, 'short')} are saved.`);
+            say(`Your changes to ${dayText(now, event, 'short')} are saved.`);
           }}
           onGone={() => void gone()}
           onStale={() => void refresh(editing.row.uuid)}

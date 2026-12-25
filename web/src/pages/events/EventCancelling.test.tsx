@@ -1,6 +1,6 @@
 /** Cancelling an event or one of its dates, and putting it back on, on its page and in the panel. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import EventPage from './EventPage';
@@ -314,6 +314,11 @@ describe('Cancelling', () => {
     expect(screen.getByText('This date is cancelled')).toBeInTheDocument();
   });
 
+  it('the page of a cancelled event does not say that somebody was attending', async () => {
+    show(cancelledMarket([DEC26]));
+    expect(await screen.findByText('Anyone who was attending has been told.')).toBeInTheDocument();
+  });
+
   it('the event: its button becomes the way back, with focus', async () => {
     show(LIVE);
     await chooseEvent();
@@ -530,6 +535,48 @@ describe('Putting back on', () => {
     expect(row).toHaveTextContent('18 attending');
     expect(row).toHaveFocus();
     expect(screen.queryByRole('button', { name: /Put it back on/ })).not.toBeInTheDocument();
+  });
+
+  describe('a note that stays', () => {
+    const NOTED = { ...off(JAN2), note: 'Hall closed that day' };
+    const offSingle = (note: string) =>
+      single({
+        status: 'cancelled',
+        can_restore: true,
+        cancel_scope: null,
+        next_date: null,
+        upcoming_dates: [{ ...off(DEC26, false), note }],
+      });
+    const question = () => dialog(/^Put .+ back on\?$/);
+
+    it.each([
+      ['its host', 'riverside_market', 'Your note “Hall closed that day” stays on the page.'],
+      ['staff', 'fernkeeper', 'The note “Hall closed that day” stays on the page.'],
+    ])('is named to %s, for a date and a single event', async (_, username, text) => {
+      auth.user = { id: 7, username };
+      show(market([DEC26, NOTED, JAN9]), `/events/${SLUG}?date=${JAN2.uuid}`);
+      await press(BACK_ON);
+      expect(question()).toHaveTextContent(text);
+      expect(question()).toHaveAccessibleDescription(`Anyone attending is told. ${text}`);
+      cleanup();
+      show(offSingle('Hall closed that day'));
+      await press(BACK_ON);
+      expect(question()).toHaveTextContent(text);
+    });
+
+    it('is not spoken of where there is none, nor for all of a repeating event', async () => {
+      show(market([DEC26, off(JAN2), JAN9]), `/events/${SLUG}?date=${JAN2.uuid}`);
+      await press(BACK_ON);
+      expect(question()).not.toHaveTextContent(/note/);
+      cleanup();
+      show(offSingle(''));
+      await press(BACK_ON);
+      expect(question()).not.toHaveTextContent(/note/);
+      cleanup();
+      show(cancelledMarket([{ ...DEC26, note: 'Hall closed that day' }, JAN2]));
+      await press(BACK_ON);
+      expect(question()).not.toHaveTextContent(/note/);
+    });
   });
 
   it('shows only what the server says can come back', async () => {

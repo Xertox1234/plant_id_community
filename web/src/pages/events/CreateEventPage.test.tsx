@@ -164,6 +164,17 @@ describe('CreateEventPage: publishing', () => {
     expect(setCover).not.toHaveBeenCalled();
   });
 
+  it('passes on the list it was opened from, to go back to', async () => {
+    await open('?category=farmers-market');
+    await fill();
+    await publish();
+    await waitFor(() => expect(url()).toBe(`/events/${made.slug}`));
+    expect(JSON.parse(screen.getByTestId('state').textContent!)).toEqual({
+      list: '?category=farmers-market',
+      published: true,
+    });
+  });
+
   it('a weekly event, with the dates it makes shown first', async () => {
     await open();
     await fill();

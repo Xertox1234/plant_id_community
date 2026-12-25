@@ -761,6 +761,10 @@ fails. To run it alone, log in first:
 ./node_modules/.bin/playwright test --no-deps --project=chromium-events
 ```
 
+Each run puts something back on twice, and a member may do that 10 times an hour.
+The setup project resets that limit, so repeating the second command alone fails
+at the sixth run within the hour. Then run the first one again.
+
 To run beside servers on the usual ports, against another database, see
 `E2E_WEB_PORT` in `e2e/config.js`.
 

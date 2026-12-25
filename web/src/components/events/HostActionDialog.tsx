@@ -42,6 +42,8 @@ export default function HostActionDialog({ event, isHost, host }: HostActionDial
       : 'Its date returns,';
     text = `${returns} and anyone attending is told.`;
   }
+  // The reason it was off, which the page would go on giving.
+  const note = (row ?? (event.repeat ? null : event.upcoming_dates[0]))?.note;
   return (
     <DangerDialog
       {...shared}
@@ -51,7 +53,12 @@ export default function HostActionDialog({ event, isHost, host }: HostActionDial
       cancelLabel="Keep it off"
       busy={sending && 'Putting it back on…'}
     >
-      {text}
+      <p>{text}</p>
+      {note && (
+        <p className="mt-2 [overflow-wrap:anywhere]">
+          {isHost ? 'Your' : 'The'} note “{note}” stays on the page.
+        </p>
+      )}
     </DangerDialog>
   );
 }

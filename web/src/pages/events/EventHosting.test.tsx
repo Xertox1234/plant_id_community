@@ -342,6 +342,22 @@ describe('Editing one date', () => {
     expect(updateDate).toHaveBeenCalledTimes(2);
   });
 
+  it('names the day of an online event as the page does, for a viewer elsewhere', async () => {
+    // Its morning is the next day there, whatever the time of year.
+    vi.stubEnv('TZ', 'Pacific/Kiritimati');
+    show(only(DEC26, { is_online: true }));
+    expect(await screen.findByText('Sunday, December 27')).toBeInTheDocument();
+    await press('Edit');
+    expect(screen.getByRole('radio', { name: /^Only Sun, Dec 27/ })).toBeInTheDocument();
+    await press('Continue');
+    set('Note for this date', 'Bring a cutting');
+    updateDate.mockResolvedValue({ ...DEC26, note: 'Bring a cutting' });
+    await press('Save');
+    expect(
+      await screen.findByText('Your changes to Sun, Dec 27 are saved.', shown)
+    ).toBeInTheDocument();
+  });
+
   it('says whose time it is where the viewer reads another', async () => {
     vi.stubEnv('TZ', 'America/Los_Angeles');
     show(weekly());

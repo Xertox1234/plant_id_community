@@ -108,7 +108,9 @@ export default defineConfig({
    *    `npm run test:e2e` currently spends 2 + 1 + 1 = 4 of 5. Adding login.spec.js
    *    to a second project costs 2 more and breaks the budget. Before todo 329
    *    those tests lived in auth.spec.js, which every one of the 7 non-setup
-   *    projects matched: 15 POSTs against a budget of 5.
+   *    projects matched: 15 POSTs against a budget of 5. The setups that come
+   *    later (my-plants, events) reset the limit first, so they spend 1 of a
+   *    fresh 5 each.
    *
    * 2. NO SHARED AUTH STATE. auth.spec.js's "can logout successfully" blacklists
    *    the refresh token backing the storageState it loaded. One setup project per
@@ -228,8 +230,8 @@ export default defineConfig({
       testMatch: /my-plants\.spec\.ts/,
     },
 
-    // events.spec.ts makes the same e2e user premium (publishing needs it), and
-    // nothing takes that back. It has a login of its own again, for constraints 1
+    // events.spec.ts makes the same e2e user premium (publishing needs it). The
+    // user stays so until `create_test_user` makes it anew. It has a login of its own again, for constraints 1
     // and 2: its setup resets the rate limits first.
     // The zone is that of the seeded events: what a page says of a time depends on it.
     {

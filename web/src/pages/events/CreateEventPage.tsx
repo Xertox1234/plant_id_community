@@ -45,8 +45,8 @@ export default function CreateEventPage() {
     const { slug } = await eventsService.create(body, key);
     // Not waited for: the event's own page shows how it goes, and can try again.
     if (photo) void sendPhoto(slug, photo);
-    const state: JustPublished = { published: true };
-    return { to: `/events/${encodeURIComponent(slug)}`, state };
+    const published: JustPublished = { published: true };
+    return { to: `/events/${encodeURIComponent(slug)}`, state: { ...from, ...published } };
   };
 
   let body;

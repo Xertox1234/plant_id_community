@@ -41,19 +41,32 @@ export const E2E_TIMEOUTS = {
   // on top of the default 30s config timeout it already runs close to
 };
 
+/** The port that a variable names, or the usual one. */
+function port(name, usual) {
+  const value = process.env[name] || String(usual);
+  if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
+    throw new Error(`${name} must be a whole number from 1 to 65535, not "${value}"`);
+  }
+  return Number(value);
+}
+
+/** One word to the shell, whatever is in it. */
+const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+
 /**
  * The ports of the two servers. Set E2E_WEB_PORT and E2E_API_PORT to run beside
- * servers that already use the usual ones, against another database. Then also
+ * servers that already use the usual ones, against another database. This is for
+ * the events project: other specs may still use 8000 and 5174. Then also
  * set, in the same shell: DATABASE_URL and REDIS_URL, which the seeds use too,
  * and a DJANGO_SETTINGS_MODULE whose CORS and CSRF lists have the web origin
  * (the development ones list 5174 only). E2E_VENV is the backend's virtualenv,
  * for a git worktree, which has none of its own.
  */
 export const E2E_PORTS = {
-  WEB: Number(process.env.E2E_WEB_PORT || 5174),
-  API: Number(process.env.E2E_API_PORT || 8000),
+  WEB: port('E2E_WEB_PORT', 5174),
+  API: port('E2E_API_PORT', 8000),
 };
-const ACTIVATE = `source "${process.env.E2E_VENV || 'venv'}/bin/activate"`;
+const ACTIVATE = `source ${quoted(`${process.env.E2E_VENV || 'venv'}/bin/activate`)}`;
 
 /** The shell command for `python manage.py <command>`, to be run in backend/. */
 export const manageCommand = (command) => `${ACTIVATE} && python manage.py ${command}`;

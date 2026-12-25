@@ -170,7 +170,9 @@ test.describe('Events', () => {
       await others.last().click();
       await page.getByRole('button', { name: /^Put it back on ?: / }).click();
       await confirm(page, /^Put .+ back on\?$/, 'Put it back on');
-      await expect(main.getByText(/ is back on\.$/)).toBeVisible();
+      const news = main.getByText(/ is back on\.$/);
+      await expect(news).toBeVisible();
+      await expect(news).toBeInViewport();
       // The bar comes into view, whole and clear of the page's header.
       const header = await page.getByRole('banner').boundingBox();
       const top = async () =>
@@ -179,6 +181,7 @@ test.describe('Events', () => {
       await others.filter({ hasText: '11:00 AM' }).click();
       await expect(button(page, 'Attending')).toBeVisible();
       await expect(main.getByText('11:00 AM to 12:00 PM')).toHaveCount(1);
+      await expect(main.getByText(noteOfTheDay)).toBeVisible();
     });
 
     await test.step('the whole event is cancelled', async () => {

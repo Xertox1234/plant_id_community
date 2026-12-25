@@ -64,7 +64,7 @@ export default function ReplyCard({
           {row.cancelled && row.note && <p>{row.note}</p>}
           {eventOff ? (
             <>
-              <p>Everyone who was attending has been told.</p>
+              <p>Anyone who was attending has been told.</p>
               {event.can_edit && <p>You can still edit the page, for example to say why.</p>}
             </>
           ) : (
