@@ -193,10 +193,13 @@ def test_topic_create_is_throttled_per_user():
 def test_wrapped_routes_use_the_throttled_views():
     """Parity by (pattern, name) alone passes if a route is re-pointed at the
     unthrottled package view — pin the callbacks (review finding 21)."""
+    from apps.events_host import topics
     from apps.forum_host import api as throttled
     from apps.forum_host import api_urls as host
     from apps.forum_host import link_preview, rag
 
+    # The throttled view, with the topic's event added.
+    assert issubclass(topics.TopicDetailView, throttled.TopicDetailView)
     wrapped = {
         "topic-list": throttled.TopicListView,
         "post-list": throttled.PostListView,
@@ -207,7 +210,7 @@ def test_wrapped_routes_use_the_throttled_views():
         "me-profile": throttled.MeProfileView,
         "search": throttled.SearchView,
         "sync": throttled.SyncView,
-        "topic-detail": throttled.TopicDetailView,
+        "topic-detail": topics.TopicDetailView,
         "conversation-unread-count": throttled.ConversationUnreadCountView,
         "topic-subscription": throttled.TopicSubscriptionView,
         "topic-bookmark": throttled.TopicBookmarkView,

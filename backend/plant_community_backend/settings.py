@@ -1379,14 +1379,15 @@ EMAIL_USE_LOCALTIME = config("EMAIL_USE_LOCALTIME", default=False, cast=bool)
 SITE_NAME = config("SITE_NAME", default="Houseplant MD")
 SITE_URL = config("SITE_URL", default="https://plantcommunity.com")
 
-# The events package asks this app who may publish, whom a viewer has hidden and
-# how a member is shown (apps.events_host.hooks).
+# The events package asks this app who may publish, whom a viewer has hidden, how
+# a member is shown (apps.events_host.hooks) and where an event is talked about.
 WAGTAILEVENTS_CAN_CREATE = "apps.events_host.hooks.can_create"
 WAGTAILEVENTS_HIDDEN_USER_IDS = "apps.events_host.hooks.hidden_user_ids"
 WAGTAILEVENTS_HIDDEN_BY_USER_IDS = "apps.events_host.hooks.hidden_by_user_ids"
 WAGTAILEVENTS_MEMBER_CARD = "apps.events_host.hooks.member_card"
 # What that card reads, so a page of members costs no query per member.
 WAGTAILEVENTS_MEMBER_SELECT_RELATED = ["wagtail_forum_profile__avatar"]
+WAGTAILEVENTS_DISCUSSION = "apps.events_host.threads.discussion"
 WAGTAILEVENTS_EVENT_URL_TEMPLATE = event_url_template(SITE_URL)
 
 # Who sends our email, printed in every email's footer (todo 703): CASL

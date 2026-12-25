@@ -58,7 +58,11 @@ def view_class(route):
 def test_every_package_route_is_mounted():
     mounted, packaged = routes(api_urls), routes(package_urls)
 
-    assert mounted.keys() == packaged.keys()
+    # A thread is this app's own idea: the package knows nothing of one.
+    extra = mounted.keys() - packaged.keys()
+    assert {name for _path, name in extra} == {"event-thread"}
+    assert len(extra) == 1
+    assert packaged.keys() <= mounted.keys()
     # Each with the package's view for that route, or this app's version of it.
     wrong = [r for r in packaged if not issubclass(mounted[r], packaged[r])]
     assert wrong == []
@@ -348,8 +352,9 @@ def test_attendee_queries(members, make_user, client_for, django_assert_num_quer
 
 LIST_QUERIES = 2  # the viewer's blocks, the dates
 # 1: the event with its category and its host's card, 2: the viewer's report,
-# 3: upcoming dates, 4: past dates, 5: the next date
-DETAIL_QUERIES = 5
+# 3: upcoming dates, 4: past dates, 5: the next date, 6: the event's thread, if the
+# viewer may read it (the discussion hook)
+DETAIL_QUERIES = 6
 # 1: the event, 2: the date, 3: who blocked the viewer, 4: whom the viewer
 # blocked, 5: the replies with each member's card
 ATTENDEE_QUERIES = 5

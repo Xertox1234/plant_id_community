@@ -435,6 +435,11 @@ class EventListView(EventsAPIMixin, generics.ListAPIView):
         return rows
 
     def post(self, request):
+        return self.create(request)
+
+    def create(self, request) -> Response:
+        """Apart from ``post`` so that a host can add to it and keep the
+        documentation of the operation."""
         key = idempotency_key(request)
 
         def form() -> EventData:

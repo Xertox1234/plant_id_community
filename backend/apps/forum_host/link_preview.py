@@ -330,7 +330,7 @@ def _safe_image_url(base_url: str, image_value: str | None) -> str | None:
         return None
     try:
         image_url = normalize_public_url(urljoin(base_url, image_value))
-    except InvalidPreviewURL:
+    except ValueError:  # InvalidPreviewURL, or urljoin's own
         return None
     if (
         not image_url.startswith("https://")

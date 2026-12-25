@@ -75,12 +75,16 @@ def test_rates_are_the_agreed_ones():
 
 def test_every_write_method_is_throttled():
     """Every unsafe handler on a mounted view is named in the marker the schema
-    reads, and no other method but the calendar download is."""
+    reads, and no other method but the calendar download is. Starting a thread
+    counts in code (``test_thread_api``), as only a start spends."""
     marked = set()
     for pattern in api_urls.urlpatterns:
         view = pattern.callback.view_class
         throttled = getattr(view, "_forum_throttled_methods", set())
         unsafe = {m.upper() for m in UNSAFE if hasattr(view, m)}
+        if pattern.name == "event-thread":
+            assert (unsafe, throttled) == ({"POST"}, set())
+            continue
         assert unsafe <= throttled, f"{pattern.name}: unthrottled {unsafe - throttled}"
         marked |= {(pattern.name, method) for method in throttled - unsafe}
     assert marked == {("event-calendar", "GET")}

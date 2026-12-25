@@ -241,6 +241,20 @@ class EventRepeatSerializer(serializers.Serializer):
     until = serializers.DateField()
 
 
+# What the host's DISCUSSION hook returns.
+class EventDiscussionSerializer(serializers.Serializer):
+    state = serializers.CharField(
+        help_text="open when the viewer can read it; any other value is the host's."
+    )
+    url = serializers.CharField(
+        required=False, help_text="Its path on the site. Only when open."
+    )
+    place = serializers.CharField(
+        required=False, help_text="The name of where it is held. Only when open."
+    )
+    replies = serializers.IntegerField(required=False, help_text="Only when open.")
+
+
 # The view sets ``can_edit``, ``can_restore``, ``cancel_scope``, ``has_reported``,
 # the three date attributes and the four ``form_values`` on the event.
 class EventDetailSerializer(EventSummarySerializer):
@@ -287,6 +301,9 @@ class EventDetailSerializer(EventSummarySerializer):
     past_dates = EventPageDateSerializer(
         many=True, help_text="The last 10 dates that have ended, newest first."
     )
+    discussion = serializers.SerializerMethodField(
+        help_text="Where the event is talked about. Null if the viewer has none to see."
+    )
 
     class Meta(EventSummarySerializer.Meta):
         fields = [
@@ -308,8 +325,14 @@ class EventDetailSerializer(EventSummarySerializer):
             "upcoming_dates",
             "upcoming_dates_count",
             "past_dates",
+            "discussion",
         ]
         read_only_fields = fields
+
+    @extend_schema_field(EventDiscussionSerializer(allow_null=True))
+    def get_discussion(self, event):
+        hook = resolve_callable("DISCUSSION")
+        return None if hook is None else hook(event, self.context["request"])
 
     @extend_schema_field(EventRepeatSerializer(allow_null=True))
     def get_repeat(self, event):

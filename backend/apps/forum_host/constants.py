@@ -8,6 +8,9 @@
 # bind-parameter limit — several orders of magnitude above any board here.
 REDIRECT_BULK_CREATE_BATCH_SIZE = 1000
 
+# The counter that every way of starting a topic spends, an event's thread too.
+TOPIC_CREATE_GROUP = "forum:topic_create"
+
 # Default rate limits for the forum API (audit 2026-06-10 H1). The package is
 # host-agnostic and leaves throttling to the host (plan 1C/1D); these are the
 # host's choices. Override per-deployment via settings.FORUM_RATELIMITS.

@@ -69,6 +69,14 @@ version 2026-11-25 on 2026-11-25.
     past event stays public. Events and replies stay until the account is
     deleted. An event staff remove answers 404 to everyone on the API, staff
     included, and shows only in the admin; its row stays, without the cover.
+  - **Forum thread.** Only if the host asks for one. `EventThread` links the event
+    to a forum topic in the host's name: its title and first post are copies of
+    the event's title and description, never the address or dates, and follow the
+    forum's rules. Later edits to the event do not change them, and the topic
+    stays when staff remove the event. Whoever can read the topic also sees the
+    event's card there, with their own reply, unless they blocked the host; for a
+    removed event it says only that. The link goes with the event or the topic, or
+    when the host's account is deleted.
   - **Notices.** Phone push, browser push and, when a date is cancelled, removed
     or back on, email, to members attending. Switches:
     `User.event_push_notifications` and `User.event_email_notifications` (both

@@ -24,7 +24,7 @@ from wagtail_forum.api import user_mutes as forum_user_mute_views
 from wagtail_forum.api import user_search as forum_user_search_views
 from wagtail_forum.api import views as forum_views
 
-from .constants import DEFAULT_FORUM_RATELIMITS
+from .constants import DEFAULT_FORUM_RATELIMITS, TOPIC_CREATE_GROUP
 from .search_hits import record_query_hit
 from .semantic_search import SemanticSearchMixin
 
@@ -37,7 +37,7 @@ def _rate(name):
     return resolve
 
 
-def _throttled(rate_name, http_method, *, key="user"):
+def _throttled(rate_name, http_method, *, key="user", group=None):
     """Rate-limit ONE HTTP method of a host forum view AND flag it for the schema.
 
     Behaviourally identical to the prior inline
@@ -46,11 +46,14 @@ def _throttled(rate_name, http_method, *, key="user"):
     the OpenAPI hooks (``api_schema.record_throttled_operations`` /
     ``document_throttle_429``) document a 429 for exactly that operation, and only
     those (todo 254). New throttled wrappers get their 429 documented for free.
+
+    ``group`` names the counter, for a budget that other code spends too; without
+    one django-ratelimit counts each handler apart.
     """
 
     def decorate(cls):
         cls = method_decorator(
-            ratelimit(key=key, rate=_rate(rate_name), method=http_method),
+            ratelimit(group=group, key=key, rate=_rate(rate_name), method=http_method),
             name=http_method.lower(),
         )(cls)
         cls._forum_throttled_methods = {
@@ -62,7 +65,16 @@ def _throttled(rate_name, http_method, *, key="user"):
     return decorate
 
 
-@_throttled("topic_create", "POST")
+# Every argument is hashed into the counter, so these must match TopicListView's.
+@ratelimit(
+    group=TOPIC_CREATE_GROUP, key="user", rate=_rate("topic_create"), method="POST"
+)
+def spend_topic_create(request) -> None:
+    """Count one topic started elsewhere than through ``TopicListView``. Raises
+    ``Ratelimited``, which answers 429, when the member has none left."""
+
+
+@_throttled("topic_create", "POST", group=TOPIC_CREATE_GROUP)
 class TopicListView(forum_views.TopicListView):
     # GET (list) is public + unthrottled; only the merged POST (create) is rated.
     pass

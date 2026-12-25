@@ -226,6 +226,27 @@ def test_duplicate_slug_is_auto_suffixed():
     assert Topic.objects.filter(board=board).count() == 2
 
 
+@pytest.mark.django_db
+def test_no_free_slug_is_409(monkeypatch):
+    monkeypatch.setattr("wagtail_forum.services.topics.MAX_SLUG_ATTEMPTS", 1)
+    ensure_default_workflow()
+    board = _board()
+    client = APIClient()
+    client.force_authenticate(User.objects.create_user(username="reg"))
+    payload = {
+        "title": "Hello",
+        "slug": "hello",
+        "body": [{"type": "paragraph", "value": "<p>hi</p>"}],
+    }
+    url = f"/forum/boards/{board.slug}/topics/"
+
+    assert client.post(url, payload, format="json").status_code == 201
+    resp = client.post(url, payload, format="json")
+
+    assert resp.status_code == 409
+    assert Topic.objects.filter(board=board).count() == 1
+
+
 @override_settings(
     WAGTAILFORUM_SPAM_BACKEND="wagtail_forum.tests.api.test_topic_create.RaisingSpamBackend"
 )

@@ -10,3 +10,6 @@ BOARD_CONTRIBUTORS_CACHE_VERSION = 1
 # cached rows than this drop out and the cached ranking was cut at its cap,
 # the view runs the exact per-viewer query instead (the pre-cache GROUP BY).
 BOARD_CONTRIBUTORS_CACHE_HEADROOM = 20
+
+# Retries for the slug auto-dedup loop on topic create (services/topics.py).
+MAX_SLUG_ATTEMPTS = 5

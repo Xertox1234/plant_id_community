@@ -66,6 +66,15 @@ def test_fetch_link_preview_extracts_open_graph_metadata_and_caches_result():
     )
 
 
+def test_a_page_with_a_malformed_image_address_gets_a_preview_without_it():
+    url = "https://93.184.216.34/plants"
+    body = b'<title>Plants</title><meta property="og:image" content="http://[::1">'
+    with patch("apps.forum_host.link_preview._fetch_html", return_value=(url, body)):
+        preview = fetch_link_preview(url)
+
+    assert (preview["title"], preview["image_url"]) == ("Plants", None)
+
+
 @pytest.mark.parametrize(
     "url",
     [

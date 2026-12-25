@@ -529,6 +529,7 @@ def erase_post(post: Post) -> None:
     """
     from apps.forum_host.topic_copies import forget_post_copies
     from wagtail.images import get_image_model
+    from wagtail.models import ModelLogEntry
     from wagtail_forum.models import Topic
 
     image_ids = _body_image_ids(post)
@@ -543,6 +544,8 @@ def erase_post(post: Post) -> None:
         post.body = []
         post.author = None
         post.erase_after = None
+        # The spam check's reason can quote the post.
+        ModelLogEntry.objects.for_instance(post).update(data={})
         # Saving refreshes the post's ReferenceIndex rows, so the check below
         # no longer sees this post's own (now removed) image references.
         post.save()
@@ -559,13 +562,15 @@ def erase_post(post: Post) -> None:
 def erase_topic(topic: Topic) -> None:
     """Erase what an author wrote into a topic besides its posts: the title,
     revisions, slug, poll text, tags and attached identification, plus every
-    redirect that spells out one of the topic's slugs.
+    redirect that spells out one of the topic's slugs. An event whose thread it
+    was no longer has one.
 
     Poll votes and option rows stay, so the counts other members made still
     add up. The identification's photo is unlinked and deleted unless
     something else references it: on a hold's release the author is gone,
     so ``_erase_forum``'s sweep of their uploads cannot reach it. Idempotent.
     """
+    from apps.events_host.models import EventThread
     from apps.forum_host.redirects import delete_topic_redirects
     from wagtail.images import get_image_model
     from wagtail_forum.models import (
@@ -582,6 +587,7 @@ def erase_topic(topic: Topic) -> None:
         Topic.objects.filter(pk=topic.pk).update(slug=topic.slug)
         delete_topic_redirects(topic.pk)
         _retitle_topic(topic)
+        EventThread.objects.filter(topic=topic).delete()
 
         topic.tags.clear()
         attachments = ForumIdentificationAttachment.objects.filter(topic=topic)
@@ -605,8 +611,10 @@ def erase_topic(topic: Topic) -> None:
 
 def _retitle_topic(topic: Topic) -> None:
     """Replace ``topic``'s title and delete its revisions (each holds it),
-    with the copies the AI features stored of it and its opening post."""
+    with the copies the AI features stored of it and its opening post, and the
+    titles in Wagtail's log."""
     from apps.forum_host.topic_copies import forget_post_copies, redact_topic_sources
+    from wagtail.models import ModelLogEntry
     from wagtail_forum.models import Notification
 
     forget_post_copies(topic, topic.posts.filter(is_opening_post=True).first())
@@ -615,6 +623,9 @@ def _retitle_topic(topic: Topic) -> None:
     topic.live_revision = None
     topic.title = DELETED_TOPIC_TITLE
     topic.save()
+    # A rename keeps the old and the new title in the row's data. Who did what,
+    # and when, stays.
+    ModelLogEntry.objects.for_instance(topic).update(label=DELETED_TOPIC_TITLE, data={})
     # Bell rows read a live topic's title, but a snapshot on one would
     # outlive the erasure (2026-12-15 review): none may name this topic.
     Notification.objects.filter(topic=topic).exclude(subject_title__isnull=True).update(

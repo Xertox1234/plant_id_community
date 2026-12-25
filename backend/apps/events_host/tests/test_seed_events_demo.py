@@ -2,6 +2,7 @@
 
 import pytest
 from apps.core.models import DeliveryIntent
+from apps.events_host.models import EventThread
 from django.core import mail
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -10,6 +11,8 @@ from freezegun import freeze_time
 from wagtail.images import get_image_model
 from wagtail_events.models import Attendance, Event
 from wagtail_events.tests.factories import make_attendance, make_event
+from wagtail_forum.models import Forum, Topic
+from wagtail_forum.tests.factories import make_forum
 
 pytestmark = pytest.mark.django_db
 
@@ -169,3 +172,51 @@ def test_the_dates_fit_whatever_the_day(host, now):
         assert {row.local_date.weekday() for row in market.dates.all()} == {5}
         sale = Event.objects.get(title__startswith="Holiday sale").dates.get()
         assert sale.starts_at < timezone.now() < sale.ends_at
+
+
+# --- The forum thread --------------------------------------------------------
+
+
+def test_one_event_has_a_live_thread(host, client_for, settings):
+    seed()
+    settings.DEBUG = False  # The debug toolbar has no URLs in tests.
+
+    link = EventThread.objects.get()
+    assert link.event.title == "Riverside Farmers Market"
+    assert link.topic.live
+    page = client_for().get(f"/api/v1/events/{link.event.slug}/").json()
+    assert page["discussion"]["state"] == "open"
+    topic = client_for().get(f"/api/v1/forum/topics/{link.topic_id}/").json()
+    assert topic["event"]["slug"] == link.event.slug
+
+
+def test_the_thread_goes_in_a_forum_that_exists(host):
+    closed = make_forum(name="Closed", slug="closed", position=0, is_closed=True)
+    board = make_forum(name="Meetups", slug="meetups", position=1)
+
+    seed()
+
+    assert EventThread.objects.get().topic.board == board
+    assert set(Forum.objects.filter(forum_type=Forum.FORUM)) == {closed, board}
+
+
+def test_reset_leaves_one_thread_and_the_forums_other_topics(host):
+    other = Topic.objects.create(
+        board=make_forum(), author=host, title="Mine", slug="mine", live=True
+    )
+    seed()
+    seed(reset=True)
+
+    link = EventThread.objects.get()
+    assert set(Topic.objects.all()) == {other, link.topic}
+
+
+def test_a_thread_held_for_approval_is_said(host, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "apps.events_host.threads.submit_topic", lambda opening, user: "pending"
+    )
+
+    seed()
+
+    assert not EventThread.objects.get().topic.live
+    assert "waits for a moderator" in capsys.readouterr().out

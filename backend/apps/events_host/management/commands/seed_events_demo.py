@@ -1,27 +1,34 @@
 """Seed a local member with the made-up events of the approved mockups.
 
 Local development only: refuses to run unless ``settings.DEBUG`` is true. The
-dates count from today. Nobody is told of anything: what is cancelled or moved
-here is so before anyone can have replied, and ``--reset`` deletes the events
-instead of cancelling them.
+dates count from today. One event gets a forum thread, in the first forum its
+host may post in. Nobody is told of any event: what is cancelled or moved here is
+so before anyone can have replied, and ``--reset`` deletes the events instead of
+cancelling them. The thread is an ordinary new topic to those who watch its forum.
 """
 
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from apps.events_host.threads import forum_to_post_in, start_thread
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.http import HttpRequest
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+from rest_framework.request import Request
 from wagtail_events.covers import delete_unused_cover
 from wagtail_events.images import replace_cover
 from wagtail_events.inputs import DailyLimitReached, EventData
 from wagtail_events.models import Event, EventCategory
 from wagtail_events.recurrence import RepeatRule
 from wagtail_events.services import cancel_date, cancel_event, create_event, update_date
+from wagtail_forum.models import Forum, Topic
 
 ZONE = "America/Edmonton"
 SATURDAY = 5
@@ -39,7 +46,10 @@ class Command(BaseCommand):
         parser.add_argument(
             "--reset",
             action="store_true",
-            help="first delete every event that member hosts, without notice",
+            help=(
+                "first delete every event that member hosts, and its forum thread, "
+                "without notice"
+            ),
         )
         parser.add_argument(
             "--premium",
@@ -69,22 +79,53 @@ class Command(BaseCommand):
                     host.save(update_fields=["is_premium"])
                 if options["reset"]:
                     self._delete_events(host)
-                self._seed(host)
+                market = self._seed(host)
         except DailyLimitReached as error:
             raise CommandError(
                 "That member has reached the daily limit of new events. "
                 "Run again with --reset to replace the ones they host."
             ) from error
         self.stdout.write(self.style.SUCCESS(f"Seeded 6 events for {host.username}."))
+        # Outside the transaction, as ``start_thread`` asks.
+        self._start_thread(market)
+
+    def _start_thread(self, event: Event) -> None:
+        forums = Forum.objects.filter(forum_type=Forum.FORUM)
+        if not forums.exists():
+            call_command("seed_default_forum", stdout=self.stdout)
+        request = Request(HttpRequest())
+        request.user = event.host
+        for forum in forums.order_by("position", "pk"):
+            try:
+                board = forum_to_post_in(request, forum.slug)
+            except ValidationError:
+                continue
+            topic = start_thread(event, board, request).topic
+            if topic.live:
+                self.stdout.write(f"Started its thread in {board.name}: {event.title}.")
+            else:
+                self.stdout.write(
+                    self.style.WARNING(
+                        f"The thread in {board.name} waits for a moderator: "
+                        f"{event.title}."
+                    )
+                )
+            return
+        self.stdout.write(
+            self.style.WARNING("No thread: that member may not post in any forum.")
+        )
 
     def _delete_events(self, host) -> None:
+        # Deleting an event leaves its topic, so a second run would add another.
+        for topic in Topic.objects.filter(event_thread__event__host=host):
+            topic.delete()
         for event in Event.objects.filter(host=host):
             cover = event.cover
             event.delete()
             if cover is not None:
                 delete_unused_cover(cover)
 
-    def _seed(self, host) -> None:
+    def _seed(self, host) -> Event:
         today = timezone.now().astimezone(ZoneInfo(ZONE)).date()
         # Never today, so that every date of the market is still to start.
         saturday = today + timedelta(days=(SATURDAY - today.weekday()) % 7 or 7)
@@ -190,6 +231,7 @@ class Command(BaseCommand):
         ):
             upload = SimpleUploadedFile(photo.name, photo.read_bytes(), "image/webp")
             replace_cover(event, upload, host)
+        return market
 
 
 def _event(host, *, category: str, **values) -> Event:

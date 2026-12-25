@@ -299,3 +299,24 @@ def test_a_converted_link_is_warmed_and_read_back_as_a_card():
     assert block["value"]["embed_url"] == (
         "https://www.youtube-nocookie.com/embed/autocvt0001"
     )
+
+
+@pytest.mark.django_db
+@EMBEDS_ON
+@pytest.mark.parametrize("url", ["http://[::1", "https://[zz]/a", "http://a]b/"])
+@pytest.mark.parametrize("html", ["{}", "<p>{}</p>", "<p>Look:<br>{}</p>"])
+def test_a_malformed_link_is_stored_as_text(html, url, no_fetch):
+    resp = _create(_client(_member()), _board(), [_paragraph(html.format(url))])
+
+    assert resp.status_code == 201, resp.data
+    [(kind, value)] = _stored()
+    assert kind == "paragraph"
+    assert url in value and "<a" not in value
+
+
+@pytest.mark.django_db
+@EMBEDS_ON
+def test_a_malformed_embed_is_refused(no_fetch):
+    block = {"type": "embed", "value": "http://[::1"}
+
+    assert _create(_client(_member()), _board(), [block]).status_code == 400

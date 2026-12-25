@@ -30,3 +30,17 @@ URGENT_WINDOW = timedelta(hours=24)
 # delay doubles with each.
 DEVICE_RETRY_DELAY = 30
 DEVICE_MAX_RETRIES = 3
+
+# The first post of an event with no description.
+THREAD_BLANK_BODY = "Ask questions and make plans for this event here."
+# One text for every reason, so it does not tell that a hidden forum exists.
+THREAD_FORUM_REFUSED = "You can't post in that forum. Pick another."
+# Other topics there already have the event's slug, and every variant tried.
+THREAD_NO_SLUG = "The thread couldn't be started in that forum. Pick another forum."
+# The only thing the forum refuses a description for is its size.
+THREAD_TOO_LONG = "This description is too long for a forum post."
+# Why a new event has no thread, beside the events package's own refusals.
+THREAD_ERRORS = {
+    "rate_limited": "You've started too many forum threads. Try again later.",
+    "failed": "The forum thread couldn't be started. Try again later.",
+}

@@ -1,7 +1,8 @@
 """Host mount of the events API with rate-limited views.
 
-Mirrors ``wagtail_events.api.urls``: the same routes, names and ``app_name``.
-``tests/test_api_mounted.py`` fails if the two differ.
+Mirrors ``wagtail_events.api.urls``: the same routes, names and ``app_name``, and
+one of this app's own, ``event-thread``. ``tests/test_api_mounted.py`` fails if the
+two differ otherwise.
 """
 
 from django.urls import path
@@ -21,6 +22,7 @@ from .api import (
     EventListView,
     EventReportView,
     EventRestoreView,
+    EventThreadView,
 )
 
 app_name = "wagtail_events_api"
@@ -43,6 +45,7 @@ urlpatterns = [
         EventCalendarView.as_view(),
         name="event-calendar",
     ),
+    path("events/<slug:slug>/thread/", EventThreadView.as_view(), name="event-thread"),
     path(DATE, EventDateView.as_view(), name="event-date"),
     path(f"{DATE}cancel/", EventDateCancelView.as_view(), name="event-date-cancel"),
     path(f"{DATE}restore/", EventDateRestoreView.as_view(), name="event-date-restore"),
