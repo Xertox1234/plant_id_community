@@ -106,8 +106,6 @@ from ..models import (
     ForumProfile,
     ForumRead,
     ForumSubscription,
-    Poll,
-    PollOption,
     Post,
     Reaction,
     Report,
@@ -132,6 +130,7 @@ from ..services.forum_permissions import (
     visible_categories,
     visible_forums,
 )
+from ..services.topics import SlugUnavailable, create_topic, submit_topic
 from ..workflow import submit_edit_for_moderation, submit_for_moderation
 from .exceptions import (
     Conflict,
@@ -174,9 +173,6 @@ from .upload_validation import normalize_image_upload, validate_image_upload
 from .versioning import UnversionedForumAPIMixin
 
 logger = logging.getLogger("wagtail_forum")
-
-# Retries for the slug auto-dedup loop on topic create (see _create_topic).
-MAX_SLUG_ATTEMPTS = 5
 
 
 def _visible_boards(user=None, *, request=None):
@@ -1078,17 +1074,8 @@ class TopicListView(
         reserve(cache_key)  # 409 if a same-key twin is mid-flight (atomic add)
         topic, opening = self._create_topic(request, board, validated)
 
-        # Route through moderation OUTSIDE the creation transaction. A pluggable
-        # spam backend can raise; the draft is already live=False, so never 500 —
-        # leave it as a pending draft for a moderator.
-        try:
-            status = submit_for_moderation(opening, request.user)
-        except Exception:
-            logger.exception(
-                "[ERROR] submit_for_moderation failed for post %s; left as draft",
-                opening.pk,
-            )
-            status = "pending"
+        # Outside the creation transaction; a crashed submission is "pending".
+        status = submit_topic(opening, request.user)
 
         result = {"id": topic.id, "slug": topic.slug, "status": status}
         # Cache the outcome — including a backend-crash "pending" — so a client
@@ -1107,91 +1094,21 @@ class TopicListView(
 
     @staticmethod
     def _create_topic(request, board, validated):
-        """Create the draft topic + opening post atomically (born live=False).
-
-        A taken slug is auto-suffixed instead of 409ing: the unique constraint
-        also covers DRAFT topics, so a conflict response would leak a hidden
-        draft's existence (audit L4). Each attempt runs in its own transaction
-        so an IntegrityError can't poison an outer atomic block.
-
-        CAVEAT (audit M6): the ``except IntegrityError`` now also covers the
-        identification insert. If the referenced image row is deleted between
-        ``validate_image_id``'s existence check and this insert, the FK
-        violation is retried as if it were a slug clash and the caller
-        eventually gets "could not allocate a unique slug" rather than a bad
-        image reference. Accepted: the race window is tiny, each attempt rolls
-        back cleanly so no orphan rows survive, and narrowing the catch costs
-        more churn than the confusing-but-rare message is worth.
-        """
-        base_slug = validated["slug"]
-        for attempt in range(MAX_SLUG_ATTEMPTS):
-            if attempt == 0:
-                slug_try = base_slug
-            else:
-                # Truncate so base+suffix fits SlugField(max_length=255) —
-                # Postgres raises DataError (500) past it; SQLite won't.
-                suffix = f"-{attempt + 1}"
-                slug_try = f"{base_slug[: 255 - len(suffix)]}{suffix}"
-            try:
-                with transaction.atomic():
-                    topic = Topic(
-                        board=board,
-                        title=validated["title"],
-                        slug=slug_try,
-                        author=request.user,
-                        live=False,
-                    )
-                    topic.save()
-                    # Tags are an M2M — they need the topic's PK, so they are set
-                    # after save() but inside the same transaction as the topic +
-                    # opening post (audit M5). Absent key = no tags.
-                    if validated.get("tags"):
-                        topic.tags.set(validated["tags"])
-                    opening = Post(
-                        topic=topic,
-                        author=request.user,
-                        is_opening_post=True,
-                        body=ForumBodyBlock().to_python(validated["body"]),
-                        live=False,
-                    )
-                    opening.save()
-                    # The plant-ID snapshot (audit M6), inside the same
-                    # transaction as the topic + opening post: a topic whose
-                    # attachment failed to write would render as an ordinary
-                    # question, silently losing the thing it was asked about.
-                    identification = validated.get("identification")
-                    if identification:
-                        ForumIdentificationAttachment.objects.create(
-                            topic=topic,
-                            image_id=identification.get("image_id"),
-                            provider=identification.get("provider", ""),
-                            candidates=identification["candidates"],
-                            identification_result_id=identification.get(
-                                "identification_result_id", ""
-                            ),
-                        )
-                    poll_data = validated.get("poll")
-                    if poll_data:
-                        poll = Poll.objects.create(
-                            topic=topic,
-                            question=poll_data["question"],
-                            closes_at=poll_data.get("closes_at"),
-                            max_choices=poll_data["max_choices"],
-                        )
-                        # bulk_create so a 10-option poll costs ONE insert, not
-                        # ten, inside the topic-create transaction. `order` is
-                        # the submitted position — the composer's list order is
-                        # the author's intended display order.
-                        PollOption.objects.bulk_create(
-                            [
-                                PollOption(poll=poll, text=text, order=index)
-                                for index, text in enumerate(poll_data["options"])
-                            ]
-                        )
-                return topic, opening
-            except IntegrityError:
-                continue
-        raise Conflict(_("Could not allocate a unique slug for this topic."))
+        try:
+            return create_topic(
+                author=request.user,
+                board=board,
+                title=validated["title"],
+                slug=validated["slug"],
+                body=validated["body"],
+                tags=validated.get("tags") or (),
+                identification=validated.get("identification"),
+                poll=validated.get("poll"),
+            )
+        except SlugUnavailable:
+            raise Conflict(
+                _("Could not allocate a unique slug for this topic.")
+            ) from None
 
 
 @extend_schema(
@@ -2312,7 +2229,6 @@ class MeStatsView(UnversionedForumAPIMixin, PrivateForumReadCacheMixin, APIView)
         from ..conf import get_setting
         from ..models import (
             ForumActivityDate,
-            ForumIdentificationAttachment,
             ForumProfile,
         )
 
@@ -2659,7 +2575,7 @@ class RecentTopicsView(UnversionedForumAPIMixin, PublicForumReadCacheMixin, APIV
         ),
     )
     def get(self, request):
-        from ..models import ForumIdentificationAttachment, Post
+        from ..models import Post
 
         try:
             limit = int(request.query_params.get("limit", ""))
