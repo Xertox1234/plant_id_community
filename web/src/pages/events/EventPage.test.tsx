@@ -88,6 +88,7 @@ const detail = (over: Partial<EventDetail> = {}): EventDetail => ({
   upcoming_dates: [DEC26, JAN2, JAN9],
   upcoming_dates_count: 3,
   past_dates: [DEC19],
+  discussion: null,
   ...over,
 });
 const person = (username: string): MemberCard => ({
@@ -661,7 +662,8 @@ describe('EventPage: who is attending', () => {
     expect(list.getAllByRole('listitem')).toHaveLength(8);
     expect(list.getByRole('link', { name: 'member_6' })).toHaveFocus();
     await userEvent.click(list.getByRole('button', { name: 'Show more' }));
-    expect(await list.findByRole('link', { name: 'late_one' })).toHaveFocus();
+    const late = await list.findByRole('link', { name: 'late_one' });
+    await waitFor(() => expect(late).toHaveFocus());
     expect(list.getByText('[deleted]').closest('a')).toBeNull();
     expect(list.queryByRole('button')).not.toBeInTheDocument();
   });
@@ -704,7 +706,8 @@ describe('EventPage: who is attending', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(await screen.findByText('The rest didn’t load.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('link', { name: 'late_one' })).toHaveFocus();
+    const late = await screen.findByRole('link', { name: 'late_one' });
+    await waitFor(() => expect(late).toHaveFocus());
     expect(service.attendees).toHaveBeenLastCalledWith(SLUG, '2026-12-26', 'more');
   });
 
@@ -1016,7 +1019,7 @@ describe('EventPage: calendar, link and report', () => {
     });
     expect(field).toHaveValue(`${window.location.origin}/events/${SLUG}`);
     expect(field).toHaveAttribute('readonly');
-    expect(field).toHaveFocus();
+    await waitFor(() => expect(field).toHaveFocus());
     expect(field.selectionEnd).toBe(field.value.length);
   });
 
@@ -1128,7 +1131,8 @@ describe('EventPage: just published', () => {
 
   it('says that the event is live', async () => {
     open();
-    expect(await screen.findByText('Your event is live.', shown)).toHaveFocus();
+    await screen.findByText('Your event is live.', shown);
+    await waitFor(() => expect(screen.getByText('Your event is live.', shown)).toHaveFocus());
   });
 
   it('adds the photo when it arrives', async () => {
@@ -1136,9 +1140,12 @@ describe('EventPage: just published', () => {
     setCover.mockReturnValue(upload.promise);
     void coverUploads.send(SLUG, photo);
     open();
-    expect(await screen.findByText('Your event is live. Adding your photo…', shown)).toHaveFocus();
+    await screen.findByText('Your event is live. Adding your photo…', shown);
+    await waitFor(() =>
+      expect(screen.getByText('Your event is live. Adding your photo…', shown)).toHaveFocus()
+    );
     await act(async () => upload.resolve(saved));
-    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Your event is live.', shown)).toHaveFocus());
     expect(cover()).toBeInTheDocument();
     expect(coverUploads.get(SLUG)).toBeUndefined();
   });
@@ -1147,18 +1154,21 @@ describe('EventPage: just published', () => {
     setCover.mockRejectedValueOnce(offline);
     await coverUploads.send(SLUG, photo);
     open();
-    expect(
-      await screen.findByText('Your event is live, but the photo didn’t upload.', shown)
-    ).toHaveFocus();
+    await screen.findByText('Your event is live, but the photo didn’t upload.', shown);
+    await waitFor(() =>
+      expect(
+        screen.getByText('Your event is live, but the photo didn’t upload.', shown)
+      ).toHaveFocus()
+    );
     const again = pending<EventDetail>();
     setCover.mockReturnValueOnce(again.promise);
     await userEvent.click(button('Try again'));
     expect(setCover).toHaveBeenLastCalledWith(SLUG, photo);
-    expect(button('Adding…')).toHaveFocus();
+    await waitFor(() => expect(button('Adding…')).toHaveFocus());
     await act(async () => again.resolve(saved));
     expect(cover()).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Your event is live.', shown)).toHaveFocus());
   });
 
   it('still has the photo on another visit to the page', async () => {
@@ -1194,7 +1204,7 @@ describe('EventPage: just published', () => {
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Skip the photo' }));
     expect(coverUploads.get(SLUG)).toBeUndefined();
-    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Your event is live.', shown)).toHaveFocus());
   });
 
   it('without a new one, does not deny the photo there is', async () => {

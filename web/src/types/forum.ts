@@ -3,6 +3,7 @@
  */
 
 import type { StreamFieldBlock as BlogStreamFieldBlock } from './blog';
+import type { ThreadEvent } from './events';
 
 /** A forum body block as SENT to the API (an image references the wagtail id). */
 export type ForumBodyWriteBlock =
@@ -276,6 +277,13 @@ export interface Thread {
    * opening post and nowhere else.
    */
   identification?: ThreadIdentification | null;
+  /** The event the thread was started for. Detail only: null everywhere else. */
+  event: ThreadEvent | null;
+  /**
+   * Detail only: whether the answer was surely made for a signed-in member. False
+   * for a guest, and for a member too once the author's account is deleted.
+   */
+  for_member?: boolean;
 }
 
 /**

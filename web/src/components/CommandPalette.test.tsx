@@ -41,6 +41,7 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
     author: { username: 'ada', display_name: 'Ada', avatar: null, trust_level: 0 },
     created_at: '',
     last_activity_at: '',
+    event: null,
     ...overrides,
   };
 }

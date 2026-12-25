@@ -36,7 +36,6 @@ from .constants import (
     DEFAULT_EVENT_RATELIMITS,
     THREAD_ERRORS,
     THREAD_NO_SLUG,
-    THREAD_TOO_LONG,
 )
 from .models import EventThread
 from .threads import ThreadRefused, discussion, forum_to_post_in, start_thread
@@ -89,7 +88,7 @@ class EventCreateSerializer(EventInputSerializer):
 
 class EventThreadErrorSerializer(serializers.Serializer):
     code = serializers.CharField(
-        help_text="rate_limited, not_live, event_over or failed."
+        help_text="rate_limited, not_live, event_over, too_long or failed."
     )
     message = serializers.CharField()
 
@@ -129,9 +128,8 @@ def ensure_thread(event: Event, board: Forum, request: Request) -> bool:
     return True
 
 
-def failure(code: str, message: str = "") -> dict[str, str]:
-    text = message or str({**MESSAGES, **THREAD_ERRORS}[code])
-    return {"code": code, "message": text}
+def failure(code: str) -> dict[str, str]:
+    return {"code": code, "message": str({**MESSAGES, **THREAD_ERRORS}[code])}
 
 
 def thread_error(event: Event, board: Forum, request: Request) -> dict | None:
@@ -144,7 +142,7 @@ def thread_error(event: Event, board: Forum, request: Request) -> dict | None:
     except ThreadRefused as refusal:
         return failure(refusal.code)
     except ValidationError:
-        return failure("failed", THREAD_TOO_LONG)
+        return failure("too_long")
     except Exception:
         logger.exception("[EVENTS] No forum thread for new event %s", event.pk)
         return failure("failed")

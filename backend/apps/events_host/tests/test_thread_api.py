@@ -148,7 +148,7 @@ def test_a_description_too_big_for_the_forum_keeps_the_event(client, board, capl
 
     assert response.status_code == 201, response.content
     assert response.json()["thread_error"] == {
-        "code": "failed",
+        "code": "too_long",
         "message": "This description is too long for a forum post.",
     }
     assert Event.objects.get().status == Event.LIVE

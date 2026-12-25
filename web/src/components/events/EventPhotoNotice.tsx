@@ -41,8 +41,12 @@ export default function EventPhotoNotice({ slug, hasPhoto, onSaved }: EventPhoto
   const navigate = useNavigate();
   const { pathname, search, state } = useLocation();
   const upload = useSyncExternalStore(coverUploads.subscribe, () => coverUploads.get(slug));
-  const { published, edited, ...rest } = (state ?? {}) as Partial<JustPublished & JustEdited>;
-  const isNews = !!(published || edited);
+  // `thread` came with `published` and is `EventBody`'s to show. It is taken out
+  // here: two of these navigations at once would each put back what the other took.
+  const { published, edited, thread, ...rest } = (state ?? {}) as Partial<
+    JustPublished & JustEdited
+  >;
+  const isNews = !!(published || edited || thread);
   const [news] = useState<News | undefined>(published ? 'published' : edited);
   const [ended, setEnded] = useState<keyof typeof ENDED | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

@@ -7,29 +7,33 @@ import { useAnnounce } from '../contexts/AnnouncerContext';
 import { EventGone, EventRequestError, eventsService } from '../services/eventsService';
 import { dayText } from '../utils/eventDates';
 import { eventErrorText } from '../utils/eventErrors';
-import { findDate, patchDate } from '../utils/eventRows';
-import type { EventAnswer, EventChange } from './useEvents';
-import type { EventDateRow, EventDetail, EventsOutletContext, Reply } from '../types/events';
+import { findDate } from '../utils/eventRows';
+import type { EventAnswer } from './useEvents';
+import type { EventDateRow, EventsOutletContext, EventSummary, Reply } from '../types/events';
 
 interface Options {
-  event: EventDetail;
+  event: Pick<EventSummary, 'slug' | 'is_online' | 'all_day' | 'timezone' | 'city'>;
   /** The uuid of the date on screen. */
   shown: string | undefined;
-  onEventChange: (change: EventChange) => void;
+  /** Changes that date in the event as it is by then. */
+  onDateChange: (uuid: string, partial: Partial<EventDateRow>) => void;
   /** The list behind, if there is one: it hears what became of a date. */
   list?: EventsOutletContext | null;
+  /** Its answer is for the list: null does where there is none. */
   onReload: () => Promise<EventAnswer>;
-  /** Keeps the page on a date that is no longer the next one. */
-  onStay: (uuid: string) => void;
+  /** Keeps the page on a date that is no longer the next one; absent where only that one shows. */
+  onStay?: (uuid: string) => void;
 }
 
 interface Failure {
   /** Null once the date itself is gone: the message is for whichever shows. */
   date: string | null;
+  /** The day it was for, by name. */
+  day: string;
   text: string;
 }
 
-export function useEventReplies({ event, shown, onEventChange, list, onReload, onStay }: Options) {
+export function useEventReplies({ event, shown, onDateChange, list, onReload, onStay }: Options) {
   const announce = useAnnounce();
   const [sending, setSending] = useState<Record<string, Reply | null>>({});
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -46,7 +50,7 @@ export function useEventReplies({ event, shown, onEventChange, list, onReload, o
   const settle = (uuid: string) => setSending(({ [uuid]: _done, ...rest }) => rest);
 
   const change = (uuid: string, partial: Partial<EventDateRow>) => {
-    onEventChange((e) => patchDate(e, uuid, partial));
+    onDateChange(uuid, partial);
     list?.patchRow(uuid, partial);
   };
 
@@ -73,9 +77,10 @@ export function useEventReplies({ event, shown, onEventChange, list, onReload, o
 
   const refuse = async (row: EventDateRow, error: unknown) => {
     const { uuid } = row;
+    const day = dayText(row, event, 'long');
     if (error instanceof EventGone) {
       const text = 'The date you replied to was taken off.';
-      setFailure({ date: null, text });
+      setFailure({ date: null, day, text });
       announce(text, 'assertive');
       const now = await onReload();
       // With no answer, the refusal is all there is to go by.
@@ -87,11 +92,11 @@ export function useEventReplies({ event, shown, onEventChange, list, onReload, o
     const closed = ['date_cancelled', 'date_over', 'not_live'].includes(code ?? '');
     const reason = eventErrorText(error);
     const text = closed ? reason : `Your reply was not saved. ${reason}`;
-    setFailure({ date: uuid, text });
+    setFailure({ date: uuid, day, text });
     const elsewhere = shownRef.current !== uuid;
-    announce(elsewhere ? `${dayText(row, event, 'long')}: ${text}` : text, 'assertive');
+    announce(elsewhere ? `${day}: ${text}` : text, 'assertive');
     if (!closed) return;
-    if (!elsewhere) onStay(uuid);
+    if (!elsewhere) onStay?.(uuid);
     if (code === 'date_cancelled') change(uuid, { cancelled: true });
     const now = await onReload();
     if (code === 'not_live' && now && now !== 'gone') list?.cancelRows(now);
@@ -109,5 +114,5 @@ export function useEventReplies({ event, shown, onEventChange, list, onReload, o
   /** For a move to another date. A message about one date waits there for the reader. */
   const leaveDate = useCallback(() => setFailure((prev) => (prev?.date ? prev : null)), []);
 
-  return { send, withReply, failureText, refusedDate: failure?.date, leaveDate };
+  return { send, withReply, failure, failureText, refusedDate: failure?.date, leaveDate };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addAllDates, shownDate } from './eventRows';
+import { addAllDates, placeText, shownDate } from './eventRows';
 import type { EventDateRow, EventDetail } from '../types/events';
 
 const row = (day: number, over: Partial<EventDateRow> = {}) =>
@@ -43,5 +43,14 @@ describe('addAllDates', () => {
     expect(all.upcoming_dates.map((d) => d.uuid)).toEqual(['d1', 'd2', 'd3', 'd4', 'd5']);
     expect(all.upcoming_dates[0]).toBe(mine);
     expect(all.upcoming_dates_count).toBe(5);
+  });
+});
+
+describe('placeText', () => {
+  it('names the venue, city and region, as far as they are known', () => {
+    const place = { venue_name: 'Station Hall', city: 'Calgary', region: 'AB' };
+    expect(placeText(place)).toBe('Station Hall, Calgary, AB');
+    expect(placeText({ ...place, venue_name: '', region: '' })).toBe('Calgary');
+    expect(placeText({ venue_name: '', city: '', region: '' })).toBe('');
   });
 });

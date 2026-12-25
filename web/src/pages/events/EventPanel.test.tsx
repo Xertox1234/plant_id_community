@@ -97,6 +97,7 @@ const detail = (event: EventSummary, rows: EventDateRow[]): EventDetail => ({
   upcoming_dates: rows,
   upcoming_dates_count: rows.length,
   past_dates: [],
+  discussion: null,
 });
 const DETAILS: Record<string, EventDetail> = {
   market: detail(MARKET, [DEC26, JAN9, MAR6]),

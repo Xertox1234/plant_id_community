@@ -1,4 +1,5 @@
 import { EventGone, EventRequestError } from '../services/eventsService';
+import type { EventDetail, ThreadError } from '../types/events';
 
 /** What a failed events request says to the member who made it. */
 export function eventErrorText(error: unknown): string {
@@ -90,4 +91,64 @@ export function hostActionRefusal(error: unknown, act: 'cancel' | 'restore', wha
     default:
       return eventErrorText(error);
   }
+}
+
+export const THREAD_FAILED = 'The forum thread wasn’t created';
+const TOO_MANY_THREADS = 'You’ve started several threads in the last hour, so try this one later.';
+/** After whose description it is. */
+const TOO_LONG = 'description is too long for a forum post, so shorten it first.';
+
+/** Why a new event has no thread although one was asked for. */
+export function threadFailureText({ code }: ThreadError): string {
+  let why = 'Something went wrong with the thread, so try it again.';
+  if (code === 'rate_limited') {
+    why = TOO_MANY_THREADS;
+  } else if (code === 'too_long') {
+    why = `Its ${TOO_LONG}`;
+  }
+  return `Your event is live. ${why}`;
+}
+
+/** Why the forum picked for a thread cannot take it, if that is what went wrong. */
+export function threadForumError(error: unknown): string | undefined {
+  if (!(error instanceof EventRequestError)) return undefined;
+  return error.fields.forum ?? (error.code === 'failed' ? error.message : undefined);
+}
+
+/**
+ * What a failure to start a thread says when it can be tried again. Null when
+ * the page is out of date, as for `hostActionErrorText`.
+ */
+export function threadErrorText(error: unknown): string | null {
+  if (error instanceof EventRequestError) {
+    if (isUnconfirmed(error)) {
+      const again = error.kind === 'offline' ? 'Check your connection, then try' : 'Try';
+      return `We couldn’t confirm that the thread was created. ${again} again.`;
+    }
+    if (error.kind === 'rate_limited') return TOO_MANY_THREADS;
+    // The only thing the forum refuses a description for is its size.
+    if (error.fields.non_field_errors) return `Your event’s ${TOO_LONG}`;
+  }
+  return hostActionErrorText(error);
+}
+
+/** Why the event can have no thread, for an error without a `threadErrorText`. */
+export function threadRefusal(error: unknown): string {
+  if (error instanceof EventGone) return 'This event isn’t available any more.';
+  if (isForbidden(error)) return 'You can’t manage this event any more.';
+  return noThread(error instanceof EventRequestError && error.code === 'event_over');
+}
+
+const noThread = (over: boolean) =>
+  `This event is ${over ? 'over' : 'cancelled'}, so it can’t get a forum thread.`;
+
+/**
+ * The same, for an event whose host is shown neither a thread nor a way to start
+ * one. Null when the event does not tell: it was read as if signed out.
+ */
+export function noThreadReason(event: EventDetail): string | null {
+  if (event.status === 'cancelled') return noThread(false);
+  // Counts cancelled dates too, as the API does before it refuses.
+  if (event.upcoming_dates_count === 0) return noThread(true);
+  return event.can_edit ? 'This event already has a thread, in a forum you can’t see.' : null;
 }

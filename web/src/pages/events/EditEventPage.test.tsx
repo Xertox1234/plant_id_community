@@ -106,6 +106,7 @@ const weekly = (over: Partial<EventDetail> = {}): EventDetail => ({
   upcoming_dates: [DEC26, JAN2],
   upcoming_dates_count: 2,
   past_dates: [date('2026-12-19')],
+  discussion: null,
   ...over,
 });
 const single = (over: Partial<EventDetail> = {}) =>
@@ -196,7 +197,8 @@ describe('EditEventPage: who may', () => {
     await save();
     expect(update).toHaveBeenCalledWith(SLUG, { title: 'Station Hall market' });
     await onEventPage();
-    expect(await screen.findByText('Your changes are saved.', shown)).toHaveFocus();
+    const news = await screen.findByText('Your changes are saved.', shown);
+    await waitFor(() => expect(news).toHaveFocus());
   });
 
   it('says when the event is not there', async () => {
@@ -246,7 +248,8 @@ describe('EditEventPage: saving', () => {
       await screen.findByRole('heading', { level: 1, name: 'Riverside Winter Market' })
     ).toBeInTheDocument();
     expect(url()).toBe(`/events/${SLUG}?date=2027-01-02`);
-    expect(await screen.findByText('Your changes are saved.', shown)).toHaveFocus();
+    const news = await screen.findByText('Your changes are saved.', shown);
+    await waitFor(() => expect(news).toHaveFocus());
     // Told once, and the way back to the list is still there.
     await waitFor(() => expect(state()).toEqual({ list: '?city=x', panel: true }));
   });
@@ -264,7 +267,8 @@ describe('EditEventPage: saving', () => {
     await save();
     await onEventPage();
     expect(update).not.toHaveBeenCalled();
-    expect(await screen.findByText('You didn’t change anything.', shown)).toHaveFocus();
+    const news = await screen.findByText('You didn’t change anything.', shown);
+    await waitFor(() => expect(news).toHaveFocus());
     expect(screen.queryByText(/saved/)).not.toBeInTheDocument();
   });
 
@@ -357,7 +361,7 @@ describe('EditEventPage: refusals', () => {
     await userEvent.click(toggle('All day'));
     await save();
     expect(await screen.findByText('This has already started.', shown)).toBeInTheDocument();
-    expect(toggle('All day')).toHaveFocus();
+    await waitFor(() => expect(toggle('All day')).toHaveFocus());
     expect(toggle('All day')).toHaveAccessibleDescription(/already started/);
   });
 
@@ -554,7 +558,8 @@ describe('EditEventPage: the photo', () => {
     await pick();
     await save();
     expect(update).not.toHaveBeenCalled();
-    expect(await screen.findByText('Adding your photo…', shown)).toHaveFocus();
+    const news = await screen.findByText('Adding your photo…', shown);
+    await waitFor(() => expect(news).toHaveFocus());
   });
 
   it('can be taken off, or kept after all', async () => {
@@ -588,5 +593,14 @@ describe('EditEventPage: the photo', () => {
     await press('Try again');
     await waitFor(() => expect(picture(COVER)).not.toBeInTheDocument());
     expect(within(document.body).getByText('Your changes are saved.', shown)).toBeInTheDocument();
+  });
+});
+
+describe('EditEventPage: the forum', () => {
+  it('has no say in the event’s thread', async () => {
+    await open(weekly());
+    expect(screen.getByRole('heading', { name: 'Details' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Forum' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Create forum thread' })).not.toBeInTheDocument();
   });
 });

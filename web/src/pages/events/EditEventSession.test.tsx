@@ -66,6 +66,7 @@ const EVENT: EventDetail = {
   upcoming_dates: [DATE],
   upcoming_dates_count: 1,
   past_dates: [],
+  discussion: null,
 };
 const PATH = `/events/${EVENT.slug}/edit`;
 

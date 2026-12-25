@@ -40,12 +40,18 @@ export default function CreateEventPage() {
     failedRef.current = failed;
   }, [failed]);
 
-  const publish = async (body: EventInput, photo: CoverChange | null, key: string) => {
+  const publish = async (
+    body: EventInput,
+    photo: CoverChange | null,
+    key: string,
+    forum?: string
+  ) => {
     const sendPhoto = coverUploads.sender();
-    const { slug } = await eventsService.create(body, key);
+    const { slug, thread_error } = await eventsService.create(body, key, forum);
     // Not waited for: the event's own page shows how it goes, and can try again.
     if (photo) void sendPhoto(slug, photo);
     const published: JustPublished = { published: true };
+    if (thread_error && forum) published.thread = { error: thread_error, forum };
     return { to: `/events/${encodeURIComponent(slug)}`, state: { ...from, ...published } };
   };
 

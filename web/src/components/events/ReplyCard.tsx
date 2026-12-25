@@ -1,15 +1,12 @@
 import { useId, useState, type ReactNode, type Ref } from 'react';
-import { CalendarX2, Check, X } from 'lucide-react';
+import { CalendarX2 } from 'lucide-react';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
 import { MemberFace } from './MemberName';
+import ReplyButtons from './ReplyButtons';
 import { dayText } from '../../utils/eventDates';
 import type { EventDateRow, EventDetail, MemberCard, Reply } from '../../types/events';
 
-const REPLIES = [
-  ['attending', 'Attending', Check],
-  ['not_attending', 'Not attending', X],
-] as const;
 const TITLES = { attending: 'You’re attending', not_attending: 'You’re not attending' };
 
 interface ReplyCardProps {
@@ -133,32 +130,8 @@ export default function ReplyCard({
       </div>
       {over && nextText && <p className="mt-1 text-body text-ink-2">{nextText}</p>}
       {!over && (
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          {REPLIES.map(([value, label, Icon]) => {
-            const mine = row.my_reply === value;
-            const look = !mine
-              ? ''
-              : value === 'attending'
-                ? 'border-ok! bg-ok/15'
-                : 'border-ink-3! bg-surface-3';
-            return (
-              <Button
-                key={value}
-                aria-pressed={signedIn ? mine : undefined}
-                variant={value === 'attending' && !row.my_reply ? 'primary' : 'outline'}
-                className={`min-h-11 px-2! text-body-lg! active:opacity-80 ${look}`}
-                onClick={() => onReply(value)}
-              >
-                {mine && (
-                  <Icon
-                    aria-hidden="true"
-                    className={`mr-1.5 h-4 w-4 flex-none ${value === 'attending' ? 'text-ok' : ''}`}
-                  />
-                )}
-                {label}
-              </Button>
-            );
-          })}
+        <div className="mt-3">
+          <ReplyButtons reply={row.my_reply} signedIn={signedIn} onReply={onReply} />
         </div>
       )}
       {!over && failure && <p className="mt-2.5 text-body font-medium text-ink">{failure}</p>}

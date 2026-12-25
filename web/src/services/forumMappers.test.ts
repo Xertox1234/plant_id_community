@@ -6,7 +6,11 @@ import {
   mapPostToPost,
   mapSearchTopicToThread,
   mapSearchPostToPost,
+  type BackendSearchTopic,
+  type BackendTopicDetail,
+  type BackendTopicListItem,
 } from './forumMappers';
+import type { ThreadEvent } from '../types/events';
 
 describe('forumMappers (wagtail_forum contract)', () => {
   // -------------------------------------------------------------------------
@@ -488,5 +492,95 @@ describe('forumMappers (wagtail_forum contract)', () => {
     expect(post.topic_slug).toBe('tomato-blight');
     expect(post.board_id).toBe(54);
     expect(post.board_slug).toBe('general-discussion');
+  });
+});
+
+describe("a thread's event", () => {
+  const detail: BackendTopicDetail = {
+    id: 3,
+    title: 'Spring plant market',
+    slug: 'spring-plant-market',
+    board: { id: 2, slug: 'local-meetups', title: 'Local meetups' },
+    author: { username: 'host', display_name: 'host', avatar: null, trust_level: 1 },
+    is_pinned: false,
+    is_closed: false,
+    locked: false,
+    reply_count: 0,
+    view_count: 0,
+    created_at: '2026-12-25T10:00:00Z',
+    last_post_at: null,
+    last_post_author: null,
+    opening_post_id: 9,
+    is_subscribed: false,
+    is_bookmarked: false,
+  };
+  const card: ThreadEvent = {
+    slug: 'spring-plant-market-dm3eha',
+    title: 'Spring plant market',
+    cover_url: null,
+    category: { slug: 'market', name: 'Market' },
+    venue_name: 'Community hall',
+    city: 'Calgary',
+    region: 'AB',
+    country: 'CA',
+    is_online: false,
+    timezone: 'America/Edmonton',
+    all_day: false,
+    status: 'live',
+    repeat_text: 'Every Saturday until May 22, 2027',
+    host: { username: 'host', display_name: 'host', avatar_url: null },
+    ended: false,
+    next_date: {
+      uuid: '4501dcc4-53d1-4633-b487-93cf9e1f48e0',
+      starts_at: '2027-05-08T15:00:00Z',
+      ends_at: '2027-05-08T19:00:00Z',
+      local_start: '2027-05-08T09:00',
+      local_end: '2027-05-08T13:00',
+      local_date: '2027-05-08',
+      cancelled: false,
+      note: '',
+      attending_count: 1,
+      my_reply: 'attending',
+    },
+    last_date: null,
+  };
+
+  it.each<[string, ThreadEvent]>([
+    ['the event card', card],
+    ['that its event was removed', { status: 'removed' }],
+  ])('carries %s', (_name, event) => {
+    expect(mapTopicDetailToThread({ ...detail, event }).event).toEqual(event);
+  });
+
+  it.each([
+    ['a member', { can_block: true, can_mark_solution: false }, true],
+    ['its author', { can_block: false, can_mark_solution: true }, true],
+    ['a guest', { can_block: false, can_mark_solution: false }, false],
+  ])('tells whether the answer was for %s', (_who, can, expected) => {
+    expect(mapTopicDetailToThread({ ...detail, ...can }).for_member).toBe(expected);
+  });
+
+  it('is null when the field is null or missing', () => {
+    expect(mapTopicDetailToThread({ ...detail, event: null }).event).toBeNull();
+    expect(mapTopicDetailToThread(detail).event).toBeNull();
+  });
+
+  it('is null on a list or search row, which carry none', () => {
+    const { id, title, slug, author } = detail;
+    const counts = { reply_count: 0, view_count: 0, last_post_at: null, is_pinned: false };
+    const row: BackendTopicListItem = {
+      ...{ id, title, slug, author, ...counts },
+      is_closed: false,
+      locked: false,
+      last_post_author: null,
+      is_unread: false,
+    };
+    const hit: BackendSearchTopic = {
+      ...{ id, title, slug, ...counts },
+      board_id: 2,
+      board_slug: 'local-meetups',
+    };
+    expect(mapTopicListItemToThread(row).event).toBeNull();
+    expect(mapSearchTopicToThread(hit).event).toBeNull();
   });
 });

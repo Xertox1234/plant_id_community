@@ -37,6 +37,14 @@ function isForm(value: unknown): value is EventFormState {
   );
 }
 
+/** A draft kept before the form had these fields opens with them as they start. */
+function withNewFields(form: unknown): unknown {
+  if (!isObject(form)) return form;
+  const { thread, forum } = emptyForm(new Date(), '');
+  // Last, as in `emptyForm`: whether a form is changed is told by its order too.
+  return { ...form, thread: form.thread ?? thread, forum: form.forum ?? forum };
+}
+
 const isSent = (value: unknown): value is SentEvent =>
   isObject(value) && typeof value.fingerprint === 'string' && typeof value.key === 'string';
 
@@ -48,8 +56,10 @@ export function loadEventDraft(storageKey: string): EventDraft | null {
   } catch {
     return null;
   }
-  if (!isObject(stored) || !isForm(stored.form)) return null;
-  const { form, photo, sent } = stored;
+  if (!isObject(stored)) return null;
+  const form = withNewFields(stored.form);
+  if (!isForm(form)) return null;
+  const { photo, sent } = stored;
   return { form, photo: photo === true, sent: isSent(sent) ? sent : null };
 }
 

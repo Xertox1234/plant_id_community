@@ -20,6 +20,7 @@ import type {
   MemberCard,
   Reply,
   ReportReason,
+  ThreadError,
 } from '../types/events';
 
 const EVENTS = '/api/v1/events/';
@@ -163,10 +164,31 @@ export const eventsService = {
     );
   },
 
-  /** The same `key` again answers with the event it first made. It must be a UUID. */
-  create(body: EventInput, key: string): Promise<EventDetail> {
+  /**
+   * The same `key` again answers with the event it first made. It must be a UUID.
+   * With `forum`, a forum's slug, its thread is started too. A forum the member
+   * may not post in is a 400, and nothing is published. When the thread fails
+   * after that, the event stands and `thread_error` says why.
+   */
+  create(
+    body: EventInput,
+    key: string,
+    forum?: string
+  ): Promise<EventDetail & { thread_error: ThreadError | null }> {
     const headers = { 'Idempotency-Key': key };
-    return call(apiClient.post<EventDetail>(EVENTS, body, { headers }), false);
+    // The server refuses an empty `forum`: none asked for is no `forum` at all.
+    const data = forum ? { ...body, forum } : body;
+    return call(
+      apiClient.post<EventDetail & { thread_error: ThreadError | null }>(EVENTS, data, {
+        headers,
+      }),
+      false
+    );
+  },
+
+  /** Starts the forum thread of an event that has none. `forum` is a forum's slug. */
+  startThread(slug: string, forum: string): Promise<EventDetail> {
+    return call(apiClient.post<EventDetail>(eventUrl(slug, 'thread/'), { forum }));
   },
 
   /** Sends only what is to change: the rest stays as the event has it by then. */

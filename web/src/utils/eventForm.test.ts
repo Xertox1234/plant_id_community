@@ -464,3 +464,18 @@ describe('stopRepeat', () => {
     expect(stopRepeat(running, running, null)).toEqual({ ...running, repeats: false });
   });
 });
+
+describe('the forum thread', () => {
+  it('is off for a new event, and its forum is asked for only when it is on', () => {
+    expect(emptyForm(NOW, '')).toMatchObject({ thread: false, forum: '' });
+    expect(check(form())).toEqual({});
+    expect(check(form({ thread: true }))).toEqual({ forum: 'Pick a forum for the thread.' });
+    expect(check(form({ thread: true, forum: 'local-meetups' }))).toEqual({});
+    expect(shownFields(form())).not.toContain('forum');
+    expect(shownFields(form({ thread: true })).at(-1)).toBe('forum');
+  });
+
+  it('is no part of what is sent of the event itself, so it cannot change the key', () => {
+    expect(toBody(form({ thread: true, forum: 'local-meetups' }))).toEqual(toBody(form()));
+  });
+});

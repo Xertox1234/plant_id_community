@@ -15,7 +15,7 @@
  * </Button>
  */
 
-import { ButtonHTMLAttributes, ReactNode } from 'react';
+import { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import { buttonClassNames, type ButtonSize, type ButtonVariant } from './buttonStyles';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -29,6 +29,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * (audit 2026-07-11 L11); `aria-busy` is set alongside it either way.
    */
   loadingText?: ReactNode;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 export default function Button({

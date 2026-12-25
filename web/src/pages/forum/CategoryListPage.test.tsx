@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import CategoryListPage from './CategoryListPage';
@@ -8,6 +8,9 @@ import { createMockCategory, createMockForum } from '../../tests/forumUtils';
 import type { Forum, ForumMyStats, EventHeroTopic } from '../../types/forum';
 import * as forumService from '../../services/forumService';
 import * as blogService from '../../services/blogService';
+import { eventsService } from '../../services/eventsService';
+import { createEventDate, createThreadEvent } from '../../tests/eventUtils';
+import type { DateCard, EventPage } from '../../types/events';
 import { useAuth } from '../../contexts/AuthContext';
 import { logger } from '../../utils/logger';
 
@@ -19,6 +22,9 @@ vi.mock('../../services/forumService');
 // the module never actually mounts and this fetch is never called — but the
 // mock guards against a real network call if that changes.
 vi.mock('../../services/blogService');
+
+// The next event, for the hero: none unless a test has one.
+vi.mock('../../services/eventsService', () => ({ eventsService: { list: vi.fn() } }));
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: vi.fn() }));
 
@@ -96,6 +102,7 @@ describe('CategoryListPage', () => {
     vi.mocked(useAuth).mockReturnValue(mockAuth(false));
     vi.mocked(forumService.fetchRecentTopics).mockResolvedValue([]);
     vi.mocked(forumService.fetchEventHero).mockResolvedValue({ topic: null });
+    vi.mocked(eventsService.list).mockResolvedValue({ results: [], next: null });
     // Defensive mock for CommunityExpertsModule's rail fetch (Task 10), same
     // reasoning as the blogService mock above: RailSlot portals into
     // `#app-rail`, which doesn't exist in jsdom for this suite, so the module
@@ -545,6 +552,114 @@ describe('CategoryListPage', () => {
         expect(screen.getByRole('heading', { level: 3, name: 'Plant Care' })).toBeInTheDocument()
       );
       expect(screen.queryByText('Error loading categories')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the next event as the hero', () => {
+    const list = vi.mocked(eventsService.list);
+    const { ended: _ended, last_date: _last, next_date: _next, ...market } = createThreadEvent();
+    const row = (over: Partial<DateCard['event']> = {}): DateCard => ({
+      ...createEventDate('2026-12-26'),
+      event: { ...market, ...over },
+    });
+    const have = (...results: DateCard[]) => list.mockResolvedValue({ results, next: null });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T18:00:00Z') });
+      vi.stubEnv('TZ', 'America/Edmonton');
+      vi.mocked(forumService.fetchForumIndex).mockResolvedValue(
+        indexPayload([createMockForum({ id: 'cat-1', name: 'Plant Care' })])
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+    const hero = (name: string) => screen.findByRole('heading', { level: 2, name });
+
+    it('shows the soonest event with its date and place, in place of the evergreen hero', async () => {
+      have(row(), { ...row(), uuid: 'later', event: { ...market, title: 'A later one' } });
+      renderCategoryListPage();
+      expect(await hero('Riverside Farmers Market')).toBeInTheDocument();
+      expect(list).toHaveBeenCalledExactlyOnceWith({ when: 'upcoming' });
+      expect(screen.getByText('Community event')).toBeInTheDocument();
+      expect(screen.getByText('Sat, Dec 26, 9:00 AM to 3:00 PM')).toBeInTheDocument();
+      expect(screen.getByText('Riverside Community Hall, Calgary, AB')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'View event' })).toHaveAttribute(
+        'href',
+        '/events/riverside-market-a1b2c3?date=2026-12-26'
+      );
+      expect(screen.getByRole('button', { name: 'Browse boards' })).toBeInTheDocument();
+      expect(screen.queryByText('Ask the canopy')).not.toBeInTheDocument();
+      expect(screen.queryByText('A later one')).not.toBeInTheDocument();
+    });
+
+    it('reads an online event as the events pages do', async () => {
+      vi.stubEnv('TZ', 'America/Toronto');
+      have(row({ is_online: true, venue_name: '', city: '', region: '' }));
+      renderCategoryListPage();
+      expect(await screen.findByText('Online')).toBeInTheDocument();
+      expect(screen.getByText('Sat, Dec 26, 10:00 AM to 4:00 PM your time')).toBeInTheDocument();
+    });
+
+    it('is not asked for when a topic is featured, which wins', async () => {
+      have(row());
+      vi.mocked(forumService.fetchEventHero).mockResolvedValue({ topic: makeEventHeroTopic() });
+      renderCategoryListPage();
+      expect(await hero('Bloom Watch 2026')).toBeInTheDocument();
+      expect(screen.queryByText('Riverside Farmers Market')).not.toBeInTheDocument();
+      expect(list).not.toHaveBeenCalled();
+    });
+
+    it('never shows the evergreen hero before the event', async () => {
+      let answer!: (page: EventPage<DateCard>) => void;
+      list.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      renderCategoryListPage();
+      await waitFor(() => expect(list).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByText('Ask the canopy')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toBeInTheDocument();
+      await act(async () => answer({ results: [row()], next: null }));
+      expect(await hero('Riverside Farmers Market')).toBeInTheDocument();
+    });
+
+    it('does not hold the page back for long, nor swap the hero for a late event', async () => {
+      let answer!: (page: EventPage<DateCard>) => void;
+      list.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      renderCategoryListPage();
+      expect(
+        await screen.findByRole('heading', { level: 2, name: 'Ask the canopy' }, { timeout: 3000 })
+      ).toBeInTheDocument();
+      const boards = () => screen.getByRole('heading', { level: 3, name: 'Plant Care' });
+      expect(boards()).toBeInTheDocument();
+      await act(async () => answer({ results: [row()], next: null }));
+      expect(screen.getByRole('heading', { level: 2, name: 'Ask the canopy' })).toBeInTheDocument();
+      expect(screen.queryByText('Riverside Farmers Market')).not.toBeInTheDocument();
+      expect(boards()).toBeInTheDocument();
+    });
+
+    it('keeps the evergreen hero, and the page, when the events do not load', async () => {
+      list.mockRejectedValue(new Error('offline'));
+      renderCategoryListPage();
+      expect(await hero('Ask the canopy')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 3, name: 'Plant Care' })).toBeInTheDocument();
+      expect(screen.queryByText(/Error loading/i)).not.toBeInTheDocument();
+    });
+
+    it('asks again for another member, who may have blocked its host', async () => {
+      have(row());
+      const page = renderCategoryListPage();
+      await hero('Riverside Farmers Market');
+      have();
+      vi.mocked(useAuth).mockReturnValue(mockAuth(true));
+      vi.mocked(forumService.fetchMyStats).mockResolvedValue(makeMyStats());
+      page.rerender(
+        <BrowserRouter>
+          <CategoryListPage />
+        </BrowserRouter>
+      );
+      expect(await hero('Ask the canopy')).toBeInTheDocument();
+      expect(list).toHaveBeenCalledTimes(2);
     });
   });
 

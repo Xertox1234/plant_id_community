@@ -48,3 +48,15 @@ it('an answer settles the draft of its own event only', () => {
   settleEventDraft(KEY, 'k1', { published: true });
   expect(loadEventDraft(KEY)).not.toBeNull();
 });
+
+it('one kept before the form had a forum thread opens with the thread off', () => {
+  const { thread, forum, ...old } = form;
+  expect([thread, forum]).toEqual([false, '']);
+  sessionStorage.setItem(KEY, JSON.stringify({ ...draft, form: old }));
+  const loaded = loadEventDraft(KEY);
+  expect(loaded).toEqual(draft);
+  // In the form's own order: whether it is changed is told by comparing it as text.
+  expect(JSON.stringify(loaded?.form)).toBe(JSON.stringify(form));
+  sessionStorage.setItem(KEY, JSON.stringify({ form: { ...form, thread: 'yes' } }));
+  expect(loadEventDraft(KEY)).toBeNull();
+});
