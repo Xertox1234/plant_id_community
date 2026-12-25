@@ -13,6 +13,8 @@ import PlantPanel from './pages/myPlants/PlantPanel';
 
 // Lazy load non-critical routes for better initial load performance
 const IdentifyPage = lazy(() => import('./pages/IdentifyPage'));
+const EventsPage = lazy(() => import('./pages/events/EventsPage'));
+const EventPage = lazy(() => import('./pages/events/EventPage'));
 const BlogListPage = lazy(() => import('./pages/BlogListPage'));
 const BlogDetailPage = lazy(() => import('./pages/BlogDetailPage'));
 const BlogPreview = lazy(() => import('./pages/BlogPreview'));
@@ -96,6 +98,11 @@ function App() {
 
           {/* Non-critical routes (lazy loaded) */}
           <Route path="/identify" element={<IdentifyPage />} />
+          {/* An event opened from the list keeps it mounted: beside the event on wide
+              screens, hidden under its page on narrow ones. */}
+          <Route path="/events" element={<EventsPage />}>
+            <Route path=":slug" element={<EventPage />} />
+          </Route>
           <Route path="/blog" element={<BlogListPage />} />
           <Route path="/blog/:slug" element={<BlogDetailPage />} />
           <Route path="/blog/preview" element={<BlogPreview />} />

@@ -90,6 +90,13 @@ describe('AppShell', () => {
     );
     expect(within(nav).queryByText('My garden')).toBeNull();
   });
+  it('nav has Events right after Identify', () => {
+    renderShell();
+    const nav = within(screen.getByRole('navigation', { name: 'Main' }));
+    const links = nav.getAllByRole('link').map((link) => link.textContent);
+    expect(links.indexOf('Events')).toBe(links.indexOf('Identify') + 1);
+    expect(nav.getByRole('link', { name: 'Events' })).toHaveAttribute('href', '/events');
+  });
   it('shows Sign up and Log in when logged out', () => {
     renderShell();
     expect(screen.getByRole('link', { name: 'Sign up' })).toBeInTheDocument();

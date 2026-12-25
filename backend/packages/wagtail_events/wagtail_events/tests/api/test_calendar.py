@@ -44,7 +44,11 @@ def test_the_download_needs_no_sign_in(client_for, event, settings):
     assert "Cache-Control" not in response
     assert "Authorization" in response["Vary"]
     body = response.content.decode().replace("\r\n ", "")
-    assert f"URL:https://example.com/events/{event.slug}\r\n" in body
+    links = [line for line in body.split("\r\n") if line.startswith("URL:")]
+    assert links == [
+        f"URL:https://example.com/events/{event.slug}?date={row.uuid}"
+        for row in event.dates.order_by("starts_at")
+    ]
 
 
 def test_no_url_without_the_setting(client_for, event):

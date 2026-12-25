@@ -42,3 +42,9 @@ export const HERO_CARD_PADDING = 'p-8 md:p-10';
  */
 export const FEATURED_ART_WIDTH = 'w-[200px] md:w-[260px]';
 export const FEATURED_ART_MAX_WIDTH = 'max-w-[200px] md:max-w-[260px]';
+
+/**
+ * The photo on an events list card. It grows with the card, not the window: the
+ * sidebar and the date column leave a tablet's card narrow.
+ */
+export const EVENT_COVER_BOX = 'h-[84px] w-[84px] @lg:h-[126px] @lg:w-[224px]';

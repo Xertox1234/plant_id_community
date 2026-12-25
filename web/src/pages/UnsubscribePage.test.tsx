@@ -135,7 +135,7 @@ describe('UnsubscribePage', () => {
 // all optional email in one step, not only the link's own list.
 describe('UnsubscribePage stop all optional email (todo 703)', () => {
   const ALL_LABEL =
-    'All optional email: forum notifications, plant ID and disease alerts, the forum digest and the blog newsletter';
+    'All optional email: forum notifications, event email, plant ID and disease alerts, the forum digest and the blog newsletter';
   const allStopped = { list: 'all_optional', label: ALL_LABEL, subscribed: false };
   const stopAllButton = () => screen.findByRole('button', { name: /stop all optional email/i });
 
@@ -193,6 +193,18 @@ describe('UnsubscribePage stop all optional email (todo 703)', () => {
     expect(
       screen.queryByRole('button', { name: /stop all optional email/i })
     ).not.toBeInTheDocument();
+  });
+
+  it('names event notices, for an event link too, which Settings can undo', async () => {
+    const label = "Email when an event you're attending is cancelled or back on";
+    check.mockResolvedValue({ list: 'event_notice', label, subscribed: true });
+    renderAt('/unsubscribe?token=abc');
+
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(
+      screen.getByText(/stop every optional email .*forum notifications, event notices, plant ID/)
+    ).toBeInTheDocument();
+    expectSettingsLink();
   });
 
   it('keeps the choice when the call fails', async () => {

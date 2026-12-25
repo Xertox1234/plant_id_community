@@ -1,0 +1,146 @@
+/**
+ * Events API shapes. Field names are the backend serializers' own
+ * (backend/packages/wagtail_events/wagtail_events/api/serializers.py).
+ */
+
+export type Reply = 'attending' | 'not_attending';
+
+export type ReportReason = 'spam' | 'wrong_info' | 'unsafe' | 'other';
+
+export interface EventCategory {
+  slug: string;
+  name: string;
+}
+
+/** Pages show `username`. A deleted member's is "[deleted]". */
+export interface MemberCard {
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+}
+
+export interface EventDateRow {
+  uuid: string;
+  /** Instants, in UTC. */
+  starts_at: string;
+  ends_at: string;
+  /**
+   * Wall time in the event's zone, "2026-12-26T09:00". An all-day event ends at
+   * midnight after its last day.
+   */
+  local_start: string;
+  local_end: string;
+  /** The day in the event's schedule, "2026-12-26". */
+  local_date: string;
+  cancelled: boolean;
+  note: string;
+  attending_count: number;
+  my_reply: Reply | null;
+  /** Always sent on an event's page; in a list, only when it is one event's dates. */
+  can_restore?: boolean;
+}
+
+export interface EventSummary {
+  slug: string;
+  title: string;
+  cover_url: string | null;
+  category: EventCategory;
+  venue_name: string;
+  city: string;
+  region: string;
+  country: string;
+  /** Online only: there is no place to travel to. */
+  is_online: boolean;
+  /** An IANA zone name. */
+  timezone: string;
+  all_day: boolean;
+  status: 'live' | 'cancelled';
+  /** "Every Saturday until Oct 30, 2027", or empty. */
+  repeat_text: string;
+  host: MemberCard;
+}
+
+/** One row of the list: a date, with its event. */
+export interface DateCard extends EventDateRow {
+  event: EventSummary;
+}
+
+export interface EventRepeat {
+  /** Every 1 or 2 weeks. */
+  interval: number;
+  /** Monday is 0. */
+  weekdays: number[];
+  until: string;
+}
+
+export interface EventDetail extends EventSummary {
+  address: string;
+  description: string;
+  online_url: string;
+  external_url: string;
+  repeat: EventRepeat | null;
+  start_date: string;
+  /** "09:00"; null for an all-day event, like `end_time`. */
+  start_time: string | null;
+  /** For an all-day event, the last day, inclusive. */
+  end_date: string;
+  end_time: string | null;
+  can_edit: boolean;
+  can_restore: boolean;
+  /** What cancelling would reach; null unless the viewer may cancel. */
+  cancel_scope: { dates: number; people: number } | null;
+  has_reported: boolean;
+  next_date: EventDateRow | null;
+  /** The first 60; `upcoming_dates_count` has the full number. */
+  upcoming_dates: EventDateRow[];
+  upcoming_dates_count: number;
+  /** The last 10, newest first. */
+  past_dates: EventDateRow[];
+}
+
+export interface EventCountry {
+  code: string;
+  name: string;
+  regions: { code: string; name: string }[];
+}
+
+export interface EventOptions {
+  can_create: boolean;
+  has_hosted: boolean;
+  categories: EventCategory[];
+  countries: EventCountry[];
+  /** `key` is the `city` filter's value; cities can share a name, so never filter by `label`. */
+  cities: { key: string; label: string }[];
+}
+
+export interface EventFilters {
+  when: 'upcoming' | 'past';
+  /** A category's slug. */
+  category?: string;
+  /** A city's `key`. */
+  city?: string;
+  mine?: 'attending' | 'hosting';
+}
+
+/** A cursor page; `next` is an absolute URL. */
+export interface EventPage<T> {
+  results: T[];
+  next: string | null;
+}
+
+/** How an event opened from the list keeps the rows behind it right, without a new load. */
+export interface EventsOutletContext {
+  patchRow: (uuid: string, partial: Partial<EventDateRow>) => void;
+  /** Takes out one date that is gone, or without a `uuid` every date of the event. */
+  removeRows: (slug: string, uuid?: string) => void;
+  /** For the dates the event now has as cancelled. */
+  cancelRows: (event: EventDetail) => void;
+}
+
+/** The history state of an event opened from the list; a direct visit has none. */
+export interface OpenedFromList {
+  /** The list's query string, empty when unfiltered. */
+  list: string;
+  /** Opened on a wide screen, beside the list. */
+  panel?: boolean;
+}

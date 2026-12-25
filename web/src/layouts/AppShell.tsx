@@ -3,6 +3,7 @@ import { Link, NavLink } from 'react-router-dom';
 import {
   Activity,
   BookOpen,
+  CalendarDays,
   Home,
   LogIn,
   LogOut,
@@ -45,6 +46,7 @@ const DRAWER_HIDDEN_MEDIA_QUERY = '(min-width: 48rem)';
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/identify', label: 'Identify', icon: ScanSearch, end: false },
+  { to: '/events', label: 'Events', icon: CalendarDays, end: false },
   { to: '/forum', label: 'Forum', icon: MessagesSquare, end: false },
   { to: '/blog', label: 'Blog', icon: BookOpen, end: false },
   { to: '/my-plants', label: 'My Plants', icon: Sprout, end: false },

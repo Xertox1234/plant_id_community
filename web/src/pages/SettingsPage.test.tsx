@@ -1296,7 +1296,7 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
       );
       await waitFor(async () => expect(await usageSwitch()).not.toBeChecked());
       // Off holds back no notification, so the "will not be delivered" note stays away.
-      expect(screen.queryByText(/some of the choices below will not be delivered/)).toBeNull();
+      expect(screen.queryByText(/choices below will not be delivered/)).toBeNull();
     });
   });
 
@@ -1316,7 +1316,9 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
     expect(screen.getByText(/the weekly digest included/)).toBeInTheDocument();
     expect(screen.getByText(/Security email .* always sends/)).toBeInTheDocument();
     // A master switch off explains why the choices below may not deliver.
-    expect(screen.getByText(/some of the choices below will not be delivered/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/some of the forum choices below will not be delivered/)
+    ).toBeInTheDocument();
   });
 
   it('saves only the toggled field and announces "Saved"', async () => {
@@ -1336,7 +1338,7 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
     await waitFor(() => expect(region).toHaveTextContent('Saved'));
     expect(container.querySelector('#account-switches-status')).toBe(region);
     expect(await emailSwitch()).not.toBeChecked();
-    expect(await emailSwitch()).toBeEnabled();
+    expect(await emailSwitch()).not.toHaveAttribute('aria-disabled');
     expect(await emailSwitch()).toHaveFocus();
   });
 
@@ -1348,7 +1350,7 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
 
     expect(await screen.findByText('Server unavailable')).toBeInTheDocument();
     expect(await forumSwitch()).toBeChecked(); // back to the stored value
-    expect(await forumSwitch()).toBeEnabled();
+    expect(await forumSwitch()).not.toHaveAttribute('aria-disabled');
   });
 
   it('a 429 rolls the switch back and says to try again later (todo 651)', async () => {
@@ -1380,7 +1382,7 @@ describe('AccountNotificationSwitchesSection (todo 620)', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/throttled/)).toBeNull();
     expect(await emailSwitch()).toBeChecked(); // rolled back to the stored value
-    expect(await emailSwitch()).toBeEnabled();
+    expect(await emailSwitch()).not.toHaveAttribute('aria-disabled');
 
     await userEvent.click(await forumSwitch());
     expect(

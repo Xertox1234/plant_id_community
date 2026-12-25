@@ -42,8 +42,8 @@ def test_one_date_as_a_calendar(event):
         "DTEND:20270501T190000Z",
         "SUMMARY:Spring plant market",
         "DESCRIPTION:Bring a pot.",
-        "LOCATION:Community hall\\, 1 Elm St",
-        "URL:https://example.com/e",
+        "LOCATION:Community hall\\, 1 Elm St\\, Calgary\\, AB",
+        f"URL:https://example.com/e?date={row.uuid}",
         "END:VEVENT",
         "END:VCALENDAR",
         "",
@@ -107,6 +107,34 @@ def test_a_url_cannot_add_lines_either(event):
     body = text_of(event, event_url="https://example.com/e\r\nATTENDEE:x")
 
     assert "\r\nATTENDEE" not in body
+
+
+@pytest.mark.parametrize(
+    "event_url, link",
+    [
+        ("https://example.com/e", "https://example.com/e?date={}"),
+        ("https://example.com/?e=1", "https://example.com/?e=1&date={}"),
+        ("https://example.com/e#when", "https://example.com/e?date={}#when"),
+        ("https://example.com/?e=1#a?b", "https://example.com/?e=1&date={}#a?b"),
+    ],
+)
+def test_each_date_links_to_itself(clock, event_url, link):
+    event = make_event(rule=RepeatRule(1, (5,), date(2027, 5, 8)))
+    first, second = event.dates.order_by("starts_at")
+
+    links = [x for x in lines_of(event, event_url=event_url) if x.startswith("URL:")]
+
+    assert links == [f"URL:{link.format(row.uuid)}" for row in (first, second)]
+
+
+def test_a_long_link_and_place_are_folded(event):
+    event.address = "1 Elm Street, the door behind the greenhouse " * 2
+    pieces = text_of(event, event_url=f"https://example.com/{'e' * 60}").split("\r\n")
+
+    assert max(len(piece) for piece in pieces) <= 75
+    lines = lines_of(event, event_url=f"https://example.com/{'e' * 60}")
+    assert f"URL:https://example.com/{'e' * 60}?date={event.dates.get().uuid}" in lines
+    assert any(x.startswith("LOCATION:") and x.endswith("Calgary\\, AB") for x in lines)
 
 
 def test_times_are_utc(event):
@@ -224,13 +252,18 @@ def test_online_url_is_the_location_without_a_venue(clock):
 
 
 @pytest.mark.parametrize(
-    "address, location",
-    [("12 Main St", "12 Main St\\, Calgary"), ("", "Calgary")],
+    "place, location",
+    [
+        ({"venue_name": "Hall", "address": "1 Elm St"}, "Hall, 1 Elm St, Calgary, AB"),
+        ({"venue_name": "Hall"}, "Hall, Calgary, AB"),
+        ({"venue_name": "", "address": "12 Main St"}, "12 Main St, Calgary, AB"),
+        ({"venue_name": ""}, "Calgary, AB"),
+        ({"venue_name": "Hall", "region": ""}, "Hall, Calgary"),
+    ],
 )
-def test_a_city_without_a_venue_name_is_the_location(clock, address, location):
+def test_the_location_is_the_whole_place(clock, place, location):
     """The link is only another way to take part."""
-    event = make_event(
-        venue_name="", address=address, online_url="https://meet.example.com/a"
-    )
+    event = make_event(online_url="https://meet.example.com/a", **place)
+    location = location.replace(",", "\\,")
 
     assert f"LOCATION:{location}" in lines_of(event, event_url="")

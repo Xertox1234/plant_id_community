@@ -93,6 +93,8 @@ def test_every_read_is_documented_with_its_refusals():
         "results",
     }
     assert "event" in [p["name"] for p in reads["events_list"]["parameters"]]
+    asked = [p for p in reads["events_retrieve"]["parameters"] if p["in"] == "query"]
+    assert [(p["name"], p["schema"]["format"]) for p in asked] == [("date", "uuid")]
 
 
 def test_every_write_is_documented_with_its_refusals():
