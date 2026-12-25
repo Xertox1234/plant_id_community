@@ -166,9 +166,17 @@ test.describe('Events', () => {
     });
 
     await test.step('and put back on as it was', async () => {
-      await button(page, 'Put it back on').click();
+      // From its row under another date, with the host's bar out of sight above.
+      await others.last().click();
+      await page.getByRole('button', { name: /^Put it back on ?: / }).click();
       await confirm(page, /^Put .+ back on\?$/, 'Put it back on');
       await expect(main.getByText(/ is back on\.$/)).toBeVisible();
+      // The bar comes into view, whole and clear of the page's header.
+      const header = await page.getByRole('banner').boundingBox();
+      const top = async () =>
+        (await main.getByText('You’re hosting this event').boundingBox())?.y ?? 0;
+      await expect.poll(top).toBeGreaterThan(header.y + header.height);
+      await others.filter({ hasText: '11:00 AM' }).click();
       await expect(button(page, 'Attending')).toBeVisible();
       await expect(main.getByText('11:00 AM to 12:00 PM')).toHaveCount(1);
     });

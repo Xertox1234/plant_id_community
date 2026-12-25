@@ -228,9 +228,9 @@ export default defineConfig({
       testMatch: /my-plants\.spec\.ts/,
     },
 
-    // events.spec.ts makes the same e2e user premium (publishing needs it), so
-    // it comes after every spec that signs in. A login of its own again, for
-    // constraints 1 and 2: its setup resets the rate limits first.
+    // events.spec.ts makes the same e2e user premium (publishing needs it), and
+    // nothing takes that back. It has a login of its own again, for constraints 1
+    // and 2: its setup resets the rate limits first.
     // The zone is that of the seeded events: what a page says of a time depends on it.
     {
       name: SETUP_EVENTS,
