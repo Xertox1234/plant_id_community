@@ -10,7 +10,7 @@ import EventDialog from './EventDialog';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
 import { EventGone, EventRequestError, eventsService } from '../../services/eventsService';
 import { addDays, browserZone, dayName, zoneNote } from '../../utils/eventDates';
-import { saveErrorText } from '../../utils/eventErrors';
+import { isUnconfirmed, saveErrorText } from '../../utils/eventErrors';
 import { zoneLabel } from '../../utils/eventZones';
 import type { DateInput, EventDateRow, EventDetail } from '../../types/events';
 
@@ -54,12 +54,19 @@ export default function EditDateDialog({
   }));
   const [values, setValues] = useState(saved);
   const [noTimes, setNoTimes] = useState(
-    () => event.all_day || row.cancelled || Date.parse(row.starts_at) <= Date.now()
+    () =>
+      event.all_day ||
+      event.status === 'cancelled' ||
+      row.cancelled ||
+      Date.parse(row.starts_at) <= Date.now()
   );
   const [wrong, setWrong] = useState<{ name: Name; text: string } | null>(null);
   const [failure, setFailure] = useState('');
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
+  // Sent by a save that got no answer: the date may have these by now, so they go
+  // again even if they were put back.
+  const unansweredRef = useRef<DateInput>({});
   const formRef = useRef<HTMLFormElement>(null);
 
   const day = dayName(row.local_date, 'short');
@@ -91,6 +98,7 @@ export default function EditDateDialog({
     setFailure('');
     setWrong(null);
     const changes: DateInput = {};
+    const again = unansweredRef.current;
     if (!noTimes) {
       if (!start) return refuse('start_time', 'Pick a start time.');
       if (!end) return refuse('end_time', 'Pick an end time.');
@@ -100,11 +108,11 @@ export default function EditDateDialog({
           end === start ? 'The end must be after the start.' : 'The end is before the start.'
         );
       }
-      if (startChanged) changes.start_time = start;
-      if (endChanged) changes.end_time = end;
+      if (startChanged || 'start_time' in again) changes.start_time = start;
+      if (endChanged || 'end_time' in again) changes.end_time = end;
     }
     const note = values.note.trim();
-    if (note !== saved.note) changes.note = note;
+    if (note !== saved.note || 'note' in again) changes.note = note;
     if (Object.keys(changes).length === 0) return onClose();
 
     sendingRef.current = true;
@@ -116,6 +124,7 @@ export default function EditDateDialog({
       sendingRef.current = false;
       setSending(false);
       if (error instanceof EventGone) return onGone();
+      if (isUnconfirmed(error)) unansweredRef.current = changes;
       const {
         status,
         code = '',

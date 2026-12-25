@@ -253,6 +253,7 @@ describe('Editing one date', () => {
   it.each<[string, EventDateRow, Partial<EventDetail>]>([
     ['an all-day event', DEC26, { all_day: true }],
     ['a cancelled date', { ...DEC26, cancelled: true }, {}],
+    ['a cancelled event', DEC26, { status: 'cancelled' }],
     ['a date under way', { ...DEC26, starts_at: '2026-12-24T17:00:00Z' }, {}],
   ])('only the note for %s', async (_name, row, over) => {
     show(only(row, over));
@@ -274,6 +275,19 @@ describe('Editing one date', () => {
     set('Starts', '20:00');
     set('Ends', '02:00');
     expect(dialog).toHaveTextContent('Ends on Sun, Dec 27.');
+  });
+
+  it('sends a value again that was put back after a save with no answer', async () => {
+    show(weekly());
+    await editDate();
+    updateDate.mockRejectedValueOnce(new EventRequestError('offline', 'x'));
+    set('Starts', '10:00');
+    await press('Save');
+    await waitFor(() => expect(updateDate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    set('Starts', '09:00');
+    await press('Save');
+    expect(updateDate).toHaveBeenLastCalledWith(SLUG, '2026-12-26', { start_time: '09:00' });
   });
 
   it('says whose time it is where the viewer reads another', async () => {
