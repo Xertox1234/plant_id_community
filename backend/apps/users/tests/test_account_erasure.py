@@ -554,6 +554,24 @@ def test_topic_extras_are_neutralised_and_votes_are_kept(target, other, board):
     assert [t.name for t in another.tags.all()] == ["succulent"]
 
 
+def test_erased_topic_loses_its_event(target, other, board):
+    from apps.events_host.models import EventThread
+    from apps.users.deletion import erase_topic
+    from wagtail_events.tests.factories import make_event
+
+    topic = _topic(board, target)
+    kept = _topic(board, other, title="Cacti", slug="cacti")
+    event, another = make_event(target), make_event(other)
+    EventThread.objects.create(event=event, topic=topic)
+    kept_link = EventThread.objects.create(event=another, topic=kept)
+
+    erase_topic(topic)
+
+    assert Topic.objects.filter(pk=topic.pk).exists()
+    assert type(event).objects.filter(pk=event.pk).exists()
+    assert list(EventThread.objects.all()) == [kept_link]
+
+
 def test_the_neutral_slug_never_collides(target, other, board):
     topic = _topic(board, target)
     taken = _topic(board, other, title="x", slug=f"deleted-topic-{topic.pk}")

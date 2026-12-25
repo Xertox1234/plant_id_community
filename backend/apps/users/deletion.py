@@ -559,13 +559,15 @@ def erase_post(post: Post) -> None:
 def erase_topic(topic: Topic) -> None:
     """Erase what an author wrote into a topic besides its posts: the title,
     revisions, slug, poll text, tags and attached identification, plus every
-    redirect that spells out one of the topic's slugs.
+    redirect that spells out one of the topic's slugs. An event whose thread it
+    was no longer has one.
 
     Poll votes and option rows stay, so the counts other members made still
     add up. The identification's photo is unlinked and deleted unless
     something else references it: on a hold's release the author is gone,
     so ``_erase_forum``'s sweep of their uploads cannot reach it. Idempotent.
     """
+    from apps.events_host.models import EventThread
     from apps.forum_host.redirects import delete_topic_redirects
     from wagtail.images import get_image_model
     from wagtail_forum.models import (
@@ -582,6 +584,7 @@ def erase_topic(topic: Topic) -> None:
         Topic.objects.filter(pk=topic.pk).update(slug=topic.slug)
         delete_topic_redirects(topic.pk)
         _retitle_topic(topic)
+        EventThread.objects.filter(topic=topic).delete()
 
         topic.tags.clear()
         attachments = ForumIdentificationAttachment.objects.filter(topic=topic)
