@@ -52,7 +52,7 @@ def test_detail_shape(client_for, host, member):
         "country", "is_online", "timezone", "all_day", "status", "repeat_text",
         "host", "address", "description", "online_url", "external_url", "repeat",
         "can_edit", "has_reported", "next_date", "upcoming_dates", "past_dates",
-        "upcoming_dates_count", "can_restore", "cancel_scope",
+        "upcoming_dates_count", "can_restore", "cancel_scope", "discussion",
         "start_date", "start_time", "end_date", "end_time",
     }  # fmt: skip
     assert body["address"] == "12 Main St"
@@ -600,3 +600,30 @@ def test_route_names():
         "event-cover",
         "event-calendar",
     }
+
+
+# --- The host's discussion --------------------------------------------------
+
+
+def test_without_a_hook_discussion_is_null(client_for, host, settings):
+    settings.WAGTAILEVENTS_DISCUSSION = None
+
+    assert get(client_for(host), make_event(host))["discussion"] is None
+
+
+def test_the_hook_is_asked_once_for_the_page_and_its_viewer(
+    client_for, host, member, settings
+):
+    settings.WAGTAILEVENTS_DISCUSSION = "wagtail_events.tests.api.hooks.discussion"
+    event = make_event(host)
+    hooks.DISCUSSIONS.clear()
+
+    body = get(client_for(member), event)
+
+    assert body["discussion"] == {
+        "state": "open",
+        "url": "/talk/1",
+        "place": "Talk",
+        "replies": 2,
+    }
+    assert hooks.DISCUSSIONS == [(event.slug, member)]

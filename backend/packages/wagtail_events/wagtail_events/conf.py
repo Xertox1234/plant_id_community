@@ -25,6 +25,10 @@ DEFAULTS: dict[str, Any] = {
     # Relation paths from the user that the MEMBER_CARD hook reads, joined
     # wherever hosts or attendees are loaded, so no card costs its own query.
     "MEMBER_SELECT_RELATED": [],
+    # Dotted path to a host callable (event, request) -> dict | None: where the
+    # event is talked about, for this viewer. The keys are those of
+    # EventDiscussionSerializer. None = nowhere.
+    "DISCUSSION": None,
     "CREATE_DAILY_LIMIT": 10,
     # An event's public URL, containing "{slug}".
     "EVENT_URL_TEMPLATE": "",

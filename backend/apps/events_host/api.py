@@ -5,13 +5,36 @@ of ``wagtail_events.api.urls``. Rates resolve through
 ``settings.EVENT_RATELIMITS`` at request time.
 """
 
+import logging
+
+from apps.core.openapi import RATE_LIMITED
 from apps.core.ratelimit import client_ip_key, ratelimit
+from apps.forum_host.api import spend_topic_create
 from django.conf import settings
 from django.utils.decorators import method_decorator
+from django_ratelimit.exceptions import Ratelimited
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from rest_framework import serializers
+from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
 from wagtail_events.api import views as event_views
+from wagtail_events.api.serializers import (
+    EventDetailSerializer,
+    EventErrorSerializer,
+    EventInputSerializer,
+)
+from wagtail_events.form_mapping import MESSAGES
+from wagtail_events.models import Event
+from wagtail_events.services import EventError
+from wagtail_forum.models import Forum
 
-from .constants import DEFAULT_EVENT_RATELIMITS
+from .constants import DEFAULT_EVENT_RATELIMITS, THREAD_ERRORS
+from .models import EventThread
+from .threads import ThreadRefused, discussion, forum_to_post_in, start_thread
+
+logger = logging.getLogger(__name__)
 
 
 def _rate(name):
@@ -46,6 +69,68 @@ def _throttled(rate_name, http_method, *, key="user"):
     return decorate
 
 
+class EventThreadInputSerializer(serializers.Serializer):
+    forum = serializers.CharField(help_text="The slug of a forum to start it in.")
+
+
+class EventCreateSerializer(EventInputSerializer):
+    forum = serializers.CharField(
+        required=False,
+        help_text="The slug of a forum to start the event's thread in. None if left out.",
+    )
+
+
+class EventThreadErrorSerializer(serializers.Serializer):
+    code = serializers.CharField(
+        help_text="rate_limited, not_live, event_over or failed."
+    )
+    message = serializers.CharField()
+
+
+class EventCreatedSerializer(EventDetailSerializer):
+    thread_error = EventThreadErrorSerializer(
+        allow_null=True,
+        help_text="Why the thread asked for was not started. The event is published.",
+    )
+
+    class Meta(EventDetailSerializer.Meta):
+        fields = [*EventDetailSerializer.Meta.fields, "thread_error"]
+        read_only_fields = fields
+
+
+class IsHost(BasePermission):
+    """The host alone, who becomes the thread's author: not staff."""
+
+    def has_object_permission(self, request, view, obj):
+        return obj.host_id is not None and obj.host_id == request.user.pk
+
+
+def ensure_thread(event: Event, board: Forum, request: Request) -> bool:
+    """Start the event's thread if it has none, and say whether it had none. Only
+    a start spends the member's budget for forum topics."""
+    if EventThread.objects.filter(event=event).exists():
+        return False
+    spend_topic_create(request)
+    start_thread(event, board, request)
+    return True
+
+
+def thread_error(event: Event, board: Forum, request: Request) -> dict | None:
+    """Start a published event's thread. Nothing that goes wrong may fail the
+    request: the event is already up."""
+    try:
+        ensure_thread(event, board, request)
+        return None
+    except Ratelimited:
+        code = "rate_limited"
+    except ThreadRefused as refusal:
+        code = refusal.code
+    except Exception:
+        logger.exception("[EVENTS] No forum thread for new event %s", event.pk)
+        code = "failed"
+    return {"code": code, "message": str({**MESSAGES, **THREAD_ERRORS}[code])}
+
+
 # The package already documents a 429 on create (its daily limit), so the schema
 # hook leaves that one alone: the header the rate limit sends is declared here.
 # The throttle goes on last: under ``extend_schema_view`` its wrapper would share
@@ -53,6 +138,19 @@ def _throttled(rate_name, http_method, *, key="user"):
 @_throttled("create", "POST")
 @extend_schema_view(
     post=extend_schema(
+        description=(
+            "An Idempotency-Key holding a UUID makes a retry safe: the same key "
+            "answers 200 with the first event. With forum, also starts the event's "
+            "forum thread, if it has none: a forum the member may not post in is "
+            "refused before anything is published, and any later failure is in "
+            "thread_error beside the published event."
+        ),
+        request=EventCreateSerializer,
+        responses={
+            200: EventCreatedSerializer,
+            201: EventCreatedSerializer,
+            **{code: EventErrorSerializer for code in (400, 401, 403, 409, 429)},
+        },
         parameters=[
             OpenApiParameter(
                 "Retry-After",
@@ -65,11 +163,23 @@ def _throttled(rate_name, http_method, *, key="user"):
                     "daily_limit)."
                 ),
             )
-        ]
+        ],
     )
 )
 class EventListView(event_views.EventListView):
-    pass
+    def create(self, request):
+        board = None
+        # A body that is not an object is the package's to refuse.
+        if isinstance(request.data, dict) and "forum" in request.data:
+            board = forum_to_post_in(request, request.data["forum"])
+        response = super().create(request)
+        error = None
+        if board is not None:
+            event = Event.objects.get(slug=response.data["slug"])
+            error = thread_error(event, board, request)
+            response.data["discussion"] = discussion(event, request)
+        response.data["thread_error"] = error
+        return response
 
 
 @_throttled("edit", "PATCH")
@@ -122,3 +232,34 @@ class EventReportView(event_views.EventReportView):
 @_throttled("calendar", "GET", key=client_ip_key)
 class EventCalendarView(event_views.EventCalendarView):
     pass
+
+
+class EventThreadView(event_views.EventRouteMixin, APIView):
+    permission_classes = [IsAuthenticated, IsHost]
+    # Limited in ``ensure_thread``, since a request that starts nothing is free. The
+    # schema's marker is for decorated handlers, so ``post`` documents its own 429.
+
+    @extend_schema(
+        operation_id="events_thread",
+        summary="Start the event's forum thread",
+        description=(
+            "The host only. Answers 200 if the event already has its thread, which "
+            "stays where it is. Spends the same rate limit as starting a forum topic."
+        ),
+        request=EventThreadInputSerializer,
+        responses={
+            200: EventDetailSerializer,
+            201: EventDetailSerializer,
+            **event_views.EVENT_ERRORS,
+            429: RATE_LIMITED,
+        },
+    )
+    def post(self, request: Request, slug: str) -> Response:
+        event = self.get_event()
+        wanted = event_views.validated(EventThreadInputSerializer, request)
+        board = forum_to_post_in(request, wanted["forum"])
+        try:
+            started = ensure_thread(event, board, request)
+        except ThreadRefused as refusal:
+            raise EventError(refusal.code) from refusal
+        return event_views.page_response(request, event, 201 if started else 200)

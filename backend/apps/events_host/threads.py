@@ -3,6 +3,8 @@ the forum package."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as InvalidValue
 from django.core.validators import validate_slug
@@ -13,7 +15,7 @@ from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.request import Request
 from wagtail_events.models import Event
 from wagtail_forum.api.sanitize import validate_forum_body
-from wagtail_forum.api.views import _enforce_forum_write, _get_board
+from wagtail_forum.api.views import _enforce_forum_write, _get_board, visible_topics
 from wagtail_forum.models import Forum
 from wagtail_forum.services.forum_permissions import POST
 from wagtail_forum.services.topics import create_topic, submit_topic
@@ -53,6 +55,11 @@ def opening_body(description: str) -> list[dict]:
     return [{"type": "paragraph", "value": linebreaks(text, autoescape=True)}]
 
 
+def has_date_to_come(event: Event) -> bool:
+    found: bool = event.dates.filter(ends_at__gt=timezone.now()).exists()
+    return found
+
+
 def start_thread(event: Event, board: Forum, request: Request) -> EventThread:
     """The event's thread, started in ``board`` if it has none. The caller has
     checked that the member is the host and may post in ``board``. Never call it
@@ -80,7 +87,7 @@ def start_thread(event: Event, board: Forum, request: Request) -> EventThread:
             return existing
         if event.status != Event.LIVE:
             raise ThreadRefused("not_live")
-        if not event.dates.filter(ends_at__gt=timezone.now()).exists():
+        if not has_date_to_come(event):
             raise ThreadRefused("event_over")
         topic, opening = create_topic(
             author=author,
@@ -96,3 +103,32 @@ def start_thread(event: Event, board: Forum, request: Request) -> EventThread:
     # Publishing wrote to rows of its own.
     topic.refresh_from_db()
     return link
+
+
+def discussion(event: Event, request: Request) -> dict[str, Any] | None:
+    """The WAGTAILEVENTS_DISCUSSION hook: the event's thread for whoever may read
+    it. Only the host is told of one that is not up, or that one can be started."""
+    topic = (
+        visible_topics(request=request)
+        .select_related("board")
+        .filter(event_thread__event=event)
+        .first()
+    )
+    if topic is not None:
+        return {
+            "state": "open",
+            "url": topic.get_absolute_url(),
+            "place": topic.board.name,
+            "replies": topic.reply_count,
+        }
+    if request.user.pk is None or request.user.pk != event.host_id:
+        return None
+    link = EventThread.objects.select_related("topic").filter(event=event).first()
+    if link is None:
+        can_start = event.status == Event.LIVE and has_date_to_come(event)
+        return {"state": "available"} if can_start else None
+    if link.topic.live:
+        # In a forum they can no longer read.
+        return None
+    never_up = link.topic.first_published_at is None
+    return {"state": "pending" if never_up else "hidden"}
