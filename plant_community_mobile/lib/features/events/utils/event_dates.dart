@@ -1,10 +1,10 @@
 /// Day and time text for events. Ported from web/src/utils/eventDates.ts.
 ///
 /// An in-person event reads in its own zone, taken from the API's `localStart`
-/// and `localEnd` strings. Never work those times out from the instants: a
-/// phone's zone data may not know Alberta stopped changing its clocks. An
-/// online event reads in the viewer's zone, or in its own if the phone's is
-/// unknown.
+/// and `localEnd` strings. Never work those times out from the instants: the
+/// zone data built into an app can be older than a clock rule, as when Alberta
+/// stopped changing its clocks. An online event reads in the viewer's zone, or
+/// in its own if the phone's is unknown.
 library;
 
 import 'package:intl/intl.dart';
@@ -42,7 +42,7 @@ String? _wallIn(String? zone, DateTime instant) {
 ) {
   final asSent = (start: row.localStart, end: row.localEnd);
   // All-day dates are days, not moments. In the event's own zone the API's
-  // strings are right even where the phone's zone data is old.
+  // strings are right even where the app's zone data is old.
   if (!event.isOnline || event.allDay || event.timezone == viewerZone) {
     return asSent;
   }

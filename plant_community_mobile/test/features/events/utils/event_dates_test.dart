@@ -43,8 +43,7 @@ DateCard row(
 
 final now = DateTime.parse('2026-12-24T18:00:00Z');
 
-// 9 AM at UTC-6. Zone data from before Alberta stopped changing its clocks says
-// UTC-7, so working the time out from the instant would give 8 AM.
+// 9 AM at UTC-6, all year since Alberta stopped changing its clocks.
 final market = row(event());
 
 final talk = row(
@@ -125,6 +124,16 @@ void main() {
           expect(time(date, zone), '9:00 AM to 3:00 PM', reason: zone);
           expect(note(date.event, zone, date), 'Calgary time', reason: zone);
         }
+      }
+    });
+
+    test("read as the API's strings, never worked out from the instants", () {
+      // An instant no zone data puts at 9 AM in Edmonton.
+      final odd = row(event(), startsAt: '2026-12-26T12:00:00Z');
+      for (final zone in ['America/Edmonton', 'Asia/Tokyo', null]) {
+        expect(time(odd, zone), '9:00 AM to 3:00 PM', reason: '$zone');
+        expect(card(odd, zone), '9:00 AM', reason: '$zone');
+        expect(dayKey(odd, viewerZone: zone), '2026-12-26', reason: '$zone');
       }
     });
 
@@ -423,6 +432,64 @@ void main() {
       expect(both(market, 'America/Edmonton'), '9:00 AM to 3:00 PM');
       expect(both(sale, 'America/Edmonton'), 'All day');
     });
+  });
+
+  group('the bundled zone data', () {
+    test('has Alberta at UTC-6 in winter and summer', () {
+      time(talk, 'Asia/Tokyo'); // Loads the zone data if nothing has.
+      final edmonton = tz.getLocation('America/Edmonton');
+      for (final month in [1, 7]) {
+        final there = tz.TZDateTime.from(
+          DateTime.utc(2027, month, 9),
+          edmonton,
+        );
+        expect(
+          there.timeZoneOffset,
+          const Duration(hours: -6),
+          reason: '$month',
+        );
+      }
+    });
+
+    test(
+      'a phone in Alberta reads a January online event at the right time',
+      () {
+        // 10 AM in Toronto (UTC-5) is 9 AM in Edmonton.
+        final online = row(
+          event(isOnline: true, city: '', timezone: 'America/Toronto'),
+          startsAt: '2027-01-09T15:00:00Z',
+          endsAt: '2027-01-09T16:00:00Z',
+          localStart: '2027-01-09T10:00',
+          localEnd: '2027-01-09T11:00',
+        );
+        expect(time(online, 'America/Edmonton'), '9:00 AM to 10:00 AM');
+        expect(card(online, 'America/Edmonton'), '9:00 AM your time');
+        expect(note(online.event, 'America/Edmonton', online), 'your time');
+      },
+    );
+
+    test(
+      'a phone in Alberta is told whose time a January event elsewhere is',
+      () {
+        // Regina is on the same clock all year; Denver is an hour behind.
+        final regina = row(
+          event(city: 'Regina', region: 'SK', timezone: 'America/Regina'),
+          startsAt: '2027-01-09T15:00:00Z',
+          endsAt: '2027-01-09T16:00:00Z',
+          localStart: '2027-01-09T09:00',
+          localEnd: '2027-01-09T10:00',
+        );
+        final denver = row(
+          event(city: 'Denver', region: 'CO', timezone: 'America/Denver'),
+          startsAt: '2027-01-09T16:00:00Z',
+          endsAt: '2027-01-09T17:00:00Z',
+          localStart: '2027-01-09T09:00',
+          localEnd: '2027-01-09T10:00',
+        );
+        expect(note(regina.event, 'America/Edmonton', regina), '');
+        expect(note(denver.event, 'America/Edmonton', denver), 'Denver time');
+      },
+    );
   });
 
   test("leaves the phone's local zone as the care reminders set it", () {

@@ -91,9 +91,9 @@ dependencies:
   # DateTime.timeZoneName is only an abbreviation (todo 624, owner decision
   # 2026-10-13).
   flutter_timezone: ^5.1.1
-  # Time zone database for scheduling local care reminders (zonedSchedule);
-  # the version flutter_local_notifications 23 already resolves.
-  timezone: ^0.11.0
+  # Time zone database, for care reminders (zonedSchedule) and event times.
+  # 0.11.2 is the floor: older data has no permanent UTC-6 for Alberta.
+  timezone: ^0.11.2
   camera: ^0.12.2
   shared_preferences: ^2.5.6
 
