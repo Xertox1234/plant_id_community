@@ -4,6 +4,7 @@ Secure authentication module with httpOnly cookie support for JWT tokens.
 
 import logging
 import time
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal, Optional, Tuple, cast
 
@@ -274,7 +275,7 @@ class RefreshTokenFromCookie:
         refresh_token: Optional[str] = request.COOKIES.get("refresh_token")
 
         # Fall back to request data (for backward compatibility)
-        if not refresh_token:
+        if not refresh_token and isinstance(request.data, Mapping):
             refresh_token = request.data.get("refresh")
 
         return refresh_token

@@ -499,11 +499,18 @@ def delete_avatar(request: Request) -> Response:
 
 @vs.LOGOUT_SCHEMA
 @api_view(["POST"])
-@permission_classes([permissions.IsAuthenticated])
-@csrf_protect
+# The refresh token is the credential. No authenticator, so an access token that
+# has expired cannot 401 the request before the view runs: the refresh token
+# would stay good, and another tab would renew the session with it.
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+@csrf_protect  # For every request, as no authenticator checks it here
 def logout(request: Request) -> Response:
     """
-    Logout user by clearing httpOnly cookies and blacklisting refresh token.
+    End the session: blacklist the refresh token sent and clear both cookies.
+
+    Only that token is blacklisted. The answer is the same with a token that is
+    spent or unreadable, or with none, so it tells nothing about any account.
     """
     try:
         # Get refresh token from cookie or request data
@@ -521,11 +528,25 @@ def logout(request: Request) -> Response:
 
         return response
     except Exception as e:
-        logger.error(f"[AUTH] Logout failed: {str(e)}")
+        # Anyone may send a token that is spent or unreadable: no fault of ours.
+        level = logging.INFO if isinstance(e, TokenError) else logging.ERROR
+        logger.log(level, f"[AUTH] Logout failed: {str(e)}")
         # Still clear cookies even if blacklisting fails
         response = Response({"message": "Logout successful"}, status=status.HTTP_200_OK)
         response = clear_jwt_cookies(response)
         return response
+
+
+def _token_refresh_rate(group: Optional[str], request: Request) -> Optional[str]:
+    """The refresh limit, or None (not counted, never refused) with no token.
+
+    A tab whose session was ended elsewhere has none to send. Past the limit it
+    would get a 429, which says nothing about the session, and go on showing
+    the member; the view's 400 tells it.
+    """
+    if not RefreshTokenFromCookie.get_refresh_token(request):
+        return None
+    return RATE_LIMITS["auth_endpoints"]["token_refresh"]
 
 
 @vs.TOKEN_REFRESH_SCHEMA
@@ -534,7 +555,7 @@ def logout(request: Request) -> Response:
 @csrf_protect  # CRITICAL: Validates CSRF for ALL POST requests (not just cookie-based)
 @ratelimit(
     key=client_ip_key,
-    rate=RATE_LIMITS["auth_endpoints"]["token_refresh"],
+    rate=_token_refresh_rate,
     method="POST",
     block=True,
 )

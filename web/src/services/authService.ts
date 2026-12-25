@@ -61,14 +61,16 @@ export async function login(credentials: LoginCredentials): Promise<User> {
       headers['X-CSRFToken'] = csrfToken;
     }
 
-    const response = await withRefreshLock(() =>
-      fetch(`${API_ORIGIN}/api/v1/auth/login/`, {
+    const response = await withRefreshLock(async () => {
+      const answer = await fetch(`${API_ORIGIN}/api/v1/auth/login/`, {
         method: 'POST',
         headers,
         credentials: 'include', // Include cookies
         body: JSON.stringify(credentials),
-      })
-    );
+      });
+      if (answer.ok) markSessionChange();
+      return answer;
+    });
 
     if (!response.ok) {
       let errorData: Record<string, unknown>;
@@ -168,14 +170,16 @@ export async function signup(userData: SignupData): Promise<User> {
       headers['X-CSRFToken'] = csrfToken;
     }
 
-    const response = await withRefreshLock(() =>
-      fetch(`${API_ORIGIN}/api/v1/auth/register/`, {
+    const response = await withRefreshLock(async () => {
+      const answer = await fetch(`${API_ORIGIN}/api/v1/auth/register/`, {
         method: 'POST',
         headers,
         credentials: 'include', // Include cookies
         body: JSON.stringify(userData),
-      })
-    );
+      });
+      if (answer.ok) markSessionChange();
+      return answer;
+    });
 
     if (!response.ok) {
       let errorData: Record<string, unknown>;
@@ -232,6 +236,7 @@ export async function signup(userData: SignupData): Promise<User> {
   }
 }
 
+/** The server ends the session by its refresh token; the access token may be old. */
 async function postLogout(): Promise<Response> {
   // Get CSRF token from centralized utility (handles caching + meta tag/API fallback)
   const csrfToken = await getCsrfToken();
@@ -260,13 +265,7 @@ export async function logout(): Promise<void> {
   // must not keep showing this account's notifications (PR #852 review).
   await releaseBrowserPushOnLogout();
   try {
-    const response = await withRefreshLock(async () => {
-      const answer = await postLogout();
-      if (answer.status !== 401) return answer;
-      // The server takes a logout only with a good access token. An old one
-      // leaves the refresh token good, and any tab could renew the session.
-      return (await postRefresh()) === 'ok' ? postLogout() : answer;
-    });
+    const response = await withRefreshLock(() => postLogout().finally(markSessionChange));
 
     if (!response.ok) {
       logger.warn('[authService] Logout API failed, clearing local state anyway');
@@ -325,15 +324,6 @@ async function askCurrentUser(): Promise<User | null | 'unknown'> {
   }
 }
 
-/** Shared by all who find the access token expired at once: one refresh token, one refresh. */
-let renewal: Promise<RefreshOutcome> | null = null;
-function renewSession(): Promise<RefreshOutcome> {
-  renewal ??= refreshSession().finally(() => {
-    renewal = null;
-  });
-  return renewal;
-}
-
 /**
  * Get current user from backend
  * Used to verify authentication status on app load and when the tab gets focus.
@@ -347,9 +337,11 @@ export async function getCurrentUser(): Promise<User | null> {
   const known = sessionStorage.getItem('user');
   // A login or logout since the question was sent is newer than its answer.
   const isOld = () => sessionStorage.getItem('user') !== known;
+  const renewedBefore = renewals;
   let answer = await askCurrentUser();
   if (answer === null && known && !isOld()) {
-    const outcome = await renewSession();
+    // A refresh that landed while the question was out has renewed it already.
+    const outcome = renewals === renewedBefore ? await refreshSession() : 'ok';
     if (outcome === 'ok') answer = await askCurrentUser();
     else if (outcome === 'unavailable') answer = 'unknown';
   }
@@ -380,8 +372,8 @@ export function getStoredUser(): User | null {
  * - `ok`: new tokens are in the cookies.
  * - `unauthorized`: the server refused the refresh token (400 missing, 401
  *   invalid or already rotated). The session is over.
- * - `unavailable`: a network error or any other status (a 5xx, a 429, the 503
- *   `TOKEN_BLACKLIST_FAILED`). Nothing is known about the session, so callers
+ * - `unavailable`: a network error, any other status (a 5xx, a 429, the 503
+ *   `TOKEN_BLACKLIST_FAILED`) or no answer in time. Nothing is known about the session, so callers
  *   must not log the user out on it.
  */
 export type RefreshOutcome = 'ok' | 'unauthorized' | 'unavailable';
@@ -410,13 +402,14 @@ const CSRF_TIMEOUT_MS = 15_000;
 
 const CSRF_TIMED_OUT = Symbol('csrf-timed-out');
 
-async function getCsrfTokenWithin(ms: number): Promise<string | null | typeof CSRF_TIMED_OUT> {
+/** What `promise` gives, or `late` when that takes longer than `ms`. It goes on. */
+async function within<T, L>(promise: Promise<T>, ms: number, late: L): Promise<T | L> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<typeof CSRF_TIMED_OUT>((resolve) => {
-    timer = setTimeout(() => resolve(CSRF_TIMED_OUT), ms);
+  const deadline = new Promise<L>((resolve) => {
+    timer = setTimeout(() => resolve(late), ms);
   });
   try {
-    return await Promise.race([getCsrfToken(), deadline]);
+    return await Promise.race([promise, deadline]);
   } finally {
     clearTimeout(timer);
   }
@@ -426,7 +419,7 @@ async function postRefresh(csrfRetried = false): Promise<RefreshOutcome> {
   try {
     // Get CSRF token from centralized utility (handles caching + meta tag/API fallback).
     // A hung CSRF fetch must not hold the cross-tab lock: give up before sending.
-    const csrfToken = await getCsrfTokenWithin(CSRF_TIMEOUT_MS);
+    const csrfToken = await within(getCsrfToken(), CSRF_TIMEOUT_MS, CSRF_TIMED_OUT);
     if (csrfToken === CSRF_TIMED_OUT) {
       logger.warn('[authService] CSRF token timed out; skipping this refresh');
       return 'unavailable';
@@ -473,23 +466,68 @@ async function postRefresh(csrfRetried = false): Promise<RefreshOutcome> {
 }
 
 /**
- * Refresh the JWT access token from the refresh cookie, one caller at a time
- * across tabs. Browsers without the Web Locks API (and jsdom) refresh directly.
+ * How long anyone waits for a refresh: its callers for the answer, a login or
+ * logout for the lock. The refresh itself goes on (see CSRF_TIMEOUT_MS).
  */
-export async function refreshSession(): Promise<RefreshOutcome> {
+const REFRESH_WAIT_MS = 10_000;
+
+/**
+ * Changed by every login and logout, in any tab. A refresh sent before one and
+ * answered after it is about a session that is no longer the one in use.
+ */
+const SESSION_MARK = 'houseplant-md:session-change';
+const markSessionChange = () =>
+  localStorage.setItem(SESSION_MARK, `${Date.now()}-${Math.random()}`);
+
+/** How many refreshes this tab has seen succeed. */
+let renewals = 0;
+
+async function refreshOnce(): Promise<RefreshOutcome> {
+  const mark = localStorage.getItem(SESSION_MARK);
+  const outcome = await postRefresh();
+  if (localStorage.getItem(SESSION_MARK) === mark) {
+    if (outcome === 'ok') renewals += 1;
+    return outcome;
+  }
+  if (outcome !== 'ok') return 'unavailable';
+  // Its cookies have put the old session back, so that is ended again. After a
+  // newer login they have replaced the new one: signed out is the safe end.
+  await postLogout().catch(() => undefined);
+  return 'unauthorized';
+}
+
+async function refreshWithLock(): Promise<RefreshOutcome> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
-  if (!locks?.request) return postRefresh();
+  if (!locks?.request) return refreshOnce();
+  // Older browsers with Web Locks have no `timeout`: only the callers give up there.
+  const signal = AbortSignal.timeout?.(REFRESH_WAIT_MS);
   try {
-    return await locks.request(REFRESH_LOCK_NAME, () => postRefresh());
+    return await locks.request(REFRESH_LOCK_NAME, { signal }, () => refreshOnce());
   } catch (error) {
+    // Another tab's refresh has no answer yet. One without the lock could send
+    // the same refresh token, which the server takes for theft.
+    if (signal?.aborted) return 'unavailable';
     // The lock itself failed (e.g. a sandboxed or opaque origin): refresh anyway.
     logger.warn('[authService] Refresh lock unavailable, refreshing without it', { error });
-    return postRefresh();
+    return refreshOnce();
   }
 }
 
-/** How long a login or logout waits for refreshes under way before it goes ahead. */
-const LOCK_WAIT_MS = 10_000;
+let underWay: Promise<RefreshOutcome> | null = null;
+
+/**
+ * Refresh the JWT access token from the refresh cookie, one at a time across
+ * tabs. Browsers without the Web Locks API (and jsdom) refresh directly.
+ *
+ * Callers in one tab share the refresh under way (the timer, a focus, the live
+ * socket), also one that has hung: the server may have used its token already.
+ */
+export function refreshSession(): Promise<RefreshOutcome> {
+  underWay ??= refreshWithLock().finally(() => {
+    underWay = null;
+  });
+  return within(underWay, REFRESH_WAIT_MS, 'unavailable' as const);
+}
 
 /**
  * Sends a login or logout when no tab is refreshing: a refresh that is answered
@@ -503,7 +541,7 @@ async function withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await locks.request(
       REFRESH_LOCK_NAME,
-      { signal: AbortSignal.timeout(LOCK_WAIT_MS) },
+      { signal: AbortSignal.timeout(REFRESH_WAIT_MS) },
       () => {
         started = true;
         return work();

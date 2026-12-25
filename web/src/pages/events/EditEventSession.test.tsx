@@ -69,10 +69,12 @@ const EVENT: EventDetail = {
 };
 const PATH = `/events/${EVENT.slug}/edit`;
 
-type Answer = { status: number; body?: unknown };
+type Answer = { status: number; body?: unknown; after?: Promise<void> };
 /** What the server says from now on; a list is worked through, its last one repeats. */
 let user: Answer[];
 let refresh: Answer;
+/** Whether the browser still has a refresh token to send. */
+let signedIn: boolean;
 const asked: string[] = [];
 const next = (list: Answer[]) => (list.length > 1 ? list.shift()! : list[0]);
 
@@ -85,8 +87,7 @@ const description = () => screen.queryByLabelText<HTMLTextAreaElement>('Descript
 const picture = () => document.querySelector('img[src="blob:photo"]');
 const TYPED = 'Forty growers this week.';
 
-/** Opens the form as the host, types, and picks a photo. */
-async function edit() {
+const open = () =>
   render(
     <AnnouncerProvider>
       <AuthProvider>
@@ -103,6 +104,10 @@ async function edit() {
       </AuthProvider>
     </AnnouncerProvider>
   );
+
+/** Opens the form as the host, types, and picks a photo. */
+async function edit() {
+  open();
   await waitFor(() => expect(description()).toBeInTheDocument());
   fireEvent.change(description()!, { target: { value: TYPED } });
   await userEvent.upload(
@@ -136,6 +141,7 @@ beforeEach(() => {
   sessionStorage.setItem('user', JSON.stringify(HOST));
   user = [{ status: 200, body: HOST }];
   refresh = { status: 200 };
+  signedIn = true;
   asked.length = 0;
   vi.stubGlobal('fetch', async (input: string) => {
     let answer: Answer = { status: 200, body: { csrfToken: 'token' } };
@@ -144,8 +150,9 @@ beforeEach(() => {
       answer = next(user);
     } else if (input.includes('/auth/token/refresh/')) {
       asked.push('refresh');
-      answer = refresh;
+      answer = signedIn ? refresh : { status: 400 };
     }
+    await answer.after;
     if (!answer.status) throw new TypeError('Failed to fetch');
     return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status });
   });
@@ -210,11 +217,56 @@ describe('Coming back to an edit in progress', () => {
 
   it('goes to the login page after a logout in another tab', async () => {
     await edit();
-    // Both cookies are gone, so there is no refresh token to send.
+    signedIn = false;
     user = [{ status: 401 }];
-    refresh = { status: 400 };
     await comeBack();
     isSignedOut();
+  });
+
+  it('goes to the login page after a logout elsewhere with the refresh limit used up', async () => {
+    await edit();
+    // The server counts and refuses only a refresh that carries a token.
+    signedIn = false;
+    refresh = { status: 429 };
+    user = [{ status: 401 }];
+    await comeBack();
+    isSignedOut();
+  });
+
+  it('keeps it past the refresh limit when nobody logged out', async () => {
+    await edit();
+    refresh = { status: 429 };
+    user = [{ status: 401 }];
+    await comeBack();
+    keepsAll();
+  });
+
+  it('spends one refresh when the timer fires as the tab wakes', async () => {
+    const every = vi.spyOn(window, 'setInterval');
+    await edit();
+    const timer = every.mock.calls.find(([, ms]) => ms === 10 * 60 * 1000)![0] as () => void;
+    user = [{ status: 401 }, { status: 200, body: HOST }];
+    timer();
+    await comeBack();
+    expect(refreshes()).toBe(1);
+    keepsAll();
+  });
+
+  it('a first load does not wait for ever for a refresh that hangs', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answer!: () => void;
+    try {
+      user = [{ status: 401 }];
+      refresh = { status: 503, after: new Promise((resolve) => (answer = resolve)) };
+      open();
+      await waitFor(() => expect(refreshes()).toBe(1));
+      expect(description()).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      await waitFor(() => expect(description()).toBeInTheDocument());
+    } finally {
+      await act(async () => answer());
+      vi.useRealTimers();
+    }
   });
 
   it('goes to the login page after a logout here, and stays there', async () => {

@@ -217,12 +217,23 @@ DELETE_AVATAR_SCHEMA = extend_schema(
 )
 
 LOGOUT_SCHEMA = extend_schema(
+    description=(
+        "End the session: blacklist the refresh token sent (cookie or body) and "
+        "clear both cookies. No access token is needed, so an expired one does "
+        "not matter. The CSRF token is. The answer is the same for a token that "
+        "is spent or unreadable, or for none."
+    ),
     request=_REFRESH_BODY,
     responses={200: _MESSAGE},
     examples=[_REFRESH_EXAMPLE],
 )
 
 TOKEN_REFRESH_SCHEMA = extend_schema(
+    description=(
+        "Exchange the refresh token (cookie or body) for a new pair, set as "
+        "cookies. Only a request that carries a token counts towards the rate "
+        "limit; one without always gets 400."
+    ),
     request=_REFRESH_BODY,
     responses={
         200: _MESSAGE,
