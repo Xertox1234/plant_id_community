@@ -75,7 +75,7 @@ describe('EventCard', () => {
   });
 
   it('gives an online event in the viewer’s time, without a place', () => {
-    vi.stubEnv('TZ', 'America/Vancouver');
+    vi.stubEnv('TZ', 'America/Los_Angeles');
     const link = renderCard({}, { is_online: true, venue_name: '', city: '', region: '' });
     expect(link).toHaveTextContent('7:00 AM your time');
     expect(link).toHaveTextContent('Online');
