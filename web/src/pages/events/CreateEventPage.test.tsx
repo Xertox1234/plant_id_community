@@ -19,6 +19,10 @@ vi.mock('../../services/eventsService', async (orig) => ({
   eventsService: { options: vi.fn(), create: vi.fn(), setCover: vi.fn() },
 }));
 vi.mock('../../services/forumService', () => ({ fetchCategories: vi.fn() }));
+vi.mock('../../services/authService', async (orig) => ({
+  ...(await orig<typeof import('../../services/authService')>()),
+  refreshSession: vi.fn(async () => 'ok' as const),
+}));
 const forums = vi.mocked(fetchCategories);
 const create = vi.mocked(eventsService.create);
 const setCover = vi.mocked(eventsService.setCover);

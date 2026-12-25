@@ -2,12 +2,17 @@ import { useState } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { refreshSession } from '../../services/authService';
 import * as forumService from '../../services/forumService';
 import ForumField from './ForumField';
 import type { Category } from '../../types/forum';
 
 vi.mock('../../utils/logger', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock('../../services/authService', async (orig) => ({
+  ...(await orig<typeof import('../../services/authService')>()),
+  refreshSession: vi.fn(async () => 'ok' as const),
 }));
 
 const CAN = { can_post: true, can_reply: true, can_poll: true, can_attach: true };
@@ -182,6 +187,21 @@ describe('ForumField', () => {
     await waitFor(() => expect(select()).toBeEnabled());
     expect(select()).toHaveDisplayValue('Plant swaps');
     expect(options()).not.toContain('The forum you picked');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps a forum when the answer may have been a guest’s', async () => {
+    vi.mocked(refreshSession).mockResolvedValueOnce('unavailable');
+    fetch.mockResolvedValueOnce([]);
+    fetch.mockResolvedValue(ROWS);
+    const onChange = vi.fn();
+    render(<Field initial="swaps" onChange={onChange} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The forums didn’t load.');
+    expect(screen.queryByText(/no forum you can post in/)).not.toBeInTheDocument();
+    expect(select()).toHaveDisplayValue('The forum you picked');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(select()).toBeEnabled());
+    expect(select()).toHaveDisplayValue('Plant swaps');
     expect(onChange).not.toHaveBeenCalled();
   });
 

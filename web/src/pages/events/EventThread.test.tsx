@@ -507,6 +507,52 @@ describe('Starting a thread', () => {
     await waitFor(() => expect(row).toHaveFocus());
   });
 
+  it.each([
+    ['is refused', false],
+    ['is started', true],
+  ])('keeps the forum it was sent for until it %s', async (_name, ok) => {
+    let answer!: (event: EventDetail) => void;
+    let refuse!: (error: Error) => void;
+    startThread.mockReturnValue(
+      new Promise((resolve, reject) => {
+        answer = resolve;
+        refuse = reject;
+      })
+    );
+    show(detail({ state: 'available' }));
+    await start('local-meetups');
+    await userEvent.selectOptions(picker(), 'plant-swaps');
+    expect(picker()).toHaveValue('local-meetups');
+    if (ok) {
+      await act(async () => answer(detail(OPEN)));
+      expect(await link()).toBeInTheDocument();
+      expect(startThread).toHaveBeenCalledExactlyOnceWith(summary.slug, 'local-meetups');
+      return;
+    }
+    const text = "You can't post in that forum. Pick another.";
+    await act(async () => refuse(refused(400, 'invalid', `forum: ${text}`, { forum: text })));
+    expect(picker()).toHaveValue('local-meetups');
+    expect(picker()).toHaveAccessibleDescription(text);
+    await userEvent.selectOptions(picker(), 'plant-swaps');
+    expect(picker()).toHaveValue('plant-swaps');
+  });
+
+  it.each([
+    ['the page', false],
+    ['the wide page', true],
+  ])('Back moves to the title when nothing else is left, on %s', async (_name, wide) => {
+    media(wide);
+    startThread.mockRejectedValue(offline);
+    show(detail({ state: 'available' }));
+    await openDialog();
+    service.get.mockResolvedValue(detail(null, { can_edit: false }));
+    await userEvent.selectOptions(picker(), 'local-meetups');
+    await press('Create thread');
+    await screen.findByText(/couldn’t confirm/, shown);
+    await press('Back');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
   it('goes, with the row, when another account takes over', async () => {
     const page = show(detail({ state: 'available' }));
     await openDialog();

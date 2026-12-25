@@ -552,6 +552,14 @@ describe("a thread's event", () => {
     expect(mapTopicDetailToThread({ ...detail, event }).event).toEqual(event);
   });
 
+  it.each([
+    ['a member', { can_block: true, can_mark_solution: false }, true],
+    ['its author', { can_block: false, can_mark_solution: true }, true],
+    ['a guest', { can_block: false, can_mark_solution: false }, false],
+  ])('tells whether the answer was for %s', (_who, can, expected) => {
+    expect(mapTopicDetailToThread({ ...detail, ...can }).for_member).toBe(expected);
+  });
+
   it('is null when the field is null or missing', () => {
     expect(mapTopicDetailToThread({ ...detail, event: null }).event).toBeNull();
     expect(mapTopicDetailToThread(detail).event).toBeNull();

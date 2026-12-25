@@ -124,6 +124,7 @@ export interface BackendTopicDetail {
   solved_post_id?: number | null;
   solved_at?: string | null;
   can_mark_solution?: boolean;
+  can_block?: boolean;
   /**
    * The plant-ID snapshot (audit M6). Detail-only — deliberately absent from
    * BackendTopicListItem and BackendSearchTopic. Absent (undefined) on a
@@ -376,6 +377,8 @@ export function mapTopicDetailToThread(t: BackendTopicDetail): Thread {
     // has no poll" are one state to the renderer — nothing to draw.
     poll: t.poll ?? null,
     event: t.event ?? null,
+    // Any member may block the author, who may not, but can mark a solution.
+    for_member: t.can_block || t.can_mark_solution,
   };
 }
 

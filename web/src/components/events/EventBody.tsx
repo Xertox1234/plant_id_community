@@ -165,6 +165,7 @@ export default function EventBody({
   // What opened the dialog can go with what it did: focus goes to what is there
   // instead, or to the news of why not, which comes a moment later.
   const threadRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const choosing = startIn !== null;
   const choseRef = useRef(false);
   const { news } = host;
@@ -172,11 +173,11 @@ export default function EventBody({
     if (choosing) choseRef.current = true;
     if (choosing || !choseRef.current) return;
     const lost = document.activeElement === document.body;
-    const target = threadRef.current ?? newsRef.current;
+    const target = threadRef.current ?? newsRef.current ?? (isUnknown ? titleRef.current : null);
     if (lost && !target) return;
     choseRef.current = false;
     if (lost) target?.focus();
-  }, [choosing, thread, news]);
+  }, [choosing, thread, news, isUnknown]);
 
   const shownToHostRef = useRef(false);
   useEffect(() => {
@@ -261,8 +262,10 @@ export default function EventBody({
   const title = (
     <div>
       <Title
+        ref={titleRef}
         id="event-title"
-        className={`gt-h1 text-balance text-ink [overflow-wrap:anywhere] ${page ? 'md:text-hero' : ''}`}
+        tabIndex={-1}
+        className={`gt-h1 text-balance text-ink focus:outline-none [overflow-wrap:anywhere] ${page ? 'md:text-hero' : ''}`}
       >
         {event.title}
       </Title>

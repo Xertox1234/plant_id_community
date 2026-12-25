@@ -132,6 +132,8 @@ export default function StartThreadDialog({
             id={id}
             value={forum}
             onChange={(next) => {
+              // What is shown is what was sent.
+              if (sending) return;
               setForum(next);
               setForumError('');
             }}

@@ -14,6 +14,8 @@ interface Shown {
   topicId: number | null;
   /** Whose reply the event carries; see `account` below. */
   account: number;
+  /** Read before the app knew who is signed in, and perhaps answered as to a guest. */
+  isUnsure: boolean;
   event: ThreadEvent | null;
 }
 
@@ -34,7 +36,8 @@ const withoutReply = (event: ThreadEvent | null): ThreadEvent | null =>
 export function useThreadEvent(topicId: number | null) {
   const viewer = useViewerId();
   // Counts the accounts seen here. Finding out who was signed in all along is no
-  // change: the session's cookies had already answered for that member.
+  // change: the session's cookies had already answered for that member, unless they
+  // had expired (`isUnsure`).
   const [known, setKnown] = useState({ viewer, account: 0 });
   if (viewer !== undefined && viewer !== known.viewer) {
     setKnown({ viewer, account: known.account + (known.viewer === undefined ? 0 : 1) });
@@ -42,20 +45,23 @@ export function useThreadEvent(topicId: number | null) {
   const { account } = known;
   const [shown, setShown] = useState<Shown | null>(null);
 
-  const nowRef = useRef({ topicId, account });
+  const nowRef = useRef({ topicId, account, viewer });
   useEffect(() => {
-    nowRef.current = { topicId, account };
-  }, [topicId, account]);
+    nowRef.current = { topicId, account, viewer };
+  }, [topicId, account, viewer]);
   // One clock for the reads and the changes, to tell which came first.
   const clockRef = useRef(0);
   const shownReadRef = useRef(0);
   const changesRef = useRef<{ at: number; uuid: string; partial: Partial<EventDateRow> }[]>([]);
 
-  /** Call it as a read of the topic starts, and what it returns with the answer. */
+  /**
+   * Call it as a read of the topic starts, and what it returns with the answer:
+   * the topic's event, and its `for_member`.
+   */
   const startEventRead = useCallback(() => {
     const at = ++clockRef.current;
-    const { topicId: asked, account: asker } = nowRef.current;
-    return (event: ThreadEvent | null) => {
+    const { topicId: asked, account: asker, viewer: reader } = nowRef.current;
+    return (event: ThreadEvent | null, forMember?: boolean) => {
       if (at < shownReadRef.current) return;
       shownReadRef.current = at;
       const since = changesRef.current.filter((change) => change.at > at);
@@ -63,6 +69,8 @@ export function useThreadEvent(topicId: number | null) {
       setShown({
         topicId: asked,
         account: asker,
+        // A guest has blocked no one, so no event for them is no event for anyone.
+        isUnsure: reader === undefined && forMember === false && event !== null,
         event: since.reduce((e, { uuid, partial }) => patchNext(e, uuid, partial), event),
       });
     };
@@ -73,7 +81,8 @@ export function useThreadEvent(topicId: number | null) {
     if (topicId === null || nowRef.current.topicId !== topicId) return;
     const showEvent = startEventRead();
     try {
-      showEvent((await fetchThread(topicId, { peek: true })).event);
+      const fresh = await fetchThread(topicId, { peek: true });
+      showEvent(fresh.event, fresh.for_member);
     } catch (error) {
       logger.warn('Could not read the event of a thread again', {
         component: 'useThreadEvent',
@@ -100,9 +109,11 @@ export function useThreadEvent(topicId: number | null) {
   const current = shown?.topicId === topicId ? shown : null;
   // No event counts too: the one before may have blocked its host.
   const isForAnother = !!current && current.account !== account;
+  // The session was renewed after the read, so another one is the member's.
+  const isGuests = !!current?.isUnsure && typeof viewer === 'number';
   useEffect(() => {
-    if (isForAnother) void rereadEvent();
-  }, [isForAnother, account, rereadEvent]);
+    if (isForAnother || isGuests) void rereadEvent();
+  }, [isForAnother, isGuests, account, rereadEvent]);
 
   return {
     event: (isForAnother ? withoutReply(current.event) : current?.event) ?? null,

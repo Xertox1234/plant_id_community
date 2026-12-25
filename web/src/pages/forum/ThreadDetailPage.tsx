@@ -451,7 +451,7 @@ export default function ThreadDetailPage() {
 
         if (ignore) return;
         setThread(threadData);
-        showEvent(threadData.event);
+        showEvent(threadData.event, threadData.for_member);
         setPosts(postsData.items);
         // meta.count is 0 for cursor pages (no total); seed from thread.post_count.
         setTotalPosts(threadData.post_count ?? 0);
@@ -585,7 +585,7 @@ export default function ThreadDetailPage() {
           .then((fresh) => {
             if (currentTopicIdRef.current !== requestTopicId) return;
             setThread(fresh);
-            showEvent(fresh.event);
+            showEvent(fresh.event, fresh.for_member);
           })
           .catch((err) => {
             logger.warn('Live topic refetch failed', {
@@ -793,7 +793,7 @@ export default function ThreadDetailPage() {
     void checkForNewReplies(requestTopicId, () => true).then((fresh) => {
       if (!fresh) return;
       setThread(fresh);
-      showEvent(fresh.event);
+      showEvent(fresh.event, fresh.for_member);
       const changed =
         (fresh.post_count ?? 0) !== totalBefore ||
         fresh.last_activity_at !== shownBefore?.last_activity_at;

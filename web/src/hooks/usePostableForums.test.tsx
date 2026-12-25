@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { refreshSession } from '../services/authService';
 import * as forumService from '../services/forumService';
 import { usePostableForums } from './usePostableForums';
 import type { Category, Forum } from '../types/forum';
@@ -7,6 +8,11 @@ import type { Category, Forum } from '../types/forum';
 vi.mock('../utils/logger', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
+vi.mock('../services/authService', async (orig) => ({
+  ...(await orig<typeof import('../services/authService')>()),
+  refreshSession: vi.fn(async () => 'ok' as const),
+}));
+const renew = vi.mocked(refreshSession);
 
 const CAN = { can_post: true, can_reply: true, can_poll: true, can_attach: true };
 const forum = (id: string, partial: Partial<Forum> = {}): Forum => ({
@@ -32,6 +38,7 @@ describe('usePostableForums', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    renew.mockReset().mockResolvedValue('ok');
     fetch = vi.spyOn(forumService, 'fetchCategories');
   });
 
@@ -74,6 +81,52 @@ describe('usePostableForums', () => {
       ['1', 'Care'],
       ['6', 'Local'],
     ]);
+  });
+
+  // What a guest is told: an expired access cookie makes the member one.
+  const guests = () => [
+    category('Care', [forum('1', { capabilities: { ...CAN, can_post: false } })]),
+  ];
+
+  it('renews the session and asks again when it may post nowhere', async () => {
+    fetch.mockResolvedValueOnce(guests());
+    fetch.mockResolvedValue([category('Care', [forum('1')])]);
+    const { result } = renderHook(() => usePostableForums(true));
+    await waitFor(() => expect(result.current.forums).toHaveLength(1));
+    expect(renew).toHaveBeenCalledOnce();
+    expect(renew.mock.invocationCallOrder[0]).toBeLessThan(fetch.mock.invocationCallOrder[1]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('believes it once the session is renewed, without asking a third time', async () => {
+    fetch.mockResolvedValue(guests());
+    const { result } = renderHook(() => usePostableForums(true));
+    await waitFor(() => expect(result.current.forums).toEqual([]));
+    expect(result.current.failed).toBe(false);
+    expect(renew).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['unavailable', 'unauthorized'] as const)(
+    'does not believe it when the session is not renewed: %s',
+    async (outcome) => {
+      renew.mockResolvedValueOnce(outcome);
+      fetch.mockResolvedValueOnce(guests());
+      fetch.mockResolvedValue([category('Care', [forum('1')])]);
+      const { result } = renderHook(() => usePostableForums(true));
+      await waitFor(() => expect(result.current.failed).toBe(true));
+      expect(result.current.forums).toBeNull();
+      expect(fetch).toHaveBeenCalledOnce();
+      act(() => result.current.retry());
+      await waitFor(() => expect(result.current.forums).toHaveLength(1));
+    }
+  );
+
+  it('leaves the session alone when there is a forum to post in', async () => {
+    fetch.mockResolvedValue([category('Care', [forum('1')])]);
+    const { result } = renderHook(() => usePostableForums(true));
+    await waitFor(() => expect(result.current.forums).toHaveLength(1));
+    expect(renew).not.toHaveBeenCalled();
   });
 
   it('says that it failed, and asks again on retry', async () => {

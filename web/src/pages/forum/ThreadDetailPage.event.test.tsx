@@ -351,6 +351,79 @@ describe('ThreadDetailPage: the event', () => {
     expect(peeks()).toBe(0);
   });
 
+  /** The session is checked, and renewed, while the topic is read as a guest. */
+  const openChecking = async (event: ThreadEvent | null, for_member: boolean) => {
+    as(null);
+    const checking = vi.mocked(useAuth)();
+    vi.mocked(useAuth).mockReturnValue({ ...checking, isLoading: true });
+    fetchThread.mockResolvedValue(topic(event, { for_member }));
+    return open();
+  };
+
+  it('reads it again, once, for a member who was taken for a guest', async () => {
+    const view = await openChecking(mine(null), false);
+    expect(peeks()).toBe(0);
+    fetchThread.mockResolvedValue(topic(mine('attending'), { for_member: false }));
+    as(1);
+    view.rerender(page());
+    await waitFor(() => expect(attending()).toHaveAttribute('aria-pressed', 'true'));
+    view.rerender(page());
+    await settle();
+    expect(peeks()).toBe(1);
+  });
+
+  it('takes it away from a member who has blocked its host', async () => {
+    const view = await openChecking(card(), false);
+    expect(screen.getByRole('link', { name: 'View event' })).toBeInTheDocument();
+    fetchThread.mockResolvedValue(topic(null, { for_member: true }));
+    as(1);
+    view.rerender(page());
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'View event' })).not.toBeInTheDocument()
+    );
+  });
+
+  it('keeps a reply given while it is read again for the member', async () => {
+    const view = await openChecking(mine(null), false);
+    const again = pending<Thread>();
+    fetchThread.mockReturnValue(again.promise);
+    reply.mockResolvedValue({ attending_count: 19, my_reply: 'attending' });
+    as(1);
+    view.rerender(page());
+    await userEvent.click(attending());
+    expect(await screen.findByText('19 attending')).toBeInTheDocument();
+    await act(async () => again.resolve(topic(mine(null), { for_member: true })));
+    expect(attending()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('19 attending')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['for a member the answer was for', 1, true, mine(null)],
+    ['for a reader who is signed out', null, false, mine(null)],
+    ['when a guest was told of no event', 1, false, null],
+  ])('does not read it again %s', async (_when, id, for_member, event) => {
+    const view = await openChecking(event, for_member);
+    as(id);
+    view.rerender(page());
+    await settle();
+    expect(peeks()).toBe(0);
+  });
+
+  it('reads it again when the guest’s answer comes after the member is known', async () => {
+    as(null);
+    const checking = vi.mocked(useAuth)();
+    vi.mocked(useAuth).mockReturnValue({ ...checking, isLoading: true });
+    const late = pending<Thread>();
+    fetchThread.mockReturnValueOnce(late.promise);
+    const view = render(page());
+    as(1);
+    view.rerender(page());
+    fetchThread.mockResolvedValue(topic(mine('attending'), { for_member: true }));
+    await act(async () => late.resolve(topic(mine(null), { for_member: false })));
+    await waitFor(() => expect(attending()).toHaveAttribute('aria-pressed', 'true'));
+    expect(peeks()).toBe(1);
+  });
+
   it('goes when the reader blocks its host, and comes back when they do not', async () => {
     const post = (is_blocked: boolean) => ({
       items: [createMockPost({ id: '1', author: topic(null).author, can_block: true, is_blocked })],
