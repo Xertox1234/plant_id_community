@@ -30,6 +30,8 @@ vi.mock('../../services/eventsService', async (orig) => {
       get: vi.fn(),
       attendees: vi.fn(),
       startThread: vi.fn(),
+      cancel: vi.fn(),
+      restore: vi.fn(),
       calendarUrl: actual.eventsService.calendarUrl,
     },
   };
@@ -424,6 +426,38 @@ describe('Starting a thread', () => {
     expect(dialog()).not.toBeInTheDocument();
   });
 
+  it('says why there is nothing to show when its thread is where the host can’t see', async () => {
+    startThread.mockResolvedValue(detail(null));
+    show(detail({ state: 'available' }));
+    await start();
+    const news = await screen.findByText(
+      'This event already has a thread, in a forum you can’t see.',
+      shown
+    );
+    await waitFor(() => expect(news).toHaveFocus());
+    expect(dialog()).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: START })).not.toBeInTheDocument();
+  });
+
+  it('claims no thread from an answer that does not know the host', async () => {
+    startThread.mockRejectedValueOnce(offline).mockResolvedValue(detail(OPEN));
+    show(detail({ state: 'available' }));
+    await openDialog();
+    service.get.mockResolvedValue(detail(null, { can_edit: false }));
+    await userEvent.selectOptions(picker(), 'local-meetups');
+    await press('Create thread');
+    const text =
+      'We couldn’t confirm that the thread was created. Check your connection, then try again.';
+    expect(await screen.findByText(text, shown)).toBeInTheDocument();
+    expect(dialog()).toContainElement(screen.getByText(text, shown));
+    expect(screen.queryByText(/already has a thread/)).not.toBeInTheDocument();
+    expect(picker()).toHaveValue('local-meetups');
+    await press('Create thread');
+    const row = await link();
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(dialog()).not.toBeInTheDocument();
+  });
+
   it.each([
     ['a 404', new EventGone(), 'This event isn’t available any more.'],
     ['a 403', refused(403, 'permission_denied', 'No.'), 'You can’t manage this event any more.'],
@@ -557,6 +591,27 @@ describe('A thread that was not created with its event', () => {
     act(() => listeners.forEach((listener) => listener({ matches: false })));
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
     expect(screen.getByText(FAILED)).toBeInTheDocument();
+  });
+
+  it('does not come back after the event was cancelled and put back on', async () => {
+    const live = detail({ state: 'available' }, { cancel_scope: { dates: 1, people: 0 } });
+    show(live, entry());
+    await screen.findByText(FAILED);
+    service.cancel.mockResolvedValue({ ...CANCELLED, can_restore: true });
+    await press('Cancel event');
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel event' })
+    );
+    await screen.findByText('This event is cancelled');
+    service.restore.mockResolvedValue(live);
+    await press('Put it back on');
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Put it back on' })
+    );
+    expect(await screen.findByRole('button', { name: START })).toBeInTheDocument();
+    expect(screen.getByText(/is back on/, shown)).toBeInTheDocument();
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+    expect(said('polite')).not.toContain(FAILED);
   });
 
   it('is not said of an event that has its thread, or can have none', async () => {

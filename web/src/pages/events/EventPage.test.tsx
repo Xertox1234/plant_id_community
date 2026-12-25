@@ -662,7 +662,8 @@ describe('EventPage: who is attending', () => {
     expect(list.getAllByRole('listitem')).toHaveLength(8);
     expect(list.getByRole('link', { name: 'member_6' })).toHaveFocus();
     await userEvent.click(list.getByRole('button', { name: 'Show more' }));
-    expect(await list.findByRole('link', { name: 'late_one' })).toHaveFocus();
+    const late = await list.findByRole('link', { name: 'late_one' });
+    await waitFor(() => expect(late).toHaveFocus());
     expect(list.getByText('[deleted]').closest('a')).toBeNull();
     expect(list.queryByRole('button')).not.toBeInTheDocument();
   });
@@ -705,7 +706,8 @@ describe('EventPage: who is attending', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(await screen.findByText('The rest didn’t load.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('link', { name: 'late_one' })).toHaveFocus();
+    const late = await screen.findByRole('link', { name: 'late_one' });
+    await waitFor(() => expect(late).toHaveFocus());
     expect(service.attendees).toHaveBeenLastCalledWith(SLUG, '2026-12-26', 'more');
   });
 
@@ -1017,7 +1019,7 @@ describe('EventPage: calendar, link and report', () => {
     });
     expect(field).toHaveValue(`${window.location.origin}/events/${SLUG}`);
     expect(field).toHaveAttribute('readonly');
-    expect(field).toHaveFocus();
+    await waitFor(() => expect(field).toHaveFocus());
     expect(field.selectionEnd).toBe(field.value.length);
   });
 

@@ -94,14 +94,17 @@ export function hostActionRefusal(error: unknown, act: 'cancel' | 'restore', wha
 }
 
 export const THREAD_FAILED = 'The forum thread wasn’t created';
+const TOO_MANY_THREADS = 'You’ve started several threads in the last hour, so try this one later.';
+/** After whose description it is. */
+const TOO_LONG = 'description is too long for a forum post, so shorten it first.';
 
 /** Why a new event has no thread although one was asked for. */
 export function threadFailureText({ code }: ThreadError): string {
   let why = 'Something went wrong with the thread, so try it again.';
   if (code === 'rate_limited') {
-    why = 'You’ve started several threads in the last hour, so try this one later.';
+    why = TOO_MANY_THREADS;
   } else if (code === 'too_long') {
-    why = 'Its description is too long for a forum post, so shorten it first.';
+    why = `Its ${TOO_LONG}`;
   }
   return `Your event is live. ${why}`;
 }
@@ -122,13 +125,9 @@ export function threadErrorText(error: unknown): string | null {
       const again = error.kind === 'offline' ? 'Check your connection, then try' : 'Try';
       return `We couldn’t confirm that the thread was created. ${again} again.`;
     }
-    if (error.kind === 'rate_limited') {
-      return 'You’ve started several threads in the last hour, so try this one later.';
-    }
+    if (error.kind === 'rate_limited') return TOO_MANY_THREADS;
     // The only thing the forum refuses a description for is its size.
-    if (error.fields.non_field_errors) {
-      return 'Your event’s description is too long for a forum post, so shorten it first.';
-    }
+    if (error.fields.non_field_errors) return `Your event’s ${TOO_LONG}`;
   }
   return hostActionErrorText(error);
 }
@@ -143,10 +142,13 @@ export function threadRefusal(error: unknown): string {
 const noThread = (over: boolean) =>
   `This event is ${over ? 'over' : 'cancelled'}, so it can’t get a forum thread.`;
 
-/** The same, for an event whose host is shown neither a thread nor a way to start one. */
-export function noThreadReason(event: EventDetail): string {
+/**
+ * The same, for an event whose host is shown neither a thread nor a way to start
+ * one. Null when the event does not tell: it was read as if signed out.
+ */
+export function noThreadReason(event: EventDetail): string | null {
   if (event.status === 'cancelled') return noThread(false);
   // Counts cancelled dates too, as the API does before it refuses.
   if (event.upcoming_dates_count === 0) return noThread(true);
-  return 'This event already has a thread, in a forum you can’t see.';
+  return event.can_edit ? 'This event already has a thread, in a forum you can’t see.' : null;
 }

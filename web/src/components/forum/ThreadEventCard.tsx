@@ -17,6 +17,7 @@ import ReplyButtons from '../events/ReplyButtons';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
 import { useEventReplies } from '../../hooks/useEventReplies';
 import { dayText, timeWithZone } from '../../utils/eventDates';
+import { placeText } from '../../utils/eventRows';
 import type { EventDateRow, Reply, ThreadEvent, ThreadEventDetails } from '../../types/events';
 
 interface ThreadEventCardProps {
@@ -90,7 +91,7 @@ function EventDetails({ event, signedIn, onDateChange, onReload, closedRef }: Ev
     failure && failure.date !== null && failure.date !== next?.uuid
       ? `${failure.day}: ${failure.text}`
       : failure?.text;
-  const place = [event.venue_name, event.city, event.region].filter(Boolean).join(', ');
+  const place = placeText(event);
   const count = next && `${next.attending_count} attending`;
 
   return (

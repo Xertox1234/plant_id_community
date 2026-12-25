@@ -533,7 +533,8 @@ describe('In the panel', () => {
     });
     await press('Save changes');
     const back = await screen.findByRole('dialog', { name: 'Riverside Winter Market' });
-    expect(await within(back).findByText('Your changes are saved.')).toHaveFocus();
+    const news = await within(back).findByText('Your changes are saved.');
+    await waitFor(() => expect(news).toHaveFocus());
     expect(url()).toBe(`/events/${SLUG}?date=${DEC26.uuid}`);
     await waitFor(() => expect(card()).toHaveTextContent('Riverside Winter Market'));
     await userEvent.keyboard('{Escape}');

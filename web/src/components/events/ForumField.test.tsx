@@ -146,7 +146,7 @@ describe('ForumField', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     const none = await screen.findByText('There’s no forum you can post in.');
     expect(status).toContainElement(none);
-    expect(none).toHaveFocus();
+    await waitFor(() => expect(none).toHaveFocus());
   });
 
   it('gives up a forum that the list does not have, once it has loaded', async () => {

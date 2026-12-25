@@ -153,8 +153,10 @@ export default function EventBody({
   // Only the host is told of a thread that is not up.
   const thread = discussion && (discussion.state === 'open' || isHost) ? discussion : null;
   const canStart = thread?.state === 'available';
-  if (thread && !canStart && threadFailure) setThreadFailure(null);
-  if (!canStart && startIn !== null) setStartIn(null);
+  if (!canStart && threadFailure) setThreadFailure(null);
+  // An event read as if signed out does not tell whether its host can start one.
+  const isUnknown = isHost && !event.can_edit && !discussion;
+  if (!canStart && !isUnknown && startIn !== null) setStartIn(null);
   const failureText = canStart && threadFailure ? threadFailureText(threadFailure.error) : '';
   useEffect(() => {
     if (failureText) announce(`${THREAD_FAILED}. ${failureText}`);

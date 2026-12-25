@@ -4,7 +4,7 @@ import ButtonLink from '../ui/ButtonLink';
 import HeroCard from '../ui/HeroCard';
 import EventCover from '../events/EventCover';
 import { dayText, timeWithZone } from '../../utils/eventDates';
-import { datePath } from '../../utils/eventRows';
+import { datePath, placeText } from '../../utils/eventRows';
 import type { DateCard } from '../../types/events';
 
 interface NextEventHeroProps {
@@ -14,9 +14,7 @@ interface NextEventHeroProps {
 
 export default function NextEventHero({ row, onBrowse }: NextEventHeroProps) {
   const { event } = row;
-  const place = event.is_online
-    ? 'Online'
-    : [event.venue_name, event.city, event.region].filter(Boolean).join(', ');
+  const place = event.is_online ? 'Online' : placeText(event);
   return (
     <div className="@container">
       <HeroCard

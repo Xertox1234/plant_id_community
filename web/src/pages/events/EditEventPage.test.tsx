@@ -197,7 +197,8 @@ describe('EditEventPage: who may', () => {
     await save();
     expect(update).toHaveBeenCalledWith(SLUG, { title: 'Station Hall market' });
     await onEventPage();
-    expect(await screen.findByText('Your changes are saved.', shown)).toHaveFocus();
+    const news = await screen.findByText('Your changes are saved.', shown);
+    await waitFor(() => expect(news).toHaveFocus());
   });
 
   it('says when the event is not there', async () => {
@@ -247,7 +248,8 @@ describe('EditEventPage: saving', () => {
       await screen.findByRole('heading', { level: 1, name: 'Riverside Winter Market' })
     ).toBeInTheDocument();
     expect(url()).toBe(`/events/${SLUG}?date=2027-01-02`);
-    expect(await screen.findByText('Your changes are saved.', shown)).toHaveFocus();
+    const news = await screen.findByText('Your changes are saved.', shown);
+    await waitFor(() => expect(news).toHaveFocus());
     // Told once, and the way back to the list is still there.
     await waitFor(() => expect(state()).toEqual({ list: '?city=x', panel: true }));
   });
@@ -265,7 +267,8 @@ describe('EditEventPage: saving', () => {
     await save();
     await onEventPage();
     expect(update).not.toHaveBeenCalled();
-    expect(await screen.findByText('You didn’t change anything.', shown)).toHaveFocus();
+    const news = await screen.findByText('You didn’t change anything.', shown);
+    await waitFor(() => expect(news).toHaveFocus());
     expect(screen.queryByText(/saved/)).not.toBeInTheDocument();
   });
 
@@ -358,7 +361,7 @@ describe('EditEventPage: refusals', () => {
     await userEvent.click(toggle('All day'));
     await save();
     expect(await screen.findByText('This has already started.', shown)).toBeInTheDocument();
-    expect(toggle('All day')).toHaveFocus();
+    await waitFor(() => expect(toggle('All day')).toHaveFocus());
     expect(toggle('All day')).toHaveAccessibleDescription(/already started/);
   });
 
@@ -555,7 +558,8 @@ describe('EditEventPage: the photo', () => {
     await pick();
     await save();
     expect(update).not.toHaveBeenCalled();
-    expect(await screen.findByText('Adding your photo…', shown)).toHaveFocus();
+    const news = await screen.findByText('Adding your photo…', shown);
+    await waitFor(() => expect(news).toHaveFocus());
   });
 
   it('can be taken off, or kept after all', async () => {

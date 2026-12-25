@@ -68,7 +68,11 @@ export default function StartThreadDialog({
 
   const start = async () => {
     try {
-      onStarted(await eventsService.startThread(slug, forum));
+      const now = await eventsService.startThread(slug, forum);
+      onStarted(now);
+      // It had one already, which its host is not shown.
+      const why = now.discussion ? null : noThreadReason(now);
+      if (why && isShown()) onRefused(why);
     } catch (error) {
       // Another event's page by now, or another member's.
       if (!mountedRef.current) return;
@@ -87,12 +91,13 @@ export default function StartThreadDialog({
           onRefused(threadRefusal(error));
           return;
         }
-        if (now && !now.discussion) {
-          onRefused(noThreadReason(now));
+        const why = now && !now.discussion ? noThreadReason(now) : null;
+        if (why) {
+          onRefused(why);
           return;
         }
         // The page shows the thread in place of this dialog.
-        if (now && now.discussion?.state !== 'available') return;
+        if (now?.discussion && now.discussion.state !== 'available') return;
       }
       setFailure(text);
       announce(text, 'assertive');

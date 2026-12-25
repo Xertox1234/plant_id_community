@@ -309,7 +309,8 @@ describe('Cancelling', () => {
     await chooseDate();
     service.cancelDate.mockResolvedValue(market([off(DEC26)], { past_dates: [] }));
     await confirm('Cancel date');
-    expect(await screen.findByText('Sat, Dec 26 is cancelled.', shown)).toHaveFocus();
+    const news = await screen.findByText('Sat, Dec 26 is cancelled.', shown);
+    await waitFor(() => expect(news).toHaveFocus());
     // Focus reads it already.
     expect(announced('polite')).toBeEmptyDOMElement();
     expect(screen.getByText('This date is cancelled')).toBeInTheDocument();

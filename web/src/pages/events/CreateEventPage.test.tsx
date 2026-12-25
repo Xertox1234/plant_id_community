@@ -163,7 +163,7 @@ describe('CreateEventPage: who may', () => {
     expect(screen.queryByText(/premium/)).not.toBeInTheDocument();
     await press('Try again');
     expect(await screen.findByLabelText('Name')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 });
 
