@@ -42,7 +42,20 @@ policy:
   # An entry may not be granted a longer initial window than this.
   max_expiry_days: 180
 
-# Empty since 2026-11-03 (todo 366): PYSEC-2026-89 (Markdown) and PYSEC-2025-183
+# Emptied 2026-11-03 (todo 366): PYSEC-2026-89 (Markdown) and PYSEC-2025-183
 # (PyJWT) were deleted after OSV showed both pins past `last_affected` and an
 # unsuppressed pip-audit reported neither. Add a new entry here, never a flag.
-pip_audit: []
+pip_audit:
+  - id: CVE-2026-137940
+    package: pillow
+    pinned: "13.0.0"
+    reason: >-
+      No release has the fix (OSV: every version up to 13.0.0 is affected). Only
+      an ImageMath integer divide or modulo can crash; our one ImageMath call
+      (wagtail_events/images.py, _from_16_bit) compares and multiplies, and no
+      installed dependency uses ImageMath.
+    clears_when: A Pillow release later than 13.0.0 contains the fix.
+    added: "2026-12-25"
+    expires: "2027-03-25"
+    owner: "@Xertox1234"
+    tracked_by: "742"

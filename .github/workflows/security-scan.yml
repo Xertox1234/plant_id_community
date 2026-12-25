@@ -69,13 +69,13 @@ jobs:
       - name: Enforce pip-audit result (blocking outside pull_request)
         if: steps.audit.outcome == 'failure' && github.event_name != 'pull_request'
         run: |
-          echo "pip-audit found vulnerabilities with available fixes on a ${{ github.event_name }} run — failing the gate."
+          echo "pip-audit found known vulnerabilities on a ${{ github.event_name }} run — failing the gate."
           exit 1
 
       - name: Flag advisory-only pip-audit failure on PRs
         if: steps.audit.outcome == 'failure' && github.event_name == 'pull_request'
         run: |
-          echo "::warning::pip-audit found vulnerabilities with available fixes. Not blocking this PR (advisory-only on pull_request runs) — will hard-fail on the next scheduled scan against main."
+          echo "::warning::pip-audit found known vulnerabilities. Not blocking this PR (advisory-only on pull_request runs) — will hard-fail on the next scheduled scan against main."
 
       # The suppression expiry gate. Reads the UNSUPPRESSED report written above,
       # so it sees advisories the --ignore-vuln flags hide from the audit step.
@@ -110,7 +110,7 @@ jobs:
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: '⚠️ **Security vulnerabilities detected in Python dependencies (advisory only — not blocking this PR)**\n\nA dependency has a known vulnerability with an available fix. This does not block merge, but will start failing the weekly scheduled scan until resolved.\n\nPlease check the pip-audit report in the workflow artifacts for details.\n\nRun locally: `cd backend && pip-audit -r requirements-dev.txt`'
+              body: '⚠️ **Security vulnerabilities detected in Python dependencies (advisory only — not blocking this PR)**\n\nA dependency has a known vulnerability. This does not block merge, but will fail the weekly scheduled scan until it is resolved.\n\nThe pip-audit report in the workflow artifacts names it and lists the fixed versions, if there are any. If no release fixes it, see `.github/security-suppressions.yml`.\n\nRun locally: `cd backend && pip-audit -r requirements-dev.txt` (this also lists the suppressed ones)'
             })
 
   frontend-security:
