@@ -572,6 +572,114 @@ def test_erased_topic_loses_its_event(target, other, board):
     assert list(EventThread.objects.all()) == [kept_link]
 
 
+# --- Wagtail's log keeps words of its own -------------------------------------
+
+
+def _logged(needle):
+    return [hit for hit in _rows_naming(needle) if hit[0].endswith("LogEntry")]
+
+
+def _published_topic(author, board):
+    """A topic as the API makes one, so that Wagtail logs it, then renamed."""
+    from wagtail_forum.services.topics import create_topic, submit_topic
+    from wagtail_forum.workflow import ensure_default_workflow
+
+    ensure_default_workflow()
+    topic, opening = create_topic(
+        author=author,
+        board=board,
+        title="Fern at firstname7q",
+        slug="fern",
+        body=[{"type": "paragraph", "value": f"<p>I live at {NEEDLE}</p>"}],
+    )
+    submit_topic(opening, author)
+    topic.refresh_from_db()
+    topic.title = f"Fern at {NEEDLE}"
+    topic.save_revision(user=author).publish(skip_permission_checks=True)
+    assert {field for _, field, _ in _logged("firstname7q")} == {"label", "data"}
+    assert {field for _, field, _ in _logged(NEEDLE)} == {"label", "data"}
+    return topic, opening
+
+
+def test_an_erased_topics_titles_leave_the_log(target, other, board):
+    from wagtail.models import ModelLogEntry
+
+    topic, _ = _published_topic(target, board)
+    kept = _topic(board, other, title="Cacti", slug="cacti")
+    kept.save_revision(user=other).publish(skip_permission_checks=True)
+    before = ModelLogEntry.objects.for_instance(topic).count()
+
+    _erase(target)
+
+    assert _rows_naming(NEEDLE) == _rows_naming("firstname7q") == []
+    log = ModelLogEntry.objects.for_instance(topic)
+    assert log.count() == before
+    assert {entry.label for entry in log} == {DELETED_TOPIC_TITLE}
+    assert all(entry.message for entry in log)
+    assert {e.label for e in ModelLogEntry.objects.for_instance(kept)} == {"Cacti"}
+
+
+def test_a_held_topics_titles_leave_the_log_at_once(target, other, board):
+    _, opening = _published_topic(target, board)
+    Report.objects.create(post=opening, reporter=other, reason=Report.ABUSE)
+
+    _erase(target)
+
+    opening.refresh_from_db()
+    assert opening.erase_after is not None
+    assert _logged(NEEDLE) == _logged("firstname7q") == []
+
+
+@override_settings(WAGTAILFORUM_SPAM_BANNED_WORDS=[NEEDLE])
+def test_the_spam_checks_reason_leaves_the_log_of_an_erased_post(target, board):
+    """The reason can quote the post."""
+    from wagtail_forum.services.topics import create_topic, submit_topic
+    from wagtail_forum.workflow import ensure_default_workflow
+
+    ensure_default_workflow()
+    _, opening = create_topic(
+        author=target,
+        board=board,
+        title="Fern",
+        slug="fern",
+        body=[{"type": "paragraph", "value": f"<p>{NEEDLE}</p>"}],
+    )
+    submit_topic(opening, target)
+    assert {field for _, field, _ in _logged(NEEDLE)} == {"data"}
+
+    _erase(target)
+
+    assert _rows_naming(NEEDLE) == []
+
+
+def test_an_erased_hosts_event_thread_leaves_no_words(target, board, market):
+    from apps.events_host.models import EventThread
+    from apps.events_host.threads import start_thread
+    from rest_framework.request import Request
+    from rest_framework.test import APIRequestFactory
+    from wagtail_forum.models import ForumProfile, TrustLevel
+    from wagtail_forum.workflow import ensure_default_workflow
+
+    ensure_default_workflow()
+    profile = ForumProfile.for_user(target)
+    profile.trust_level = TrustLevel.MEMBER
+    profile.save()
+    event = market(target, title=f"Swap at {NEEDLE}")
+    event.description = f"Ring the bell at {NEEDLE}"
+    event.save()
+    request = Request(APIRequestFactory().post("/"))
+    request.user = target
+    topic = start_thread(event, board, request).topic
+    assert topic.live is True
+    assert _logged(NEEDLE)
+
+    _erase(target)
+
+    assert _rows_naming(NEEDLE) == []
+    assert Topic.objects.get(pk=topic.pk).title == DELETED_TOPIC_TITLE
+    assert not EventThread.objects.exists()
+
+
 def test_the_neutral_slug_never_collides(target, other, board):
     topic = _topic(board, target)
     taken = _topic(board, other, title="x", slug=f"deleted-topic-{topic.pk}")
