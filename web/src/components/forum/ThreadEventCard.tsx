@@ -1,5 +1,5 @@
 /** The event a forum thread was started for, with the viewer's reply to its next date. */
-import { useEffect, useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   CalendarDays,
@@ -14,6 +14,7 @@ import {
 import Card from '../ui/Card';
 import EventCover from '../events/EventCover';
 import ReplyButtons from '../events/ReplyButtons';
+import { useAnnounce } from '../../contexts/AnnouncerContext';
 import { useEventReplies } from '../../hooks/useEventReplies';
 import { dayText, timeWithZone } from '../../utils/eventDates';
 import type { EventDateRow, Reply, ThreadEvent, ThreadEventDetails } from '../../types/events';
@@ -50,18 +51,20 @@ function closedState({ status, ended, next_date }: ThreadEventDetails) {
   if (status === 'cancelled') {
     return { Icon: CalendarX2, tone: 'text-error', text: 'This event is cancelled' };
   }
+  // Also one refused as cancelled whose new read failed: its buttons are the way
+  // to try again.
   if (next_date) return null;
   return ended
     ? { Icon: Clock, tone: 'text-ink-3', text: 'This event is over' }
     : { Icon: CalendarX2, tone: 'text-ink-3', text: 'No dates are on right now' };
 }
 
-interface EventProps extends Omit<ThreadEventCardProps, 'event'> {
+interface EventDetailsProps extends Omit<ThreadEventCardProps, 'event'> {
   event: ThreadEventDetails;
   closedRef: Ref<HTMLParagraphElement>;
 }
 
-function Event({ event, signedIn, onDateChange, onReload, closedRef }: EventProps) {
+function EventDetails({ event, signedIn, onDateChange, onReload, closedRef }: EventDetailsProps) {
   const navigate = useNavigate();
   const { pathname, search, hash } = useLocation();
   const { next_date: next, last_date: last } = event;
@@ -168,16 +171,32 @@ function Event({ event, signedIn, onDateChange, onReload, closedRef }: EventProp
 }
 
 export default function ThreadEventCard({ event, onReload, ...rest }: ThreadEventCardProps) {
-  // A refused reply can take the pressed button away: what stands there now has the news.
+  const announce = useAnnounce();
   const closedRef = useRef<HTMLParagraphElement>(null);
-  const refusedRef = useRef(false);
+  const next = event.status === 'removed' ? null : event.next_date;
   const closed = event.status === 'removed' || closedState(event) !== null;
+  const nextText =
+    event.status !== 'removed' && next
+      ? `Next date: ${dayText(next, event, 'long')}, ${timeWithZone(next, event)}`
+      : '';
+
+  // The refused date whose new read has just come back, for one look at what it
+  // brought. Anything that changes the card later is not the reader's doing.
+  const [reread, setReread] = useState<{ refused: string | undefined } | null>(null);
+  const seenRef = useRef(reread);
   useEffect(() => {
-    if (closed && refusedRef.current && document.activeElement === document.body) {
-      closedRef.current?.focus({ preventScroll: true });
+    if (seenRef.current === reread) return;
+    seenRef.current = reread;
+    if (closed) {
+      // The pressed button is gone: what stands there now has the news.
+      if (document.activeElement === document.body) {
+        closedRef.current?.focus({ preventScroll: true });
+      }
+    } else if (next?.uuid !== reread?.refused) {
+      // The focus stays on a button that now means another day.
+      announce(nextText);
     }
-    refusedRef.current &&= !closed;
-  }, [closed]);
+  }, [reread, closed, next?.uuid, nextText, announce]);
 
   if (event.status === 'removed') {
     return (
@@ -190,13 +209,13 @@ export default function ThreadEventCard({ event, onReload, ...rest }: ThreadEven
     );
   }
   return (
-    <Event
+    <EventDetails
       {...rest}
       event={event}
       closedRef={closedRef}
-      onReload={() => {
-        refusedRef.current = true;
-        return onReload();
+      onReload={async () => {
+        await onReload();
+        setReread({ refused: next?.uuid });
       }}
     />
   );

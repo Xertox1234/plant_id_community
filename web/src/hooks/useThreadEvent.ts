@@ -98,7 +98,8 @@ export function useThreadEvent(topicId: number | null) {
   );
 
   const current = shown?.topicId === topicId ? shown : null;
-  const isForAnother = !!current?.event && current.account !== account;
+  // No event counts too: the one before may have blocked its host.
+  const isForAnother = !!current && current.account !== account;
   useEffect(() => {
     if (isForAnother) void rereadEvent();
   }, [isForAnother, account, rereadEvent]);

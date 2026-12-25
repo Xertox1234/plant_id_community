@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { useState } from 'react';
@@ -73,6 +73,7 @@ const main = () => screen.getByRole('main');
 const attending = () => screen.getByRole('button', { name: 'Attending' });
 const notAttending = () => screen.getByRole('button', { name: 'Not attending' });
 const announced = () => document.querySelector('[data-announcer="assertive"]');
+const politely = () => document.querySelector('[data-announcer="polite"]');
 const noButtons = () => expect(screen.queryByRole('button')).not.toBeInTheDocument();
 
 beforeEach(() => {
@@ -238,6 +239,13 @@ describe('ThreadEventCard: replying', () => {
     expect(main()).toHaveTextContent('Saturday, December 26: This date is cancelled.');
     expect(attending()).toHaveAttribute('aria-pressed', 'false');
     expect(attending()).toHaveFocus();
+    // The focus did not move, so nothing else tells a screen reader of the new date.
+    await waitFor(() =>
+      expect(politely()).toHaveTextContent(
+        /^Next date: Saturday, January 2, 2027, 9:00 AM to 3:00 PM/
+      )
+    );
+    expect(announced()).toHaveTextContent('This date is cancelled.');
   });
 
   it('keeps the message when the new read fails', async () => {
@@ -247,5 +255,30 @@ describe('ThreadEventCard: replying', () => {
     await waitFor(() => expect(main()).toHaveTextContent('This date is cancelled.'));
     expect(main()).not.toHaveTextContent('No dates are on');
     expect(attending()).toHaveAttribute('aria-pressed', 'false');
+    expect(politely()).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ['failed', date('2026-12-26')],
+    ['brought another date', date('2027-01-02')],
+  ])('leaves the focus alone when it is cancelled long after a read that %s', async (_, next) => {
+    reply.mockRejectedValue(refused('date_cancelled', 'This date is cancelled.'));
+    const read = vi.fn().mockResolvedValue(undefined);
+    const at = (event: ThreadEvent) => (
+      <AnnouncerProvider>
+        <MemoryRouter>
+          <ThreadEventCard event={event} signedIn onDateChange={vi.fn()} onReload={read} />
+        </MemoryRouter>
+      </AnnouncerProvider>
+    );
+    const { rerender } = render(at(card()));
+    await userEvent.click(attending());
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    rerender(at(card({ next_date: next })));
+    await act(async () => {});
+    act(() => attending().blur());
+    rerender(at(card({ status: 'cancelled', next_date: null })));
+    expect(screen.getByText('This event is cancelled')).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
   });
 });

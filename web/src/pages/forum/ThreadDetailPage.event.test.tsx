@@ -326,6 +326,18 @@ describe('ThreadDetailPage: the event', () => {
     expect(attending()).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('shows the event to the next member when the last one had blocked its host', async () => {
+    // `null` is what a member who blocked the host is told.
+    fetchThread.mockResolvedValue(topic(null));
+    const view = await open();
+    expect(screen.queryByRole('link', { name: 'View event' })).not.toBeInTheDocument();
+    fetchThread.mockResolvedValue(topic(card()));
+    as(2);
+    view.rerender(page());
+    expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
+    expect(peeks()).toBe(1);
+  });
+
   it('does not read again once a member who was being checked is known', async () => {
     as(null);
     const checking = vi.mocked(useAuth)();
