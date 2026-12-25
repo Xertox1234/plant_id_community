@@ -25,6 +25,7 @@ import { isUnconfirmed } from '../../utils/eventErrors';
 import {
   check,
   isDay,
+  lockOf,
   moveStart,
   repeatPreview,
   shownFields,
@@ -32,6 +33,7 @@ import {
   toBody,
   type EventFormState,
   type FieldErrors,
+  type ScheduleLock,
 } from '../../utils/eventForm';
 import { ZONE_GROUPS, zoneCity } from '../../utils/eventZones';
 import { clearDraft } from '../../utils/forumDrafts';
@@ -41,6 +43,8 @@ interface EventFormProps {
   initial: EventFormState;
   /** The event being edited, as `initial` was made from it. Without it the form is for a new one. */
   event?: EventDetail;
+  /** Hears that the event's dates turned out to be locked when it was saved. */
+  onLock?: (lock: ScheduleLock) => void;
   options: EventOptions;
   submitLabel: string;
   /** The button while it is sending. */
@@ -99,18 +103,12 @@ const SPAN = ['start_date', 'start_time', 'end_date', 'end_time'] as const;
 const pick = <K extends keyof EventFormState>(form: EventFormState, names: readonly K[]) =>
   Object.fromEntries(names.map((name) => [name, form[name]])) as Pick<EventFormState, K>;
 
-/** Why an event's dates cannot be changed. The rest of it still can. */
-type Lock = 'cancelled' | 'over';
 const LOCKED = {
   cancelled: 'Put the event back on to change its dates.',
   over: 'This event is over, so its dates can’t change.',
 };
-const lockOf = (event: EventDetail): Lock | null => {
-  if (event.status === 'cancelled') return 'cancelled';
-  return event.upcoming_dates_count === 0 ? 'over' : null;
-};
 /** The same, found out only when the edit was refused. */
-const LOCKED_SINCE: Record<string, [lock: Lock, text: string]> = {
+const LOCKED_SINCE: Record<string, [lock: ScheduleLock, text: string]> = {
   event_cancelled: ['cancelled', 'This event was cancelled while you were editing'],
   event_over: ['over', 'This event ended while you were editing'],
 };
@@ -153,6 +151,7 @@ function leaveText(editing: boolean, sending: boolean, unsure: boolean) {
 export default function EventForm({
   initial,
   event,
+  onLock,
   options,
   submitLabel,
   busyLabel,
@@ -178,8 +177,6 @@ export default function EventForm({
   const [flagged, setFlagged] = useState<string[]>([]);
   const [refused, setRefused] = useState<FieldErrors>({});
   const [failure, setFailure] = useState('');
-  /** An edit may have been saved although nothing said so. */
-  const [unsure, setUnsure] = useState(false);
   const [sending, setSending] = useState(false);
   // State is a render late for the second of two quick presses.
   const sendingRef = useRef(false);
@@ -195,7 +192,9 @@ export default function EventForm({
   }, []);
 
   const filled = JSON.stringify(form) !== JSON.stringify(start);
-  const guard = useLeaveGuard(photo !== null || filled);
+  /** An edit may have been saved although nothing said so. */
+  const [unsure, setUnsure] = useState(false);
+  const guard = useLeaveGuard(photo !== null || filled || unsure);
 
   // Published or left: what this form still holds is not to be kept again.
   const doneRef = useRef(false);
@@ -309,9 +308,16 @@ export default function EventForm({
       if (event && since) {
         const [now, what] = since;
         setLock(now);
+        onLock?.(now);
         setForm((form) => ({ ...form, ...pick(start, DATES) }));
         lastStartRef.current = start.start_date;
-        const text = `${what}, so its dates can’t change. Your other changes are still here: save again to keep them.`;
+        const others = { ...form, ...pick(start, DATES) };
+        const kept = photo !== null || JSON.stringify(others) !== JSON.stringify(start);
+        const text = `${what}, so its dates can’t change. ${
+          kept
+            ? 'Your other changes are still here: save again to keep them.'
+            : 'They’re back as they were.'
+        }`;
         setFailure(text);
         announce(text, 'assertive');
         return;

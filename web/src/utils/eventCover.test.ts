@@ -137,4 +137,45 @@ describe('coverUploads', () => {
     expect(setCover.mock.calls.map(([, sent]) => sent)).toEqual([photo, other]);
     expect(coverUploads.get('a')?.saved?.cover_url).toBe('other');
   });
+
+  /** One photo under way and another waiting for it. */
+  const two = () => {
+    let answer!: (event: EventDetail) => void;
+    setCover.mockReset().mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const other = file('other.png', 'image/png');
+    const first = coverUploads.send('a', photo);
+    void coverUploads.send('a', other);
+    return { other, first, answer };
+  };
+
+  it('passes on what the first one saved, even if the next one fails', async () => {
+    const { other, first, answer } = two();
+    setCover.mockRejectedValueOnce(offline);
+    answer(saved);
+    await first;
+    expect(coverUploads.get('a')).toMatchObject({ change: other, error: offline, saved });
+    // The other photo is still to be saved.
+    expect(leaving()).toBe(true);
+    // Once it is on the page, a later look does not bring it back.
+    coverUploads.shown('a');
+    expect(coverUploads.get('a')).toMatchObject({ change: other, error: offline, saved: null });
+  });
+
+  it('sends no waiting photo once the account has left', async () => {
+    const { first, answer } = two();
+    coverUploads.forget();
+    answer(saved);
+    await first;
+    expect(setCover).toHaveBeenCalledTimes(1);
+    expect(coverUploads.get('a')).toBeUndefined();
+  });
+
+  it('nor once it is given up, but still says what the first one did', async () => {
+    const { first, answer } = two();
+    coverUploads.drop('a');
+    answer(saved);
+    await first;
+    expect(setCover).toHaveBeenCalledTimes(1);
+    expect(coverUploads.get('a')).toMatchObject({ change: null, saved });
+  });
 });

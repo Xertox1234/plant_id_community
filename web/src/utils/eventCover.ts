@@ -41,7 +41,7 @@ export interface CoverUpload {
   change: CoverChange | null;
   sending: boolean;
   error: unknown;
-  /** The event as the upload left it. */
+  /** The event as the last of its photos to be saved left it, until it is shown. */
   saved: EventDetail | null;
 }
 
@@ -58,7 +58,7 @@ function set(slug: string, upload: CoverUpload | null) {
   if (upload) uploads.set(slug, upload);
   else uploads.delete(slug);
   // Closing the tab would lose a photo that is not saved yet.
-  if ([...uploads.values()].some((one) => !one.saved)) {
+  if ([...uploads.values()].some((one) => one.change !== null)) {
     window.addEventListener('beforeunload', warn);
   } else {
     window.removeEventListener('beforeunload', warn);
@@ -85,7 +85,7 @@ export const coverUploads = {
       return;
     }
     const mine = run;
-    set(slug, { change, sending: true, error: null, saved: null });
+    set(slug, { change, sending: true, error: null, saved: now?.saved ?? null });
     let result: CoverUpload | null;
     try {
       const saved =
@@ -94,14 +94,16 @@ export const coverUploads = {
           : await eventsService.setCover(slug, change);
       result = { change: null, sending: false, error: null, saved };
     } catch (error) {
-      result = error instanceof EventGone ? null : { change, sending: false, error, saved: null };
+      const before = uploads.get(slug)?.saved ?? null;
+      result = error instanceof EventGone ? null : { change, sending: false, error, saved: before };
     }
     if (mine !== run) return;
-    const later = result && waiting.get(slug);
+    const later = waiting.get(slug);
     waiting.delete(slug);
-    if (later) {
-      // Whatever came of this one, another was chosen since.
-      uploads.delete(slug);
+    if (result && later) {
+      // Another was chosen since. What this one saved is passed on with it: the
+      // other can still fail.
+      uploads.set(slug, result);
       await coverUploads.send(slug, later);
     } else set(slug, result);
   },
@@ -119,6 +121,12 @@ export const coverUploads = {
     run += 1;
     waiting.clear();
     [...uploads.keys()].forEach((slug) => set(slug, null));
+  },
+
+  /** The page shows the photo saved: lets go of it, but not of one still to be saved. */
+  shown(slug: string) {
+    const upload = uploads.get(slug);
+    if (upload?.saved) set(slug, upload.change === null ? null : { ...upload, saved: null });
   },
 
   /** Gives the photo up, or lets go of one that is saved. */

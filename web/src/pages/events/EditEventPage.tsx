@@ -13,7 +13,14 @@ import { useEvent, useEventOptions } from '../../hooks/useEvents';
 import { EventRequestError, eventsService } from '../../services/eventsService';
 import { coverUploads, type CoverChange } from '../../utils/eventCover';
 import { eventErrorText, isUnconfirmed, saveErrorText } from '../../utils/eventErrors';
-import { changedBody, fromEvent, toBody } from '../../utils/eventForm';
+import {
+  changedBody,
+  fromEvent,
+  isSchedule,
+  lockOf,
+  toBody,
+  type ScheduleLock,
+} from '../../utils/eventForm';
 import type {
   EventDetail,
   EventInput,
@@ -24,8 +31,9 @@ import type {
 
 const TOLD = 'anyone attending is told.';
 
-function intro(event: EventDetail): string {
-  if (event.status === 'cancelled') {
+function intro(event: EventDetail, lock: ScheduleLock | null): string {
+  if (lock === 'over') return 'This event is over. Your changes show on its page.';
+  if (lock === 'cancelled') {
     return 'This event is cancelled. Your changes show on its page, and it stays cancelled.';
   }
   return event.repeat
@@ -42,6 +50,7 @@ interface EditFormProps {
 function EditForm({ event, options }: EditFormProps) {
   const { search, state: from } = useLocation();
   const [initial] = useState(() => fromEvent(event));
+  const [lock, setLock] = useState(() => lockOf(event));
   // Sent by a save that got no answer. The event may have these by now, so they
   // go again even if the host has since put them back as they were.
   const unansweredRef = useRef<Partial<EventInput>>({});
@@ -65,7 +74,9 @@ function EditForm({ event, options }: EditFormProps) {
         if (isUnconfirmed(error)) unansweredRef.current = changes;
         // The form takes its dates back, so they are not to be sent again.
         else if (error instanceof EventRequestError && /^event_/.test(error.code ?? '')) {
-          unansweredRef.current = {};
+          unansweredRef.current = Object.fromEntries(
+            Object.entries(unansweredRef.current).filter(([name]) => !isSchedule(name))
+          );
         }
         throw error;
       }
@@ -81,15 +92,19 @@ function EditForm({ event, options }: EditFormProps) {
   };
 
   return (
-    <EventForm
-      initial={initial}
-      event={event}
-      options={options}
-      submitLabel="Save changes"
-      busyLabel="Saving…"
-      onSubmit={save}
-      errorText={saveErrorText}
-    />
+    <>
+      <p className="mt-2 max-w-[68ch] text-body-lg text-ink-2">{intro(event, lock)}</p>
+      <EventForm
+        initial={initial}
+        event={event}
+        onLock={setLock}
+        options={options}
+        submitLabel="Save changes"
+        busyLabel="Saving…"
+        onSubmit={save}
+        errorText={saveErrorText}
+      />
+    </>
   );
 }
 
@@ -158,10 +173,7 @@ export default function EditEventPage() {
           Edit event
         </h1>
         {event && options ? (
-          <>
-            <p className="mt-2 max-w-[68ch] text-body-lg text-ink-2">{intro(event)}</p>
-            <EditForm key={user?.id} event={event} options={options} />
-          </>
+          <EditForm key={user?.id} event={event} options={options} />
         ) : (
           <EventFormSkeleton />
         )}

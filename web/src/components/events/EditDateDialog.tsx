@@ -28,7 +28,10 @@ const NO_TIMES = ['already_started', 'date_cancelled', 'all_day_event', 'date_ov
 interface EditDateDialogProps {
   event: EventDetail;
   row: EventDateRow;
-  onClose: () => void;
+  /** What an earlier opening sent and got no answer to. */
+  unanswered?: DateInput;
+  /** With what was sent and got no answer, if anything: the date may have it by now. */
+  onClose: (unanswered?: DateInput) => void;
   /** With the date as it now is. */
   onSaved: (row: EventDateRow) => void;
   /** The date, or its event, is not there any more. */
@@ -40,6 +43,7 @@ interface EditDateDialogProps {
 export default function EditDateDialog({
   event,
   row,
+  unanswered = {},
   onClose,
   onSaved,
   onGone,
@@ -52,7 +56,7 @@ export default function EditDateDialog({
     end_time: row.local_end.slice(11, 16),
     note: row.note,
   }));
-  const [values, setValues] = useState(saved);
+  const [values, setValues] = useState(() => ({ ...saved, ...unanswered }));
   const [noTimes, setNoTimes] = useState(
     () =>
       event.all_day ||
@@ -66,7 +70,7 @@ export default function EditDateDialog({
   const sendingRef = useRef(false);
   // Sent by a save that got no answer: the date may have these by now, so they go
   // again even if they were put back.
-  const unansweredRef = useRef<DateInput>({});
+  const unansweredRef = useRef(unanswered);
   const formRef = useRef<HTMLFormElement>(null);
 
   const day = dayName(row.local_date, 'short');
@@ -79,7 +83,9 @@ export default function EditDateDialog({
   const mayPass = (startChanged && endChanged) || saved.end_time <= saved.start_time;
 
   const close = () => {
-    if (!sendingRef.current) onClose();
+    if (sendingRef.current) return;
+    const left = unansweredRef.current;
+    onClose(Object.keys(left).length > 0 ? left : undefined);
   };
   const change = (name: Name, value: string) => {
     if (sending) return;
@@ -113,7 +119,7 @@ export default function EditDateDialog({
     }
     const note = values.note.trim();
     if (note !== saved.note || 'note' in again) changes.note = note;
-    if (Object.keys(changes).length === 0) return onClose();
+    if (Object.keys(changes).length === 0) return close();
 
     sendingRef.current = true;
     setSending(true);
@@ -124,7 +130,7 @@ export default function EditDateDialog({
       sendingRef.current = false;
       setSending(false);
       if (error instanceof EventGone) return onGone();
-      if (isUnconfirmed(error)) unansweredRef.current = changes;
+      if (isUnconfirmed(error)) unansweredRef.current = { ...again, ...changes };
       const {
         status,
         code = '',

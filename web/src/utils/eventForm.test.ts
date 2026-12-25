@@ -348,23 +348,6 @@ describe('moveStart', () => {
 describe('changedBody', () => {
   const changed = (from: EventFormState, over: Partial<EventFormState>) =>
     changedBody(toBody(from), toBody({ ...from, ...over }));
-  const span = {
-    all_day: false,
-    start_date: '2027-01-09',
-    start_time: '09:00',
-    end_date: '2027-01-09',
-    end_time: '15:00',
-    timezone: 'America/Los_Angeles',
-  };
-  const place = {
-    venue_name: 'Northside Curling Club',
-    address: '305 Northside Drive',
-    city: 'Calgary',
-    region: 'AB',
-    country: 'CA',
-    online_url: '',
-  };
-
   it('is empty when nothing changed, spaces around a text included', () => {
     expect(changed(weekly(), {})).toEqual({});
     expect(changed(form(), { title: ' Northside Winter Market ' })).toEqual({});
@@ -378,19 +361,30 @@ describe('changedBody', () => {
     });
   });
 
-  it('a start goes with its end and zone, but not with the repeat', () => {
-    expect(changed(weekly(), { start_time: '10:00' })).toEqual({ ...span, start_time: '10:00' });
+  it('a time, a zone or an address goes alone: the rest may be someone else’s by now', () => {
+    expect(changed(weekly(), { end_time: '16:00' })).toEqual({ end_time: '16:00' });
+    expect(changed(weekly(), { timezone: 'America/Toronto' })).toEqual({
+      timezone: 'America/Toronto',
+    });
+    expect(changed(form(), { address: '1 Main Street' })).toEqual({ address: '1 Main Street' });
+  });
+
+  it('all day on takes the times away, and off brings both', () => {
     expect(changed(form(), { all_day: true })).toEqual({
-      ...span,
       all_day: true,
       start_time: null,
       end_time: null,
     });
+    expect(changed(form({ all_day: true }), { all_day: false })).toEqual({
+      all_day: false,
+      start_time: '09:00',
+      end_time: '15:00',
+    });
   });
 
-  it('a place goes whole, its link included', () => {
-    expect(changed(form(), { city: 'Airdrie' })).toEqual({ ...place, city: 'Airdrie' });
-    expect(changed(form(), { place: 'online', online_url: 'https://a.example' })).toEqual({
+  it('online clears the place, and in person clears the link', () => {
+    const online = form({ place: 'online', online_url: 'https://a.example' });
+    expect(changedBody(toBody(form()), toBody(online))).toEqual({
       venue_name: '',
       address: '',
       city: '',
@@ -398,16 +392,22 @@ describe('changedBody', () => {
       country: '',
       online_url: 'https://a.example',
     });
+    expect(changedBody(toBody(online), toBody(form()))).toEqual({
+      venue_name: 'Northside Curling Club',
+      address: '305 Northside Drive',
+      city: 'Calgary',
+      region: 'AB',
+      country: 'CA',
+      online_url: '',
+    });
   });
 
-  it('a repeat goes whole, with the first date only when it starts or stops', () => {
-    expect(changed(weekly(), { until: '2027-04-24' })).toEqual({
-      repeat: { interval: 1, weekdays: [5], until: '2027-04-24' },
-    });
-    expect(changed(weekly(), { repeats: false })).toEqual({ ...span, repeat: null });
+  it('a repeat goes whole, and without the first date', () => {
+    const repeat = { interval: 1, weekdays: [5], until: '2027-04-24' };
+    expect(changed(weekly(), { until: '2027-04-24' })).toEqual({ repeat });
+    expect(changed(weekly(), { repeats: false })).toEqual({ repeat: null });
     expect(changed(form(), { repeats: true, weekdays: [5], until: '2027-04-24' })).toEqual({
-      ...span,
-      repeat: { interval: 1, weekdays: [5], until: '2027-04-24' },
+      repeat,
     });
   });
 });

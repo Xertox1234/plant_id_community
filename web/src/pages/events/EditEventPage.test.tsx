@@ -256,14 +256,7 @@ describe('EditEventPage: saving', () => {
     expect(field('First date')).toHaveValue('2026-12-19');
     set('Start time', '10:00');
     await save();
-    expect(update).toHaveBeenCalledWith(SLUG, {
-      all_day: false,
-      start_date: '2026-12-19',
-      start_time: '10:00',
-      end_date: '2026-12-19',
-      end_time: '15:00',
-      timezone: 'America/Edmonton',
-    });
+    expect(update).toHaveBeenCalledWith(SLUG, { start_time: '10:00' });
   });
 
   it('with nothing changed sends nothing, and does not say that it saved', async () => {
@@ -345,6 +338,17 @@ describe('EditEventPage: refusals', () => {
     expect(update).toHaveBeenLastCalledWith(SLUG, { title: 'Riverside Farmers Market' });
   });
 
+  it('still asks on leaving when what may have been saved was put back', async () => {
+    update.mockRejectedValueOnce(offline);
+    await open(weekly());
+    set('Name', 'Riverside Winter Market');
+    await save();
+    await screen.findByText(/couldn’t confirm/, shown);
+    set('Name', 'Riverside Farmers Market');
+    await press('Sidebar');
+    expect(screen.getByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+  });
+
   it('puts a refusal beside its input, all day included', async () => {
     update.mockRejectedValueOnce(
       refused('already_started', 'This has already started.', 'all_day')
@@ -366,8 +370,37 @@ describe('EditEventPage: refusals', () => {
     expect(await screen.findByText(/cancelled while you were editing/, shown)).toBeInTheDocument();
     expect(field('Start time')).toHaveValue('09:00');
     expect(field('Start time')).toBeDisabled();
+    expect(screen.getByText(/Your other changes are still here/, shown)).toBeInTheDocument();
+    expect(screen.queryByText(/Changes apply to all upcoming dates/)).not.toBeInTheDocument();
+    expect(screen.getByText(/it stays cancelled/)).toBeInTheDocument();
     await save();
     expect(update).toHaveBeenLastCalledWith(SLUG, { title: 'Riverside Winter Market' });
+  });
+
+  it('claims no other changes when only the dates were changed', async () => {
+    update.mockRejectedValueOnce(refused('event_over', 'This event is over.'));
+    await open(weekly());
+    set('Start time', '10:00');
+    await save();
+    expect(await screen.findByText(/ended while you were editing/, shown)).toBeInTheDocument();
+    expect(screen.queryByText(/other changes/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/is told/)).not.toBeInTheDocument();
+  });
+
+  it('a cancellation meanwhile drops only the dates of an unanswered save', async () => {
+    update
+      .mockRejectedValueOnce(offline)
+      .mockRejectedValueOnce(refused('event_cancelled', 'Put the event back on first.'));
+    await open(weekly());
+    set('Name', 'Riverside Winter Market');
+    set('Start time', '10:00');
+    await save();
+    await screen.findByText(/couldn’t confirm/, shown);
+    set('Name', 'Riverside Farmers Market');
+    await save();
+    await screen.findByText(/cancelled while you were editing/, shown);
+    await save();
+    expect(update).toHaveBeenLastCalledWith(SLUG, { title: 'Riverside Farmers Market' });
   });
 });
 
@@ -397,6 +430,7 @@ describe('EditEventPage: dates that cannot change', () => {
       })
     );
     expect(screen.getByText('This event is over, so its dates can’t change.')).toBeInTheDocument();
+    expect(screen.queryByText(/is told/)).not.toBeInTheDocument();
     expect(field('Starts')).toBeDisabled();
     expect(field('Name')).toBeEnabled();
   });
@@ -425,12 +459,8 @@ describe('EditEventPage: turning repeat off', () => {
     expect(field('Starts')).toHaveValue('2026-12-26');
     await save();
     expect(update).toHaveBeenCalledWith(SLUG, {
-      all_day: false,
       start_date: '2026-12-26',
-      start_time: '09:00',
       end_date: '2026-12-26',
-      end_time: '15:00',
-      timezone: 'America/Edmonton',
       repeat: null,
     });
   });
@@ -501,6 +531,21 @@ describe('EditEventPage: the photo', () => {
       await screen.findByText('Your changes are saved, but the photo didn’t upload.', shown)
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('shows one that was saved before a later one failed', async () => {
+    let answer!: (event: EventDetail) => void;
+    setCover
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockRejectedValueOnce(offline);
+    void coverUploads.send(SLUG, new File(['y'], 'first.jpg', { type: 'image/jpeg' }));
+    await open(weekly({ cover_url: COVER }));
+    await pick();
+    await save();
+    await onEventPage();
+    await act(async () => answer(weekly({ cover_url: NEW })));
+    expect(await screen.findByText('The photo didn’t upload.', shown)).toBeInTheDocument();
+    await waitFor(() => expect(picture(NEW)).toBeInTheDocument());
   });
 
   it('alone, does not claim that anything is saved yet', async () => {

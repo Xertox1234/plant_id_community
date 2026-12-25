@@ -1,8 +1,10 @@
 /** The host's own event, on its page and in the panel: the bar, and editing one date. */
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import EditEventPage from './EditEventPage';
 import EventPage from './EventPage';
 import EventsPage from './EventsPage';
 import { AnnouncerProvider } from '../../contexts/AnnouncerContext';
@@ -23,6 +25,7 @@ vi.mock('../../services/eventsService', async (orig) => {
       list: vi.fn(),
       options: vi.fn(),
       get: vi.fn(),
+      update: vi.fn(),
       updateDate: vi.fn(),
       attendees: vi.fn(),
       calendarUrl: actual.eventsService.calendarUrl,
@@ -107,13 +110,17 @@ function Location() {
 const url = () => screen.getByTestId('location').textContent;
 const state = () => JSON.parse(screen.getByTestId('state').textContent || 'null');
 
-function show(event: EventDetail, entry: string | object = `/events/${SLUG}`) {
+function show(
+  event: EventDetail,
+  entry: string | object = `/events/${SLUG}`,
+  form = <p>The form</p>
+) {
   service.get.mockResolvedValue(event);
   render(
     <AnnouncerProvider>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
-          <Route path="/events/:slug/edit" element={<p>The form</p>} />
+          <Route path="/events/:slug/edit" element={form} />
           <Route path="/events" element={<EventsPage />}>
             <Route path=":slug" element={<EventPage />} />
           </Route>
@@ -290,6 +297,51 @@ describe('Editing one date', () => {
     expect(updateDate).toHaveBeenLastCalledWith(SLUG, '2026-12-26', { start_time: '09:00' });
   });
 
+  const TEN = {
+    ...DEC26,
+    starts_at: '2026-12-26T16:00:00Z',
+    local_start: '2026-12-26T10:00',
+  };
+  const loseAnswer = async () => {
+    updateDate.mockRejectedValueOnce(new EventRequestError('offline', 'x'));
+    set('Starts', '10:00');
+    await press('Save');
+    await screen.findByText(/couldn’t confirm/, shown);
+  };
+
+  it('closed after a save with no answer, shows the date as the server has it', async () => {
+    show(weekly());
+    await editDate();
+    await loseAnswer();
+    service.get.mockResolvedValue(weekly({ next_date: TEN, upcoming_dates: [TEN, JAN2] }));
+    await press('Back');
+    expect(await screen.findByText('10:00 AM to 3:00 PM')).toBeInTheDocument();
+    await editDate();
+    expect(screen.getByLabelText('Starts')).toHaveValue('10:00');
+    // Known by now, so there is nothing left to send.
+    await press('Save');
+    expect(updateDate).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no answer to that either, keeps what was sent for the next opening', async () => {
+    show(weekly());
+    await editDate();
+    await loseAnswer();
+    service.get.mockRejectedValue(new EventRequestError('offline', 'x'));
+    await userEvent.keyboard('{Escape}');
+    await editDate();
+    expect(screen.getByLabelText('Starts')).toHaveValue('10:00');
+    set('Starts', '09:00');
+    updateDate.mockResolvedValue(DEC26);
+    await press('Save');
+    expect(updateDate).toHaveBeenLastCalledWith(SLUG, '2026-12-26', { start_time: '09:00' });
+    // Answered: the next opening starts from the date as it is.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await editDate();
+    await press('Save');
+    expect(updateDate).toHaveBeenCalledTimes(2);
+  });
+
   it('says whose time it is where the viewer reads another', async () => {
     vi.stubEnv('TZ', 'America/Los_Angeles');
     show(weekly());
@@ -358,7 +410,7 @@ describe('In the panel', () => {
       event: { ...summary, slug: 'swap', title: 'Cutting swap' },
     },
   ];
-  const open = async () => {
+  const open = async (form?: ReactElement) => {
     window.matchMedia = (query: string) =>
       ({ ...originalMatchMedia(query), matches: query.includes('1024') }) as MediaQueryList;
     service.options.mockResolvedValue({
@@ -369,7 +421,7 @@ describe('In the panel', () => {
       cities: [],
     });
     service.list.mockResolvedValue({ results: rows, next: null });
-    show(weekly(), '/events');
+    show(weekly(), '/events', form);
     await waitFor(() => expect(document.getElementById(`event-date-${DEC26.uuid}`)).toBeVisible());
     await userEvent.click(document.getElementById(`event-date-${DEC26.uuid}`)!);
     return screen.findByRole('dialog', { name: title });
@@ -403,6 +455,73 @@ describe('In the panel', () => {
     await waitFor(() => expect(card).toHaveTextContent('1:00 PM · Back hall'));
     const links = [...document.querySelectorAll('[id^="event-date-"]')].map((a) => a.id);
     expect(links).toEqual(['event-date-swap', `event-date-${DEC26.uuid}`]);
+  });
+
+  const card = () => document.getElementById(`event-date-${DEC26.uuid}`)!;
+  const TEN = { ...DEC26, starts_at: '2026-12-26T16:00:00Z', local_start: '2026-12-26T10:00' };
+
+  it('the card behind it hears what became of a save with no answer', async () => {
+    await open();
+    await editDate();
+    updateDate.mockRejectedValueOnce(new EventRequestError('offline', 'x'));
+    set('Starts', '10:00');
+    await press('Save');
+    await screen.findByText(/couldn’t confirm/, shown);
+    service.get.mockResolvedValue(weekly({ next_date: TEN, upcoming_dates: [TEN, JAN2] }));
+    await press('Back');
+    await waitFor(() => expect(card()).toHaveTextContent('10:00 AM'));
+  });
+
+  it('and what a refusal found out about the date', async () => {
+    await open();
+    await editDate();
+    updateDate.mockRejectedValueOnce(
+      refused('already_started', 'This has already started.', 'start_time')
+    );
+    set('Starts', '13:00');
+    service.get.mockResolvedValue(weekly({ next_date: TEN, upcoming_dates: [TEN, JAN2] }));
+    await press('Save');
+    await waitFor(() => expect(card()).toHaveTextContent('10:00 AM'));
+  });
+
+  it('and that the whole event was cancelled', async () => {
+    await open();
+    await editDate();
+    updateDate.mockRejectedValueOnce(
+      refused('date_cancelled', 'This date is cancelled.', 'start_time')
+    );
+    set('Starts', '13:00');
+    const off = { ...DEC26, cancelled: true };
+    service.get.mockResolvedValue(
+      weekly({ status: 'cancelled', next_date: null, upcoming_dates: [off] })
+    );
+    await press('Save');
+    await waitFor(() => expect(card()).not.toBeInTheDocument());
+  });
+
+  it('comes back from the form with the news in focus and a fresh card behind', async () => {
+    const panel = await open(<EditEventPage />);
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('radio', { name: /All upcoming dates/ }));
+    await press('Continue');
+    fireEvent.change(await screen.findByLabelText('Name'), {
+      target: { value: 'Riverside Winter Market' },
+    });
+    const now = weekly({ title: 'Riverside Winter Market' });
+    service.update.mockResolvedValue(now);
+    service.get.mockResolvedValue(now);
+    service.list.mockResolvedValue({
+      results: [{ ...rows[0], event: { ...summary, title: now.title } }, rows[1]],
+      next: null,
+    });
+    await press('Save changes');
+    const back = await screen.findByRole('dialog', { name: 'Riverside Winter Market' });
+    expect(await within(back).findByText('Your changes are saved.')).toHaveFocus();
+    expect(url()).toBe(`/events/${SLUG}?date=${DEC26.uuid}`);
+    await waitFor(() => expect(card()).toHaveTextContent('Riverside Winter Market'));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(url()).toBe('/events'));
+    expect(card()).toHaveFocus();
   });
 
   it('the form is told that it was opened from the panel', async () => {

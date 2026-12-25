@@ -58,12 +58,14 @@ export default function EventPhotoNotice({ slug, onSaved }: EventPhotoNoticeProp
   }, [isNews, navigate, pathname, search]);
 
   const saved = upload?.saved;
+  // Not so while another photo, chosen since, is still to be saved.
+  const settled = upload?.change === null;
   useEffect(() => {
     if (!saved) return;
     onSaved(saved.cover_url);
-    setEnded(saved.cover_url ? 'added' : 'removed');
-    coverUploads.drop(slug);
-  }, [saved, slug, onSaved]);
+    if (settled) setEnded(saved.cover_url ? 'added' : 'removed');
+    coverUploads.shown(slug);
+  }, [saved, settled, slug, onSaved]);
 
   const failed = !!upload?.error;
   // The buttons stay while a photo is sent again, so that focus does too.

@@ -154,27 +154,30 @@ export function toBody(form: EventFormState): EventInput {
   };
 }
 
-/** What the server judges as one value, so that a change to a part sends the whole. */
-const TOGETHER: (keyof EventInput)[][] = [
-  ['all_day', 'start_date', 'start_time', 'end_date', 'end_time', 'timezone'],
-  ['venue_name', 'address', 'city', 'region', 'country', 'online_url'],
-];
-
 /**
  * What an edit sends: the values of `now` that are not those of `before`, the
- * event as it was loaded. Anything else may have been changed by someone else
- * since and is left alone, a repeat whose own rule did not change included.
+ * event as it was loaded. The server keeps the rest as it has it, which someone
+ * else may have changed since: to send a value that the host left alone would undo
+ * that, and tell everyone attending again. A repeat is one value.
  */
 export function changedBody(before: EventInput, now: EventInput): Partial<EventInput> {
-  const differs = (name: keyof EventInput) =>
-    JSON.stringify(before[name]) !== JSON.stringify(now[name]);
-  // An event that starts or stops repeating is judged with its first date.
-  const turned = (before.repeat === null) !== (now.repeat === null);
-  const sent = (Object.keys(now) as (keyof EventInput)[]).filter((name) => {
-    const group = TOGETHER.find((names) => names.includes(name)) ?? [name];
-    return group.some(differs) || (turned && group.includes('start_date'));
-  });
-  return Object.fromEntries(sent.map((name) => [name, now[name]]));
+  const names = Object.keys(now) as (keyof EventInput)[];
+  return Object.fromEntries(
+    names
+      .filter((name) => JSON.stringify(before[name]) !== JSON.stringify(now[name]))
+      .map((name) => [name, now[name]])
+  );
+}
+
+/** The values an event's dates come from. */
+export const isSchedule = (name: string) => /^(all_day|start_|end_|timezone|repeat)/.test(name);
+
+/** Why an event's dates cannot be changed. The rest of it still can. */
+export type ScheduleLock = 'cancelled' | 'over';
+
+export function lockOf(event: EventDetail): ScheduleLock | null {
+  if (event.status === 'cancelled') return 'cancelled';
+  return event.upcoming_dates_count === 0 ? 'over' : null;
 }
 
 /** The same day next year; Feb 28 for Feb 29. */

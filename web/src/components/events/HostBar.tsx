@@ -2,7 +2,7 @@
  * What whoever may change an event sees above it: that it is theirs to run, and
  * the way to edit it or the date shown. Further actions go in as `children`.
  */
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Pencil } from 'lucide-react';
 import ChoiceDialog, { type Choice } from './ChoiceDialog';
@@ -12,8 +12,8 @@ import ButtonLink from '../ui/ButtonLink';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
 import type { EventAnswer, EventChange } from '../../hooks/useEvents';
 import { dayName } from '../../utils/eventDates';
-import { patchDate } from '../../utils/eventRows';
-import type { EventDateRow, EventDetail, EventsOutletContext } from '../../types/events';
+import { findDate, patchDate } from '../../utils/eventRows';
+import type { DateInput, EventDateRow, EventDetail, EventsOutletContext } from '../../types/events';
 
 interface HostBarProps {
   event: EventDetail;
@@ -47,7 +47,9 @@ export default function HostBar({
   const { state } = useLocation();
   const [choosing, setChoosing] = useState(false);
   /** The date being edited, whichever the page shows by then. */
-  const [editing, setEditing] = useState<EventDateRow | null>(null);
+  const [editing, setEditing] = useState<{ row: EventDateRow; unanswered?: DateInput } | null>(
+    null
+  );
   const [said, setSaid] = useState('');
   const say = (text: string) => {
     setSaid(text);
@@ -69,8 +71,32 @@ export default function HostBar({
     </>
   );
 
+  /** Loads the event again, for the list too. */
+  const refresh = async (uuid: string) => {
+    const now = await onReload();
+    if (!now || now === 'gone') return now;
+    const fresh = findDate(now, uuid);
+    if (fresh) list?.patchRow(uuid, fresh);
+    else list?.removeRows(slug, uuid);
+    if (now.status === 'cancelled') list?.cancelRows(now);
+    return now;
+  };
+
+  /** Per date, what was sent and may have been saved although nothing said so. */
+  const unansweredRef = useRef(new Map<string, DateInput>());
+  const close = async (row: EventDateRow, unanswered?: DateInput) => {
+    setEditing(null);
+    if (!unanswered) return;
+    unansweredRef.current.set(row.uuid, unanswered);
+    // With an answer the page shows which it was. Without, it goes again next time.
+    const known = (await refresh(row.uuid)) !== null;
+    if (known && unansweredRef.current.get(row.uuid) === unanswered) {
+      unansweredRef.current.delete(row.uuid);
+    }
+  };
+
   const gone = async () => {
-    const uuid = editing?.uuid;
+    const uuid = editing?.row.uuid;
     setEditing(null);
     const now = await onReload();
     // With the event gone too, the page says so.
@@ -128,24 +154,27 @@ export default function HostBar({
           onClose={() => setChoosing(false)}
           onChoose={(choice) => {
             setChoosing(false);
-            if (choice === 'date') setEditing(row);
-            else void navigate(editPath, { state });
+            if (choice === 'date' && row) {
+              setEditing({ row, unanswered: unansweredRef.current.get(row.uuid) });
+            } else void navigate(editPath, { state });
           }}
         />
       )}
       {editing && (
         <EditDateDialog
           event={event}
-          row={editing}
-          onClose={() => setEditing(null)}
+          row={editing.row}
+          unanswered={editing.unanswered}
+          onClose={(unanswered) => void close(editing.row, unanswered)}
           onSaved={(now) => {
+            unansweredRef.current.delete(now.uuid);
             setEditing(null);
             onEventChange((e) => patchDate(e, now.uuid, now));
             list?.patchRow(now.uuid, now);
             say(`Your changes to ${dayName(now.local_date, 'short')} are saved.`);
           }}
           onGone={() => void gone()}
-          onStale={() => void onReload()}
+          onStale={() => void refresh(editing.row.uuid)}
         />
       )}
     </div>
