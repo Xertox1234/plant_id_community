@@ -1,0 +1,1002 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/providers/events_providers.dart';
+import 'package:plant_community_mobile/features/events/services/events_api.dart';
+import 'package:plant_community_mobile/features/events/utils/event_rows.dart';
+import 'package:plant_community_mobile/features/forum/models/cursor_page.dart';
+import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
+
+import 'support/event_builders.dart';
+import 'support/fake_events_api.dart';
+
+class _Viewer extends Notifier<String?> {
+  @override
+  String? build() => 'amy';
+
+  void set(String? viewer) => state = viewer;
+}
+
+final _viewer = NotifierProvider<_Viewer, String?>(_Viewer.new);
+
+const _offline = EventFailure(FailureKind.offline, 'Check your connection.');
+const _gone = EventFailure(FailureKind.gone, 'Gone.', status: 404);
+const _all = EventFilters();
+
+EventFailure _refused(String code) => EventFailure(
+  FailureKind.refused,
+  'Refused: $code.',
+  status: 409,
+  code: code,
+);
+
+/// An app with [api] behind it and `amy` signed in.
+class _App {
+  _App() {
+    addTearDown(container.dispose);
+  }
+
+  final api = FakeEventsApi();
+  late final container = ProviderContainer(
+    overrides: [
+      eventsApiProvider.overrideWithValue(api),
+      forumViewerProvider.overrideWith((ref) => ref.watch(_viewer)),
+    ],
+  );
+
+  EventChanges get changes => container.read(eventChangesProvider.notifier);
+  void signIn(String? viewer) => container.read(_viewer.notifier).set(viewer);
+
+  // Each keeps its provider alive, as a mounted screen does.
+  Future<EventsList> openList({
+    EventFilters filters = _all,
+    String? viewer = 'amy',
+  }) async {
+    final provider = eventsListProvider(filters, viewer);
+    container.listen(provider, (_, _) {});
+    await pumpEventQueue();
+    return container.read(provider.notifier);
+  }
+
+  PagedList<DateCard> list({
+    EventFilters filters = _all,
+    String? viewer = 'amy',
+  }) => container.read(eventsListProvider(filters, viewer)).requireValue;
+
+  List<String> get ids => [for (final row in list().items) row.uuid];
+
+  Future<EventDetailNotifier> openEvent({String? viewer = 'amy'}) async {
+    final provider = eventDetailProvider('swap', viewer);
+    container.listen(provider, (_, _) {});
+    await pumpEventQueue();
+    return container.read(provider.notifier);
+  }
+
+  AsyncValue<EventDetail> get page =>
+      container.read(eventDetailProvider('swap', 'amy'));
+  EventDateRow? date(String uuid) => findDate(page.requireValue, uuid);
+
+  EventReplies openReplies({String? viewer = 'amy'}) {
+    final provider = eventRepliesProvider('swap', viewer);
+    container.listen(provider, (_, _) {});
+    return container.read(provider.notifier);
+  }
+
+  EventRepliesState get replies =>
+      container.read(eventRepliesProvider('swap', 'amy'));
+}
+
+DateChanged _attending(String date, {int count = 5}) => DateChanged(
+  slug: 'swap',
+  date: date,
+  attendingCount: count,
+  myReply: Reply.attending,
+  replyKnown: true,
+);
+
+Future<EventFailure?> _failureOf(Future<void> work) async {
+  try {
+    await work;
+    return null;
+  } on EventFailure catch (e) {
+    return e;
+  }
+}
+
+void main() {
+  group('changes', () {
+    test('a read is given only what came after its mark', () {
+      final app = _App();
+      app.changes.add(_attending('d1'));
+      final mark = app.changes.mark();
+      expect(app.changes.since(mark), isEmpty);
+      app.changes.add(_attending('d2'));
+      expect(
+        [for (final c in app.changes.since(mark)) (c as DateChanged).date],
+        ['d2'],
+      );
+    });
+
+    test('an entry goes once a newer one says all it said', () {
+      final app = _App();
+      final mark = app.changes.mark();
+      app.changes.add(
+        const DateChanged(slug: 'swap', date: 'd1', cancelled: true),
+      );
+      for (var i = 0; i < 100; i++) {
+        app.changes.add(_attending('d1', count: i));
+      }
+      final left = app.changes.since(mark).cast<DateChanged>().toList();
+      // The oldest mark there is still learns both facts.
+      expect(left, hasLength(2));
+      expect(left.first.cancelled, isTrue);
+      expect(left.last.attendingCount, 99);
+
+      app.changes.add(const EventRemoved('swap'));
+      expect(app.changes.since(mark), hasLength(1));
+    });
+
+    test('a new viewer starts with none, and an old mark finds none', () {
+      final app = _App();
+      final mark = app.changes.mark();
+      app.changes.add(_attending('d1'));
+      app.signIn('ben');
+      expect(app.changes.since(mark), isEmpty);
+      app.changes.add(_attending('d2'));
+      expect(app.changes.since(mark), isEmpty);
+    });
+  });
+
+  group('retry', () {
+    test('only a failed connection or server is asked again', () {
+      for (final kind in FailureKind.values) {
+        expect(
+          eventsRetry(0, EventFailure(kind, '')) != null,
+          kind == FailureKind.offline || kind == FailureKind.server,
+          reason: kind.name,
+        );
+      }
+    });
+
+    testWidgets('a_4xx_is_not_retried', (tester) async {
+      final app = _App();
+      app.api.failures['list'] = _refused('bad_filter');
+      app.api.failures['options'] = _offline;
+      app.container.listen(eventsListProvider(_all, 'amy'), (_, _) {});
+      app.container.listen(eventOptionsProvider('amy'), (_, _) {});
+      app.container.listen(eventDetailProvider('swap', 'amy'), (_, _) {});
+      app.container.listen(
+        eventAttendeesProvider('swap', 'd1', 'amy'),
+        (_, _) {},
+      );
+      app.api.failures['attendees'] = _refused('no');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(app.api.callsTo('list'), hasLength(1));
+      expect(app.api.callsTo('detail'), hasLength(1));
+      expect(app.api.callsTo('attendees'), hasLength(1));
+      expect(app.api.callsTo('options').length, greaterThan(1));
+      expect(app.page.error, isA<EventFailure>());
+      app.container.dispose();
+    });
+  });
+
+  group('list', () {
+    test('a_reply_on_the_page_shows_on_the_list', () async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1), aCard(2)])
+        ..detailResult = anEvent(upcoming: [aDate(1), aDate(2)])
+        ..replyResult = (attendingCount: 5, myReply: Reply.attending);
+      await app.openList();
+      await app.openEvent();
+      await app.openReplies().send(app.date('d1')!, Reply.attending);
+
+      for (final row in [app.list().items.first, app.date('d1')!]) {
+        expect(row.myReply, Reply.attending);
+        expect(row.attendingCount, 5);
+      }
+      expect(app.list().items.last.myReply, isNull);
+      expect(app.api.callsTo('list'), hasLength(1));
+    });
+
+    test('an older first page does not undo a reply', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)]);
+      final gate = app.api.hold('list');
+      await app.openList();
+      app.changes.add(_attending('d1'));
+      gate.complete();
+      await pumpEventQueue();
+      expect(app.list().items.single.myReply, Reply.attending);
+    });
+
+    test('a_removed_event_leaves_the_list', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(
+        items: [
+          aCard(1),
+          aCard(2, slug: 'sale'),
+          aCard(3),
+        ],
+        next: 'p2',
+      );
+      await app.openList();
+      app.changes.add(const EventRemoved('swap'));
+      expect(app.ids, ['d2']);
+      expect(app.list().nextUrl, 'p2');
+    });
+
+    test('a row removed while a page loads stays away', () async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1), aCard(2)], next: 'p2')
+        // Pages can overlap: d1 comes round again.
+        ..pages['p2'] = CursorPage(
+          items: [
+            aCard(1),
+            aCard(2),
+            aCard(3, slug: 'sale'),
+            aCard(4),
+          ],
+          next: 'p3',
+        )
+        ..pages['p3'] = CursorPage(items: [aCard(5, slug: 'sale')]);
+      final list = await app.openList();
+      final gate = app.api.hold('nextPage');
+      final more = list.loadMore();
+      app.changes.add(const DateRemoved(slug: 'swap', date: 'd1'));
+      app.changes.add(const DateRemoved(slug: 'swap', date: 'd4'));
+      gate.complete();
+      await more;
+      expect(app.ids, ['d2', 'd3']);
+      await list.loadMore();
+      expect(app.ids, ['d2', 'd3', 'd5']);
+      expect(
+        [for (final call in app.api.callsTo('nextPage')) call.args.single],
+        ['p2', 'p3'],
+      );
+    });
+
+    test('a reply shows on a row the next page was bringing', () async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1)], next: 'p2')
+        ..pages['p2'] = CursorPage(items: [aCard(2)]);
+      final list = await app.openList();
+      final gate = app.api.hold('nextPage');
+      final more = list.loadMore();
+      app.changes.add(_attending('d2'));
+      app.changes.add(_attending('d1'));
+      gate.complete();
+      await more;
+      expect(
+        [for (final row in app.list().items) row.myReply],
+        [Reply.attending, Reply.attending],
+      );
+    });
+
+    test('a_failed_next_page_keeps_the_rows_and_can_be_retried', () async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1)], next: 'p2')
+        ..pages['p2'] = CursorPage(items: [aCard(2)])
+        ..failures['nextPage'] = _offline;
+      final list = await app.openList();
+      expect(await _failureOf(list.loadMore()), _offline);
+      expect(app.ids, ['d1']);
+      expect(app.list().isLoadingMore, isFalse);
+
+      app.api.failures.clear();
+      await list.loadMore();
+      expect(app.ids, ['d1', 'd2']);
+      expect(app.list().hasMore, isFalse);
+    });
+
+    test('a next page is asked for once at a time', () async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1)], next: 'p2')
+        ..pages['p2'] = CursorPage(items: [aCard(2)]);
+      final list = await app.openList();
+      await Future.wait([list.loadMore(), list.loadMore()]);
+      expect(app.api.callsTo('nextPage'), hasLength(1));
+      expect(app.ids, ['d1', 'd2']);
+    });
+
+    test('a cursor no longer accepted starts again from the first', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)], next: 'old');
+      final list = await app.openList();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1)], next: 'new')
+        ..pages['new'] = CursorPage(items: [aCard(2)])
+        ..failures['nextPage'] = const EventFailure(
+          FailureKind.refused,
+          'Invalid cursor',
+          status: 404,
+        );
+      final gate = app.api.hold('list');
+      final more = list.loadMore();
+      await pumpEventQueue();
+      app.api.failures.clear();
+      gate.complete();
+      await more;
+      expect(app.ids, ['d1', 'd2']);
+    });
+
+    test('an edited event reloads the list, as long as it was', () async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1)], next: 'p2')
+        ..pages['p2'] = CursorPage(items: [aCard(2)], next: 'p3');
+      final list = await app.openList();
+      await list.loadMore();
+      // d1 has moved behind d2.
+      app.api
+        ..listResult = CursorPage(items: [aCard(2)], next: 'q2')
+        ..pages['q2'] = CursorPage(items: [aCard(3)], next: 'q3');
+      app.changes.add(EventReplaced(anEvent()));
+      expect(app.ids, ['d1', 'd2'], reason: 'kept until the answer');
+      await pumpEventQueue();
+      expect(app.ids, ['d2', 'd3']);
+      expect(app.list().nextUrl, 'q3');
+    });
+
+    test('a page of the old list never joins the new one', () async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1)], next: 'p2')
+        ..pages['p2'] = CursorPage(items: [aCard(9)]);
+      final list = await app.openList();
+      final gate = app.api.hold('nextPage');
+      final more = list.loadMore();
+      final fresh = app.api.hold('list');
+      app.changes.add(EventReplaced(anEvent()));
+      gate.complete();
+      await pumpEventQueue();
+      expect(app.ids, ['d1']);
+      app.api
+        ..listResult = CursorPage(items: [aCard(2)], next: 'q2')
+        ..pages['q2'] = CursorPage(items: [aCard(3)], next: 'q3');
+      fresh.complete();
+      await more;
+      // The page asked for comes with the new list.
+      expect(app.ids, ['d2', 'd3']);
+      expect(app.list().isLoadingMore, isFalse);
+    });
+
+    test('a list read before an edit is read again', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)]);
+      final gate = app.api.hold('list');
+      await app.openList();
+      app.changes.add(EventReplaced(anEvent()));
+      gate.complete();
+      await pumpEventQueue();
+      expect(app.api.callsTo('list'), hasLength(2));
+    });
+
+    test('a failed reload keeps the rows, and more makes up for it', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)], next: 'p2');
+      final list = await app.openList();
+      app.api.failures['list'] = _offline;
+      app.changes.add(EventReplaced(anEvent()));
+      await pumpEventQueue();
+      expect(app.ids, ['d1']);
+      expect(await _failureOf(list.refresh()), _offline);
+      expect(app.ids, ['d1']);
+
+      app.api.failures.clear();
+      app.api
+        ..listResult = CursorPage(items: [aCard(2)], next: 'q2')
+        ..pages['q2'] = CursorPage(items: [aCard(3)]);
+      await list.loadMore();
+      expect(app.ids, ['d2', 'd3']);
+    });
+
+    test('a refresh asked for during another reads after it', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)]);
+      final list = await app.openList();
+      final gate = app.api.hold('list');
+      final both = Future.wait([list.refresh(), list.refresh()]);
+      gate.complete();
+      await both;
+      expect(app.api.callsTo('list'), hasLength(3));
+    });
+
+    test('a list that failed is asked for again by refresh', () async {
+      final app = _App();
+      app.api.failures['list'] = _refused('no');
+      final list = await app.openList();
+      app.api
+        ..failures.clear()
+        ..listResult = CursorPage(items: [aCard(1)]);
+      await list.refresh();
+      expect(app.ids, ['d1']);
+    });
+
+    test('a withdrawn reply stays under Attending until a refresh', () async {
+      const mine = EventFilters(mine: MineFilter.attending);
+      final app = _App();
+      app.api.listResult = CursorPage(
+        items: [aCard(1, myReply: Reply.attending)],
+      );
+      final list = await app.openList(filters: mine);
+      app.changes.add(
+        const DateChanged(
+          slug: 'swap',
+          date: 'd1',
+          attendingCount: 0,
+          replyKnown: true,
+        ),
+      );
+      expect(app.list(filters: mine).items.single.myReply, isNull);
+      app.api.listResult = const CursorPage(items: []);
+      await list.refresh();
+      expect(app.list(filters: mine).items, isEmpty);
+    });
+
+    testWidgets('a change made while the list is hidden is there on return', (
+      tester,
+    ) async {
+      final app = _App();
+      app.api.listResult = CursorPage(
+        items: [
+          aCard(1),
+          aCard(2),
+          aCard(3, slug: 'sale'),
+        ],
+      );
+      final shown = ValueNotifier(true);
+      addTearDown(shown.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: app.container,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: ValueListenableBuilder(
+              valueListenable: shown,
+              // What the tabs do to one that is not in front.
+              builder: (_, on, child) => TickerMode(enabled: on, child: child!),
+              child: Consumer(
+                builder: (_, ref, _) => Text(
+                  [
+                    for (final row
+                        in ref
+                                .watch(eventsListProvider(_all, 'amy'))
+                                .value
+                                ?.items ??
+                            const <DateCard>[])
+                      '${row.uuid}:${row.myReply?.name}:${row.cancelled}',
+                  ].join(' '),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.text('d1:null:false d2:null:false d3:null:false'),
+        findsOneWidget,
+      );
+
+      shown.value = false;
+      await tester.pump();
+      // Several: Riverpod only promises a paused listener the last one.
+      app.changes.add(_attending('d1'));
+      app.changes.add(
+        const DateChanged(slug: 'swap', date: 'd2', cancelled: true),
+      );
+      app.changes.add(const EventRemoved('sale'));
+      await tester.pump();
+      expect(find.textContaining('d3'), findsOneWidget, reason: 'it is paused');
+
+      shown.value = true;
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('d1:attending:false d2:null:true'), findsOneWidget);
+      expect(app.api.callsTo('list'), hasLength(1));
+    });
+  });
+
+  group('event', () {
+    test('an_older_read_does_not_undo_a_reply', () async {
+      final app = _App();
+      app.api.detailResult = anEvent(upcoming: [aDate(1)]);
+      final first = app.api.hold('detail');
+      final event = await app.openEvent();
+      app.changes.add(_attending('d1'));
+      first.complete();
+      await pumpEventQueue();
+      expect(app.date('d1')!.myReply, Reply.attending);
+
+      // The same for a reload, with the reply given on the page.
+      final gate = app.api.hold('detail');
+      final refresh = event.refresh(null);
+      app.api.replyResult = (attendingCount: 0, myReply: null);
+      await app.openReplies().send(app.date('d1')!, Reply.attending);
+      app.api.detailResult = anEvent(
+        upcoming: [aDate(1, myReply: Reply.attending)],
+      );
+      gate.complete();
+      await refresh;
+      expect(app.date('d1')!.myReply, isNull);
+      expect(app.date('d1')!.attendingCount, 0);
+    });
+
+    test('a change is never lost, however close to the answer', () async {
+      // Whether it comes before, between or after the steps of taking it in.
+      for (var steps = 0; steps < 25; steps++) {
+        for (final reload in [false, true]) {
+          final app = _App();
+          app.api
+            ..detailResult = anEvent(upcoming: [aDate(1)])
+            ..listResult = CursorPage(items: [aCard(1)])
+            ..attendeesResult = const CursorPage(items: [testHost]);
+          final gates = [app.api.hold('detail'), app.api.hold('list')];
+          final event = await app.openEvent();
+          final list = await app.openList();
+          if (reload) {
+            for (final gate in gates) {
+              gate.complete();
+            }
+            await pumpEventQueue();
+            gates
+              ..clear()
+              ..addAll([app.api.hold('detail'), app.api.hold('list')]);
+            event.refresh(null).ignore();
+            list.refresh().ignore();
+          }
+          for (final gate in gates) {
+            gate.complete();
+          }
+          for (var i = 0; i < steps; i++) {
+            await null;
+          }
+          app.changes.add(_attending('d1'));
+          await pumpEventQueue();
+          final reason = '$steps steps, reload: $reload';
+          expect(app.date('d1')!.myReply, Reply.attending, reason: reason);
+          expect(
+            app.list().items.single.myReply,
+            Reply.attending,
+            reason: reason,
+          );
+        }
+      }
+    });
+
+    test('a date chosen at once goes with the first request', () async {
+      final app = _App();
+      app.api.detailResult = anEvent(upcoming: [aDate(1), aDate(90)]);
+      final provider = eventDetailProvider('swap', 'amy');
+      app.container.listen(provider, (_, _) {});
+      await app.container.read(provider.notifier).load('d90');
+      expect(app.api.callsTo('detail').single.args, ['swap', 'd90']);
+      expect(app.date('d90'), isNotNull);
+    });
+
+    test('another date never shows a loading page', () async {
+      final app = _App();
+      app.api.detailResult = anEvent(upcoming: [aDate(1), aDate(2)]);
+      final event = await app.openEvent();
+      await event.load('d2');
+      expect(app.api.callsTo('detail'), hasLength(1), reason: 'listed');
+
+      app.api.detailResult = anEvent(upcoming: [aDate(1), aDate(90)]);
+      final gate = app.api.hold('detail');
+      final load = event.load('d90');
+      expect(app.page, isA<AsyncData<EventDetail>>());
+      gate.complete();
+      await load;
+      expect(app.date('d90'), isNotNull);
+
+      // One the server does not know either is asked for once.
+      await event.load('d99');
+      await event.load('d99');
+      expect(app.api.callsTo('detail'), hasLength(3));
+    });
+
+    test('a date chosen during the first read is looked up after it', () async {
+      final app = _App();
+      app.api.detailResult = anEvent(upcoming: [aDate(1)]);
+      final gate = app.api.hold('detail');
+      final event = await app.openEvent();
+      final load = event.load('d90');
+      gate.complete();
+      await load;
+      expect(
+        [for (final call in app.api.callsTo('detail')) call.args.last],
+        [null, 'd90'],
+      );
+    });
+
+    test('a failed refresh keeps the page and says so', () async {
+      final app = _App();
+      app.api.detailResult = anEvent(upcoming: [aDate(1)]);
+      final event = await app.openEvent();
+      app.api.failures['detail'] = _offline;
+      expect(await _failureOf(event.refresh(null)), _offline);
+      expect(await _failureOf(event.load('d90')), _offline);
+      expect(app.page, isA<AsyncData<EventDetail>>());
+      expect(app.date('d1'), isNotNull);
+    });
+
+    test('an event found gone leaves the page and the list', () async {
+      final app = _App();
+      app.api
+        ..detailResult = anEvent(upcoming: [aDate(1)])
+        ..listResult = CursorPage(items: [aCard(1)]);
+      await app.openList();
+      final event = await app.openEvent();
+      app.api.detailResult = null;
+      await event.refresh(null);
+      expect((app.page.error! as EventFailure).kind, FailureKind.gone);
+      expect(app.ids, isEmpty);
+    });
+
+    test(
+      'an edit made elsewhere shows, and keeps the date on screen',
+      () async {
+        final app = _App();
+        app.api.detailResult = anEvent(upcoming: [aDate(20)], past: [aDate(1)]);
+        final event = await app.openEvent();
+        await event.load('d1');
+        app.changes.add(
+          EventReplaced(anEvent(upcoming: [aDate(20), aDate(21)], past: [])),
+        );
+        expect(app.date('d21'), isNotNull);
+        expect(app.date('d1'), isNotNull);
+      },
+    );
+
+    test('every date can be loaded, with the changes made meanwhile', () async {
+      final app = _App();
+      app.api
+        ..detailResult = anEvent(upcoming: [aDate(1)], count: 4)
+        ..allDatesResult = [for (var i = 1; i < 5; i++) aDate(i)];
+      final event = await app.openEvent();
+      final gate = app.api.hold('allUpcomingDates');
+      final both = [event.loadAllDates(), event.loadAllDates()];
+      app.changes
+        ..add(_attending('d3'))
+        ..add(const DateRemoved(slug: 'swap', date: 'd4'));
+      gate.complete();
+      await Future.wait(both);
+      expect(app.api.callsTo('allUpcomingDates'), hasLength(1));
+      expect(
+        [for (final row in app.page.requireValue.upcomingDates) row.uuid],
+        ['d1', 'd2', 'd3'],
+      );
+      expect(app.date('d3')!.myReply, Reply.attending);
+
+      // A reload lists the first ones only: those loaded stay.
+      app.api.detailResult = anEvent(upcoming: [aDate(1)], count: 3);
+      await event.refresh(null);
+      expect(app.date('d3'), isNotNull);
+
+      app.api.failures['allUpcomingDates'] = _offline;
+      expect(await _failureOf(event.loadAllDates()), _offline);
+      expect(app.date('d3'), isNotNull);
+    });
+
+    test('a report is not undone by an older read', () async {
+      final app = _App();
+      app.api.detailResult = anEvent(upcoming: [aDate(1)]);
+      final event = await app.openEvent();
+      final gate = app.api.hold('detail');
+      final refresh = event.refresh(null);
+      event.markReported();
+      expect(app.page.requireValue.hasReported, isTrue);
+      gate.complete();
+      await refresh;
+      expect(app.page.requireValue.hasReported, isTrue);
+    });
+  });
+
+  group('replies', () {
+    Future<_App> open({List<EventDateRow>? upcoming}) async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1), aCard(2)])
+        ..detailResult = anEvent(upcoming: upcoming ?? [aDate(1), aDate(2)]);
+      await app.openList();
+      await app.openEvent();
+      app.openReplies();
+      return app;
+    }
+
+    Future<void> press(_App app, String date) => app.container
+        .read(eventRepliesProvider('swap', 'amy').notifier)
+        .send(app.date(date)!, Reply.attending);
+
+    test('a_refused_reply_goes_back', () async {
+      final app = await open();
+      app.api.failures['reply'] = _offline;
+      final gate = app.api.hold('reply');
+      final sent = press(app, 'd1');
+      expect(app.replies.withReply(app.date('d1')!).myReply, Reply.attending);
+      expect(app.replies.withReply(app.date('d2')!).myReply, isNull);
+      gate.complete();
+      await sent;
+      expect(app.replies.withReply(app.date('d1')!).myReply, isNull);
+      expect(
+        app.replies.failureFor('d1'),
+        'Your reply was not saved. Check your connection.',
+      );
+      expect(app.replies.failureFor('d2'), isNull);
+
+      app.api.failures.clear();
+      await press(app, 'd1');
+      expect(app.replies.failureFor('d1'), isNull);
+      expect(app.date('d1')!.myReply, Reply.attending);
+    });
+
+    test('two_quick_presses_send_one_request', () async {
+      final app = await open();
+      await Future.wait([press(app, 'd1'), press(app, 'd1')]);
+      expect(app.api.callsTo('reply'), hasLength(1));
+    });
+
+    test('pressing the given reply withdraws it', () async {
+      final app = await open(upcoming: [aDate(1, myReply: Reply.attending)]);
+      app.api.replyResult = (attendingCount: 0, myReply: null);
+      await press(app, 'd1');
+      expect(app.api.callsTo('reply').single.args, ['swap', 'd1', null]);
+      expect(app.date('d1')!.myReply, isNull);
+    });
+
+    test('a_new_viewer_never_sees_the_last_ones_reply', () async {
+      final app = await open();
+      final gate = app.api.hold('reply');
+      final sent = press(app, 'd1');
+      app.signIn('ben');
+      await app.openList(viewer: 'ben');
+      await app.openEvent(viewer: 'ben');
+      final ben = eventRepliesProvider('swap', 'ben');
+      app.openReplies(viewer: 'ben');
+      gate.complete();
+      await sent;
+      await pumpEventQueue();
+
+      expect(app.list(viewer: 'ben').items.first.myReply, isNull);
+      final event = app.container.read(eventDetailProvider('swap', 'ben'));
+      expect(event.requireValue.upcomingDates.first.myReply, isNull);
+      expect(
+        app.container
+            .read(ben)
+            .withReply(event.requireValue.upcomingDates.first)
+            .myReply,
+        isNull,
+      );
+      expect(app.changes.since(0), isEmpty);
+
+      // Nor does a refusal reach them.
+      app.signIn('amy');
+      await pumpEventQueue();
+      final refusal = app.api.hold('reply');
+      app.api.failures['reply'] = _gone;
+      final refused = press(app, 'd1');
+      app.signIn('ben');
+      final reads = app.api.callsTo('detail').length;
+      refusal.complete();
+      await refused;
+      expect(app.changes.since(0), isEmpty);
+      expect(app.api.callsTo('detail').length, reads);
+    });
+
+    test('nothing is read for a viewer who is not signed in', () async {
+      final app = _App();
+      await app.openList(viewer: 'ben');
+      await app.openEvent(viewer: 'ben');
+      expect(app.api.calls, isEmpty);
+      app.signIn('ben');
+      await pumpEventQueue();
+      expect(app.api.calls, hasLength(2));
+    });
+
+    test("another viewer's changes never reach a list left behind", () async {
+      final app = await open();
+      app.signIn('ben');
+      app.changes.add(_attending('d1'));
+      await pumpEventQueue();
+      app.signIn('amy');
+      await pumpEventQueue();
+      expect(app.list().items.first.myReply, isNull);
+    });
+
+    test('a reply answered after the page closed reaches the list', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)]);
+      await app.openList();
+      final gate = app.api.hold('reply');
+      final provider = eventRepliesProvider('swap', 'amy');
+      final screen = app.container.listen(provider, (_, _) {});
+      final sent = app.container
+          .read(provider.notifier)
+          .send(aDate(1), Reply.attending);
+      screen.close();
+      await app.container.pump();
+      // Back on the page, the reply still shows, and is not sent twice.
+      final back = app.container.listen(provider, (_, _) {});
+      expect(back.read().withReply(aDate(1)).myReply, Reply.attending);
+      await app.container
+          .read(provider.notifier)
+          .send(aDate(1), Reply.attending);
+      back.close();
+      gate.complete();
+      await sent;
+      expect(app.api.callsTo('reply'), hasLength(1));
+      expect(app.list().items.single.myReply, Reply.attending);
+      await app.container.pump();
+      expect(app.container.read(provider.exists), isFalse);
+    });
+
+    test('a date cancelled meanwhile turns on the page and the list', () async {
+      final app = await open();
+      app.api
+        ..failures['reply'] = _refused('date_cancelled')
+        ..failures['detail'] = _offline;
+      await press(app, 'd1');
+      expect(app.date('d1')!.cancelled, isTrue);
+      expect(app.list().items.first.cancelled, isTrue);
+      expect(app.replies.failureFor('d1'), 'Refused: date_cancelled.');
+      expect(app.replies.failure!.isClosed, isTrue);
+    });
+
+    test('a cancelled event is read again, and so is the list', () async {
+      final app = await open();
+      app.api
+        ..failures['reply'] = _refused('not_live')
+        ..detailResult = anEvent(
+          status: EventStatus.cancelled,
+          upcoming: [aDate(1, cancelled: true)],
+        )
+        ..listResult = const CursorPage(items: []);
+      await press(app, 'd1');
+      await pumpEventQueue();
+      expect(app.page.requireValue.status, EventStatus.cancelled);
+      expect(app.ids, isEmpty);
+    });
+
+    test(
+      'a date taken off leaves the page and the list, not its event',
+      () async {
+        final app = await open();
+        app.api
+          ..failures['reply'] = _gone
+          ..detailResult = anEvent(upcoming: [aDate(2)]);
+        await press(app, 'd1');
+        expect(app.api.callsTo('detail').last.args, ['swap', 'd1']);
+        expect(app.date('d1'), isNull);
+        expect(app.ids, ['d2']);
+        // For whichever date shows now.
+        expect(
+          app.replies.failureFor('d2'),
+          'The date you replied to was taken off.',
+        );
+        app.container
+            .read(eventRepliesProvider('swap', 'amy').notifier)
+            .leaveDate();
+        expect(app.replies.failureFor('d2'), isNull);
+      },
+    );
+
+    test('so does one past the dates an event lists', () async {
+      final app = await open(upcoming: [aDate(1), aDate(90)]);
+      app.api
+        ..failures['reply'] = _gone
+        ..detailResult = anEvent(upcoming: [aDate(1)], count: 9);
+      await press(app, 'd90');
+      expect(app.date('d90'), isNull);
+    });
+
+    test('with no answer, the refusal is all there is to go by', () async {
+      final app = await open();
+      app.api
+        ..failures['reply'] = _gone
+        ..failures['detail'] = _offline;
+      await press(app, 'd1');
+      expect(app.date('d1'), isNull);
+      expect(app.page.requireValue.nextDate!.uuid, 'd2');
+      expect(app.ids, ['d2']);
+    });
+
+    test('an event that is gone leaves both', () async {
+      final app = await open();
+      app.api
+        ..failures['reply'] = _gone
+        ..detailResult = null;
+      await press(app, 'd1');
+      expect((app.page.error! as EventFailure).kind, FailureKind.gone);
+      expect(app.ids, isEmpty);
+    });
+
+    test('a thread with no event page open tells them apart too', () async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1), aCard(2)])
+        ..failures['reply'] = _gone
+        ..detailResult = anEvent(upcoming: [aDate(2)]);
+      await app.openList();
+      final replies = app.openReplies();
+      await replies.send(aDate(1), Reply.attending);
+      expect(app.ids, ['d2']);
+      app.api.detailResult = null;
+      await replies.send(aDate(2), Reply.attending);
+      expect(app.ids, isEmpty);
+    });
+  });
+
+  group('attendees', () {
+    final provider = eventAttendeesProvider('swap', 'd1', 'amy');
+    const ann = MemberCard(username: 'ann');
+    const bob = MemberCard(username: 'bob');
+    const amy = MemberCard(username: 'amy');
+
+    test('are read again after a reply on their date only', () async {
+      final app = _App();
+      app.api
+        ..attendeesResult = const CursorPage(items: [ann], next: 'p2')
+        ..attendeePages['p2'] = const CursorPage(items: [ann, bob]);
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      List<String> names() => [
+        for (final m in app.container.read(provider).requireValue.items)
+          m.username,
+      ];
+      await app.container.read(provider.notifier).loadMore();
+      expect(names(), ['ann', 'bob']);
+
+      app.changes.add(_attending('d2'));
+      app.changes.add(
+        const DateChanged(slug: 'swap', date: 'd1', cancelled: true),
+      );
+      await pumpEventQueue();
+      expect(app.api.callsTo('attendees'), hasLength(2));
+
+      app.api.attendeesResult = const CursorPage(items: [amy, ann], next: 'p2');
+      app.changes.add(_attending('d1'));
+      expect(names(), ['ann', 'bob'], reason: 'kept meanwhile');
+      await pumpEventQueue();
+      expect(names(), ['amy', 'ann']);
+      await app.container.read(provider.notifier).loadMore();
+      expect(names(), ['amy', 'ann', 'bob']);
+    });
+
+    test('a reply is never missed, however close to the answer', () async {
+      for (var steps = 0; steps < 25; steps++) {
+        final app = _App();
+        app.container.listen(provider, (_, _) {});
+        await pumpEventQueue();
+        final gate = app.api.hold('attendees');
+        app.changes.add(_attending('d1'));
+        app.api.attendeesResult = const CursorPage(items: [ann]);
+        gate.complete();
+        for (var i = 0; i < steps; i++) {
+          await null;
+        }
+        app.changes.add(_attending('d1'));
+        app.api.attendeesResult = const CursorPage(items: [ann, bob]);
+        await pumpEventQueue();
+        expect(app.api.callsTo('attendees'), hasLength(3), reason: '$steps');
+      }
+    });
+
+    test('asked for before a reply are asked for again', () async {
+      final app = _App();
+      final gate = app.api.hold('attendees');
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.changes.add(_attending('d1'));
+      gate.complete();
+      await pumpEventQueue();
+      expect(app.api.callsTo('attendees'), hasLength(2));
+    });
+  });
+}

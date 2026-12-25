@@ -200,4 +200,51 @@ void main() {
       expect(placeText(place('', '', '')), '');
     },
   );
+
+  group('withKeptDates', () {
+    test('keeps the past dates loaded, newest first', () {
+      final fresh = event(past: [row(9), row(8)]);
+      final prev = event(past: [row(8), row(3)]);
+      expect(ids(withKeptDates(fresh, prev, null).pastDates), [
+        'd9',
+        'd8',
+        'd3',
+      ]);
+    });
+
+    test('drops the date asked for when the answer lacks it', () {
+      final prev = event(past: [row(3)]);
+      expect(withKeptDates(event(), prev, 'd3').pastDates, isEmpty);
+    });
+
+    test('moves a date that is over by now', () {
+      final fresh = event(past: [row(3)]);
+      final kept = withKeptDates(fresh, event(upcoming: [row(3)]), null);
+      expect(ids(kept.pastDates), ['d3']);
+      expect(kept.upcomingDates, isEmpty);
+    });
+  });
+
+  group('withoutDate', () {
+    test('goes on to the next date that is on', () {
+      final off = row(4).copyWith(cancelled: true);
+      final before = event(
+        nextDate: row(3),
+        upcoming: [row(3), off, row(5)],
+        count: 70,
+      );
+      final after = withoutDate(before, 'd3');
+      expect(after.nextDate?.uuid, 'd5');
+      expect(ids(after.upcomingDates), ['d4', 'd5']);
+      expect(after.upcomingDatesCount, 69);
+      expect(withoutDate(event(nextDate: row(3)), 'd3').nextDate, isNull);
+    });
+
+    test('leaves the count alone for a past date, or an unknown one', () {
+      final before = event(nextDate: row(3), upcoming: [row(3)], past: past);
+      expect(ids(withoutDate(before, 'd1').pastDates), ['d2']);
+      expect(withoutDate(before, 'd1').upcomingDatesCount, 1);
+      expect(withoutDate(before, 'd9').nextDate?.uuid, 'd3');
+    });
+  });
 }

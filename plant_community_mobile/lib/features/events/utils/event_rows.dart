@@ -82,6 +82,36 @@ EventDetail withLaterDates(EventDetail event, EventDetail prev, String? asked) {
   return event.copyWith(upcomingDates: _merge(rows, later));
 }
 
+/// [withLaterDates], with the past dates `prev` had loaded too: only the last 10
+/// are listed.
+EventDetail withKeptDates(EventDetail event, EventDetail prev, String? asked) {
+  final merged = withLaterDates(event, prev, asked);
+  final kept = prev.pastDates.where(
+    (row) => row.uuid != asked && findDate(merged, row.uuid) == null,
+  );
+  final past = [...merged.pastDates, ...kept];
+  mergeSort(past, compare: (a, b) => b.startsAt.compareTo(a.startsAt));
+  return merged.copyWith(pastDates: past);
+}
+
+/// `event` without the date `uuid`, which was taken off.
+EventDetail withoutDate(EventDetail event, String uuid) {
+  bool stays(EventDateRow row) => row.uuid != uuid;
+  final upcoming = event.upcomingDates.where(stays).toList();
+  final next = event.nextDate?.uuid == uuid
+      ? upcoming.where((row) => !row.cancelled).firstOrNull
+      : event.nextDate;
+  return event.copyWith(
+    nextDate: next,
+    clearNextDate: next == null,
+    upcomingDates: upcoming,
+    upcomingDatesCount:
+        event.upcomingDatesCount -
+        (event.upcomingDates.length - upcoming.length),
+    pastDates: event.pastDates.where(stays).toList(),
+  );
+}
+
 /// Adds every upcoming date `rows` has and the event lacks: then it has them all.
 EventDetail addAllDates(EventDetail event, List<EventDateRow> rows) {
   final past = {for (final row in event.pastDates) row.uuid};
