@@ -826,7 +826,8 @@ describe('authService', () => {
       sessionStorageMock.getItem.mockImplementation((key: string) =>
         key === 'user' ? JSON.stringify(mockUser) : null
       );
-      fetchMock.mockResolvedValueOnce({ ok: false, status: 401 });
+      // Neither the access token nor the refresh token is good any more.
+      fetchMock.mockResolvedValue({ ok: false, status: 401 });
 
       // Act & Assert
       await expect(getCurrentUser()).resolves.toBeNull();
@@ -842,6 +843,186 @@ describe('authService', () => {
 
       // Act & Assert — resolves, never rejects
       await expect(getCurrentUser()).resolves.toBeNull();
+    });
+  });
+
+  describe('a session that may still be renewed', () => {
+    const other: User = { ...mockUser, id: 2, username: 'other' };
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+    let stored: string | null;
+    /** Answers by address, in order; the last one repeats. */
+    let answers: Record<'user' | 'refresh' | 'logout' | 'login', unknown[]>;
+    const ok = (body: unknown = {}) => ({ ok: true, status: 200, json: async () => body });
+    const no = (status: number) => ({ ok: false, status, json: async () => ({}) });
+    const paths = {
+      user: '/auth/user/',
+      refresh: '/auth/token/refresh/',
+      logout: '/auth/logout/',
+      login: '/auth/login/',
+    };
+    const calls = (name: keyof typeof paths) =>
+      fetchMock.mock.calls.filter(([url]) => String(url).includes(paths[name])).length;
+
+    beforeEach(() => {
+      stored = JSON.stringify(mockUser);
+      sessionStorageMock.getItem.mockImplementation((key: string) =>
+        key === 'user' ? stored : null
+      );
+      sessionStorageMock.setItem.mockImplementation((key: string, value: string) => {
+        if (key === 'user') stored = value;
+      });
+      sessionStorageMock.removeItem.mockImplementation((key: string) => {
+        if (key === 'user') stored = null;
+      });
+      answers = { user: [no(401)], refresh: [ok()], logout: [ok()], login: [ok()] };
+      fetchMock.mockImplementation(async (url: unknown) => {
+        const name = (Object.keys(paths) as (keyof typeof paths)[]).find((one) =>
+          String(url).includes(paths[one])
+        )!;
+        const answer = answers[name].length > 1 ? answers[name].shift() : answers[name][0];
+        return typeof answer === 'function' ? answer() : answer;
+      });
+    });
+    afterEach(() => {
+      if (originalLocks) Object.defineProperty(navigator, 'locks', originalLocks);
+      else delete (navigator as { locks?: unknown }).locks;
+    });
+
+    it.each([403, 429, 500, 503])('a %i says nothing about it: the user stays', async (status) => {
+      answers.user = [no(status)];
+      await expect(getCurrentUser()).resolves.toEqual(mockUser);
+      expect(stored).not.toBeNull();
+      expect(calls('refresh')).toBe(0);
+    });
+
+    it('a 401 is renewed once, then asked again', async () => {
+      answers.user = [no(401), ok(mockUser)];
+      await expect(getCurrentUser()).resolves.toEqual(mockUser);
+      expect(calls('refresh')).toBe(1);
+      expect(calls('user')).toBe(2);
+    });
+
+    it('gives the account the renewed session belongs to', async () => {
+      answers.user = [no(401), ok(other)];
+      await expect(getCurrentUser()).resolves.toEqual(other);
+      expect(stored).toBe(JSON.stringify(other));
+    });
+
+    it('a second 401 after a good refresh ends it, with no second refresh', async () => {
+      await expect(getCurrentUser()).resolves.toBeNull();
+      expect(stored).toBeNull();
+      expect(calls('refresh')).toBe(1);
+    });
+
+    it('a refused refresh ends it', async () => {
+      answers.refresh = [no(401)];
+      await expect(getCurrentUser()).resolves.toBeNull();
+      expect(stored).toBeNull();
+      expect(calls('user')).toBe(1);
+    });
+
+    it.each([429, 503])('a refresh that answers %i keeps the user', async (status) => {
+      answers.refresh = [no(status)];
+      await expect(getCurrentUser()).resolves.toEqual(mockUser);
+      expect(stored).not.toBeNull();
+    });
+
+    it('a visitor who is not signed in causes no refresh', async () => {
+      stored = null;
+      await expect(getCurrentUser()).resolves.toBeNull();
+      expect(calls('refresh')).toBe(0);
+      expect(calls('user')).toBe(1);
+    });
+
+    it('two questions at once share one refresh', async () => {
+      answers.user = [no(401), no(401), ok(mockUser)];
+      const both = await Promise.all([getCurrentUser(), getCurrentUser()]);
+      expect(both).toEqual([mockUser, mockUser]);
+      expect(calls('refresh')).toBe(1);
+    });
+
+    it.each([
+      ['a 200', () => ok(mockUser)],
+      ['a 401', () => no(401)],
+      ['a 503', () => no(503)],
+    ])('%s from before a logout does not undo it', async (_, answer) => {
+      let send!: () => void;
+      answers.user = [() => new Promise((resolve) => (send = () => resolve(answer())))];
+      answers.refresh = [no(400)];
+      const slow = getCurrentUser();
+      await logout();
+      send();
+      await expect(slow).resolves.toBeNull();
+      expect(stored).toBeNull();
+      expect(calls('refresh')).toBe(0);
+    });
+
+    it.each([
+      ['a 200', () => ok(mockUser)],
+      ['a 401', () => no(401)],
+    ])('%s from before a newer login does not replace it', async (_, answer) => {
+      let send!: () => void;
+      answers.user = [() => new Promise((resolve) => (send = () => resolve(answer())))];
+      answers.refresh = [no(401)];
+      answers.login = [ok({ user: other })];
+      const slow = getCurrentUser();
+      await login(mockLoginCredentials);
+      send();
+      await expect(slow).resolves.toEqual(other);
+      expect(stored).toBe(JSON.stringify(other));
+      expect(calls('refresh')).toBe(0);
+    });
+
+    // The server only takes a logout with a good access token. Without one the
+    // refresh token would stay good, and this or another tab would renew it.
+    it('a logout refused for an old access token is renewed and sent again', async () => {
+      answers.logout = [no(401), ok()];
+      await logout();
+      expect(calls('refresh')).toBe(1);
+      expect(calls('logout')).toBe(2);
+      expect(stored).toBeNull();
+    });
+
+    it('a logout is sent once when the session is over anyway', async () => {
+      answers.logout = [no(401)];
+      answers.refresh = [no(401)];
+      await logout();
+      expect(calls('logout')).toBe(1);
+      expect(stored).toBeNull();
+    });
+
+    it.each([
+      ['logout', () => logout()],
+      ['login', () => login(mockLoginCredentials)],
+    ] as const)(
+      'a %s waits for a refresh under way, whose cookies would undo it',
+      async (name, act) => {
+        let last: Promise<unknown> = Promise.resolve();
+        const request = (_name: string, ...rest: unknown[]) => {
+          const run = last.then(rest.at(-1) as () => Promise<unknown>);
+          last = run.catch(() => undefined);
+          return run;
+        };
+        Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+        let send!: () => void;
+        answers.refresh = [() => new Promise((resolve) => (send = () => resolve(ok())))];
+        answers.login = [ok({ user: other })];
+        const refreshing = refreshSession();
+        const acting = act();
+        await vi.waitFor(() => expect(calls('refresh')).toBe(1));
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(calls(name)).toBe(0);
+        send();
+        await Promise.all([refreshing, acting]);
+        expect(calls(name)).toBe(1);
+      }
+    );
+
+    it('a logout goes ahead when the lock is not to be had', async () => {
+      const request = () => Promise.reject(new DOMException('waited too long', 'TimeoutError'));
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+      await logout();
+      expect(calls('logout')).toBe(1);
     });
   });
 

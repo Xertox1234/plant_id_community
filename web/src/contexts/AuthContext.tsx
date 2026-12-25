@@ -255,6 +255,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
 
     logger.info('[AuthContext] Setting up automatic token refresh (10-minute interval)');
+    let current = true;
 
     // Set up automatic token refresh every 10 minutes
     refreshTimerRef.current = window.setInterval(async () => {
@@ -264,6 +265,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       // log out whichever lost. Only a refused token ends the session here; a
       // network blip or a 5xx keeps the user signed in for the next tick.
       const outcome = await authService.refreshSession();
+      // Logged out, or in as someone else, while it was under way.
+      if (!current) return;
 
       if (outcome === 'unavailable') {
         logger.warn('[AuthContext] Token refresh unavailable - keeping the session');
@@ -273,6 +276,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (outcome !== 'ok') {
         logger.warn('[AuthContext] Token refresh failed - logging out user');
         // Token refresh failed - log out user
+        sessionStorage.removeItem('user');
         setUser(null);
         setError({
           message: 'Your session has expired. Please log in again.',
@@ -288,6 +292,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     // Cleanup on unmount or when user changes
     return () => {
+      current = false;
       if (refreshTimerRef.current) {
         clearInterval(refreshTimerRef.current);
         refreshTimerRef.current = null;
@@ -307,6 +312,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
    * on every successful post, not just a detected drift, would be noise).
    * Shared by the focus-revalidation effect below and the write-defense
    * call sites in NewThreadPage/ThreadDetailPage.
+   *
+   * The user is kept, as the same object, unless the session is really over
+   * (`authService.getCurrentUser`): pages with unsaved work unmount otherwise.
    */
   const revalidateIdentity = useCallback(async (): Promise<User | null> => {
     const currentUser = await authService.getCurrentUser();

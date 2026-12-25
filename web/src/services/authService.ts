@@ -61,12 +61,14 @@ export async function login(credentials: LoginCredentials): Promise<User> {
       headers['X-CSRFToken'] = csrfToken;
     }
 
-    const response = await fetch(`${API_ORIGIN}/api/v1/auth/login/`, {
-      method: 'POST',
-      headers,
-      credentials: 'include', // Include cookies
-      body: JSON.stringify(credentials),
-    });
+    const response = await withRefreshLock(() =>
+      fetch(`${API_ORIGIN}/api/v1/auth/login/`, {
+        method: 'POST',
+        headers,
+        credentials: 'include', // Include cookies
+        body: JSON.stringify(credentials),
+      })
+    );
 
     if (!response.ok) {
       let errorData: Record<string, unknown>;
@@ -166,12 +168,14 @@ export async function signup(userData: SignupData): Promise<User> {
       headers['X-CSRFToken'] = csrfToken;
     }
 
-    const response = await fetch(`${API_ORIGIN}/api/v1/auth/register/`, {
-      method: 'POST',
-      headers,
-      credentials: 'include', // Include cookies
-      body: JSON.stringify(userData),
-    });
+    const response = await withRefreshLock(() =>
+      fetch(`${API_ORIGIN}/api/v1/auth/register/`, {
+        method: 'POST',
+        headers,
+        credentials: 'include', // Include cookies
+        body: JSON.stringify(userData),
+      })
+    );
 
     if (!response.ok) {
       let errorData: Record<string, unknown>;
@@ -228,6 +232,25 @@ export async function signup(userData: SignupData): Promise<User> {
   }
 }
 
+async function postLogout(): Promise<Response> {
+  // Get CSRF token from centralized utility (handles caching + meta tag/API fallback)
+  const csrfToken = await getCsrfToken();
+  const headers: Record<string, string> = {
+    'X-Request-ID': getOrCreateRequestId(),
+  };
+
+  // Add CSRF token if available (required by Django backend)
+  if (csrfToken) {
+    headers['X-CSRFToken'] = csrfToken;
+  }
+
+  return fetch(`${API_ORIGIN}/api/v1/auth/logout/`, {
+    method: 'POST',
+    headers,
+    credentials: 'include', // Include cookies
+  });
+}
+
 /**
  * Logout current user
  * Clears cookie and sessionStorage
@@ -237,21 +260,12 @@ export async function logout(): Promise<void> {
   // must not keep showing this account's notifications (PR #852 review).
   await releaseBrowserPushOnLogout();
   try {
-    // Get CSRF token from centralized utility (handles caching + meta tag/API fallback)
-    const csrfToken = await getCsrfToken();
-    const headers: Record<string, string> = {
-      'X-Request-ID': getOrCreateRequestId(),
-    };
-
-    // Add CSRF token if available (required by Django backend)
-    if (csrfToken) {
-      headers['X-CSRFToken'] = csrfToken;
-    }
-
-    const response = await fetch(`${API_ORIGIN}/api/v1/auth/logout/`, {
-      method: 'POST',
-      headers,
-      credentials: 'include', // Include cookies
+    const response = await withRefreshLock(async () => {
+      const answer = await postLogout();
+      if (answer.status !== 401) return answer;
+      // The server takes a logout only with a good access token. An old one
+      // leaves the refresh token good, and any tab could renew the session.
+      return (await postRefresh()) === 'ok' ? postLogout() : answer;
     });
 
     if (!response.ok) {
@@ -275,10 +289,12 @@ export async function logout(): Promise<void> {
 }
 
 /**
- * Get current user from backend
- * Used to verify authentication status on app load
+ * Who the server says is signed in: the user, or null for nobody, which only a
+ * 401 says. Anything else is `unknown`: no answer, a 5xx, a 429, or a 200 that
+ * cannot be read or is no user (todo 310). None of those means "signed out",
+ * and taking it for that would throw away what the member is writing.
  */
-export async function getCurrentUser(): Promise<User | null> {
+async function askCurrentUser(): Promise<User | null | 'unknown'> {
   try {
     const response = await fetch(`${API_ORIGIN}/api/v1/auth/user/`, {
       method: 'GET',
@@ -287,62 +303,61 @@ export async function getCurrentUser(): Promise<User | null> {
       },
       credentials: 'include', // Include cookies
     });
-
+    if (response.status === 401) return null;
     if (!response.ok) {
-      // Not authenticated - clear sessionStorage
-      sessionStorage.removeItem('user');
-      return null;
+      logger.warn('[authService] Current user unavailable', { status: response.status });
+      return 'unknown';
     }
-
-    // A 200 we cannot read means we learned NOTHING about who the viewer is —
-    // which is not the same as learning they are logged out (todo 310).
-    //
-    // Returning `null` here would assert the latter, and three callers act on
-    // that assertion: `AuthContext.revalidateIdentity()` reconciles it with
-    // `setUser(null)`, and `NewThreadPage`/`ThreadDetailPage` compute
-    // `drifted = (current?.id ?? null) !== actingUserId` AFTER a write has
-    // already succeeded (todo 297's defense-in-depth). So one unparseable
-    // body following a successful reply would tell the user "Your session
-    // changed while replying — you were signed out." for a session that never
-    // changed, and then actually sign them out via ProtectedLayout.
-    //
-    // Returning the last known user is not "promoting a stale identity" — the
-    // UI is already showing that user, so this changes nothing; it only
-    // declines to update. That is the honest representation of an unknown
-    // outcome, and it is what the pre-existing outer catch already did. The
-    // guard exists to make the case explicit, logged, and incapable of
-    // throwing — not to change the answer.
-    //
-    // A body that parses but is not a user object (a proxy returning literal
-    // `null`, an envelope rename) is the same "cannot read" case: caching it
-    // would store a non-user under the 'user' key.
-    let data: User;
     try {
-      data = await response.json();
+      const data: User = await response.json();
       if (!data?.id) throw new SyntaxError('current-user body is not a user object');
+      return data;
     } catch (parseError) {
       logger.error('[authService] Unreadable current-user response', {
         status: response.status,
         error: parseError,
       });
-      return getStoredUser();
+      return 'unknown';
     }
-
-    // Update sessionStorage with fresh user data
-    sessionStorage.setItem('user', JSON.stringify(data));
-
-    return data;
   } catch (error) {
     logger.error('[authService] Get current user error', { error });
-    // On error, try to get user from sessionStorage as fallback.
-    // Via getStoredUser() rather than an inline `JSON.parse(...)`, which is
-    // itself unguarded and throws OUT of this catch block on a corrupt
-    // sessionStorage value (todo 310). That matters because
-    // `AuthContext.revalidateIdentity()` awaits this on every tab focus with
-    // no try/catch of its own — an inline parse turns corrupt storage into an
-    // unhandled rejection there. getStoredUser() already has the try/catch.
-    return getStoredUser();
+    return 'unknown';
   }
+}
+
+/** Shared by all who find the access token expired at once: one refresh token, one refresh. */
+let renewal: Promise<RefreshOutcome> | null = null;
+function renewSession(): Promise<RefreshOutcome> {
+  renewal ??= refreshSession().finally(() => {
+    renewal = null;
+  });
+  return renewal;
+}
+
+/**
+ * Get current user from backend
+ * Used to verify authentication status on app load and when the tab gets focus.
+ *
+ * The user in sessionStorage is the one this tab knows. With one known, a 401 may
+ * only mean that the access token has expired, so the session is renewed and the
+ * question asked once more. Null is given only when the session is really over;
+ * while nothing is known about it, the known user is.
+ */
+export async function getCurrentUser(): Promise<User | null> {
+  const known = sessionStorage.getItem('user');
+  // A login or logout since the question was sent is newer than its answer.
+  const isOld = () => sessionStorage.getItem('user') !== known;
+  let answer = await askCurrentUser();
+  if (answer === null && known && !isOld()) {
+    const outcome = await renewSession();
+    if (outcome === 'ok') answer = await askCurrentUser();
+    else if (outcome === 'unavailable') answer = 'unknown';
+  }
+
+  if (answer === 'unknown' || isOld()) return getStoredUser();
+  if (answer) sessionStorage.setItem('user', JSON.stringify(answer));
+  else sessionStorage.removeItem('user');
+  return answer;
 }
 
 /**
@@ -470,6 +485,34 @@ export async function refreshSession(): Promise<RefreshOutcome> {
     // The lock itself failed (e.g. a sandboxed or opaque origin): refresh anyway.
     logger.warn('[authService] Refresh lock unavailable, refreshing without it', { error });
     return postRefresh();
+  }
+}
+
+/** How long a login or logout waits for refreshes under way before it goes ahead. */
+const LOCK_WAIT_MS = 10_000;
+
+/**
+ * Sends a login or logout when no tab is refreshing: a refresh that is answered
+ * later would put the old session's cookies back. `work` must not call
+ * `refreshSession()`, which waits for the same lock.
+ */
+async function withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks?.request) return work();
+  let started = false;
+  try {
+    return await locks.request(
+      REFRESH_LOCK_NAME,
+      { signal: AbortSignal.timeout(LOCK_WAIT_MS) },
+      () => {
+        started = true;
+        return work();
+      }
+    );
+  } catch (error) {
+    if (started) throw error;
+    logger.warn('[authService] Refresh lock unavailable, going ahead without it', { error });
+    return work();
   }
 }
 

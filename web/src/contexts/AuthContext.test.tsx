@@ -823,15 +823,16 @@ describe('AuthContext', () => {
       expect(authService.getCurrentUser).not.toHaveBeenCalled();
     });
 
-    it('reflects a switch to logged-out (401) on focus, not just a different account', async () => {
+    it('reflects a session that is over on focus, not just a different account', async () => {
       vi.mocked(authService.getStoredUser).mockReturnValue(userA);
       vi.mocked(authService.getCurrentUser).mockResolvedValueOnce(userA);
 
       const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
       await waitFor(() => expect(result.current.user).toEqual(userA));
 
-      // getCurrentUser() already returns null for a 401 (authService's own
-      // contract) — the focus path must pass that through, not paper over it.
+      // getCurrentUser() returns null only for a 401 that a refresh could not
+      // mend (authService's own contract) — the focus path must pass that
+      // through, not paper over it.
       vi.mocked(authService.getCurrentUser).mockResolvedValueOnce(null);
       await act(async () => {
         window.dispatchEvent(new Event('focus'));
@@ -956,6 +957,35 @@ describe('AuthContext', () => {
 
       expect(result.current.user).toBeNull();
       expect(result.current.error?.code).toBe(AuthErrorCode.SESSION_EXPIRED);
+    });
+
+    it('forgets the stored user as well, which a later failure would bring back', async () => {
+      sessionStorage.setItem('user', JSON.stringify(mockUser));
+      vi.mocked(authService.refreshSession).mockResolvedValue('unauthorized');
+      await renderSignedIn();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(TEN_MINUTES);
+      });
+      expect(sessionStorage.getItem('user')).toBeNull();
+    });
+
+    it('a refusal that comes after a newer login does not end that', async () => {
+      const other: User = { id: 2, email: 'other@example.com', name: 'Other' };
+      let refuse!: (outcome: 'unauthorized') => void;
+      vi.mocked(authService.refreshSession).mockReturnValue(
+        new Promise((resolve) => (refuse = resolve))
+      );
+      vi.mocked(authService.login).mockResolvedValue(other);
+      const { result } = await renderSignedIn();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(TEN_MINUTES);
+      });
+      await act(async () => {
+        await result.current.login({ email: 'other@example.com', password: 'x' }); // pragma: allowlist secret
+      });
+      await act(async () => refuse('unauthorized'));
+      expect(result.current.user).toEqual(other);
+      expect(result.current.error).toBeNull();
     });
   });
 });
