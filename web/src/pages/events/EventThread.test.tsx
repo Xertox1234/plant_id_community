@@ -1,8 +1,8 @@
 /** An event's forum thread, on its page and in the panel: its row, and starting one. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import EventPage from './EventPage';
 import EventsPage from './EventsPage';
 import { AnnouncerProvider } from '../../contexts/AnnouncerContext';
@@ -86,6 +86,12 @@ const detail = (discussion: Discussion | null, over: Partial<EventDetail> = {}):
   discussion,
   ...over,
 });
+const OVER = detail(null, {
+  next_date: null,
+  upcoming_dates: [],
+  upcoming_dates_count: 0,
+  past_dates: [DEC26],
+});
 const CANCELLED = detail(null, {
   status: 'cancelled',
   next_date: null,
@@ -99,7 +105,13 @@ const refused = (status: number, code: string, message: string, fields = {}) =>
   });
 
 function Location() {
-  return <output data-testid="state">{JSON.stringify(useLocation().state)}</output>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="state">{JSON.stringify(useLocation().state)}</output>
+      <button data-testid="leave" onClick={() => void navigate('/elsewhere')} />
+    </>
+  );
 }
 const state = () => JSON.parse(screen.getByTestId('state').textContent || 'null');
 
@@ -111,6 +123,7 @@ const tree = (entry: string | object = PATH) => (
         <Route path="/events" element={<EventsPage />}>
           <Route path=":slug" element={<EventPage />} />
         </Route>
+        <Route path="/elsewhere" element={<p>Elsewhere</p>} />
       </Routes>
       <Location />
     </MemoryRouter>
@@ -223,7 +236,8 @@ describe('Starting a thread', () => {
     await userEvent.selectOptions(picker(), 'plant-swaps');
     await press('Create thread');
     expect(startThread).toHaveBeenCalledExactlyOnceWith(summary.slug, 'plant-swaps');
-    expect(await link()).toHaveFocus();
+    const row = await link();
+    await waitFor(() => expect(row).toHaveFocus());
     expect(dialog()).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: START })).not.toBeInTheDocument();
   });
@@ -233,8 +247,8 @@ describe('Starting a thread', () => {
     show(detail({ state: 'available' }));
     await start();
     const row = await screen.findByText('Thread awaiting approval');
+    await waitFor(() => expect(document.body).not.toHaveFocus());
     expect(document.activeElement).toContainElement(row);
-    expect(document.body).not.toHaveFocus();
   });
 
   it('asks for a forum first', async () => {
@@ -286,7 +300,8 @@ describe('Starting a thread', () => {
     expect(picker()).toHaveValue('local-meetups');
     expect(service.get).toHaveBeenCalledOnce();
     await press('Create thread');
-    expect(await link()).toHaveFocus();
+    const row = await link();
+    await waitFor(() => expect(row).toHaveFocus());
   });
 
   it.each([
@@ -309,7 +324,7 @@ describe('Starting a thread', () => {
       show(detail({ state: 'available' }));
       await start();
       await waitFor(() => expect(picker()).toHaveAccessibleDescription(text));
-      expect(picker()).toHaveFocus();
+      await waitFor(() => expect(picker()).toHaveFocus());
       expect(screen.queryByText(/forum: /)).not.toBeInTheDocument();
       await userEvent.selectOptions(picker(), 'plant-swaps');
       expect(screen.queryByText(text, shown)).not.toBeInTheDocument();
@@ -318,11 +333,7 @@ describe('Starting a thread', () => {
 
   it.each([
     ['not_live', CANCELLED, 'This event is cancelled, so it can’t get a forum thread.'],
-    [
-      'event_over',
-      detail(null, { next_date: null, upcoming_dates: [], past_dates: [DEC26] }),
-      'This event is over, so it can’t get a forum thread.',
-    ],
+    ['event_over', OVER, 'This event is over, so it can’t get a forum thread.'],
   ])('%s closes it, brings the page up to date and says why', async (code, now, text) => {
     startThread.mockRejectedValue(refused(409, code, 'No.'));
     show(detail({ state: 'available' }));
@@ -330,7 +341,8 @@ describe('Starting a thread', () => {
     service.get.mockResolvedValue(now);
     await userEvent.selectOptions(picker(), 'local-meetups');
     await press('Create thread');
-    expect(await screen.findByText(text, shown)).toHaveFocus();
+    const news = await screen.findByText(text, shown);
+    await waitFor(() => expect(news).toHaveFocus());
     expect(dialog()).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: START })).not.toBeInTheDocument();
   });
@@ -359,7 +371,8 @@ describe('Starting a thread', () => {
     expect(await screen.findByText(text, shown)).toBeInTheDocument();
     // Started already or not, the same press is safe.
     await press('Create thread');
-    expect(await link()).toHaveFocus();
+    const row = await link();
+    await waitFor(() => expect(row).toHaveFocus());
   });
 
   it('finds a thread that was started although the answer was lost', async () => {
@@ -369,9 +382,80 @@ describe('Starting a thread', () => {
     service.get.mockResolvedValue(detail(OPEN));
     await userEvent.selectOptions(picker(), 'local-meetups');
     await press('Create thread');
-    expect(await link()).toHaveFocus();
+    const row = await link();
+    await waitFor(() => expect(row).toHaveFocus());
     expect(dialog()).not.toBeInTheDocument();
     expect(screen.queryByText(/couldn’t confirm/)).not.toBeInTheDocument();
+  });
+
+  const server = new EventRequestError('server', 'Something went wrong. Try again.', {
+    status: 503,
+  });
+  it('a server fault is not said to have done nothing either', async () => {
+    startThread.mockRejectedValueOnce(server).mockResolvedValue(detail(OPEN));
+    show(detail({ state: 'available' }));
+    await start();
+    const text = 'We couldn’t confirm that the thread was created. Try again.';
+    expect(await screen.findByText(text, shown)).toBeInTheDocument();
+    expect(service.get).toHaveBeenCalledTimes(2);
+    expect(picker()).toHaveValue('local-meetups');
+    await press('Create thread');
+    expect(await link()).toBeInTheDocument();
+  });
+
+  it.each([
+    ['cancelled', offline, CANCELLED, 'This event is cancelled, so it can’t get a forum thread.'],
+    ['over', server, OVER, 'This event is over, so it can’t get a forum thread.'],
+    [
+      'one with a thread the host can’t see',
+      offline,
+      detail(null),
+      'This event already has a thread, in a forum you can’t see.',
+    ],
+  ])('without an answer, says why when the event is now %s', async (_name, error, now, text) => {
+    startThread.mockRejectedValue(error);
+    show(detail({ state: 'available' }));
+    await openDialog();
+    service.get.mockResolvedValue(now);
+    await userEvent.selectOptions(picker(), 'local-meetups');
+    await press('Create thread');
+    const news = await screen.findByText(text, shown);
+    await waitFor(() => expect(news).toHaveFocus());
+    expect(dialog()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a 404', new EventGone(), 'This event isn’t available any more.'],
+    ['a 403', refused(403, 'permission_denied', 'No.'), 'You can’t manage this event any more.'],
+  ])('%s closes it and says why, although the page did not refresh', async (_n, error, text) => {
+    startThread.mockRejectedValue(error);
+    show(detail({ state: 'available' }));
+    await openDialog();
+    service.get.mockRejectedValue(offline);
+    await userEvent.selectOptions(picker(), 'local-meetups');
+    await press('Create thread');
+    expect(await screen.findByText(text, shown)).toBeInTheDocument();
+    expect(dialog()).not.toBeInTheDocument();
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+  });
+
+  it.each([
+    ['can be tried again', offline],
+    ['cannot', refused(409, 'not_live', 'No.')],
+  ])('says nothing on the page gone to since, of a failure that %s', async (_name, error) => {
+    startThread.mockRejectedValue(error);
+    show(detail({ state: 'available' }));
+    await openDialog();
+    let fail!: (reason: Error) => void;
+    service.get.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    await userEvent.selectOptions(picker(), 'local-meetups');
+    await press('Create thread');
+    await waitFor(() => expect(service.get).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByTestId('leave'));
+    expect(screen.getByText('Elsewhere')).toBeInTheDocument();
+    await act(async () => fail(offline));
+    expect(said('assertive')).toBe('');
+    expect(said('polite')).toBe('');
   });
 
   it('cannot be left or sent twice while it is being sent', async () => {
@@ -385,7 +469,8 @@ describe('Starting a thread', () => {
     expect(dialog()).toBeInTheDocument();
     expect(startThread).toHaveBeenCalledOnce();
     await act(async () => answer(detail(OPEN)));
-    expect(await link()).toHaveFocus();
+    const row = await link();
+    await waitFor(() => expect(row).toHaveFocus());
   });
 
   it('goes, with the row, when another account takes over', async () => {
@@ -421,7 +506,7 @@ describe('A thread that was not created with its event', () => {
       )
     );
     await waitFor(() => expect(state()).toEqual({ list: '?city=x' }));
-    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Your event is live.', shown)).toHaveFocus());
     expect(screen.getByText(FAILED)).toBeInTheDocument();
     page.unmount();
     show(detail({ state: 'available' }), { pathname: PATH, state: { list: '?city=x' } });
@@ -436,7 +521,8 @@ describe('A thread that was not created with its event', () => {
     expect(picker()).toHaveDisplayValue('Plant swaps');
     await press('Create thread');
     expect(startThread).toHaveBeenCalledWith(summary.slug, 'plant-swaps');
-    expect(await link()).toHaveFocus();
+    const row = await link();
+    await waitFor(() => expect(row).toHaveFocus());
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
   });
 

@@ -1,5 +1,5 @@
 import { EventGone, EventRequestError } from '../services/eventsService';
-import type { ThreadError } from '../types/events';
+import type { EventDetail, ThreadError } from '../types/events';
 
 /** What a failed events request says to the member who made it. */
 export function eventErrorText(error: unknown): string {
@@ -137,7 +137,18 @@ export function threadErrorText(error: unknown): string | null {
 
 /** Why the event can have no thread, for an error without a `threadErrorText`. */
 export function threadRefusal(error: unknown): string {
+  if (error instanceof EventGone) return 'This event isn’t available any more.';
   if (isForbidden(error)) return 'You can’t manage this event any more.';
-  const over = error instanceof EventRequestError && error.code === 'event_over';
-  return `This event is ${over ? 'over' : 'cancelled'}, so it can’t get a forum thread.`;
+  return noThread(error instanceof EventRequestError && error.code === 'event_over');
+}
+
+const noThread = (over: boolean) =>
+  `This event is ${over ? 'over' : 'cancelled'}, so it can’t get a forum thread.`;
+
+/** The same, for an event whose host is shown neither a thread nor a way to start one. */
+export function noThreadReason(event: EventDetail): string {
+  if (event.status === 'cancelled') return noThread(false);
+  // Counts cancelled dates too, as the API does before it refuses.
+  if (event.upcoming_dates_count === 0) return noThread(true);
+  return 'This event already has a thread, in a forum you can’t see.';
 }

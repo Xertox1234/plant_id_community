@@ -9,6 +9,7 @@ import type { EventAnswer } from '../../hooks/useEvents';
 import { eventsService } from '../../services/eventsService';
 import {
   isUnconfirmed,
+  noThreadReason,
   threadErrorText,
   threadForumError,
   threadRefusal,
@@ -26,6 +27,8 @@ interface StartThreadDialogProps {
   onReload: () => Promise<EventAnswer>;
   /** The event can have no thread, and why. */
   onRefused: (text: string) => void;
+  /** Whether the host still has the event before them, with this dialog or without. */
+  isShown: () => boolean;
 }
 
 export default function StartThreadDialog({
@@ -35,6 +38,7 @@ export default function StartThreadDialog({
   onStarted,
   onReload,
   onRefused,
+  isShown,
 }: StartThreadDialogProps) {
   const announce = useAnnounce();
   const id = useId();
@@ -77,9 +81,14 @@ export default function StartThreadDialog({
       if (!text || isUnconfirmed(error)) {
         // The page is out of date, or it may have started: the event itself knows.
         const now = await onReload();
-        if (now === 'gone') return;
+        // Not `mountedRef`: the refresh itself can have closed this dialog.
+        if (now === 'gone' || !isShown()) return;
         if (!text) {
           onRefused(threadRefusal(error));
+          return;
+        }
+        if (now && !now.discussion) {
+          onRefused(noThreadReason(now));
           return;
         }
         // The page shows the thread in place of this dialog.

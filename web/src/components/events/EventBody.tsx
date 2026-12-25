@@ -176,6 +176,14 @@ export default function EventBody({
     if (lost) target?.focus();
   }, [choosing, thread, news]);
 
+  const shownToHostRef = useRef(false);
+  useEffect(() => {
+    shownToHostRef.current = isHost;
+    return () => {
+      shownToHostRef.current = false;
+    };
+  }, [isHost]);
+
   const [reporting, setReporting] = useState(false);
   const [thanked, setThanked] = useState(false);
   const thanksRef = useRef<HTMLParagraphElement>(null);
@@ -345,6 +353,7 @@ export default function EventBody({
             setStartIn(null);
             host.say(text);
           }}
+          isShown={() => shownToHostRef.current}
         />
       )}
       <ReportDialog

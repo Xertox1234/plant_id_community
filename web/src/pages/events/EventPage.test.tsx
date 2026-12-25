@@ -1129,7 +1129,8 @@ describe('EventPage: just published', () => {
 
   it('says that the event is live', async () => {
     open();
-    expect(await screen.findByText('Your event is live.', shown)).toHaveFocus();
+    await screen.findByText('Your event is live.', shown);
+    await waitFor(() => expect(screen.getByText('Your event is live.', shown)).toHaveFocus());
   });
 
   it('adds the photo when it arrives', async () => {
@@ -1137,9 +1138,12 @@ describe('EventPage: just published', () => {
     setCover.mockReturnValue(upload.promise);
     void coverUploads.send(SLUG, photo);
     open();
-    expect(await screen.findByText('Your event is live. Adding your photo…', shown)).toHaveFocus();
+    await screen.findByText('Your event is live. Adding your photo…', shown);
+    await waitFor(() =>
+      expect(screen.getByText('Your event is live. Adding your photo…', shown)).toHaveFocus()
+    );
     await act(async () => upload.resolve(saved));
-    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Your event is live.', shown)).toHaveFocus());
     expect(cover()).toBeInTheDocument();
     expect(coverUploads.get(SLUG)).toBeUndefined();
   });
@@ -1148,18 +1152,21 @@ describe('EventPage: just published', () => {
     setCover.mockRejectedValueOnce(offline);
     await coverUploads.send(SLUG, photo);
     open();
-    expect(
-      await screen.findByText('Your event is live, but the photo didn’t upload.', shown)
-    ).toHaveFocus();
+    await screen.findByText('Your event is live, but the photo didn’t upload.', shown);
+    await waitFor(() =>
+      expect(
+        screen.getByText('Your event is live, but the photo didn’t upload.', shown)
+      ).toHaveFocus()
+    );
     const again = pending<EventDetail>();
     setCover.mockReturnValueOnce(again.promise);
     await userEvent.click(button('Try again'));
     expect(setCover).toHaveBeenLastCalledWith(SLUG, photo);
-    expect(button('Adding…')).toHaveFocus();
+    await waitFor(() => expect(button('Adding…')).toHaveFocus());
     await act(async () => again.resolve(saved));
     expect(cover()).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Your event is live.', shown)).toHaveFocus());
   });
 
   it('still has the photo on another visit to the page', async () => {
@@ -1195,7 +1202,7 @@ describe('EventPage: just published', () => {
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Skip the photo' }));
     expect(coverUploads.get(SLUG)).toBeUndefined();
-    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+    await waitFor(() => expect(screen.getByText('Your event is live.', shown)).toHaveFocus());
   });
 
   it('without a new one, does not deny the photo there is', async () => {
