@@ -6,7 +6,8 @@
 
 const PREFIX = 'forum-draft:';
 
-export function draftKey(kind: 'reply' | 'new-thread', id: string): string {
+/** `id` is the topic or board; for an event being published, the account. */
+export function draftKey(kind: 'reply' | 'new-thread' | 'event', id: string): string {
   return `${PREFIX}${kind}:${id}`;
 }
 

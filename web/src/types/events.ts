@@ -98,6 +98,36 @@ export interface EventDetail extends EventSummary {
   past_dates: EventDateRow[];
 }
 
+/** What a host sends to publish an event. Every input, empty where it does not apply. */
+export interface EventInput {
+  title: string;
+  description: string;
+  /** A category's slug. */
+  category: string;
+  venue_name: string;
+  address: string;
+  city: string;
+  region: string;
+  country: string;
+  online_url: string;
+  external_url: string;
+  timezone: string;
+  all_day: boolean;
+  start_date: string;
+  start_time: string | null;
+  /** For an all-day event, the last day, inclusive. */
+  end_date: string;
+  end_time: string | null;
+  repeat: EventRepeat | null;
+}
+
+/** What a host can change about one date of a repeating event. */
+export interface DateInput {
+  start_time?: string;
+  end_time?: string;
+  note?: string;
+}
+
 export interface EventCountry {
   code: string;
   name: string;
@@ -135,12 +165,29 @@ export interface EventsOutletContext {
   removeRows: (slug: string, uuid?: string) => void;
   /** For the dates the event now has as cancelled. */
   cancelRows: (event: EventDetail) => void;
+  /** Changes what every date of an event has in common, such as its photo. */
+  patchEvent: (slug: string, partial: Partial<EventSummary>) => void;
+  /** Asks for the rows again, unseen, for dates that belong in the list once more. */
+  refresh: () => Promise<void>;
 }
 
-/** The history state of an event opened from the list; a direct visit has none. */
+/** The history state of an event, or of the create form, opened from the list. */
 export interface OpenedFromList {
   /** The list's query string, empty when unfiltered. */
   list: string;
   /** Opened on a wide screen, beside the list. */
   panel?: boolean;
+}
+
+/** The history state of an event its host has just published. */
+export interface JustPublished {
+  published: true;
+}
+
+/**
+ * The history state of an event that has just been edited: its details were
+ * saved, only its photo changed (which is still being sent), or nothing did.
+ */
+export interface JustEdited {
+  edited: 'saved' | 'photo' | 'nothing';
 }

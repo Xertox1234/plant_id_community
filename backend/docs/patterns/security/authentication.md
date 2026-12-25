@@ -185,6 +185,29 @@ def token_refresh(request):
 
 ---
 
+### Pattern: A Logout Always Ends the Session (2026-12-24)
+
+Access tokens live 15 minutes and refreshes are limited per address, so a
+logout often comes with an expired access token and no refresh to spend.
+
+- **`logout` needs no access token.** The refresh token (cookie or body) is the
+  credential: `@authentication_classes([])` and `AllowAny`. `AllowAny` alone is
+  not enough, because simplejwt's `JWTAuthentication` answers an expired
+  `Authorization` header with 401 before the view runs. `@csrf_protect` stays:
+  with no authenticator, nothing else checks CSRF.
+- **It ends the presented session only.** Never blacklist by user id, and never
+  run reuse detection there. A spent or unreadable token, or none, gets the
+  same 200.
+- **`token_refresh` counts only requests that carry a token.** The rate is a
+  callable that returns `None` without one, which `django-ratelimit` takes as
+  "not limited". A tab whose session was ended elsewhere has no token to send.
+  It must get the 400 that says so; a 429 says nothing about the session, and
+  the web client keeps the member signed in on it.
+- A Django session (`/cms/`, `/admin/`) is not ended here, as before.
+- Tests: `apps/users/tests/test_logout_ends_session.py`.
+
+---
+
 ## Session Management
 
 ### Pattern: Secure Session Configuration

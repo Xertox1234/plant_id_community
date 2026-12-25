@@ -31,10 +31,12 @@ import { clearCsrfToken } from '../utils/csrf';
 import { clearAllDrafts } from '../utils/forumDrafts';
 import { releaseBrowserPushOnLogout } from './pushService';
 import { rescanTracker } from './rescanTracker';
+import { coverUploads } from '../utils/eventCover';
 import type { User, LoginCredentials, SignupData, AuthResponse } from '../types/auth';
 
 // Mock logger to prevent console noise in tests
 vi.mock('../utils/forumDrafts', () => ({ clearAllDrafts: vi.fn() }));
+vi.mock('../utils/eventCover', () => ({ coverUploads: { forget: vi.fn() } }));
 vi.mock('./rescanTracker', () => ({ rescanTracker: { forget: vi.fn() } }));
 vi.mock('./pushService', () => ({ releaseBrowserPushOnLogout: vi.fn(async () => undefined) }));
 vi.mock('../utils/logger', () => ({
@@ -155,6 +157,25 @@ describe('authService', () => {
       await expect(attempt).rejects.toBeInstanceOf(PolicyConsentRequiredError);
       await expect(attempt).rejects.toThrow('The policies have changed.');
       expect(sessionStorageMock.setItem).not.toHaveBeenCalledWith('user', expect.anything());
+    });
+
+    it('succeeds when localStorage is full or blocked, and so does a refresh after it', async () => {
+      const blocked = () => {
+        throw new DOMException('no storage', 'QuotaExceededError');
+      };
+      const original = Object.getOwnPropertyDescriptor(window, 'localStorage')!;
+      Object.defineProperty(window, 'localStorage', {
+        value: { getItem: blocked, setItem: blocked },
+        configurable: true,
+      });
+      try {
+        fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => mockAuthResponse });
+
+        await expect(login(mockLoginCredentials)).resolves.toEqual(mockUser);
+        await expect(refreshSession()).resolves.toBe('ok');
+      } finally {
+        Object.defineProperty(window, 'localStorage', original);
+      }
     });
 
     it('should authenticate with valid credentials', async () => {
@@ -670,6 +691,16 @@ describe('authService', () => {
       expect(rescanTracker.forget).toHaveBeenCalledTimes(1);
     });
 
+    it('forgets an event photo not sent yet, whether or not the API answers', async () => {
+      vi.mocked(coverUploads.forget).mockClear();
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+      await logout();
+      expect(coverUploads.forget).toHaveBeenCalledTimes(1);
+      fetchMock.mockRejectedValueOnce(new Error('Network error'));
+      await expect(logout()).rejects.toThrow();
+      expect(coverUploads.forget).toHaveBeenCalledTimes(2);
+    });
+
     it('drops every composer draft so the next account in this tab never sees them (audit L4)', async () => {
       fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) });
 
@@ -814,7 +845,8 @@ describe('authService', () => {
       sessionStorageMock.getItem.mockImplementation((key: string) =>
         key === 'user' ? JSON.stringify(mockUser) : null
       );
-      fetchMock.mockResolvedValueOnce({ ok: false, status: 401 });
+      // Neither the access token nor the refresh token is good any more.
+      fetchMock.mockResolvedValue({ ok: false, status: 401 });
 
       // Act & Assert
       await expect(getCurrentUser()).resolves.toBeNull();
@@ -830,6 +862,300 @@ describe('authService', () => {
 
       // Act & Assert — resolves, never rejects
       await expect(getCurrentUser()).resolves.toBeNull();
+    });
+  });
+
+  describe('a session that may still be renewed', () => {
+    const other: User = { ...mockUser, id: 2, username: 'other' };
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+    let stored: string | null;
+    /** Answers by address, in order; the last one repeats. */
+    let answers: Record<'user' | 'refresh' | 'logout' | 'login', unknown[]>;
+    const ok = (body: unknown = {}) => ({ ok: true, status: 200, json: async () => body });
+    const no = (status: number) => ({ ok: false, status, json: async () => ({}) });
+    const paths = {
+      user: '/auth/user/',
+      refresh: '/auth/token/refresh/',
+      logout: '/auth/logout/',
+      login: '/auth/login/',
+    };
+    const calls = (name: keyof typeof paths) =>
+      fetchMock.mock.calls.filter(([url]) => String(url).includes(paths[name])).length;
+
+    beforeEach(() => {
+      stored = JSON.stringify(mockUser);
+      sessionStorageMock.getItem.mockImplementation((key: string) =>
+        key === 'user' ? stored : null
+      );
+      sessionStorageMock.setItem.mockImplementation((key: string, value: string) => {
+        if (key === 'user') stored = value;
+      });
+      sessionStorageMock.removeItem.mockImplementation((key: string) => {
+        if (key === 'user') stored = null;
+      });
+      answers = { user: [no(401)], refresh: [ok()], logout: [ok()], login: [ok()] };
+      fetchMock.mockImplementation(async (url: unknown) => {
+        const name = (Object.keys(paths) as (keyof typeof paths)[]).find((one) =>
+          String(url).includes(paths[one])
+        )!;
+        const answer = answers[name].length > 1 ? answers[name].shift() : answers[name][0];
+        return typeof answer === 'function' ? answer() : answer;
+      });
+    });
+    afterEach(() => {
+      if (originalLocks) Object.defineProperty(navigator, 'locks', originalLocks);
+      else delete (navigator as { locks?: unknown }).locks;
+    });
+
+    it.each([403, 429, 500, 503])('a %i says nothing about it: the user stays', async (status) => {
+      answers.user = [no(status)];
+      await expect(getCurrentUser()).resolves.toEqual(mockUser);
+      expect(stored).not.toBeNull();
+      expect(calls('refresh')).toBe(0);
+    });
+
+    it('a 401 is renewed once, then asked again', async () => {
+      answers.user = [no(401), ok(mockUser)];
+      await expect(getCurrentUser()).resolves.toEqual(mockUser);
+      expect(calls('refresh')).toBe(1);
+      expect(calls('user')).toBe(2);
+    });
+
+    it('gives the account the renewed session belongs to', async () => {
+      answers.user = [no(401), ok(other)];
+      await expect(getCurrentUser()).resolves.toEqual(other);
+      expect(stored).toBe(JSON.stringify(other));
+    });
+
+    it('a second 401 after a good refresh ends it, with no second refresh', async () => {
+      await expect(getCurrentUser()).resolves.toBeNull();
+      expect(stored).toBeNull();
+      expect(calls('refresh')).toBe(1);
+    });
+
+    it('a refused refresh ends it', async () => {
+      answers.refresh = [no(401)];
+      await expect(getCurrentUser()).resolves.toBeNull();
+      expect(stored).toBeNull();
+      expect(calls('user')).toBe(1);
+    });
+
+    it.each([429, 503])('a refresh that answers %i keeps the user', async (status) => {
+      answers.refresh = [no(status)];
+      await expect(getCurrentUser()).resolves.toEqual(mockUser);
+      expect(stored).not.toBeNull();
+    });
+
+    it('a visitor who is not signed in causes no refresh', async () => {
+      stored = null;
+      await expect(getCurrentUser()).resolves.toBeNull();
+      expect(calls('refresh')).toBe(0);
+      expect(calls('user')).toBe(1);
+    });
+
+    it('two questions at once share one refresh', async () => {
+      answers.user = [no(401), no(401), ok(mockUser)];
+      const both = await Promise.all([getCurrentUser(), getCurrentUser()]);
+      expect(both).toEqual([mockUser, mockUser]);
+      expect(calls('refresh')).toBe(1);
+    });
+
+    it.each([
+      ['a 200', () => ok(mockUser)],
+      ['a 401', () => no(401)],
+      ['a 503', () => no(503)],
+    ])('%s from before a logout does not undo it', async (_, answer) => {
+      let send!: () => void;
+      answers.user = [() => new Promise((resolve) => (send = () => resolve(answer())))];
+      answers.refresh = [no(400)];
+      const slow = getCurrentUser();
+      await logout();
+      send();
+      await expect(slow).resolves.toBeNull();
+      expect(stored).toBeNull();
+      expect(calls('refresh')).toBe(0);
+    });
+
+    it.each([
+      ['a 200', () => ok(mockUser)],
+      ['a 401', () => no(401)],
+    ])('%s from before a newer login does not replace it', async (_, answer) => {
+      let send!: () => void;
+      answers.user = [() => new Promise((resolve) => (send = () => resolve(answer())))];
+      answers.refresh = [no(401)];
+      answers.login = [ok({ user: other })];
+      const slow = getCurrentUser();
+      await login(mockLoginCredentials);
+      send();
+      await expect(slow).resolves.toEqual(other);
+      expect(stored).toBe(JSON.stringify(other));
+      expect(calls('refresh')).toBe(0);
+    });
+
+    it('a logout is sent once and spends no refresh, whatever the answer', async () => {
+      answers.logout = [no(401)];
+      await logout();
+      expect(calls('logout')).toBe(1);
+      expect(calls('refresh')).toBe(0);
+      expect(stored).toBeNull();
+    });
+
+    it('the timer and a focus on waking share one refresh', async () => {
+      answers.user = [no(401), ok(mockUser)];
+      const [outcome, user] = await Promise.all([refreshSession(), getCurrentUser()]);
+      expect([outcome, user]).toEqual(['ok', mockUser]);
+      expect(calls('refresh')).toBe(1);
+    });
+
+    it('a 401 from before a refresh that has since landed needs no other', async () => {
+      let send!: () => void;
+      answers.user = [
+        () => new Promise((resolve) => (send = () => resolve(no(401)))),
+        ok(mockUser),
+      ];
+      const asking = getCurrentUser();
+      await expect(refreshSession()).resolves.toBe('ok');
+      send();
+      await expect(asking).resolves.toEqual(mockUser);
+      expect(calls('refresh')).toBe(1);
+    });
+
+    describe('with no answer to a refresh', () => {
+      let answer!: (response: unknown) => void;
+      const settle = () => vi.advanceTimersByTimeAsync(0);
+      beforeEach(() => {
+        vi.useFakeTimers();
+        answers.refresh = [() => new Promise((resolve) => (answer = resolve))];
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('keeps the user after 10 s, and sends no second one while it hangs', async () => {
+        const asking = getCurrentUser();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await expect(asking).resolves.toEqual(mockUser);
+        const again = refreshSession();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await expect(again).resolves.toBe('unavailable');
+        expect(calls('refresh')).toBe(1);
+
+        answer(ok());
+        await settle();
+        const next = refreshSession();
+        await settle();
+        expect(calls('refresh')).toBe(2);
+        answer(ok());
+        await expect(next).resolves.toBe('ok');
+      });
+
+      it('a logout is sent again when its cookies come after it', async () => {
+        void refreshSession();
+        await settle();
+        await logout();
+        expect(calls('logout')).toBe(1);
+        answer(ok());
+        await settle();
+        expect(calls('logout')).toBe(2);
+        expect(stored).toBeNull();
+      });
+
+      it('also after a logout in another tab', async () => {
+        const refreshing = refreshSession();
+        await settle();
+        vi.resetModules();
+        const otherTab = await import('./authService');
+        await otherTab.logout();
+        answer(ok());
+        await settle();
+        expect(calls('logout')).toBe(2);
+        await expect(refreshing).resolves.toBe('unauthorized');
+      });
+
+      it('its cookies after a newer login end in a logout, not in the old account', async () => {
+        const refreshing = refreshSession();
+        await settle();
+        answers.login = [ok({ user: other })];
+        await login(mockLoginCredentials);
+        answer(ok());
+        await expect(refreshing).resolves.toBe('unauthorized');
+        expect(calls('logout')).toBe(1);
+      });
+
+      it('a refusal that comes after a newer login says nothing about it', async () => {
+        const refreshing = refreshSession();
+        await settle();
+        answers.login = [ok({ user: other })];
+        await login(mockLoginCredentials);
+        answer(no(401));
+        await expect(refreshing).resolves.toBe('unavailable');
+        expect(calls('logout')).toBe(0);
+        expect(stored).toBe(JSON.stringify(other));
+      });
+    });
+
+    it('refreshes under the lock in a browser without AbortSignal.timeout', async () => {
+      const timeout = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout')!;
+      const request = vi.fn((_name: string, ...rest: unknown[]) =>
+        (rest.at(-1) as () => Promise<unknown>)()
+      );
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+      delete (AbortSignal as { timeout?: unknown }).timeout;
+      try {
+        await expect(refreshSession()).resolves.toBe('ok');
+      } finally {
+        Object.defineProperty(AbortSignal, 'timeout', timeout);
+      }
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(calls('refresh')).toBe(1);
+    });
+
+    it('a wait for the lock that is too long sends nothing', async () => {
+      const waited = new AbortController();
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(waited.signal);
+      const request = (_name: string, options: { signal?: AbortSignal }) =>
+        new Promise((_, reject) =>
+          options.signal?.addEventListener('abort', () => reject(options.signal!.reason))
+        );
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+      const waiting = refreshSession();
+      waited.abort(new DOMException('waited too long', 'TimeoutError'));
+      await expect(waiting).resolves.toBe('unavailable');
+      expect(calls('refresh')).toBe(0);
+    });
+
+    it.each([
+      ['logout', () => logout()],
+      ['login', () => login(mockLoginCredentials)],
+    ] as const)(
+      'a %s waits for a refresh under way, whose cookies would undo it',
+      async (name, act) => {
+        let last: Promise<unknown> = Promise.resolve();
+        const request = (_name: string, ...rest: unknown[]) => {
+          const run = last.then(rest.at(-1) as () => Promise<unknown>);
+          last = run.catch(() => undefined);
+          return run;
+        };
+        Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+        let send!: () => void;
+        answers.refresh = [() => new Promise((resolve) => (send = () => resolve(ok())))];
+        answers.login = [ok({ user: other })];
+        const refreshing = refreshSession();
+        const acting = act();
+        await vi.waitFor(() => expect(calls('refresh')).toBe(1));
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(calls(name)).toBe(0);
+        send();
+        await Promise.all([refreshing, acting]);
+        expect(calls(name)).toBe(1);
+      }
+    );
+
+    it('a logout goes ahead when the lock is not to be had', async () => {
+      const request = () => Promise.reject(new DOMException('waited too long', 'TimeoutError'));
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+      await logout();
+      expect(calls('logout')).toBe(1);
     });
   });
 
@@ -1050,7 +1376,8 @@ describe('authService', () => {
       const queues = new Map<string, Promise<unknown>>();
       const names: string[] = [];
       const locks = {
-        request: (name: string, callback: () => Promise<unknown>) => {
+        request: (name: string, ...rest: unknown[]) => {
+          const callback = rest.at(-1) as () => Promise<unknown>;
           names.push(name);
           const previous = queues.get(name) ?? Promise.resolve();
           const run = previous.then(callback, callback);
@@ -1094,11 +1421,18 @@ describe('authService', () => {
       return { maxInFlight: () => maxInFlight };
     }
 
+    /** `refreshSession` of a tab of its own: tabs share cookies, not modules. */
+    async function tab() {
+      vi.resetModules();
+      return (await import('./authService')).refreshSession;
+    }
+
     it('reproduces the race without a lock: one of two overlapping tabs is refused', async () => {
       delete (navigator as { locks?: unknown }).locks;
       rotatingServer();
+      const tabs = [await tab(), await tab()];
 
-      const outcomes = await Promise.all([refreshSession(), refreshSession()]);
+      const outcomes = await Promise.all(tabs.map((refresh) => refresh()));
 
       expect(outcomes.sort()).toEqual(['ok', 'unauthorized']);
     });
@@ -1107,7 +1441,9 @@ describe('authService', () => {
       const names = installFakeLocks();
       const server = rotatingServer();
 
-      const outcomes = await Promise.all([refreshSession(), refreshSession(), refreshSession()]);
+      const tabs = [await tab(), await tab(), await tab()];
+
+      const outcomes = await Promise.all(tabs.map((refresh) => refresh()));
 
       expect(outcomes).toEqual(['ok', 'ok', 'ok']);
       expect(server.maxInFlight()).toBe(1);

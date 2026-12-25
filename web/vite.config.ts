@@ -25,7 +25,8 @@ export default defineConfig({
     port: 5174,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        // Set by a Playwright run beside other servers (e2e/config.js).
+        target: `http://localhost:${process.env.E2E_API_PORT || 8000}`,
         changeOrigin: true,
       },
     },

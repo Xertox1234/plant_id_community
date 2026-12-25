@@ -19,6 +19,8 @@ interface OtherDatesProps {
   withReply: (row: EventDateRow) => EventDateRow;
   onPick: (uuid: string) => void;
   onEventChange: (change: EventChange) => void;
+  /** Asks about putting a cancelled date back on. */
+  onRestore: (row: EventDateRow) => void;
   headingLevel: 2 | 3;
 }
 
@@ -29,6 +31,7 @@ export default function OtherDates({
   withReply,
   onPick,
   onEventChange,
+  onRestore,
   headingLevel,
 }: OtherDatesProps) {
   const [open, setOpen] = useState(false);
@@ -102,9 +105,10 @@ export default function OtherDates({
       <Heading className="gt-h3 text-ink">{past ? 'Past dates' : 'Other dates'}</Heading>
       <ul ref={listRef} className="mt-2 divide-y divide-line border-y border-line">
         {rows.map(withReply).map((row) => (
-          <li key={row.uuid}>
+          <li key={row.uuid} className="sm:flex sm:items-center sm:gap-4">
             <button
               type="button"
+              id={`other-date-${row.uuid}`}
               onClick={() => onPick(row.uuid)}
               className="flex min-h-14 w-full items-center gap-4 rounded-xs py-2.5 text-left hover:bg-surface-2/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary active:bg-surface-2"
             >
@@ -136,6 +140,15 @@ export default function OtherDates({
                 )}
               </span>
             </button>
+            {row.can_restore && (
+              <button
+                type="button"
+                onClick={() => onRestore(row)}
+                className="-mt-2 min-h-11 flex-none rounded-xs text-body font-medium text-primary underline underline-offset-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary active:opacity-80 sm:mt-0"
+              >
+                Put it back on<span className="sr-only">: {dayText(row, event, 'short')}</span>
+              </button>
+            )}
           </li>
         ))}
       </ul>

@@ -14,6 +14,8 @@ import PlantPanel from './pages/myPlants/PlantPanel';
 // Lazy load non-critical routes for better initial load performance
 const IdentifyPage = lazy(() => import('./pages/IdentifyPage'));
 const EventsPage = lazy(() => import('./pages/events/EventsPage'));
+const CreateEventPage = lazy(() => import('./pages/events/CreateEventPage'));
+const EditEventPage = lazy(() => import('./pages/events/EditEventPage'));
 const EventPage = lazy(() => import('./pages/events/EventPage'));
 const BlogListPage = lazy(() => import('./pages/BlogListPage'));
 const BlogDetailPage = lazy(() => import('./pages/BlogDetailPage'));
@@ -125,6 +127,9 @@ function App() {
           <Route element={<RootLayout />}>
             {/* Composing a thread requires auth (the API rejects anon writes). */}
             <Route path="/forum/new-thread" element={<NewThreadPage />} />
+            {/* Ranks above the public /events/:slug. */}
+            <Route path="/events/new" element={<CreateEventPage />} />
+            <Route path="/events/:slug/edit" element={<EditEventPage />} />
             {/* Direct messages (todo 339) — the inbox and one thread per member;
                 group threads (todo 350) share the page under a three-segment
                 path that cannot collide with a username. */}

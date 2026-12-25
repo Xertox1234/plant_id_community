@@ -15,6 +15,7 @@ from dataclasses import asdict
 from datetime import datetime
 from enum import Enum, auto
 from typing import Any, NamedTuple
+from uuid import UUID
 
 from apps.core import delivery
 from apps.core import fcm as core_fcm
@@ -39,8 +40,9 @@ from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import OperationalError
 from django.utils import timezone
+from wagtail_events.calendar_file import at_date
 from wagtail_events.conf import get_setting
-from wagtail_events.models import Event
+from wagtail_events.models import Event, EventDate
 from wagtail_events.signals import ChangeKind
 
 from .constants import DEVICE_MAX_RETRIES, DEVICE_RETRY_DELAY, URGENT_WINDOW
@@ -145,6 +147,32 @@ def _read_rows(kind: str, batch_id: str, user_ids: list[int]) -> dict[int, _Row]
         with _Claim(kind, batch_id, unreadable) as claim:
             claim.finish(delivery.mark_failed, unreadable, "bad_payload")
     return rows
+
+
+def _date_uuids(rows: Mapping[int, _Row]) -> dict[int, UUID]:
+    """The date to open for each member whose notice counts exactly one, unless
+    it no longer exists. ``rows`` are all of one event."""
+    single = {
+        user_id: row.notice.date_ids[0]
+        for user_id, row in rows.items()
+        if len(row.notice.date_ids) == 1
+    }
+    slug = next(iter(rows.values())).notice.slug
+    uuids = dict(
+        EventDate.objects.filter(
+            pk__in=set(single.values()), event__slug=slug
+        ).values_list("pk", "uuid")
+    )
+    return {
+        user_id: uuids[date_id]
+        for user_id, date_id in single.items()
+        if date_id in uuids
+    }
+
+
+def _link(event_url: str, date_uuid: UUID | None) -> str:
+    """``event_url``, at the date if there is one. "" stays ""."""
+    return at_date(event_url, date_uuid) if event_url and date_uuid else event_url
 
 
 def _pushes_since(slug: str, user_ids: list[int], pk: int) -> dict[int, list[_Row]]:
@@ -361,9 +389,13 @@ class _Result(Enum):
     PERMANENT = auto()
 
 
-def _send_to_device(fcm: Any, user_id: int, token: str, notice: Notice) -> _Result:
+def _send_to_device(
+    fcm: Any, user_id: int, token: str, notice: Notice, date_uuid: UUID | None
+) -> _Result:
     """One FCM send. A dead token is forgotten. Logs the error's type only."""
     data = {"type": "event_notice", "event_slug": notice.slug, "kind": notice.kind}
+    if date_uuid:
+        data["event_date"] = str(date_uuid)
     try:
         core_fcm.send_fcm_message(
             fcm, token, data, (notice.title, notice.body), notice_key(notice.change_id)
@@ -405,6 +437,7 @@ def send_event_push_batch(recipient_ids: list[int], batch_id: str) -> None:
     fcm = get_fcm_client()
     users = User.objects.in_bulk(recipient_ids)
     tokens = device_tokens_for_users(recipient_ids)
+    date_uuids = _date_uuids(rows)
     with _claimed(
         kind,
         batch_id,
@@ -423,7 +456,12 @@ def send_event_push_batch(recipient_ids: list[int], batch_id: str) -> None:
         credentials_failures = 0
         for user in sending:
             result = _push_to_member(
-                fcm, user.pk, tokens[user.pk], rows[user.pk], claim
+                fcm,
+                user.pk,
+                tokens[user.pk],
+                rows[user.pk],
+                date_uuids.get(user.pk),
+                claim,
             )
             anyone_reached = anyone_reached or result is _Result.SENT
             if result is not _Result.CREDENTIALS:
@@ -446,7 +484,12 @@ def send_event_push_batch(recipient_ids: list[int], batch_id: str) -> None:
 
 
 def _push_to_member(
-    fcm: Any, user_id: int, tokens: list[str], row: _Row, claim: _Claim
+    fcm: Any,
+    user_id: int,
+    tokens: list[str],
+    row: _Row,
+    date_uuid: UUID | None,
+    claim: _Claim,
 ) -> _Result:
     """Push to one member's devices and record the outcome. A device that failed
     for now while another got the push, or never can, retries alone: nobody who
@@ -455,7 +498,7 @@ def _push_to_member(
     out_of_time: SoftTimeLimitExceeded | None = None
     for token in tokens:
         try:
-            results[token] = _send_to_device(fcm, user_id, token, row.notice)
+            results[token] = _send_to_device(fcm, user_id, token, row.notice, date_uuid)
         except SoftTimeLimitExceeded as exc:
             if _Result.SENT not in results.values():
                 raise  # nobody has it: the row goes back
@@ -529,13 +572,15 @@ def send_event_push_to_device(
         mine = token in device_tokens_for_users([user_id]).get(user_id, [])
         if _why_not(user, "event_push_notifications", mine) is not None:
             return
-        if _overtaken({user_id: _Row(row_id, notice)}):
+        rows = {user_id: _Row(row_id, notice)}
+        if _overtaken(rows):
             return
+        date_uuid = _date_uuids(rows).get(user_id)
         fcm = get_fcm_client()
         result = (
             _Result.TRANSIENT
             if fcm is None
-            else _send_to_device(fcm, user_id, token, notice)
+            else _send_to_device(fcm, user_id, token, notice, date_uuid)
         )
     except OperationalError:
         result = _Result.TRANSIENT
@@ -568,6 +613,7 @@ def send_event_web_push_batch(recipient_ids: list[int], batch_id: str) -> None:
         user_id__in=recipient_ids, is_active=True
     ).select_related("user"):
         browsers[subscription.user_id].append(subscription)
+    date_uuids = _date_uuids(rows)
     with (
         _claimed(
             kind,
@@ -581,7 +627,12 @@ def send_event_web_push_batch(recipient_ids: list[int], batch_id: str) -> None:
     ):
         for user in sending:
             _push_to_browsers(
-                user.pk, browsers[user.pk], rows[user.pk].notice, claim, session
+                user.pk,
+                browsers[user.pk],
+                rows[user.pk].notice,
+                date_uuids.get(user.pk),
+                claim,
+                session,
             )
 
 
@@ -589,10 +640,12 @@ def _push_to_browsers(
     user_id: int,
     subscriptions: list[PushSubscription],
     notice: Notice,
+    date_uuid: UUID | None,
     claim: _Claim,
     session: Any,
 ) -> None:
     """Push to one member's browsers and record the outcome."""
+    url = _link(f"/events/{notice.slug}", date_uuid)
     reached: list[int] = []
     try:
         for subscription in subscriptions:
@@ -602,7 +655,7 @@ def _push_to_browsers(
                 body=notice.body,
                 icon="/favicon.svg",
                 badge="/favicon.svg",
-                data={"url": f"/events/{notice.slug}", "event": "event_notice"},
+                data={"url": url, "event": "event_notice"},
                 tag=notice_key(notice.change_id),
                 requests_session=session,
                 mark_used=False,
@@ -651,6 +704,7 @@ def send_event_email_batch(recipient_ids: list[int], batch_id: str) -> None:
     users = User.objects.in_bulk(recipient_ids)
     # A batch is one edit, so one event.
     event_url = _event_url(next(iter(rows.values())).notice.slug)
+    date_uuids = _date_uuids(rows)
     service = EmailService()
     with _claimed(
         kind,
@@ -671,7 +725,7 @@ def send_event_email_batch(recipient_ids: list[int], batch_id: str) -> None:
                 {
                     "notice_title": notice.title,
                     "notice_body": notice.body,
-                    "event_url": event_url,
+                    "event_url": _link(event_url, date_uuids.get(user.pk)),
                 },
             )
             logger.info("[EMAIL] event notice to user=%s: sent=%s", user.pk, sent)

@@ -146,6 +146,161 @@ describe('useEventList', () => {
     expect(result.current.rows[1].my_reply).toBe('attending');
   });
 
+  it('changes every row of one event', async () => {
+    const of = (uuid: string, slug: string) =>
+      ({ ...row(uuid), event: { slug, cover_url: null } }) as DateCard;
+    list.mockResolvedValueOnce({
+      results: [of('a', 'swap'), of('b', 'market'), of('c', 'swap')],
+      next: null,
+    });
+    const { result } = renderList();
+    await waitFor(() => expect(result.current.rows).toHaveLength(3));
+    act(() => result.current.patchEvent('swap', { cover_url: 'x' }));
+    expect(result.current.rows.map((r) => r.event.cover_url)).toEqual(['x', null, 'x']);
+  });
+
+  describe('refresh', () => {
+    const loadedWith = async () => {
+      list.mockResolvedValueOnce(page(['a', 'b'], 'p2')).mockResolvedValueOnce(page(['d'], 'p3'));
+      const hook = renderList();
+      await waitFor(() => expect(uuids(hook.result)).toEqual(['a', 'b']));
+      await act(() => hook.result.current.loadMore());
+      expect(uuids(hook.result)).toEqual(['a', 'b', 'd']);
+      return hook;
+    };
+    const loaded = async () => (await loadedWith()).result;
+
+    it('brings a date back in its place, with the pages the reader had, all at once', async () => {
+      const result = await loaded();
+      const second = pending();
+      list.mockResolvedValueOnce(page(['a', 'b'], 'p2')).mockReturnValueOnce(second.promise);
+      let done!: Promise<void>;
+      await act(async () => {
+        done = result.current.refresh();
+      });
+      expect(uuids(result)).toEqual(['a', 'b', 'd']);
+      await act(async () => {
+        second.resolve(page(['b', 'c'], 'p3'));
+        await done;
+      });
+      expect(uuids(result)).toEqual(['a', 'b', 'c']);
+      expect(result.current.hasMore).toBe(true);
+      expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ when: 'upcoming' }), 'p2');
+    });
+
+    it('that fails leaves the list as it was, and says nothing', async () => {
+      const result = await loaded();
+      list.mockRejectedValueOnce(offline);
+      await act(() => result.current.refresh());
+      expect(uuids(result)).toEqual(['a', 'b', 'd']);
+      expect(result.current.error).toBeNull();
+      expect(result.current.hasMore).toBe(true);
+    });
+
+    it('that failed is made up for once, when the list is next used', async () => {
+      const result = await loaded();
+      const calls = () => list.mock.calls.length;
+      const before = calls();
+      await act(() => result.current.catchUp());
+      expect(calls()).toBe(before);
+      list.mockRejectedValueOnce(offline);
+      await act(() => result.current.refresh());
+      list.mockResolvedValueOnce(page(['a', 'b', 'c'], 'p3'));
+      await act(() => result.current.catchUp());
+      expect(uuids(result)).toEqual(['a', 'b', 'c']);
+      await act(() => result.current.catchUp());
+      expect(calls()).toBe(before + 2);
+    });
+
+    it('that failed is made up for by “Show more” too', async () => {
+      const result = await loaded();
+      list.mockRejectedValueOnce(offline);
+      await act(() => result.current.refresh());
+      list
+        .mockResolvedValueOnce(page(['a', 'b', 'c', 'd'], 'p3'))
+        .mockResolvedValueOnce(page(['e']));
+      await act(() => result.current.loadMore());
+      expect(uuids(result)).toEqual(['a', 'b', 'c', 'd', 'e']);
+      expect(result.current.firstAdded).toBe('e');
+      expect(result.current.hasMore).toBe(false);
+    });
+
+    it('drops its pages when the filters change', async () => {
+      const result = await loadedWith();
+      const slow = pending();
+      list.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(page(['past']));
+      act(() => void result.result.current.refresh());
+      result.rerender({ when: 'past' });
+      await waitFor(() => expect(uuids(result.result)).toEqual(['past']));
+      const calls = list.mock.calls.length;
+      await act(async () => slow.resolve(page(['x', 'y'], 'more')));
+      expect(uuids(result.result)).toEqual(['past']);
+      expect(list).toHaveBeenCalledTimes(calls);
+    });
+
+    it('keeps a change made during it', async () => {
+      const result = await loaded();
+      const slow = pending();
+      list.mockReturnValueOnce(slow.promise);
+      act(() => void result.current.refresh());
+      act(() => result.current.patchRow('b', { attending_count: 9 }));
+      await act(async () => slow.resolve(page(['a', 'b', 'c'])));
+      expect(result.current.rows.map((r) => r.attending_count)).toEqual([1, 9, 1]);
+    });
+
+    it('counts a press of “Show more” made during it', async () => {
+      const result = await loaded();
+      const slow = pending();
+      list.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(page(['e'], 'p4'));
+      act(() => void result.current.refresh());
+      act(() => void result.current.loadMore());
+      expect(result.current.loadingMore).toBe(true);
+      await act(async () => slow.resolve(page(['a', 'b', 'c', 'd'], 'p3')));
+      expect(uuids(result)).toEqual(['a', 'b', 'c', 'd', 'e']);
+      expect(result.current.firstAdded).toBe('e');
+      expect(result.current.loadingMore).toBe(false);
+    });
+
+    it('says which row is new also when the last one there was has gone', async () => {
+      const result = await loaded();
+      const slow = pending();
+      list.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(page(['e', 'f']));
+      act(() => void result.current.refresh());
+      act(() => void result.current.loadMore());
+      await act(async () => slow.resolve(page(['a', 'b', 'c'], 'p3')));
+      expect(uuids(result)).toEqual(['a', 'b', 'c', 'e', 'f']);
+      expect(result.current.hasMore).toBe(false);
+      // "d" was the last.
+      expect(result.current.firstAdded).toBe('c');
+    });
+
+    it('brings the page that was loading when it began', async () => {
+      const result = await loaded();
+      const more = pending();
+      list
+        .mockReturnValueOnce(more.promise)
+        .mockResolvedValueOnce(page(['a', 'b', 'c', 'd'], 'p3'))
+        .mockResolvedValueOnce(page(['e']));
+      act(() => void result.current.loadMore());
+      await act(() => result.current.refresh());
+      await act(async () => more.resolve(page(['e'])));
+      expect(uuids(result)).toEqual(['a', 'b', 'c', 'd', 'e']);
+      expect(result.current.loadingMore).toBe(false);
+    });
+
+    it('that fails says so when “Show more” was waiting for it', async () => {
+      const result = await loaded();
+      const slow = pending();
+      list.mockReturnValueOnce(slow.promise);
+      act(() => void result.current.refresh());
+      act(() => void result.current.loadMore());
+      await act(async () => slow.reject(offline));
+      expect(result.current.error).toBe(offline);
+      expect(result.current.loadingMore).toBe(false);
+      expect(uuids(result)).toEqual(['a', 'b', 'd']);
+    });
+  });
+
   describe('rows changed after a refusal', () => {
     const NOW = new Date('2026-12-24T18:00:00Z');
     const of = (slug: string, uuid: string, ends_at = '2027-01-01T00:00:00Z') =>
@@ -452,7 +607,7 @@ describe('useEventOptions', () => {
     await waitFor(() => expect(result.current.options?.can_create).toBe(true));
     auth.user = { id: 2 };
     rerender();
-    expect(result.current).toEqual({ options: null, loading: true });
+    expect(result.current).toMatchObject({ options: null, loading: true });
     await waitFor(() => expect(result.current.options?.can_create).toBe(false));
   });
 
@@ -461,6 +616,9 @@ describe('useEventOptions', () => {
     const { result } = renderHook(() => useEventOptions());
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.options).toBeNull();
+    vi.mocked(eventsService.options).mockResolvedValueOnce({ can_create: true } as EventOptions);
+    await act(() => result.current.reload());
+    expect(result.current.options?.can_create).toBe(true);
   });
 });
 

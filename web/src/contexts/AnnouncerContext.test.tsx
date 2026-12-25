@@ -9,6 +9,7 @@ function Harness() {
     <>
       <button onClick={() => announce('Reply posted', 'polite')}>polite</button>
       <button onClick={() => announce('Failed to post reply', 'assertive')}>assertive</button>
+      <button onClick={() => announce('', 'assertive')}>clear</button>
     </>
   );
 }
@@ -65,6 +66,19 @@ describe('AnnouncerContext', () => {
     });
     expect(assertiveRegion()).toHaveTextContent('Failed to post reply');
     expect(politeRegion()).toHaveTextContent('');
+  });
+
+  it('empties a region, so that the same message can be heard again', () => {
+    render(
+      <AnnouncerProvider>
+        <Harness />
+      </AnnouncerProvider>
+    );
+    act(() => screen.getByText('polite').click());
+    act(() => screen.getByText('assertive').click());
+    act(() => screen.getByText('clear').click());
+    expect(assertiveRegion()).toBeEmptyDOMElement();
+    expect(politeRegion()).toHaveTextContent('Reply posted');
   });
 
   it('throws when useAnnounce is used outside a provider', () => {

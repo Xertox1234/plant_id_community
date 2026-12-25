@@ -9,13 +9,18 @@ import Attendees from './Attendees';
 import EventActions from './EventActions';
 import EventCover from './EventCover';
 import EventFacts from './EventFacts';
+import EventPhotoNotice from './EventPhotoNotice';
 import ExternalLink from './ExternalLink';
+import HostActionDialog from './HostActionDialog';
+import HostBar from './HostBar';
 import MemberName from './MemberName';
 import OtherDates from './OtherDates';
 import ReplyCard from './ReplyCard';
 import ReportDialog from './ReportDialog';
+import { useAnnounce } from '../../contexts/AnnouncerContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEventReplies } from '../../hooks/useEventReplies';
+import { useHostActions } from '../../hooks/useHostActions';
 import { useAttendees, type EventAnswer, type EventChange } from '../../hooks/useEvents';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { eventsService } from '../../services/eventsService';
@@ -46,6 +51,7 @@ export default function EventBody({
   layout,
 }: EventBodyProps) {
   const { user } = useAuth();
+  const announce = useAnnounce();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const wide = useMediaQuery('(min-width: 1024px)') && layout === 'page';
@@ -67,6 +73,16 @@ export default function EventBody({
     shown: uuid,
     onEventChange,
     list,
+    onReload: reload,
+    onStay: onDateChange,
+  });
+  const host = useHostActions({
+    event,
+    shown,
+    over,
+    dateUuid,
+    list,
+    onEventChange,
     onReload: reload,
     onStay: onDateChange,
   });
@@ -100,6 +116,28 @@ export default function EventBody({
     }
   }, [closed, refusedHere]);
 
+  // The button pressed can go with what it did. A date that came back has focus
+  // then, and otherwise the news, which is read out for that alone.
+  const newsRef = useRef<HTMLParagraphElement>(null);
+  const { ended } = host;
+  const endedRef = useRef(ended);
+  useEffect(() => {
+    if (endedRef.current === ended) return;
+    endedRef.current = ended;
+    if (!ended) return;
+    if (document.activeElement === document.body) {
+      const { restored } = ended;
+      const target =
+        restored &&
+        (restored === uuid ? whenRef.current : document.getElementById(`other-date-${restored}`));
+      (target || newsRef.current)?.focus({ preventScroll: true });
+    }
+    if (document.activeElement !== newsRef.current) announce(ended.text);
+    // Out of sight after an action on a row further down. No move if it is in view.
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    newsRef.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+  }, [ended, uuid, announce]);
+
   const [reporting, setReporting] = useState(false);
   const [thanked, setThanked] = useState(false);
   const thanksRef = useRef<HTMLParagraphElement>(null);
@@ -129,6 +167,41 @@ export default function EventBody({
   );
   const names = signedIn && !cancelled && people;
 
+  const notice = event.can_edit && (
+    <EventPhotoNotice
+      slug={event.slug}
+      hasPhoto={event.cover_url !== null}
+      onSaved={(cover_url) => {
+        onEventChange((e) => ({ ...e, cover_url }));
+        list?.patchEvent(event.slug, { cover_url });
+      }}
+    />
+  );
+  const bar = event.can_edit ? (
+    <HostBar
+      event={event}
+      row={shown}
+      over={over}
+      isHost={isHost}
+      query={query}
+      list={list}
+      onEventChange={onEventChange}
+      onReload={reload}
+      host={host}
+      newsRef={newsRef}
+    />
+  ) : (
+    // The bar went with the right to manage the event, and this says so.
+    host.news && (
+      <p
+        ref={newsRef}
+        tabIndex={-1}
+        className="scroll-mt-32 rounded-md border border-line-2 bg-surface-3 p-3 px-4 text-body text-ink focus:outline-none in-[.event-panel]:scroll-mt-12"
+      >
+        {host.news}
+      </p>
+    )
+  );
   const cover = (
     <EventCover
       event={event}
@@ -164,6 +237,7 @@ export default function EventBody({
       failure={replies.failureText}
       onReply={reply}
       closedRef={closedRef}
+      onRestore={shown.can_restore ? () => host.ask({ act: 'restore', row: shown }) : undefined}
     />
   );
   const about = (paragraphs.length > 0 || website) && (
@@ -186,6 +260,7 @@ export default function EventBody({
       withReply={replies.withReply}
       onPick={pick}
       onEventChange={onEventChange}
+      onRestore={(row) => host.ask({ act: 'restore', row })}
       headingLevel={page ? 2 : 3}
     />
   );
@@ -204,27 +279,33 @@ export default function EventBody({
     </div>
   );
   // Outside the sticky column, which would keep it under the page header.
-  const dialog = (
-    <ReportDialog
-      open={reporting}
-      slug={event.slug}
-      onClose={() => setReporting(false)}
-      onSent={() => {
-        setReporting(false);
-        setThanked(true);
-        onEventChange((e) => ({ ...e, has_reported: true }));
-      }}
-      onGone={() => {
-        setReporting(false);
-        void reload();
-      }}
-    />
+  const dialogs = (
+    <>
+      <HostActionDialog event={event} isHost={isHost} host={host} />
+      <ReportDialog
+        open={reporting}
+        slug={event.slug}
+        onClose={() => setReporting(false)}
+        onSent={() => {
+          setReporting(false);
+          setThanked(true);
+          onEventChange((e) => ({ ...e, has_reported: true }));
+        }}
+        onGone={() => {
+          setReporting(false);
+          void reload();
+        }}
+      />
+    </>
   );
 
   if (!wide) {
     return (
       <div className={`flex flex-col ${page ? 'gap-7' : 'gap-6 p-5 pb-10'}`}>
+        {notice}
+        {page && bar}
         {cover}
+        {!page && bar}
         {title}
         <div className="flex flex-col gap-5">
           {facts}
@@ -233,12 +314,18 @@ export default function EventBody({
         {about}
         {dates}
         {actions}
-        {dialog}
+        {dialogs}
       </div>
     );
   }
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-x-10">
+    <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-x-10 gap-y-7">
+      {(notice || bar) && (
+        <div className="col-span-2 flex flex-col gap-4">
+          {notice}
+          {bar}
+        </div>
+      )}
       <div className="flex min-w-0 flex-col gap-7">
         {cover}
         {title}
@@ -261,7 +348,7 @@ export default function EventBody({
           </section>
         )}
       </aside>
-      {dialog}
+      {dialogs}
     </div>
   );
 }

@@ -49,14 +49,15 @@ E2E (Playwright) is excluded from CI for now — run locally with `npm run test:
 `POST /api/v1/auth/login/` is IP-rate-limited to 5/15m, and every POST counts
 (not just failures). So real-login tests are scoped, not run everywhere (todo 329):
 
-| File | Projects | Why |
-|------|----------|-----|
-| `e2e/login.spec.js` | `chromium` only | 2 real login POSTs per project. One project + 2 setups = 4 of the 5 budget. |
-| `e2e/auth.spec.js` | the 2 `*-authenticated` | needs `storageState`; it failed outright under unauthenticated projects |
+| File                    | Projects                  | Why                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `e2e/login.spec.js`     | `chromium` only           | 2 real login POSTs per project. One project + 2 setups = 4 of the 5 budget.                                                                                                                                                                                                                                                                                 |
+| `e2e/auth.spec.js`      | the 2 `*-authenticated`   | needs `storageState`; it failed outright under unauthenticated projects                                                                                                                                                                                                                                                                                     |
 | `e2e/my-plants.spec.ts` | `chromium-my-plants` only | reseeds with `--reset`, which removes every plant of the e2e user. Its setup project `setup-chromium-my-plants` depends on both `*-authenticated` projects, so it runs after them (no race with canopy-areas at any worker count) and logs in again with its own state file. That setup resets the rate limit before its login, so it costs 1 of a fresh 5. |
+| `e2e/events.spec.ts`    | `chromium-events` only    | reseeds with `seed_events_demo --reset --premium`, which removes every event the e2e user hosts and makes that user premium. Its setup project `setup-chromium-events` runs after `chromium-my-plants`, resets the rate limit and logs in with its own state file: 1 of a fresh 5.                                                                          |
 
 Adding login.spec.js or auth.spec.js to another project costs budget and will 429 the suite. Each
-authenticated project (including `chromium-my-plants`) has its own setup project writing its own
+authenticated project (including `chromium-my-plants` and `chromium-events`) has its own setup project writing its own
 `.auth/user-<browser>.json` — they must not share one, because the logout test
 blacklists the refresh token backing whatever state it loaded.
 

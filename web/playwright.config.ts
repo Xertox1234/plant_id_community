@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { authFileFor } from './e2e/config.js';
+import { authFileFor, E2E_PORTS, E2E_URLS, manageCommand } from './e2e/config.js';
 
 /**
  * Setup project names. The authenticated projects derive both their
@@ -10,6 +10,7 @@ import { authFileFor } from './e2e/config.js';
 const SETUP_CHROMIUM = 'setup-chromium';
 const SETUP_FIREFOX = 'setup-firefox';
 const SETUP_MY_PLANTS = 'setup-chromium-my-plants';
+const SETUP_EVENTS = 'setup-chromium-events';
 
 /**
  * Playwright E2E Testing Configuration
@@ -57,7 +58,7 @@ export default defineConfig({
   // Shared settings for all projects
   use: {
     // Base URL for your frontend
-    baseURL: 'http://localhost:5174',
+    baseURL: E2E_URLS.FRONTEND,
 
     // Collect trace on first retry of a failed test
     trace: 'on-first-retry',
@@ -76,8 +77,10 @@ export default defineConfig({
   webServer: [
     // Frontend - Vite dev server
     {
-      command: 'npm run dev',
-      url: 'http://localhost:5174',
+      command: `npm run dev -- --port ${E2E_PORTS.WEB}`,
+      url: E2E_URLS.FRONTEND,
+      // Otherwise web/.env says which API the app talks to.
+      env: process.env.E2E_API_PORT ? { VITE_API_URL: E2E_URLS.BACKEND } : {},
       reuseExistingServer: !process.env.CI,
       timeout: 120 * 1000, // 2 minutes
       stdout: 'pipe', // Show server logs
@@ -86,8 +89,8 @@ export default defineConfig({
 
     // Backend - Django server
     {
-      command: 'cd ../backend && source venv/bin/activate && python manage.py runserver 8000',
-      url: 'http://localhost:8000/api/v1/auth/csrf/', // Health check endpoint
+      command: `cd ../backend && ${manageCommand(`runserver ${E2E_PORTS.API}`)}`,
+      url: E2E_URLS.CSRF_ENDPOINT, // Health check endpoint
       reuseExistingServer: !process.env.CI,
       timeout: 120 * 1000, // 2 minutes
       stdout: 'pipe',
@@ -105,7 +108,9 @@ export default defineConfig({
    *    `npm run test:e2e` currently spends 2 + 1 + 1 = 4 of 5. Adding login.spec.js
    *    to a second project costs 2 more and breaks the budget. Before todo 329
    *    those tests lived in auth.spec.js, which every one of the 7 non-setup
-   *    projects matched: 15 POSTs against a budget of 5.
+   *    projects matched: 15 POSTs against a budget of 5. The setups that come
+   *    later (my-plants, events) reset the limit first, so they spend 1 of a
+   *    fresh 5 each.
    *
    * 2. NO SHARED AUTH STATE. auth.spec.js's "can logout successfully" blacklists
    *    the refresh token backing the storageState it loaded. One setup project per
@@ -133,7 +138,7 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
       testIgnore: [
-        /my-plants\.spec\.ts/,
+        /(my-plants|events)\.spec\.ts/,
         /(auth\.setup|auth\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
       ],
     },
@@ -142,7 +147,7 @@ export default defineConfig({
       name: 'firefox',
       use: { ...devices['Desktop Firefox'] },
       testIgnore: [
-        /my-plants\.spec\.ts/,
+        /(my-plants|events)\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
       ],
     },
@@ -151,7 +156,7 @@ export default defineConfig({
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
       testIgnore: [
-        /my-plants\.spec\.ts/,
+        /(my-plants|events)\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
       ],
     },
@@ -161,7 +166,7 @@ export default defineConfig({
       name: 'Mobile Chrome',
       use: { ...devices['Pixel 5'] },
       testIgnore: [
-        /my-plants\.spec\.ts/,
+        /(my-plants|events)\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
       ],
     },
@@ -169,7 +174,7 @@ export default defineConfig({
       name: 'Mobile Safari',
       use: { ...devices['iPhone 12'] },
       testIgnore: [
-        /my-plants\.spec\.ts/,
+        /(my-plants|events)\.spec\.ts/,
         /(auth\.setup|auth\.spec|login\.spec|forum-authenticated\.spec|canopy-areas-authenticated\.spec|forum-mention\.spec|forum-image-upload\.spec|blog-comments\.spec)\.js/,
       ],
     },
@@ -223,6 +228,27 @@ export default defineConfig({
       },
       dependencies: [SETUP_MY_PLANTS],
       testMatch: /my-plants\.spec\.ts/,
+    },
+
+    // events.spec.ts makes the same e2e user premium (publishing needs it). The
+    // user stays so until `create_test_user` makes it anew. It has a login of its own again, for constraints 1
+    // and 2: its setup resets the rate limits first.
+    // The zone is that of the seeded events: what a page says of a time depends on it.
+    {
+      name: SETUP_EVENTS,
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /auth\.setup\.js/,
+      dependencies: ['chromium-my-plants'],
+    },
+    {
+      name: 'chromium-events',
+      use: {
+        ...devices['Desktop Chrome'],
+        timezoneId: 'America/Edmonton',
+        storageState: authFileFor(SETUP_EVENTS),
+      },
+      dependencies: [SETUP_EVENTS],
+      testMatch: /events\.spec\.ts/,
     },
   ],
 });

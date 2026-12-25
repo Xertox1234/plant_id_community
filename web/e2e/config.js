@@ -7,6 +7,10 @@
  * This file follows the "Constants (No magic numbers)" pattern
  * from CLAUDE.md to ensure maintainability.
  */
+import { execSync } from 'node:child_process';
+import path from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 /**
  * Timeout values for various E2E operations (in milliseconds)
@@ -37,13 +41,53 @@ export const E2E_TIMEOUTS = {
   // on top of the default 30s config timeout it already runs close to
 };
 
+/** The port that a variable names, or the usual one. */
+function port(name, usual) {
+  const value = process.env[name] || String(usual);
+  if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
+    throw new Error(`${name} must be a whole number from 1 to 65535, not "${value}"`);
+  }
+  return Number(value);
+}
+
+/** One word to the shell, whatever is in it. */
+const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+
+/**
+ * The ports of the two servers. Set E2E_WEB_PORT and E2E_API_PORT to run beside
+ * servers that already use the usual ones, against another database. This is for
+ * the events project: other specs may still use 8000 and 5174. Then also
+ * set, in the same shell: DATABASE_URL and REDIS_URL, which the seeds use too,
+ * and a DJANGO_SETTINGS_MODULE whose CORS and CSRF lists have the web origin
+ * (the development ones list 5174 only). E2E_VENV is the backend's virtualenv,
+ * for a git worktree, which has none of its own.
+ */
+export const E2E_PORTS = {
+  WEB: port('E2E_WEB_PORT', 5174),
+  API: port('E2E_API_PORT', 8000),
+};
+const ACTIVATE = `source ${quoted(`${process.env.E2E_VENV || 'venv'}/bin/activate`)}`;
+
+/** The shell command for `python manage.py <command>`, to be run in backend/. */
+export const manageCommand = (command) => `${ACTIVATE} && python manage.py ${command}`;
+
+/** Runs a management command against the database the servers use. */
+export function manage(command) {
+  execSync(manageCommand(command), {
+    cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../backend'),
+    stdio: 'inherit',
+    shell: '/bin/bash',
+  });
+}
+
 /**
  * URLs for testing
  */
+const BACKEND = `http://localhost:${E2E_PORTS.API}`;
 export const E2E_URLS = {
-  FRONTEND: 'http://localhost:5174',
-  BACKEND: 'http://localhost:8000',
-  CSRF_ENDPOINT: 'http://localhost:8000/api/v1/auth/csrf/',
+  FRONTEND: `http://localhost:${E2E_PORTS.WEB}`,
+  BACKEND,
+  CSRF_ENDPOINT: `${BACKEND}/api/v1/auth/csrf/`,
 };
 
 /**

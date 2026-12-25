@@ -15,8 +15,10 @@ import {
   type ReactNode,
 } from 'react';
 import { Outlet, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import PageMeta from '../../components/PageMeta';
 import Button from '../../components/ui/Button';
+import ButtonLink from '../../components/ui/ButtonLink';
 import Card from '../../components/ui/Card';
 import { EVENT_COVER_BOX } from '../../components/ui/dimensions';
 import { SkeletonBlock, SkeletonStatus } from '../../components/forum/ForumSkeleton';
@@ -58,7 +60,8 @@ interface Timeline {
 
 /**
  * Rows by the day they are shown under. The API orders by instant, and two
- * zones can put one instant on two days, so the days are sorted here.
+ * zones can put one instant on two days, so the days are sorted here. So are the
+ * rows of a day: a host can change a date's time while the list is open.
  */
 function timeline(rows: DateCard[], when: Filters['when'], now: Date): Timeline {
   const live: DateCard[] = [];
@@ -73,8 +76,11 @@ function timeline(rows: DateCard[], when: Filters['when'], now: Date): Timeline 
     if (day) day.push(row);
     else days.set(key, [row]);
   }
-  const sorted = [...days].sort(([a], [b]) => a.localeCompare(b));
-  return { live, days: when === 'past' ? sorted.reverse() : sorted };
+  const way = when === 'past' ? -1 : 1;
+  for (const day of days.values()) {
+    day.sort((a, b) => way * (Date.parse(a.starts_at) - Date.parse(b.starts_at)));
+  }
+  return { live, days: [...days].sort(([a], [b]) => way * a.localeCompare(b)) };
 }
 
 /** Title and text for a list with nothing in it and no category or city chosen. */
@@ -238,7 +244,8 @@ function EventList({ search, view, slug, wide }: EventListProps) {
   const { when, category, city, mine } = filters;
   const { options, loading: optionsLoading } = useEventOptions();
   const list = useEventList(filters);
-  const { rows, loadedAt, error, firstAdded, patchRow, removeRows, cancelRows, reload } = list;
+  const { rows, loadedAt, error, firstAdded, reload } = list;
+  const { patchRow, removeRows, cancelRows, patchEvent, refresh, catchUp } = list;
   const [retrying, setRetrying] = useState(false);
 
   const change = (changes: Partial<Filters>) => {
@@ -268,13 +275,18 @@ function EventList({ search, view, slug, wide }: EventListProps) {
     if (firstAdded && viewRef.current === 'list') cardLink(firstAdded)?.focus(STAY);
   }, [firstAdded]);
 
+  // Back from an event whose change the list could not take in.
+  useEffect(() => {
+    if (view === 'list') void catchUp();
+  }, [view, catchUp]);
+
   const { live, days } = useMemo(
     () => (loadedAt ? timeline(rows, when, loadedAt) : { live: [], days: [] }),
     [rows, when, loadedAt]
   );
   const outletContext = useMemo<EventsOutletContext>(
-    () => ({ patchRow, removeRows, cancelRows }),
-    [patchRow, removeRows, cancelRows]
+    () => ({ patchRow, removeRows, cancelRows, patchEvent, refresh }),
+    [patchRow, removeRows, cancelRows, patchEvent, refresh]
   );
 
   // The rows as they are on screen, and the one the open event is at. A date
@@ -450,26 +462,39 @@ function EventList({ search, view, slug, wide }: EventListProps) {
         >
           Events
         </h1>
-        <div
-          role="group"
-          aria-label="When"
-          className="flex rounded-pill border border-line bg-surface-2/60 p-1"
-        >
-          {WHEN.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={value === when}
-              onClick={() => value !== when && change({ when: value })}
-              className={`min-h-11 rounded-pill px-4 text-body-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary sm:min-h-9 ${
-                value === when ? 'bg-primary text-on-primary' : 'text-ink-2 hover:text-ink'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-3">
+          <div
+            role="group"
+            aria-label="When"
+            className="flex rounded-pill border border-line bg-surface-2/60 p-1"
+          >
+            {WHEN.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={value === when}
+                onClick={() => value !== when && change({ when: value })}
+                className={`min-h-11 rounded-pill px-4 text-body-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary sm:min-h-9 ${
+                  value === when ? 'bg-primary text-on-primary' : 'text-ink-2 hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {isAuthenticated && options?.can_create && (
+            <ButtonLink to="/events/new" state={{ list: search }} className="min-h-11">
+              <Plus className="-ml-0.5 mr-1.5 h-4 w-4" aria-hidden="true" />
+              Create event
+            </ButtonLink>
+          )}
         </div>
       </div>
+      {isAuthenticated && options && !options.can_create && (
+        <p className="mt-4 text-body text-ink-2">
+          Want to list a market or a sale? Hosting events comes with a premium account.
+        </p>
+      )}
       <EventFilters
         filters={filters}
         options={options}
