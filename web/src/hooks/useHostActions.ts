@@ -56,23 +56,45 @@ function isDone(event: EventDetail, { act, row }: HostAction): boolean {
   return off === (act === 'cancel');
 }
 
-function outcome(event: EventDetail, { act, row }: HostAction): string {
+/** `unchecked` is a row of `event` that no answer had: it most likely is so. */
+function outcome(
+  event: EventDetail,
+  { act, row }: HostAction,
+  unchecked: EventDateRow | null
+): string {
   if (act === 'cancel') {
     // Staff may have cancelled all of it meanwhile.
     const what = row && event.status === 'live' ? dayText(row, event, 'short') : event.title;
     return `${what} is cancelled.`;
   }
-  if (row) return `${dayText(row, event, 'short')} is back on.`;
+  if (row) {
+    const back = `${dayText(row, event, 'short')} is back on.`;
+    return unchecked ? `${back} Reload the page to check its times.` : back;
+  }
   const back = `${event.title} is back on.`;
   if (!event.next_date) {
     return `${back} Its dates were cancelled on their own, so none is on yet.`;
   }
-  if (event.upcoming_dates.some((one) => one.cancelled)) {
-    return `${back} Dates cancelled on their own are still off.`;
+  const told = event.upcoming_dates.filter((one) => one.uuid !== unchecked?.uuid);
+  let text = back;
+  if (told.some((one) => one.cancelled)) {
+    text += ' Dates cancelled on their own are still off.';
+  } else if (event.upcoming_dates_count > told.length) {
+    // Those not listed may be off as well.
+    text += ' Any dates cancelled on their own stay off.';
   }
-  // Those not listed may be off as well.
-  const unlisted = event.upcoming_dates_count > event.upcoming_dates.length;
-  return unlisted ? `${back} Any dates cancelled on their own stay off.` : back;
+  if (unchecked) {
+    const day = dayText(unchecked, event, 'short');
+    text += ` We couldn’t check ${day}. Reload the page to see if it’s back on.`;
+  }
+  return text;
+}
+
+/** An event with the dates that matter to an action, as far as they are known. */
+interface WithDates {
+  now: EventAnswer;
+  /** The date put back on that could not be looked up, and is shown as it most likely is. */
+  unchecked: EventDateRow | null;
 }
 
 export function useHostActions({
@@ -142,23 +164,24 @@ export function useHostActions({
   /**
    * An answer lists only some dates: this gives one with the date acted on and the
    * one shown. A date is left out only if an answer that was asked for it lacks it.
-   * Null if nothing tells what became of the date acted on.
+   * `now` is null if nothing tells what became of the date acted on.
    */
   const withDates = async (
     now: EventDetail,
     { act, row }: HostAction,
     failed: boolean
-  ): Promise<EventAnswer> => {
+  ): Promise<WithDates> => {
     const wanted = [row, shown?.uuid === row?.uuid ? null : shown].filter(
       (one) => one !== null && !findDate(now, one.uuid)
     ) as EventDateRow[];
-    if (!wanted.length) return now;
+    let unchecked: EventDateRow | null = null;
+    if (!wanted.length) return { now, unchecked };
     const asked = wanted[0].uuid;
     const found: EventAnswer = await eventsService
       .get(slug, asked)
       .catch((e: unknown) => (e instanceof EventGone ? 'gone' : null));
     // The page has to find that out as well.
-    if (found === 'gone') return onReload();
+    if (found === 'gone') return { now: await onReload(), unchecked };
 
     let known = found ?? now;
     for (const one of wanted) {
@@ -169,16 +192,18 @@ export function useHostActions({
       if (known.status === 'cancelled') {
         as = { ...one, cancelled: one.cancelled || !past, can_restore: false };
       } else if (isActedOn && failed) {
-        return null;
+        return { now: null, unchecked };
       } else if (isActedOn) {
         as = { ...one, cancelled: act === 'cancel', can_restore: act === 'cancel' };
-      } else if (!row && act === 'restore') {
-        // It most likely came back with its event. If not, a reply to it will tell.
+        if (act === 'restore') unchecked = as;
+      } else if (!row && act === 'restore' && !past && known.next_date) {
+        // It most likely came back with its event.
         as = { ...one, cancelled: false };
+        unchecked = as;
       }
       known = withDate(known, as, past);
     }
-    return known;
+    return { now: known, unchecked };
   };
 
   const ask = (action: HostAction) => {
@@ -237,7 +262,9 @@ export function useHostActions({
     if (now === 'gone') return gone();
     if (isForbidden(error)) return finish(hostActionRefusal(error, act, ''));
 
-    const known = now && (await withDates(now, asking, error !== null));
+    const { now: known, unchecked } = now
+      ? await withDates(now, asking, error !== null)
+      : { now, unchecked: null };
     if (known === 'gone') return gone();
     if (!known) {
       const state = act === 'cancel' ? 'cancelled' : 'back on';
@@ -252,7 +279,7 @@ export function useHostActions({
     if (isDone(known, asking)) {
       // A list that leaves cancelled dates out no longer has it to change.
       if (act === 'restore') void list?.refresh();
-      return finish(outcome(known, asking), act === 'restore' ? uuid : null);
+      return finish(outcome(known, asking, unchecked), act === 'restore' ? uuid : null);
     }
     if (uuid && !findDate(known, uuid)) return finish(`${day} was taken off.`);
     if (isUnconfirmed(error)) {

@@ -261,6 +261,19 @@ describe('useEventList', () => {
       expect(result.current.loadingMore).toBe(false);
     });
 
+    it('says which row is new also when the last one there was has gone', async () => {
+      const result = await loaded();
+      const slow = pending();
+      list.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(page(['e', 'f']));
+      act(() => void result.current.refresh());
+      act(() => void result.current.loadMore());
+      await act(async () => slow.resolve(page(['a', 'b', 'c'], 'p3')));
+      expect(uuids(result)).toEqual(['a', 'b', 'c', 'e', 'f']);
+      expect(result.current.hasMore).toBe(false);
+      // "d" was the last.
+      expect(result.current.firstAdded).toBe('c');
+    });
+
     it('brings the page that was loading when it began', async () => {
       const result = await loaded();
       const more = pending();

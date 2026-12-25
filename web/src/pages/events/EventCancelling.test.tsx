@@ -395,9 +395,58 @@ describe('A date past those an answer lists', () => {
     service.restoreDate.mockResolvedValue(page(first));
     service.get.mockRejectedValue(offline);
     await confirm(BACK_ON);
-    expect(await screen.findByText(`${NAME} is back on.`, shown)).toBeInTheDocument();
+    expect(
+      await screen.findByText(`${NAME} is back on. Reload the page to check its times.`, shown)
+    ).toBeInTheDocument();
     expect(screen.queryByText('This date is cancelled')).not.toBeInTheDocument();
     expect(replyButtons()).toHaveLength(2);
+  });
+
+  // 61, so that the date filled in makes the list look complete.
+  it.each([
+    [
+      'one listed is on',
+      first,
+      `Any dates cancelled on their own stay off. We couldn’t check ${NAME}. Reload the page to see if it’s back on.`,
+    ],
+    [
+      'every date was off',
+      first.map((row) => off(row)),
+      'Its dates were cancelled on their own, so none is on yet.',
+    ],
+  ])('may be off after its event is back on, and that is said: %s', async (_what, rows, text) => {
+    const count = { upcoming_dates_count: 61 };
+    show(cancelledMarket([...first, far], count), at);
+    await press(BACK_ON);
+    service.restore.mockResolvedValue(page(rows, count));
+    service.get.mockRejectedValue(offline);
+    await confirm(BACK_ON);
+    expect(await screen.findByText(`${TITLE} is back on. ${text}`, shown)).toBeInTheDocument();
+    expect(screen.getByText('Sunday, March 7, 2027')).toBeInTheDocument();
+    // With no date on, this one is not either.
+    expect(replyButtons()).toHaveLength(rows === first ? 2 : 0);
+  });
+
+  it('is not said to be unchecked once it was looked up', async () => {
+    const count = { upcoming_dates_count: 61 };
+    show(cancelledMarket([...first, far], count), at);
+    await press(BACK_ON);
+    service.restore.mockResolvedValue(page(first, count));
+    service.get.mockResolvedValue(page([...first, far], count));
+    await confirm(BACK_ON);
+    expect(await screen.findByText(`${TITLE} is back on.`, shown)).toBeInTheDocument();
+  });
+
+  it('that is over stays as it was when its event is back on', async () => {
+    const old = off(date('2026-06-06'), false);
+    const event = cancelledMarket([DEC26, JAN2], { past_dates: [old] });
+    show(event, `/events/${SLUG}?date=${old.uuid}`);
+    await press(BACK_ON);
+    service.restore.mockResolvedValue(market([DEC26, JAN2]));
+    service.get.mockRejectedValue(offline);
+    await confirm(BACK_ON);
+    expect(await screen.findByText(`${TITLE} is back on.`, shown)).toBeInTheDocument();
+    expect(screen.getByText('This date is cancelled')).toBeInTheDocument();
   });
 
   it('stays on the page when its whole event is cancelled', async () => {
@@ -565,6 +614,31 @@ describe('Putting back on', () => {
     await noDialog();
     expect(screen.queryByText('Cancelled')).not.toBeInTheDocument();
     expect(button('Show all 62 dates')).toBeInTheDocument();
+  });
+});
+
+describe('The news in the host bar', () => {
+  it.each([
+    ['smoothly', false, 'smooth'],
+    ['at once under reduced motion', true, 'auto'],
+  ])('comes into view when it is not, %s', async (_how, reduced, behavior) => {
+    window.matchMedia = (media: string) =>
+      ({
+        ...originalMatchMedia(media),
+        matches: reduced && media === '(prefers-reduced-motion: reduce)',
+      }) as MediaQueryList;
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockClear();
+    show(market([off(DEC26), JAN2, JAN9]));
+    await press(`${BACK_ON}: Sat, Dec 26`);
+    expect(scrolled).not.toHaveBeenCalled();
+    service.restoreDate.mockResolvedValue(LIVE);
+    await confirm(BACK_ON);
+    const news = await screen.findByText('Sat, Dec 26 is back on.', shown);
+    await waitFor(() => expect(scrolled.mock.contexts).toEqual([news]));
+    // "nearest" leaves the page alone when the news is in view already.
+    expect(scrolled).toHaveBeenCalledWith({ block: 'nearest', behavior });
+    // Focus stays on the date that came back.
+    expect(button(/^Sat, Dec 26 /)).toHaveFocus();
   });
 });
 

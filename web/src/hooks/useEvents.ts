@@ -137,7 +137,9 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
         }
         const rows = changed(results, changes, !!mine);
         const last = rows.findIndex((row) => row.uuid === before.at(-1)?.uuid);
-        const firstAdded = (refreshing && wanted() && last >= 0 && rows[last + 1]?.uuid) || null;
+        // The last one there was can have gone meanwhile.
+        const added = last >= 0 ? rows[last + 1] : unlisted(rows, before)[0];
+        const firstAdded = (refreshing && wanted() && added?.uuid) || null;
         list = { ...EMPTY, key, viewer, mine: !!mine, rows, next, at: new Date(), firstAdded };
         if (id === latestRef.current) staleRef.current = false;
       } catch (e) {

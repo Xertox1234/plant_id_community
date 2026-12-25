@@ -133,6 +133,9 @@ export default function EventBody({
       (target || newsRef.current)?.focus({ preventScroll: true });
     }
     if (document.activeElement !== newsRef.current) announce(ended.text);
+    // Out of sight after an action on a row further down. No move if it is in view.
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    newsRef.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
   }, [ended, uuid, announce]);
 
   const [reporting, setReporting] = useState(false);
@@ -193,7 +196,7 @@ export default function EventBody({
       <p
         ref={newsRef}
         tabIndex={-1}
-        className="rounded-md border border-line-2 bg-surface-3 p-3 px-4 text-body text-ink focus:outline-none"
+        className="scroll-mt-20 rounded-md border border-line-2 bg-surface-3 p-3 px-4 text-body text-ink focus:outline-none in-[.event-panel]:scroll-mt-2"
       >
         {host.news}
       </p>

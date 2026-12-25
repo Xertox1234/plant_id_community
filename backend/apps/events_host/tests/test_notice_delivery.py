@@ -1743,6 +1743,23 @@ def test_a_device_retry_carries_the_same_data(fcm, retry):
     assert [message.data for message in fcm.sent] == [first, first]
 
 
+def test_a_device_retry_survives_a_database_error_in_the_date_lookup(fcm, retry):
+    """It fails once: one more try, one send, and the date is still in it."""
+    first = fcm.sent[0].data
+    look_up, outcomes = tasks._date_uuids, [OperationalError]
+
+    def fails_once(rows):
+        if outcomes:
+            raise outcomes.pop()
+        return look_up(rows)
+
+    with patch.object(tasks, "_date_uuids", side_effect=fails_once) as lookup:
+        retry.run()
+    assert lookup.call_count == 2
+    assert fcm.tried == ["flaky"]
+    assert [message.data for message in fcm.sent] == [first, first]
+
+
 def test_a_device_retry_drops_a_payload_it_cannot_read(fcm, retry, caplog):
     retry.run(starts_at="soon")
     assert fcm.tried == []
