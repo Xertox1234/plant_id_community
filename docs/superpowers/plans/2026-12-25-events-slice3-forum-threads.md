@@ -123,7 +123,7 @@ Rules:
 
 - Validate the body with `validate_forum_body` **before** any lock, since it can fetch link previews. Then, in one transaction: lock the event row, return the existing thread, check status and dates, `create_topic`, create the `EventThread`. Call `submit_topic` after the commit.
 - `opening_body` escapes the text and makes **one** paragraph block with `<p>` and `<br>`. The forum allows 100 blocks, and one per paragraph could pass that.
-- The slug is `slugify(title)`, or `"event"` when that is empty.
+- The slug is the event's own. One made from the title would run out: a forum's slugs are unique, `create_topic` tries five, and every title that slugifies to nothing would share one.
 - `erase_topic` keeps the topic row, so it deletes the `EventThread` itself.
 
 - [ ] **Step 1: Write the failing tests:**
