@@ -1,10 +1,11 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/events/models/event.dart';
 import 'package:plant_community_mobile/features/events/services/events_api.dart';
+import 'package:plant_community_mobile/features/events/utils/event_errors.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 
 import 'support/fake_events_api.dart';
@@ -49,13 +50,22 @@ const _root = 'http://api.test/api/v1';
 void main() {
   late _Server server;
   late HttpEventsApi api;
+  late DebugPrintCallback originalDebugPrint;
+
+  HttpEventsApi apiAt(String baseUrl) {
+    final service = ApiService(baseUrl: baseUrl, authToken: 'jwt');
+    service.dioForTesting.httpClientAdapter = server;
+    return HttpEventsApi(service);
+  }
 
   setUp(() {
+    originalDebugPrint = debugPrint;
+    debugPrint = (String? message, {int? wrapWidth}) {};
     server = _Server();
-    final service = ApiService(baseUrl: _root, authToken: 'jwt');
-    service.dioForTesting.httpClientAdapter = server;
-    api = HttpEventsApi(service);
+    api = apiAt(_root);
   });
+
+  tearDown(() => debugPrint = originalDebugPrint);
 
   Future<EventFailure> failureOf(Future<Object?> call) async {
     try {
@@ -108,6 +118,10 @@ void main() {
       'http://api.test:81/api/v1/events/?cursor=x',
       'http://api.test/api/v1/users/?cursor=x',
       'http://api.test/api/v1/events/../users/',
+      'http://api.test/api/v1/events/%2e%2e/users/',
+      'http://api.test/api/v1/events/%2E%2E%2Fusers/',
+      'http://api.test/api/v1/events/..%2fusers/',
+      'http://someone@api.test/api/v1/events/?cursor=x',
       '/api/v1/events/?cursor=x',
       'http://[',
     ]) {
@@ -242,24 +256,24 @@ void main() {
       ..status = 404
       ..body = {'message': 'Not found.', 'code': 'not_found'};
     for (final call in [
-      api.detail('swap-ab12cd'),
-      api.reply('swap-ab12cd', 'd1', Reply.attending),
-      api.attendees('swap-ab12cd', 'd1'),
-      api.report('swap-ab12cd', ReportReason.spam, ''),
+      () => api.detail('swap-ab12cd'),
+      () => api.reply('swap-ab12cd', 'd1', Reply.attending),
+      () => api.attendees('swap-ab12cd', 'd1'),
+      () => api.report('swap-ab12cd', ReportReason.spam, ''),
     ]) {
-      final failure = await failureOf(call);
+      final failure = await failureOf(call());
       expect(failure.kind, FailureKind.gone);
       expect(failure.status, 404);
       expect(failure.message, "This event isn't available.");
     }
     // A list names no event: a 404 there is a bad cursor.
     for (final call in [
-      api.options(),
-      api.list(const EventFilters()),
-      api.nextPage('$_root/events/?cursor=x'),
-      api.allUpcomingDates('swap-ab12cd'),
+      () => api.options(),
+      () => api.list(const EventFilters()),
+      () => api.nextPage('$_root/events/?cursor=x'),
+      () => api.allUpcomingDates('swap-ab12cd'),
     ]) {
-      expect((await failureOf(call)).kind, FailureKind.refused);
+      expect((await failureOf(call())).kind, FailureKind.refused);
     }
   });
 
@@ -322,6 +336,60 @@ void main() {
     final failure = await failureOf(api.reply('s', 'd1', Reply.attending));
     expect(failure.kind, FailureKind.refused);
     expect(failure.message, 'Something went wrong. Try again.');
+    // Not our refusal, so none of what a 403 of ours would say.
+    expect(isForbidden(failure), isFalse);
+    for (final text in [
+      publishErrorText(failure),
+      saveErrorText(failure),
+      hostActionErrorText(failure),
+      hostActionRefusal(failure, HostAct.cancel, 'Saturday'),
+    ]) {
+      expect(text, 'Something went wrong. Try again.');
+    }
+  });
+
+  test('a_page_of_the_wrong_shape_is_a_server_failure', () async {
+    for (final body in [
+      {'results': 'x', 'next': null},
+      {'results': <Object>[], 'next': 5},
+      {'results': <Object>[], 'previous': 5},
+    ]) {
+      server.body = body;
+      for (final call in [
+        () => api.list(const EventFilters()),
+        () => api.nextPage('$_root/events/?cursor=x'),
+        () => api.attendees('s', 'd1'),
+        () => api.allUpcomingDates('s'),
+      ]) {
+        final failure = await failureOf(call());
+        expect(failure.kind, FailureKind.server, reason: '$body');
+        expect(failure.message, 'Something went wrong. Try again.');
+      }
+    }
+  });
+
+  test('a_reply_answer_without_a_count_is_unconfirmed', () async {
+    for (final body in [
+      {'my_reply': 'attending'},
+      {'attending_count': '5', 'my_reply': 'attending'},
+    ]) {
+      server.body = body;
+      final failure = await failureOf(api.reply('s', 'd1', Reply.attending));
+      expect(failure.kind, FailureKind.server, reason: '$body');
+      expect(failure.isUnconfirmed, isTrue);
+    }
+  });
+
+  test('a_trailing_slash_on_the_base_address_changes_nothing', () async {
+    final slashed = apiAt('$_root/');
+    server.body = {'results': <Object>[], 'next': null};
+
+    await slashed.nextPage('$_root/events/?cursor=two');
+    expect(server.asked, 'GET $_root/events/?cursor=two');
+    expect(
+      slashed.calendarUri('swap-ab12cd', 'd1').toString(),
+      '$_root/events/swap-ab12cd/calendar.ics?date=d1',
+    );
   });
 
   test('nested_errors_become_dotted_names', () async {

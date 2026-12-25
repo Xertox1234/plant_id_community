@@ -31,7 +31,8 @@ class EventFailure implements Exception {
     return EventFailure(
       kind,
       message,
-      status: status,
+      // A proxy's 403 is not our refusal: nothing may read it as one.
+      status: status == 403 && e.unstructured ? null : status,
       code: e.code,
       fields: _firstMessages(e.body?['errors']),
     );
@@ -40,7 +41,8 @@ class EventFailure implements Exception {
   final FailureKind kind;
   final String message;
 
-  /// The HTTP status, when the server answered.
+  /// The HTTP status, when the server answered. Left out of a 403 that is not
+  /// ours.
   final int? status;
   final String? code;
 
@@ -181,10 +183,10 @@ class HttpEventsApi implements EventsApi {
           : _api.put(path, data: {'status': reply.apiValue}),
     );
     final count = data['attending_count'];
-    return (
-      attendingCount: count is int ? count : 0,
-      myReply: Reply.fromApi(data['my_reply']),
-    );
+    if (count is! int) {
+      throw const EventFailure(FailureKind.server, _wentWrong);
+    }
+    return (attendingCount: count, myReply: Reply.fromApi(data['my_reply']));
   }
 
   @override
@@ -209,8 +211,11 @@ class HttpEventsApi implements EventsApi {
 
   @override
   Uri calendarUri(String slug, String date) => Uri.parse(
-    '${_api.baseUrl}${_eventPath(slug)}calendar.ics',
+    '$_base${_eventPath(slug)}calendar.ics',
   ).replace(queryParameters: {'date': date});
+
+  /// The API's address without a trailing slash.
+  String get _base => _api.baseUrl.replaceFirst(RegExp(r'/+$'), '');
 
   String _eventPath(String slug) => '$_events${Uri.encodeComponent(slug)}/';
 
@@ -221,8 +226,11 @@ class HttpEventsApi implements EventsApi {
   /// a request, which would carry the member's token.
   String _pageUrl(String next) {
     final uri = Uri.tryParse(next);
-    final base = Uri.parse(_api.baseUrl);
+    final base = Uri.parse(_base);
     if (uri == null ||
+        uri.userInfo.isNotEmpty ||
+        // Dot segments are already resolved; a server may still decode this.
+        uri.path.contains('%2F') ||
         uri.scheme != base.scheme ||
         uri.host != base.host ||
         uri.port != base.port ||
@@ -260,10 +268,16 @@ class HttpEventsApi implements EventsApi {
     Future<Response<dynamic>> Function() request,
     T Function(Map<String, dynamic>) fromJson, {
     bool underEvent = true,
-  }) async => CursorPage.fromJson(
-    await _send(request, underEvent: underEvent),
-    fromJson,
-  );
+  }) async {
+    final data = await _send(request, underEvent: underEvent);
+    // What `CursorPage.fromJson` casts.
+    if (data['results'] is! List? ||
+        data['next'] is! String? ||
+        data['previous'] is! String?) {
+      throw const EventFailure(FailureKind.server, _wentWrong);
+    }
+    return CursorPage.fromJson(data, fromJson);
+  }
 
   /// [first] and every page after it, of the events list: it answers an unknown
   /// event with no rows, so a 404 there is a bad cursor.
