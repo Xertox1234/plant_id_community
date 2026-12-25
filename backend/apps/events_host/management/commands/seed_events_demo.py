@@ -41,6 +41,11 @@ class Command(BaseCommand):
             action="store_true",
             help="first delete every event that member hosts, without notice",
         )
+        parser.add_argument(
+            "--premium",
+            action="store_true",
+            help="also make that member premium, which publishing an event needs",
+        )
 
     def handle(self, *args, **options):
         if not settings.DEBUG:
@@ -59,6 +64,9 @@ class Command(BaseCommand):
 
         try:
             with transaction.atomic():
+                if options["premium"]:
+                    host.is_premium = True
+                    host.save(update_fields=["is_premium"])
                 if options["reset"]:
                     self._delete_events(host)
                 self._seed(host)

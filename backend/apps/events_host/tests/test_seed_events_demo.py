@@ -66,6 +66,16 @@ def test_an_email_of_two_accounts_picks_neither(host, make_user):
     assert list(Event.objects.order_by("pk")) == kept
 
 
+def test_premium_lets_the_host_publish_and_is_only_given_on_request(host):
+    seed()
+    host.refresh_from_db()
+    assert not host.is_premium
+
+    seed(reset=True, premium=True)
+    host.refresh_from_db()
+    assert host.is_premium
+
+
 def test_makes_the_events_of_the_mockups(host):
     seed(email=EMAIL.upper())
 

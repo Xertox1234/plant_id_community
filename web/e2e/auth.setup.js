@@ -1,20 +1,16 @@
-import { execSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test as setup, expect } from '@playwright/test';
-import { E2E_TIMEOUTS, E2E_URLS, E2E_TEST_USER, authFileFor } from './config.js';
-
-const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../backend');
+import { E2E_TIMEOUTS, E2E_URLS, E2E_TEST_USER, authFileFor, manage } from './config.js';
 
 /**
  * Authentication Setup for E2E Tests
  *
  * This file backs every setup project — `setup-chromium` and `setup-firefox`,
  * one per authenticated browser (todo 329), plus `setup-chromium-my-plants`,
- * which runs after both authenticated projects for my-plants.spec.ts. Each runs in its own browser, logs in
- * separately, and writes its own state file, so `chromium-authenticated` and
- * `firefox-authenticated` never share a refresh token that either one's logout
- * test could blacklist out from under the other.
+ * which runs after both authenticated projects for my-plants.spec.ts, and
+ * `setup-chromium-events`, which runs after that for events.spec.ts. Each runs
+ * in its own browser, logs in separately, and writes its own state file, so
+ * `chromium-authenticated` and `firefox-authenticated` never share a refresh
+ * token that either one's logout test could blacklist out from under the other.
  *
  * It runs BEFORE the tests of whichever project depends on it — an
  * unauthenticated-only run like --project=chromium never triggers it — to:
@@ -46,11 +42,7 @@ setup('authenticate as test user', async ({ page }, testInfo) => {
 
   // Reset rate-limit counters before every run — automatic, not a step a
   // human has to remember between runs (see todo 312's Work Log).
-  execSync('source venv/bin/activate && python manage.py reset_ratelimits', {
-    cwd: BACKEND_DIR,
-    stdio: 'inherit',
-    shell: '/bin/bash',
-  });
+  manage('reset_ratelimits');
 
   // Navigate to login page
   await page.goto(`${E2E_URLS.FRONTEND}/login`, {

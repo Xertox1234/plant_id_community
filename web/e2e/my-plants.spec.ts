@@ -1,8 +1,5 @@
-import { execSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
-import { E2E_TEST_USER } from './config.js';
+import { E2E_TEST_USER, manage } from './config.js';
 
 /**
  * My Plants golden path (slice 4, Task 8), as the seeded e2e_test_user
@@ -20,7 +17,6 @@ import { E2E_TEST_USER } from './config.js';
  * it its own login and state file; see playwright.config.ts).
  */
 
-const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../backend');
 const SEEDED = ['Monstera', 'Peace lily', 'Epipremnum aureum ‘Marble Queen’', 'Snake plant'];
 const UUID_PATH = /\/my-plants\/[0-9a-f-]{36}$/;
 
@@ -42,10 +38,7 @@ test.describe('My Plants golden path', () => {
   test.describe.configure({ mode: 'default' });
 
   test.beforeAll(() => {
-    execSync(
-      `source venv/bin/activate && python manage.py seed_my_plants_demo --email ${E2E_TEST_USER.EMAIL} --reset`,
-      { cwd: BACKEND_DIR, stdio: 'inherit', shell: '/bin/bash' }
-    );
+    manage(`seed_my_plants_demo --email ${E2E_TEST_USER.EMAIL} --reset`);
   });
 
   test('grid → panel → log, schedule, health → Care → direct load → remove', async ({ page }) => {
@@ -252,8 +245,9 @@ test.describe('My Plants golden path', () => {
     await expect(sheet.getByLabel('Replace Problem photo')).toBeAttached();
     await sheet.getByRole('button', { name: 'Check' }).click();
 
-    await expect(sheet.getByText('Checking your plant…')).toBeVisible();
-    await expect(sheet.getByText('Leaf spot')).toBeVisible({ timeout: 15_000 });
+    // Both texts are also in a status that only screen readers get.
+    await expect(sheet.getByText('Checking your plant…').last()).toBeVisible();
+    await expect(sheet.getByText('Leaf spot', { exact: true })).toBeVisible({ timeout: 15_000 });
 
     expect(createType).toMatch(/^multipart\/form-data; boundary=/);
     const body = (createBody as Buffer | null)?.toString('latin1') ?? '';

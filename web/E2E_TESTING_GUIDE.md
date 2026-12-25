@@ -657,9 +657,9 @@ cd web
 Prerequisites (local): `cd backend && python manage.py create_test_user &&
 python manage.py seed_default_forum`.
 
-The My Plants golden path, `e2e/my-plants.spec.ts`, is the one spec that does
-NOT run under `*-authenticated`: it runs in its own `chromium-my-plants`
-project. Its beforeAll reseeds the e2e user with `seed_my_plants_demo --reset`
+The My Plants golden path, `e2e/my-plants.spec.ts`, does NOT run under
+`*-authenticated`, and neither does `e2e/events.spec.ts` (Suite 5). It runs in
+its own `chromium-my-plants` project. Its beforeAll reseeds the e2e user with `seed_my_plants_demo --reset`
 (removes all of that user's plants), so its setup project
 `setup-chromium-my-plants` depends on both `*-authenticated` projects and
 starts only after they finish; it logs in again and writes its own state file,
@@ -735,5 +735,68 @@ Selecting it runs both authenticated projects first (Firefox included):
   `aria-hidden` icon, so `ToolbarButton` mirrors `title` into `aria-label`)
 - ✓ The toolbar scrolls rather than clipping the control
 - ✓ Activating it opens the file picker
+
+**Pass/Fail**: **\*\***\_**\*\***
+
+---
+
+## Test Suite 5: Events
+
+Finding an event and replying, and hosting one. Automated as
+`e2e/events.spec.ts`, in its own `chromium-events` project, which runs after
+`chromium-my-plants` with its own login. Its beforeAll runs
+`seed_events_demo --reset --premium`: that removes every event the e2e user
+hosts, and makes the user premium, which publishing needs.
+
+```bash
+cd web
+./node_modules/.bin/playwright test --project=chromium-events
+```
+
+This runs the projects it depends on first, and is skipped when one of them
+fails. To run it alone, log in first:
+
+```bash
+./node_modules/.bin/playwright test --no-deps --project=setup-chromium-events
+./node_modules/.bin/playwright test --no-deps --project=chromium-events
+```
+
+To run beside servers on the usual ports, against another database, see
+`E2E_WEB_PORT` in `e2e/config.js`.
+
+Prerequisites (local): `cd backend && python manage.py create_test_user`.
+
+### 5.1 Host an event
+
+**Steps**:
+
+1. On `/events`, narrow the list to **Hosting**, then to **Farmers market**
+2. Open an event beside the list, click **Attending**, close it, reload
+3. Create a weekly event with a photo and publish it
+4. Give its second date another time and a note, cancel that date, put it back on
+5. Cancel the whole event, edit its description, put it back on, reload
+
+**Expected Results**:
+
+- ✓ Only the events of the category show, and the filters are in the URL
+- ✓ The reply shows in the panel and on the card, and is still there after the reload
+- ✓ The new event shows its photo and each of its dates
+- ✓ Cancelling one date leaves the others on, and it comes back with its own time
+- ✓ A cancelled event can still be edited, and comes back with all of its dates
+- ✓ No console error
+
+**Pass/Fail**: **\*\***\_**\*\***
+
+### 5.2 Reply on a phone
+
+**Steps**:
+
+1. At 375 px wide, open an event from the list
+2. Click **Attending**, then the browser's Back
+
+**Expected Results**:
+
+- ✓ The event opens as a page, not a panel
+- ✓ Back returns to the same card, focused and in view, with the new count
 
 **Pass/Fail**: **\*\***\_**\*\***
