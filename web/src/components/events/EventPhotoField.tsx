@@ -5,22 +5,26 @@ import Button from '../ui/Button';
 import { buttonClassNames } from '../ui/buttonStyles';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
-import { coverSizeProblem } from '../../utils/eventCover';
+import { coverSizeProblem, type CoverChange } from '../../utils/eventCover';
 
 interface EventPhotoFieldProps {
-  photo: File | null;
-  onChange: (photo: File | null) => void;
+  /** What is to become of the photo when the form is sent; null leaves it. */
+  photo: CoverChange | null;
+  /** The address of the one the event has. */
+  saved?: string | null;
+  onChange: (photo: CoverChange | null) => void;
 }
 
 /** The event form's photo: chosen, looked at and taken off again. It is sent later. */
-export default function EventPhotoField({ photo, onChange }: EventPhotoFieldProps) {
+export default function EventPhotoField({ photo, saved = null, onChange }: EventPhotoFieldProps) {
   const announce = useAnnounce();
-  const url = useObjectUrl(photo);
+  const file = photo instanceof File ? photo : null;
+  const url = useObjectUrl(file);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const pick = (file: File | null) => {
+  const pick = (change: CoverChange | null) => {
     setProblem(null);
-    onChange(file);
+    onChange(change);
   };
   /** The photo there was stays, unless it is the one that is wrong. */
   const refuse = (text: string) => {
@@ -34,19 +38,26 @@ export default function EventPhotoField({ photo, onChange }: EventPhotoFieldProp
 
   // Choosing or removing takes the pressed button away.
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const hadRef = useRef(photo !== null);
+  const photoRef = useRef(photo);
   useEffect(() => {
-    if (hadRef.current === (photo !== null)) return;
-    hadRef.current = photo !== null;
+    if (photoRef.current === photo) return;
+    photoRef.current = photo;
     if (document.activeElement === document.body) buttonRef.current?.focus({ preventScroll: true });
   }, [photo]);
 
+  const keepOld = (
+    <Button size="sm" variant="ghost" className="min-h-11" onClick={() => pick(null)}>
+      Keep the old photo
+    </Button>
+  );
+
   return (
     <div className="self-start lg:sticky lg:top-24">
-      {photo ? (
+      {file || (saved && !photo) ? (
         <>
           <div className="aspect-video w-full overflow-hidden rounded-md bg-surface-2">
-            {url && (
+            {!file && saved && <img src={saved} alt="" className="h-full w-full object-cover" />}
+            {file && url && (
               <img
                 src={url}
                 alt=""
@@ -69,9 +80,18 @@ export default function EventPhotoField({ photo, onChange }: EventPhotoFieldProp
             >
               Change photo
             </PhotoButton>
-            <Button size="sm" variant="ghost" className="min-h-11" onClick={() => pick(null)}>
-              Remove
-            </Button>
+            {file && saved ? (
+              keepOld
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-11"
+                onClick={() => pick(file ? null : 'remove')}
+              >
+                Remove
+              </Button>
+            )}
           </div>
         </>
       ) : (
@@ -88,6 +108,7 @@ export default function EventPhotoField({ photo, onChange }: EventPhotoFieldProp
           </span>
         </PhotoButton>
       )}
+      {photo === 'remove' && <div className="mt-2.5">{keepOld}</div>}
       {problem && <p className="mt-2 text-body-sm font-medium text-error">{problem}</p>}
     </div>
   );

@@ -269,15 +269,14 @@ describe('EventPage: what it says', () => {
     );
   });
 
-  it('shows no host controls to the host', async () => {
+  it('lets the host reply like anyone, and offers nothing it cannot do yet', async () => {
     signIn('riverside_market');
     service.get.mockResolvedValue(
       detail({ can_edit: true, cancel_scope: { dates: 2, people: 29 } })
     );
     await renderPage();
     await screen.findByText('Will you be there?');
-    expect(screen.queryByRole('button', { name: /^(edit|cancel event)/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/hosting/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^cancel event/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/forum thread/i)).not.toBeInTheDocument();
   });
 });
@@ -1115,7 +1114,7 @@ describe('EventPage: just published', () => {
   const saved = detail({ cover_url: 'https://media.example.com/new.jpg' });
   const setCover = vi.mocked(eventsService.setCover);
   const open = (over: Partial<EventDetail> = {}) => {
-    service.get.mockResolvedValue(detail(over));
+    service.get.mockResolvedValue(detail({ can_edit: true, ...over }));
     service.attendees.mockResolvedValue({ results: [], next: null });
     render(tree([{ pathname: `/events/${SLUG}`, state: { published: true } }]));
   };
@@ -1165,7 +1164,7 @@ describe('EventPage: just published', () => {
   it('still has the photo on another visit to the page', async () => {
     setCover.mockRejectedValue(offline);
     await coverUploads.send(SLUG, photo);
-    service.get.mockResolvedValue(detail());
+    service.get.mockResolvedValue(detail({ can_edit: true }));
     service.attendees.mockResolvedValue({ results: [], next: null });
     render(tree([`/events/${SLUG}`]));
     expect(await screen.findByText('The photo didn’t upload.', shown)).toBeInTheDocument();
@@ -1202,7 +1201,7 @@ describe('EventPage: just published', () => {
     setCover.mockRejectedValue(offline);
     await coverUploads.send(SLUG, photo);
     signIn('someone_else');
-    open();
+    open({ can_edit: false });
     await screen.findByRole('heading', { level: 1 });
     expect(screen.queryByText(/photo didn’t upload/)).not.toBeInTheDocument();
   });

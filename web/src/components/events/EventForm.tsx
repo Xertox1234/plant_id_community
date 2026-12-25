@@ -1,5 +1,5 @@
 /**
- * The form an event is published with. It checks what the server would, shows
+ * The form an event is published and edited with. It checks what the server would, shows
  * the server's own complaints beside the same inputs, sends once per press and
  * asks before unsaved work is left. With a `draftKey` it also keeps that work as
  * a draft, for a session that ends under it.
@@ -11,6 +11,7 @@ import EventDraftNotice from './EventDraftNotice';
 import { Field, FieldError, Section, Segments, Switch } from './EventFormFields';
 import EventPhotoField from './EventPhotoField';
 import Button from '../ui/Button';
+import DangerDialog from './DangerDialog';
 import Chip from '../ui/Chip';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
@@ -18,6 +19,8 @@ import { useIdempotencyKey } from '../../hooks/useIdempotencyKey';
 import { useLeaveGuard } from '../../hooks/useLeaveGuard';
 import { EventRequestError } from '../../services/eventsService';
 import { loadEventDraft, saveEventDraft, settleEventDraft } from '../../utils/eventDraft';
+import type { CoverChange } from '../../utils/eventCover';
+import { dayName } from '../../utils/eventDates';
 import { isUnconfirmed } from '../../utils/eventErrors';
 import {
   check,
@@ -25,16 +28,19 @@ import {
   moveStart,
   repeatPreview,
   shownFields,
+  stopRepeat,
   toBody,
   type EventFormState,
   type FieldErrors,
 } from '../../utils/eventForm';
 import { ZONE_GROUPS, zoneCity } from '../../utils/eventZones';
 import { clearDraft } from '../../utils/forumDrafts';
-import type { EventInput, EventOptions } from '../../types/events';
+import type { EventDetail, EventInput, EventOptions } from '../../types/events';
 
 interface EventFormProps {
   initial: EventFormState;
+  /** The event being edited, as `initial` was made from it. Without it the form is for a new one. */
+  event?: EventDetail;
   options: EventOptions;
   submitLabel: string;
   /** The button while it is sending. */
@@ -52,7 +58,7 @@ interface EventFormProps {
    */
   onSubmit: (
     body: EventInput,
-    photo: File | null,
+    photo: CoverChange | null,
     key: string
   ) => Promise<{ to: string; state?: NavigateOptions['state'] }>;
   /** What a failure that is about no input says. */
@@ -60,7 +66,7 @@ interface EventFormProps {
 }
 
 const INPUT =
-  'min-h-11 w-full min-w-0 scroll-mt-32 rounded-sm border bg-surface-2/60 px-3 py-2 text-body-lg text-ink placeholder:text-ink-3 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 max-sm:text-base dark:scheme-dark';
+  'min-h-11 w-full min-w-0 scroll-mt-32 rounded-sm border bg-surface-2/60 px-3 py-2 text-body-lg text-ink placeholder:text-ink-3 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-2 disabled:opacity-100 max-sm:text-base dark:scheme-dark';
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const NUMBERS = 'One Two Three Four Five Six Seven Eight Nine Ten'.split(' ');
 
@@ -70,8 +76,44 @@ const PLACE = /^(place|venue_name|address|city|region|country|online_url)/;
 const about = (name: string, changed: string) =>
   name === changed || [SCHEDULE, PLACE].some((part) => part.test(name) && part.test(changed));
 
-const countText = (count: number) =>
-  `${NUMBERS[count - 1] ?? count} ${count === 1 ? 'thing needs' : 'things need'} fixing before this can go live.`;
+const countText = (count: number, editing: boolean) => {
+  const before = editing ? 'you can save' : 'this can go live';
+  return `${NUMBERS[count - 1] ?? count} ${count === 1 ? 'thing needs' : 'things need'} fixing before ${before}.`;
+};
+
+/** The inputs an event's dates come from. */
+const DATES = [
+  'all_day',
+  'start_date',
+  'start_time',
+  'end_date',
+  'end_time',
+  'timezone',
+  'repeats',
+  'interval',
+  'weekdays',
+  'until',
+] as const;
+/** Those that turning the repeat off can move. */
+const SPAN = ['start_date', 'start_time', 'end_date', 'end_time'] as const;
+const pick = <K extends keyof EventFormState>(form: EventFormState, names: readonly K[]) =>
+  Object.fromEntries(names.map((name) => [name, form[name]])) as Pick<EventFormState, K>;
+
+/** Why an event's dates cannot be changed. The rest of it still can. */
+type Lock = 'cancelled' | 'over';
+const LOCKED = {
+  cancelled: 'Put the event back on to change its dates.',
+  over: 'This event is over, so its dates can’t change.',
+};
+const lockOf = (event: EventDetail): Lock | null => {
+  if (event.status === 'cancelled') return 'cancelled';
+  return event.upcoming_dates_count === 0 ? 'over' : null;
+};
+/** The same, found out only when the edit was refused. */
+const LOCKED_SINCE: Record<string, [lock: Lock, text: string]> = {
+  event_cancelled: ['cancelled', 'This event was cancelled while you were editing'],
+  event_over: ['over', 'This event ended while you were editing'],
+};
 
 /** What the server says is wrong, by input. */
 function serverErrors(error: unknown): FieldErrors {
@@ -87,8 +129,30 @@ function unshownText(name: string, message: string): string {
   return `${words[0].toUpperCase()}${words.slice(1)}: ${message}`;
 }
 
+/** What is asked of someone leaving. `unsure`: it may have gone through, but nothing said so. */
+function leaveText(editing: boolean, sending: boolean, unsure: boolean) {
+  const title =
+    sending || unsure ? 'Leave this page?' : `Leave without ${editing ? 'saving' : 'publishing'}?`;
+  let message: string;
+  if (sending) {
+    message = editing
+      ? 'Your changes are still being saved, and they may go through after you leave.'
+      : 'Your event is still being published, and it may go live after you leave.';
+  } else if (unsure) {
+    message = editing
+      ? 'We couldn’t confirm that your changes were saved, and some may already show on the event. What you’ve changed here since will be lost.'
+      : 'We couldn’t confirm that your event was published, and it may already be live. What you’ve filled in here will be lost.';
+  } else {
+    message = editing
+      ? 'What you’ve changed won’t be saved.'
+      : 'What you’ve filled in will be lost.';
+  }
+  return { title, message };
+}
+
 export default function EventForm({
   initial,
+  event,
   options,
   submitLabel,
   busyLabel,
@@ -103,9 +167,10 @@ export default function EventForm({
   const [draft] = useState(() => (draftKey ? loadEventDraft(draftKey) : null));
   const [opened] = useState(draft?.form ?? start);
   const [form, setForm] = useState(opened);
-  const [photo, setPhoto] = useState<File | null>(null);
+  const [photo, setPhoto] = useState<CoverChange | null>(null);
   const [restored, setRestored] = useState(draft !== null);
   const [photoLost, setPhotoLost] = useState(draft?.photo ?? false);
+  const [lock, setLock] = useState(() => (event ? lockOf(event) : null));
   /** The last event that may be live although nothing said so. */
   const [sent, setSent] = useState(draft?.sent ?? null);
   const keys = useIdempotencyKey();
@@ -113,6 +178,8 @@ export default function EventForm({
   const [flagged, setFlagged] = useState<string[]>([]);
   const [refused, setRefused] = useState<FieldErrors>({});
   const [failure, setFailure] = useState('');
+  /** An edit may have been saved although nothing said so. */
+  const [unsure, setUnsure] = useState(false);
   const [sending, setSending] = useState(false);
   // State is a render late for the second of two quick presses.
   const sendingRef = useRef(false);
@@ -177,6 +244,8 @@ export default function EventForm({
   };
 
   const local = check(form);
+  // Nothing the host could do about those that are locked.
+  if (lock) for (const name of Object.keys(local)) if (SCHEDULE.test(name)) delete local[name];
   const errors: FieldErrors = { ...refused };
   for (const name of flagged) if (local[name]) errors[name] = local[name];
   const onForm = shownFields(form);
@@ -190,9 +259,9 @@ export default function EventForm({
     const first = shownFields(form).find((name) => toFirst.includes(name));
     const target = first && formRef.current?.querySelector<HTMLElement>(`[data-field="${first}"]`);
     (target || summaryRef.current)?.focus();
-    announce(countText(toFirst.length), 'assertive');
+    announce(countText(toFirst.length, !!event), 'assertive');
     setToFirst(null);
-  }, [toFirst, form, announce]);
+  }, [toFirst, form, event, announce]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -235,6 +304,18 @@ export default function EventForm({
       }
       sendingRef.current = false;
       setSending(false);
+      if (event && isUnconfirmed(error)) setUnsure(true);
+      const since = error instanceof EventRequestError && LOCKED_SINCE[error.code ?? ''];
+      if (event && since) {
+        const [now, what] = since;
+        setLock(now);
+        setForm((form) => ({ ...form, ...pick(start, DATES) }));
+        lastStartRef.current = start.start_date;
+        const text = `${what}, so its dates can’t change. Your other changes are still here: save again to keep them.`;
+        setFailure(text);
+        announce(text, 'assertive');
+        return;
+      }
       const found = serverErrors(error);
       setRefused(found);
       if (Object.keys(found).length > 0) setToFirst(Object.keys(found));
@@ -276,6 +357,31 @@ export default function EventForm({
         ? form.weekdays.filter((one) => one !== day)
         : [...form.weekdays, day],
     });
+
+  /** The form before and after its repeat was turned off, to turn it back on. */
+  const stoppedRef = useRef<{ before: EventFormState; after: EventFormState } | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const stopped = stopRepeat(form, start, event?.next_date ?? null);
+  const stop = () => {
+    setStopping(false);
+    if (sending) return;
+    stoppedRef.current = { before: form, after: stopped };
+    if (isDay(stopped.start_date)) lastStartRef.current = stopped.start_date;
+    change({ repeats: false, ...pick(stopped, SPAN) });
+  };
+  const setRepeats = (repeats: boolean) => {
+    if (sending) return;
+    if (!event?.repeat) change({ repeats });
+    else if (!repeats && event.next_date && event.upcoming_dates_count > 1) setStopping(true);
+    else if (!repeats) stop();
+    else {
+      const { before, after } = stoppedRef.current ?? {};
+      // Dates put in since stay.
+      const back = before && after && SPAN.every((name) => form[name] === after[name]);
+      if (back) lastStartRef.current = before.start_date;
+      change({ repeats, ...(back ? pick(before, SPAN) : {}) });
+    }
+  };
 
   const unlisted = [...new Set([start.timezone, opened.timezone])].filter(
     (zone) => zone && !ZONE_GROUPS.some(([, zones]) => zones.some(([id]) => id === zone))
@@ -331,14 +437,17 @@ export default function EventForm({
     </Field>
   );
 
+  const leaving = leaveText(!!event, sending, event ? unsure : sent !== null);
+
   return (
     <div className="mt-7 grid gap-x-10 gap-y-7 lg:grid-cols-[320px_minmax(0,1fr)]">
       <EventPhotoField
         photo={photo}
-        onChange={(file) => {
+        saved={event?.cover_url}
+        onChange={(change) => {
           if (sending) return;
-          setPhoto(file);
-          if (file) setPhotoLost(false);
+          setPhoto(change);
+          if (change) setPhotoLost(false);
         }}
       />
       <form
@@ -350,7 +459,7 @@ export default function EventForm({
         {restored && (
           <EventDraftNotice
             photoLost={photoLost}
-            unconfirmed={sent !== null && !failure}
+            unconfirmed={sent !== null && !failure && !sending}
             disabled={sending}
             onStartOver={() => setConfirmingStartOver(true)}
           />
@@ -361,7 +470,7 @@ export default function EventForm({
             tabIndex={-1}
             className="scroll-mt-32 rounded-md border border-error/35 bg-error/8 px-4 py-3 text-body font-medium text-ink focus:outline-none"
           >
-            <p>{countText(count)}</p>
+            <p>{countText(count, !!event)}</p>
             {unshown.map((name) => (
               <p key={name} className="mt-1">
                 {unshownText(name, errors[name])}
@@ -407,121 +516,137 @@ export default function EventForm({
         </div>
 
         <Section title="When">
-          <Switch
-            id="all_day"
-            label="All day"
-            hint="For sales and events without set hours"
-            on={form.all_day}
-            onChange={(all_day) => change({ all_day })}
-          />
-          <div className="grid gap-4 @xl:grid-cols-2">
-            {moment('start', form.repeats ? 'First date' : 'Starts')}
-            {moment('end', 'Ends')}
-          </div>
-          <Field id="event-timezone" label="Time zone" error={errors.timezone}>
-            <select
-              {...input('timezone')}
-              value={form.timezone}
-              onChange={(e) => change({ timezone: e.target.value })}
-            >
-              {(!start.timezone || !form.timezone) && <option value="">Pick a time zone</option>}
-              {unlisted.map((zone) => (
-                <option key={zone} value={zone}>
-                  {zoneCity(zone)}
-                </option>
-              ))}
-              {ZONE_GROUPS.map(([country, zones]) => (
-                <optgroup key={country} label={country}>
-                  {zones.map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </Field>
-          <Switch
-            id="repeats"
-            label="Repeats"
-            hint="For weekly markets and regular events"
-            on={form.repeats}
-            onChange={(repeats) => change({ repeats })}
-          />
-          {form.repeats && (
-            // Outlined, not filled: on any lighter fill, dark error text is under 4.5:1.
-            <div className="flex flex-col gap-4 rounded-md border border-line-2 p-[15px]">
-              <div className="grid gap-4 @lg:grid-cols-2">
-                <Field
-                  id="event-repeat.interval"
-                  label="How often"
-                  error={errors['repeat.interval']}
-                >
-                  <select
-                    {...input('repeat.interval')}
-                    value={form.interval}
-                    onChange={(e) => change({ interval: Number(e.target.value) })}
-                  >
-                    <option value={1}>Every week</option>
-                    <option value={2}>Every two weeks</option>
-                  </select>
-                </Field>
-                <Field
-                  id="event-repeat.until"
-                  label="Last date"
-                  hint="Up to 12 months ahead"
-                  error={errors['repeat.until']}
-                >
-                  <input
-                    {...input('repeat.until', true)}
-                    type="date"
-                    value={form.until}
-                    onChange={(e) => change({ until: e.target.value })}
-                  />
-                </Field>
-              </div>
-              <div
-                role="group"
-                aria-label="On these days"
-                aria-describedby={
-                  errors['repeat.weekdays'] ? 'event-repeat.weekdays-error' : undefined
-                }
-              >
-                <div className="grid grid-cols-7 gap-1.5 max-sm:-mx-2 max-sm:gap-[3px] sm:max-w-md @max-[343px]:mx-0 @max-[343px]:grid-cols-4 @max-[343px]:gap-1.5">
-                  {DAYS.map((name, day) => {
-                    const on = form.weekdays.includes(day);
-                    return (
-                      <button
-                        key={name}
-                        type="button"
-                        aria-label={name}
-                        aria-pressed={on}
-                        data-field={day === 0 ? 'repeat.weekdays' : undefined}
-                        onClick={() => toggleDay(day)}
-                        className={`min-h-11 scroll-mt-32 rounded-sm text-body-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary ${
-                          on
-                            ? 'canopy-cta'
-                            : 'border border-line-2 bg-surface-2 text-ink-2 hover:text-ink'
-                        }`}
-                      >
-                        {name.slice(0, 3)}
-                      </button>
-                    );
-                  })}
-                </div>
-                <FieldError id="event-repeat.weekdays" error={errors['repeat.weekdays']} />
-              </div>
-              {preview && (
-                <p className="flex items-start gap-2 text-body text-ink-2">
-                  <CalendarDays
-                    className="mt-0.5 h-4 w-4 flex-none text-secondary"
-                    aria-hidden="true"
-                  />
-                  <span>{preview}. People reply to each date separately.</span>
-                </p>
-              )}
-            </div>
+          {lock && (
+            <p id="event-lock" className="text-body font-medium text-ink">
+              {LOCKED[lock]}
+            </p>
           )}
+          <fieldset
+            disabled={lock !== null}
+            aria-describedby={lock ? 'event-lock' : undefined}
+            className="flex min-w-0 flex-col gap-4"
+          >
+            <legend className="sr-only">Dates and times</legend>
+            <div>
+              <Switch
+                id="all_day"
+                label="All day"
+                hint="For sales and events without set hours"
+                on={form.all_day}
+                onChange={(all_day) => change({ all_day })}
+                error={errors.all_day}
+              />
+              <FieldError id="all_day" error={errors.all_day} />
+            </div>
+            <div className="grid gap-4 @xl:grid-cols-2">
+              {moment('start', form.repeats ? 'First date' : 'Starts')}
+              {moment('end', 'Ends')}
+            </div>
+            <Field id="event-timezone" label="Time zone" error={errors.timezone}>
+              <select
+                {...input('timezone')}
+                value={form.timezone}
+                onChange={(e) => change({ timezone: e.target.value })}
+              >
+                {(!start.timezone || !form.timezone) && <option value="">Pick a time zone</option>}
+                {unlisted.map((zone) => (
+                  <option key={zone} value={zone}>
+                    {zoneCity(zone)}
+                  </option>
+                ))}
+                {ZONE_GROUPS.map(([country, zones]) => (
+                  <optgroup key={country} label={country}>
+                    {zones.map(([id, label]) => (
+                      <option key={id} value={id}>
+                        {label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            <Switch
+              id="repeats"
+              label="Repeats"
+              hint="For weekly markets and regular events"
+              on={form.repeats}
+              onChange={setRepeats}
+            />
+            {form.repeats && (
+              // Outlined, not filled: on any lighter fill, dark error text is under 4.5:1.
+              <div className="flex flex-col gap-4 rounded-md border border-line-2 p-[15px]">
+                <div className="grid gap-4 @lg:grid-cols-2">
+                  <Field
+                    id="event-repeat.interval"
+                    label="How often"
+                    error={errors['repeat.interval']}
+                  >
+                    <select
+                      {...input('repeat.interval')}
+                      value={form.interval}
+                      onChange={(e) => change({ interval: Number(e.target.value) })}
+                    >
+                      <option value={1}>Every week</option>
+                      <option value={2}>Every two weeks</option>
+                    </select>
+                  </Field>
+                  <Field
+                    id="event-repeat.until"
+                    label="Last date"
+                    hint="Up to 12 months ahead"
+                    error={errors['repeat.until']}
+                  >
+                    <input
+                      {...input('repeat.until', true)}
+                      type="date"
+                      value={form.until}
+                      onChange={(e) => change({ until: e.target.value })}
+                    />
+                  </Field>
+                </div>
+                <div
+                  role="group"
+                  aria-label="On these days"
+                  aria-describedby={
+                    errors['repeat.weekdays'] ? 'event-repeat.weekdays-error' : undefined
+                  }
+                >
+                  <div className="grid grid-cols-7 gap-1.5 max-sm:-mx-2 max-sm:gap-[3px] sm:max-w-md @max-[343px]:mx-0 @max-[343px]:grid-cols-4 @max-[343px]:gap-1.5">
+                    {DAYS.map((name, day) => {
+                      const on = form.weekdays.includes(day);
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          aria-label={name}
+                          aria-pressed={on}
+                          data-field={day === 0 ? 'repeat.weekdays' : undefined}
+                          onClick={() => toggleDay(day)}
+                          className={`min-h-11 scroll-mt-32 rounded-sm text-body-sm font-semibold disabled:pointer-events-none disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary ${
+                            on
+                              ? 'canopy-cta'
+                              : 'border border-line-2 bg-surface-2 text-ink-2 hover:text-ink'
+                          }`}
+                        >
+                          {name.slice(0, 3)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <FieldError id="event-repeat.weekdays" error={errors['repeat.weekdays']} />
+                </div>
+                {preview && (
+                  <p className="flex items-start gap-2 text-body text-ink-2">
+                    <CalendarDays
+                      className="mt-0.5 h-4 w-4 flex-none text-secondary"
+                      aria-hidden="true"
+                    />
+                    <span>{preview}. People reply to each date separately.</span>
+                  </p>
+                )}
+              </div>
+            )}
+          </fieldset>
         </Section>
 
         <Section title="Where">
@@ -623,19 +748,26 @@ export default function EventForm({
 
       <ConfirmDialog
         open={guard.asking}
-        title={sending || sent ? 'Leave this page?' : 'Leave without publishing?'}
-        message={
-          sending
-            ? 'Your event is still being published, and it may go live after you leave.'
-            : sent
-              ? 'We couldn’t confirm that your event was published, and it may already be live. What you’ve filled in here will be lost.'
-              : 'What you’ve filled in will be lost.'
-        }
+        title={leaving.title}
+        message={leaving.message}
         confirmLabel="Leave"
         cancelLabel="Keep editing"
         onConfirm={leave}
         onCancel={guard.stay}
       />
+      {stopping && (
+        <DangerDialog
+          title="Turn off repeating?"
+          confirmLabel="Turn off"
+          cancelLabel="Keep repeating"
+          onConfirm={stop}
+          onClose={() => setStopping(false)}
+        >
+          Only {isDay(stopped.start_date) ? dayName(stopped.start_date, 'short') : 'the first date'}{' '}
+          stays on. When you save, the later dates come off the calendar and anyone attending them
+          is told they’re cancelled.
+        </DangerDialog>
+      )}
       <ConfirmDialog
         open={confirmingStartOver}
         title="Start over?"

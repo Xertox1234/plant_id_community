@@ -4,37 +4,19 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import PageMeta from '../../components/PageMeta';
 import EventForm from '../../components/events/EventForm';
+import EventFormSkeleton from '../../components/events/EventFormSkeleton';
 import EventNotice from '../../components/events/EventNotice';
-import { SkeletonBlock, SkeletonStatus } from '../../components/forum/ForumSkeleton';
 import Button from '../../components/ui/Button';
 import ButtonLink from '../../components/ui/ButtonLink';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEventOptions } from '../../hooks/useEvents';
 import { eventsService } from '../../services/eventsService';
-import { coverUploads } from '../../utils/eventCover';
+import { coverUploads, type CoverChange } from '../../utils/eventCover';
 import { browserZone } from '../../utils/eventDates';
 import { publishErrorText } from '../../utils/eventErrors';
 import { emptyForm } from '../../utils/eventForm';
 import { draftKey } from '../../utils/forumDrafts';
 import type { EventInput, JustPublished, OpenedFromList } from '../../types/events';
-
-function FormSkeleton() {
-  return (
-    <SkeletonStatus label="Loading the form">
-      <div className="mt-7 grid gap-x-10 gap-y-7 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <SkeletonBlock rounded="md" className="aspect-video w-full" />
-        <div className="flex flex-col gap-5">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i}>
-              <SkeletonBlock className="h-4 w-24" />
-              <SkeletonBlock rounded="sm" className="mt-2 h-11 w-full" />
-            </div>
-          ))}
-        </div>
-      </div>
-    </SkeletonStatus>
-  );
-}
 
 export default function CreateEventPage() {
   const from = useLocation().state as OpenedFromList | null;
@@ -58,7 +40,7 @@ export default function CreateEventPage() {
     failedRef.current = failed;
   }, [failed]);
 
-  const publish = async (body: EventInput, photo: File | null, key: string) => {
+  const publish = async (body: EventInput, photo: CoverChange | null, key: string) => {
     const sendPhoto = coverUploads.sender();
     const { slug } = await eventsService.create(body, key);
     // Not waited for: the event's own page shows how it goes, and can try again.
@@ -115,7 +97,7 @@ export default function CreateEventPage() {
             errorText={publishErrorText}
           />
         ) : (
-          <FormSkeleton />
+          <EventFormSkeleton />
         )}
       </>
     );

@@ -343,7 +343,7 @@ describe('CreateEventPage: a lost answer', () => {
     await waitFor(() => expect(url()).toBe(`/events/${made.slug}`));
     expect(create).toHaveBeenCalledTimes(1);
     await waitFor(() =>
-      expect(coverUploads.get(made.slug)).toMatchObject({ file: photo, error: offline })
+      expect(coverUploads.get(made.slug)).toMatchObject({ change: photo, error: offline })
     );
   });
 });
@@ -574,6 +574,18 @@ describe('CreateEventPage: the draft', () => {
     expect(screen.getByText(/It may already be live/)).toBeInTheDocument();
     await publish();
     expect(key(1)).toBe(key(0));
+  });
+
+  it('does not say so while a restored event is being published', async () => {
+    const first = await open();
+    await fill();
+    first.unmount();
+    create.mockReturnValueOnce(new Promise(() => {}));
+    await open();
+    await publish();
+    expect(screen.getByRole('button', { name: 'Publishing…' })).toBeInTheDocument();
+    expect(screen.getByText(RESTORED)).toBeInTheDocument();
+    expect(screen.queryByText(/couldn’t confirm/)).not.toBeInTheDocument();
   });
 
   it('is gone when the answer comes after the page', async () => {

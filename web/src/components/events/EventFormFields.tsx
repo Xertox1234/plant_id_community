@@ -53,19 +53,21 @@ interface SwitchProps {
   hint: string;
   on: boolean;
   onChange: (on: boolean) => void;
+  /** The message shown under it, whose id is `${id}-error`. */
+  error?: string;
 }
 
-export function Switch({ id, label, hint, on, onChange }: SwitchProps) {
+export function Switch({ id, label, hint, on, onChange, error }: SwitchProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
       aria-labelledby={`${id}-label`}
-      aria-describedby={`${id}-hint`}
+      aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
       data-field={id}
       onClick={() => onChange(!on)}
-      className="flex min-h-11 w-full items-center justify-between gap-4 rounded-sm text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+      className="group flex min-h-11 w-full items-center justify-between gap-4 rounded-sm text-left disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
     >
       <span>
         <span id={`${id}-label`} className="block text-body font-semibold text-ink">
@@ -76,7 +78,7 @@ export function Switch({ id, label, hint, on, onChange }: SwitchProps) {
         </span>
       </span>
       <span
-        className={`flex h-7 w-12 flex-none items-center rounded-pill border p-[3px] motion-safe:transition-colors ${
+        className={`flex h-7 w-12 flex-none items-center rounded-pill border p-[3px] group-disabled:opacity-60 motion-safe:transition-colors ${
           on ? 'border-primary bg-primary' : 'border-line-2 bg-surface-3'
         }`}
         aria-hidden="true"

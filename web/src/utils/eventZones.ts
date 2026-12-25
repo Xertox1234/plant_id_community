@@ -47,5 +47,9 @@ export function zoneCountry(zone: string): string | undefined {
   return Object.keys(ZONES).find((code) => ZONES[code][1].some(([id]) => id === zone));
 }
 
+/** "Edmonton, Calgary (Mountain Time)", or "Detroit" for a zone that is not listed. */
+export const zoneLabel = (zone: string) =>
+  ZONE_GROUPS.flatMap(([, zones]) => zones).find(([id]) => id === zone)?.[1] ?? zoneCity(zone);
+
 /** "Detroit", for a zone that is not listed. */
 export const zoneCity = (zone: string) => zone.split('/').at(-1)?.replaceAll('_', ' ') ?? zone;

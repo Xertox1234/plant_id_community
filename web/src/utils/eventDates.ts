@@ -111,6 +111,13 @@ export function dayHeading(key: string, now = new Date()): { date: string; weekd
   return { date: format.format(day), weekday: WEEKDAY.format(day) };
 }
 
+/** "Saturday, December 26", or short "Sat, Dec 26", with the year when it is not this one. */
+export function dayName(key: string, style: 'long' | 'short', now = new Date()): string {
+  const day = utcDay(key);
+  const year = day.getUTCFullYear() === now.getFullYear() ? undefined : 'numeric';
+  return inUtc({ ...FULL_DAY[style], year }).format(day);
+}
+
 /**
  * "Saturday, December 26", or short "Sat, Dec 26", with the year when it is not
  * this one. An all-day event of several days gives its first and last. One with
@@ -122,11 +129,7 @@ export function dayText(
   style: 'long' | 'short',
   now = new Date()
 ): string {
-  const name = (key: string) => {
-    const day = utcDay(key);
-    const year = day.getUTCFullYear() === now.getFullYear() ? undefined : 'numeric';
-    return inUtc({ ...FULL_DAY[style], year }).format(day);
-  };
+  const name = (key: string) => dayName(key, style, now);
   const { start, end } = wall(row, event);
   const first = dayOf(start);
   const last = event.all_day ? addDays(dayOf(end), -1) : first;

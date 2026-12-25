@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert } from 'lucide-react';
 import Button from '../ui/Button';
 import EventDialog from './EventDialog';
+import RadioCard from './RadioCard';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
 import { EventGone, eventsService } from '../../services/eventsService';
 import { eventErrorText } from '../../utils/eventErrors';
@@ -80,28 +81,18 @@ function ReportForm({ slug, onClose, onSent, onGone }: Omit<ReportDialogProps, '
       >
         <legend className="sr-only">Reason</legend>
         {REASONS.map(([value, label], i) => (
-          <label
+          <RadioCard
             key={value}
-            className="relative flex cursor-pointer items-center gap-3 rounded-md border border-line-2 p-3.5 text-body-lg font-semibold text-ink hover:bg-surface-3/60 has-checked:border-primary has-checked:bg-surface-3 has-focus-visible:ring-2 has-focus-visible:ring-secondary"
-          >
-            <input
-              ref={i === 0 ? firstRef : undefined}
-              type="radio"
-              name={name}
-              value={value}
-              checked={reason === value}
-              onChange={() => {
-                setReason(value);
-                setMissing(false);
-              }}
-              className="peer sr-only"
-            />
-            <span
-              aria-hidden="true"
-              className="h-5 w-5 flex-none rounded-full border-2 border-ink-3 peer-checked:border-[6px] peer-checked:border-primary"
-            />
-            {label}
-          </label>
+            ref={i === 0 ? firstRef : undefined}
+            name={name}
+            value={value}
+            label={label}
+            checked={reason === value}
+            onChange={() => {
+              setReason(value);
+              setMissing(false);
+            }}
+          />
         ))}
         {missing && (
           <p id={errorId} className="flex items-center gap-1.5 text-body font-medium text-ink">

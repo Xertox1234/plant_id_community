@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  changedBody,
   check,
   emptyForm,
   fromEvent,
   moveStart,
   repeatPreview,
   shownFields,
+  stopRepeat,
   toBody,
   type EventFormState,
 } from './eventForm';
-import type { EventDetail } from '../types/events';
+import type { EventDateRow, EventDetail } from '../types/events';
 
 const NOW = new Date('2026-12-25T03:00:00Z');
 
@@ -340,5 +342,125 @@ describe('moveStart', () => {
       start_date: '0002-01-15',
       end_date: '2027-01-09',
     });
+  });
+});
+
+describe('changedBody', () => {
+  const changed = (from: EventFormState, over: Partial<EventFormState>) =>
+    changedBody(toBody(from), toBody({ ...from, ...over }));
+  const span = {
+    all_day: false,
+    start_date: '2027-01-09',
+    start_time: '09:00',
+    end_date: '2027-01-09',
+    end_time: '15:00',
+    timezone: 'America/Los_Angeles',
+  };
+  const place = {
+    venue_name: 'Northside Curling Club',
+    address: '305 Northside Drive',
+    city: 'Calgary',
+    region: 'AB',
+    country: 'CA',
+    online_url: '',
+  };
+
+  it('is empty when nothing changed, spaces around a text included', () => {
+    expect(changed(weekly(), {})).toEqual({});
+    expect(changed(form(), { title: ' Northside Winter Market ' })).toEqual({});
+  });
+
+  it('a text goes alone', () => {
+    expect(changed(weekly(), { title: 'Swap' })).toEqual({ title: 'Swap' });
+    expect(changed(weekly(), { external_url: 'example.com', category: 'other' })).toEqual({
+      external_url: 'https://example.com',
+      category: 'other',
+    });
+  });
+
+  it('a start goes with its end and zone, but not with the repeat', () => {
+    expect(changed(weekly(), { start_time: '10:00' })).toEqual({ ...span, start_time: '10:00' });
+    expect(changed(form(), { all_day: true })).toEqual({
+      ...span,
+      all_day: true,
+      start_time: null,
+      end_time: null,
+    });
+  });
+
+  it('a place goes whole, its link included', () => {
+    expect(changed(form(), { city: 'Airdrie' })).toEqual({ ...place, city: 'Airdrie' });
+    expect(changed(form(), { place: 'online', online_url: 'https://a.example' })).toEqual({
+      venue_name: '',
+      address: '',
+      city: '',
+      region: '',
+      country: '',
+      online_url: 'https://a.example',
+    });
+  });
+
+  it('a repeat goes whole, with the first date only when it starts or stops', () => {
+    expect(changed(weekly(), { until: '2027-04-24' })).toEqual({
+      repeat: { interval: 1, weekdays: [5], until: '2027-04-24' },
+    });
+    expect(changed(weekly(), { repeats: false })).toEqual({ ...span, repeat: null });
+    expect(changed(form(), { repeats: true, weekdays: [5], until: '2027-04-24' })).toEqual({
+      ...span,
+      repeat: { interval: 1, weekdays: [5], until: '2027-04-24' },
+    });
+  });
+});
+
+describe('stopRepeat', () => {
+  const next = (day: string, start = '09:00', end = '15:00', endDay = day) =>
+    ({
+      local_date: day,
+      local_start: `${day}T${start}`,
+      local_end: `${endDay}T${end}`,
+    }) as EventDateRow;
+  const running = weekly({ start_date: '2026-12-19', end_date: '2026-12-19' });
+
+  it('moves a first date that is over to the next one, which is the one that stays', () => {
+    expect(stopRepeat(running, running, next('2026-12-26'))).toMatchObject({
+      repeats: false,
+      start_date: '2026-12-26',
+      start_time: '09:00',
+      end_date: '2026-12-26',
+      end_time: '15:00',
+    });
+  });
+
+  it('keeps the times that date has of its own', () => {
+    expect(
+      stopRepeat(running, running, next('2026-12-26', '20:00', '02:00', '2026-12-27'))
+    ).toMatchObject({
+      start_date: '2026-12-26',
+      start_time: '20:00',
+      end_date: '2026-12-27',
+      end_time: '02:00',
+    });
+  });
+
+  it('keeps what the host has already put in', () => {
+    const later = { ...running, start_time: '10:00' };
+    expect(stopRepeat(later, running, next('2026-12-26', '08:00', '14:00'))).toMatchObject({
+      start_date: '2026-12-26',
+      start_time: '10:00',
+      end_time: '15:00',
+    });
+    const moved = { ...running, start_date: '2027-02-06', end_date: '2027-02-06' };
+    expect(stopRepeat(moved, running, next('2026-12-26'))).toEqual({ ...moved, repeats: false });
+  });
+
+  it('an all-day date ends on its last day, not at the midnight after it', () => {
+    const allDay = { ...running, all_day: true };
+    expect(
+      stopRepeat(allDay, allDay, next('2026-12-26', '00:00', '00:00', '2026-12-27'))
+    ).toMatchObject({ start_date: '2026-12-26', end_date: '2026-12-26' });
+  });
+
+  it('with no date to come, only turns it off', () => {
+    expect(stopRepeat(running, running, null)).toEqual({ ...running, repeats: false });
   });
 });

@@ -11,6 +11,7 @@ import EventCover from './EventCover';
 import EventFacts from './EventFacts';
 import EventPhotoNotice from './EventPhotoNotice';
 import ExternalLink from './ExternalLink';
+import HostBar from './HostBar';
 import MemberName from './MemberName';
 import OtherDates from './OtherDates';
 import ReplyCard from './ReplyCard';
@@ -130,7 +131,27 @@ export default function EventBody({
   );
   const names = signedIn && !cancelled && people;
 
-  const notice = isHost && <EventPhotoNotice slug={event.slug} onEventChange={onEventChange} />;
+  const notice = event.can_edit && (
+    <EventPhotoNotice
+      slug={event.slug}
+      onSaved={(cover_url) => {
+        onEventChange((e) => ({ ...e, cover_url }));
+        list?.patchEvent(event.slug, { cover_url });
+      }}
+    />
+  );
+  const bar = event.can_edit && (
+    <HostBar
+      event={event}
+      row={shown}
+      over={over}
+      isHost={isHost}
+      query={query}
+      list={list}
+      onEventChange={onEventChange}
+      onReload={reload}
+    />
+  );
   const cover = (
     <EventCover
       event={event}
@@ -227,7 +248,9 @@ export default function EventBody({
     return (
       <div className={`flex flex-col ${page ? 'gap-7' : 'gap-6 p-5 pb-10'}`}>
         {notice}
+        {page && bar}
         {cover}
+        {!page && bar}
         {title}
         <div className="flex flex-col gap-5">
           {facts}
@@ -241,9 +264,14 @@ export default function EventBody({
     );
   }
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-x-10">
+    <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-x-10 gap-y-7">
+      {event.can_edit && (
+        <div className="col-span-2 flex flex-col gap-4">
+          {notice}
+          {bar}
+        </div>
+      )}
       <div className="flex min-w-0 flex-col gap-7">
-        {notice}
         {cover}
         {title}
         {about}

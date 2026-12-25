@@ -1,7 +1,7 @@
 /**
- * What the host sees at the top of their event: that it has just gone live, and
- * how its photo is doing. The photo is sent after the event is, so it can fail
- * on its own; it is then still here to send again.
+ * What the host sees at the top of their event: that it has just gone live or
+ * been changed, and how its photo is doing. The photo is sent after the event
+ * is, so it can fail on its own; it is then still here to send again.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -9,61 +9,86 @@ import PhotoButton from './PhotoButton';
 import Button from '../ui/Button';
 import { buttonClassNames } from '../ui/buttonStyles';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
-import type { EventChange } from '../../hooks/useEvents';
 import { EventRequestError } from '../../services/eventsService';
-import { coverUploads } from '../../utils/eventCover';
+import { coverUploads, type CoverChange } from '../../utils/eventCover';
 import { eventErrorText } from '../../utils/eventErrors';
-import type { JustPublished } from '../../types/events';
+import type { JustEdited, JustPublished } from '../../types/events';
+
+type News = 'published' | JustEdited['edited'];
+/** What the news says of the event itself; a photo on its own has no words yet. */
+const NEWS: Partial<Record<News, string>> = {
+  published: 'Your event is live',
+  saved: 'Your changes are saved',
+};
+const ENDED = {
+  added: 'Your photo is added.',
+  removed: 'Your photo is removed.',
+  skipped: 'No photo added.',
+  kept: 'The photo wasn’t changed.',
+};
 
 interface EventPhotoNoticeProps {
   slug: string;
-  onEventChange: (change: EventChange) => void;
+  /** With the address of the photo the event has now, if any. */
+  onSaved: (coverUrl: string | null) => void;
 }
 
-export default function EventPhotoNotice({ slug, onEventChange }: EventPhotoNoticeProps) {
+export default function EventPhotoNotice({ slug, onSaved }: EventPhotoNoticeProps) {
   const announce = useAnnounce();
   const navigate = useNavigate();
   const { pathname, search, state } = useLocation();
   const upload = useSyncExternalStore(coverUploads.subscribe, () => coverUploads.get(slug));
-  const [published] = useState(!!(state as JustPublished | null)?.published);
-  const [ended, setEnded] = useState<'saved' | 'skipped' | null>(null);
+  const { published, edited, ...rest } = (state ?? {}) as Partial<JustPublished & JustEdited>;
+  const isNews = !!(published || edited);
+  const [news] = useState<News | undefined>(published ? 'published' : edited);
+  const [ended, setEnded] = useState<keyof typeof ENDED | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
 
-  // It is news once: not after a reload, nor on the way back here.
-  const isNews = !!(state as JustPublished | null)?.published;
+  // It is news once: not after a reload, nor on the way back here. What else the
+  // state holds stays, such as the list the event was opened from.
+  const restRef = useRef(rest);
   useEffect(() => {
-    if (isNews) void navigate(pathname + search, { replace: true, state: null });
+    restRef.current = rest;
+  });
+  useEffect(() => {
+    if (!isNews) return;
+    const kept = Object.keys(restRef.current).length > 0 ? restRef.current : null;
+    void navigate(pathname + search, { replace: true, state: kept });
   }, [isNews, navigate, pathname, search]);
 
   const saved = upload?.saved;
   useEffect(() => {
     if (!saved) return;
-    onEventChange((event) => ({ ...event, cover_url: saved.cover_url }));
-    setEnded('saved');
+    onSaved(saved.cover_url);
+    setEnded(saved.cover_url ? 'added' : 'removed');
     coverUploads.drop(slug);
-  }, [saved, slug, onEventChange]);
+  }, [saved, slug, onSaved]);
 
   const failed = !!upload?.error;
   // The buttons stay while a photo is sent again, so that focus does too.
   const open = failed || (retrying && !!upload?.sending);
+  const removing = upload?.change === 'remove';
+  const undone = removing ? 'photo wasn’t removed.' : 'photo didn’t upload.';
+  const busy = removing ? 'Removing your photo…' : 'Adding your photo…';
+  const done = news && NEWS[news];
   let text = '';
-  if (published) {
-    if (open) text = 'Your event is live, but the photo didn’t upload.';
-    else text = `Your event is live.${upload ? ' Adding your photo…' : ''}`;
-  } else if (open) text = 'The photo didn’t upload.';
-  else if (upload) text = 'Adding your photo…';
-  else if (ended) text = ended === 'saved' ? 'Your photo is added.' : 'No photo added.';
+  if (done && open) text = `${done}, but the ${undone}`;
+  else if (done) text = `${done}.${upload ? ` ${busy}` : ''}`;
+  else if (open) text = `The ${undone}`;
+  else if (upload) text = busy;
+  else if (ended) text = ENDED[ended];
+  else if (news === 'nothing') text = 'You didn’t change anything.';
 
   const textRef = useRef<HTMLParagraphElement>(null);
   const saidRef = useRef<string | null>(null);
   useEffect(() => {
     // Read out by the focus at first, by the live region from then on.
     if (saidRef.current === null) {
-      if (published) textRef.current?.focus({ preventScroll: true });
+      if (news) textRef.current?.focus({ preventScroll: true });
     } else if (saidRef.current !== text) announce(text);
     saidRef.current = text;
-  }, [text, published, announce]);
+  }, [text, news, announce]);
   useEffect(() => {
     // The buttons have gone.
     if (saidRef.current && !open && ended && document.activeElement === document.body) {
@@ -73,15 +98,19 @@ export default function EventPhotoNotice({ slug, onEventChange }: EventPhotoNoti
 
   if (!text) return null;
 
-  const send = (file: File) => {
+  const send = (change: CoverChange) => {
     setProblem(null);
     setRetrying(true);
-    void coverUploads.send(slug, file).then(() => {
+    void coverUploads.send(slug, change).then(() => {
       setRetrying(false);
-      if (coverUploads.get(slug)?.error) announce('The photo didn’t upload.', 'assertive');
+      if (coverUploads.get(slug)?.error) {
+        const what = change === 'remove' ? 'wasn’t removed' : 'didn’t upload';
+        announce(`The photo ${what}.`, 'assertive');
+      }
     });
   };
   const unusable =
+    !removing &&
     upload?.error instanceof EventRequestError &&
     (upload.error.code === 'invalid' || upload.error.status === 413);
   const why = problem ?? (unusable ? 'The server couldn’t use that photo.' : null);
@@ -112,9 +141,9 @@ export default function EventPhotoNotice({ slug, onEventChange }: EventPhotoNoti
             ) : (
               <Button
                 className="min-h-11"
-                onClick={() => upload.file && send(upload.file)}
+                onClick={() => upload.change && send(upload.change)}
                 loading={upload.sending}
-                loadingText="Adding…"
+                loadingText={removing ? 'Removing…' : 'Adding…'}
               >
                 Try again
               </Button>
@@ -124,11 +153,11 @@ export default function EventPhotoNotice({ slug, onEventChange }: EventPhotoNoti
                 variant="ghost"
                 className="min-h-11"
                 onClick={() => {
-                  setEnded('skipped');
+                  setEnded(removing ? 'kept' : 'skipped');
                   coverUploads.drop(slug);
                 }}
               >
-                Skip the photo
+                {removing ? 'Keep the photo' : 'Skip the photo'}
               </Button>
             )}
           </div>

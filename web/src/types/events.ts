@@ -121,6 +121,13 @@ export interface EventInput {
   repeat: EventRepeat | null;
 }
 
+/** What a host can change about one date of a repeating event. */
+export interface DateInput {
+  start_time?: string;
+  end_time?: string;
+  note?: string;
+}
+
 export interface EventCountry {
   code: string;
   name: string;
@@ -158,6 +165,8 @@ export interface EventsOutletContext {
   removeRows: (slug: string, uuid?: string) => void;
   /** For the dates the event now has as cancelled. */
   cancelRows: (event: EventDetail) => void;
+  /** Changes what every date of an event has in common, such as its photo. */
+  patchEvent: (slug: string, partial: Partial<EventSummary>) => void;
 }
 
 /** The history state of an event, or of the create form, opened from the list. */
@@ -171,4 +180,12 @@ export interface OpenedFromList {
 /** The history state of an event its host has just published. */
 export interface JustPublished {
   published: true;
+}
+
+/**
+ * The history state of an event that has just been edited: its details were
+ * saved, only its photo changed (which is still being sent), or nothing did.
+ */
+export interface JustEdited {
+  edited: 'saved' | 'photo' | 'nothing';
 }

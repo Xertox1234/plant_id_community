@@ -146,6 +146,19 @@ describe('useEventList', () => {
     expect(result.current.rows[1].my_reply).toBe('attending');
   });
 
+  it('changes every row of one event', async () => {
+    const of = (uuid: string, slug: string) =>
+      ({ ...row(uuid), event: { slug, cover_url: null } }) as DateCard;
+    list.mockResolvedValueOnce({
+      results: [of('a', 'swap'), of('b', 'market'), of('c', 'swap')],
+      next: null,
+    });
+    const { result } = renderList();
+    await waitFor(() => expect(result.current.rows).toHaveLength(3));
+    act(() => result.current.patchEvent('swap', { cover_url: 'x' }));
+    expect(result.current.rows.map((r) => r.event.cover_url)).toEqual(['x', null, 'x']);
+  });
+
   describe('rows changed after a refusal', () => {
     const NOW = new Date('2026-12-24T18:00:00Z');
     const of = (slug: string, uuid: string, ends_at = '2027-01-01T00:00:00Z') =>

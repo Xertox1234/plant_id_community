@@ -1,4 +1,4 @@
-import { EventRequestError } from '../services/eventsService';
+import { EventGone, EventRequestError } from '../services/eventsService';
 
 /** What a failed events request says to the member who made it. */
 export function eventErrorText(error: unknown): string {
@@ -14,6 +14,9 @@ export function eventErrorText(error: unknown): string {
 export const isUnconfirmed = (error: unknown): boolean =>
   error instanceof EventRequestError && (error.kind === 'offline' || error.kind === 'server');
 
+/** The API has one code for this and for no permission: only Django's message tells them apart. */
+const isCsrf = (error: EventRequestError) => error.status === 403 && /csrf/i.test(error.message);
+
 /** What a failed publish says, where the host could lose a filled-in form or list it twice. */
 export function publishErrorText(error: unknown): string {
   if (error instanceof EventRequestError) {
@@ -24,13 +27,29 @@ export function publishErrorText(error: unknown): string {
     if (error.status === 401) {
       return 'Your session has expired. Log in again in another tab, then publish.';
     }
-    // The API has one code for both: only Django's message tells them apart.
-    if (error.status === 403 && /csrf/i.test(error.message)) {
-      return 'That didn’t go through. Try again.';
-    }
+    if (isCsrf(error)) return 'That didn’t go through. Try again.';
     if (error.status === 403) {
       return 'You can’t publish events right now. Hosting comes with a premium account.';
     }
+  }
+  return eventErrorText(error);
+}
+
+/** What a failed edit says, of an event or of one of its dates. */
+export function saveErrorText(error: unknown): string {
+  if (error instanceof EventGone) {
+    return 'This event has been removed, so your changes can’t be saved.';
+  }
+  if (error instanceof EventRequestError) {
+    if (isUnconfirmed(error)) {
+      const again = error.kind === 'offline' ? 'Check your connection, then save' : 'Save';
+      return `We couldn’t confirm that your changes were saved. ${again} again.`;
+    }
+    if (error.status === 401) {
+      return 'Your session has expired. Log in again in another tab, then save.';
+    }
+    if (isCsrf(error)) return 'That didn’t go through. Try again.';
+    if (error.status === 403) return 'You can’t edit this event any more.';
   }
   return eventErrorText(error);
 }

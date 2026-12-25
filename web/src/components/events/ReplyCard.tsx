@@ -60,7 +60,10 @@ export default function ReplyCard({
         <div className="mt-1 text-body text-ink-2 [overflow-wrap:anywhere]">
           {row.cancelled && row.note && <p>{row.note}</p>}
           {eventOff ? (
-            <p>Everyone who was attending has been told.</p>
+            <>
+              <p>Everyone who was attending has been told.</p>
+              {event.can_edit && <p>You can still edit the page, for example to say why.</p>}
+            </>
           ) : (
             nextText && <p>{nextText}</p>
           )}

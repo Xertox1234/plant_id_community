@@ -172,6 +172,26 @@ describe('eventsService', () => {
       expect(config.timeout).toBeGreaterThan(30000);
     });
 
+    it('update PATCHes what changed', async () => {
+      answer({ slug: SLUG });
+      await expect(eventsService.update(SLUG, { title: 'Swap' })).resolves.toEqual({ slug: SLUG });
+      expect(sent()).toMatchObject({
+        method: 'patch',
+        url: `${BASE}${SLUG}/`,
+        body: { title: 'Swap' },
+      });
+    });
+
+    it('updateDate PATCHes one date', async () => {
+      answer({ uuid: 'd1', note: 'Indoors' });
+      await eventsService.updateDate(SLUG, 'd1', { note: 'Indoors' });
+      expect(sent()).toMatchObject({
+        method: 'patch',
+        url: `${BASE}${SLUG}/dates/d1/`,
+        body: { note: 'Indoors' },
+      });
+    });
+
     it('removeCover DELETEs it', async () => {
       answer({ slug: SLUG });
       await eventsService.removeCover(SLUG);

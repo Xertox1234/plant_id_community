@@ -5,9 +5,10 @@ import type { EventDetail } from '../types/events';
 
 vi.mock('../services/eventsService', async (orig) => ({
   ...(await orig<typeof import('../services/eventsService')>()),
-  eventsService: { setCover: vi.fn() },
+  eventsService: { setCover: vi.fn(), removeCover: vi.fn() },
 }));
 const setCover = vi.mocked(eventsService.setCover);
+const removeCover = vi.mocked(eventsService.removeCover);
 const saved = { slug: 'a', cover_url: 'https://media.example.com/a.jpg' } as EventDetail;
 
 const file = (name: string, type: string, size = 10) => {
@@ -54,11 +55,11 @@ describe('coverUploads', () => {
   it('keeps the photo until it is saved, and asks before the tab closes', async () => {
     setCover.mockRejectedValueOnce(offline).mockResolvedValueOnce(saved);
     await coverUploads.send('a', photo);
-    expect(coverUploads.get('a')).toMatchObject({ file: photo, sending: false, error: offline });
+    expect(coverUploads.get('a')).toMatchObject({ change: photo, sending: false, error: offline });
     expect(leaving()).toBe(true);
     await coverUploads.send('a', photo);
     expect(setCover).toHaveBeenLastCalledWith('a', photo);
-    expect(coverUploads.get('a')).toMatchObject({ saved, file: null, error: null });
+    expect(coverUploads.get('a')).toMatchObject({ saved, change: null, error: null });
     expect(leaving()).toBe(false);
   });
 
@@ -111,5 +112,29 @@ describe('coverUploads', () => {
     fail(offline);
     await sending;
     expect(coverUploads.get('a')).toBeUndefined();
+  });
+
+  it('takes the photo off, and keeps that to do again if it fails', async () => {
+    const bare = { slug: 'a', cover_url: null } as EventDetail;
+    removeCover.mockRejectedValueOnce(offline).mockResolvedValueOnce(bare);
+    await coverUploads.send('a', 'remove');
+    expect(coverUploads.get('a')).toMatchObject({ change: 'remove', error: offline });
+    await coverUploads.send('a', 'remove');
+    expect(removeCover).toHaveBeenLastCalledWith('a');
+    expect(coverUploads.get('a')).toMatchObject({ saved: bare, change: null, error: null });
+  });
+
+  it('sends the latest choice after the one under way, never beside it', async () => {
+    let answer!: (event: EventDetail) => void;
+    setCover.mockReset().mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const other = file('other.png', 'image/png');
+    const first = coverUploads.send('a', photo);
+    void coverUploads.send('a', other);
+    expect(setCover).toHaveBeenCalledTimes(1);
+    setCover.mockResolvedValueOnce({ ...saved, cover_url: 'other' });
+    answer(saved);
+    await first;
+    expect(setCover.mock.calls.map(([, sent]) => sent)).toEqual([photo, other]);
+    expect(coverUploads.get('a')?.saved?.cover_url).toBe('other');
   });
 });

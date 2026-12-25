@@ -60,7 +60,8 @@ interface Timeline {
 
 /**
  * Rows by the day they are shown under. The API orders by instant, and two
- * zones can put one instant on two days, so the days are sorted here.
+ * zones can put one instant on two days, so the days are sorted here. So are the
+ * rows of a day: a host can change a date's time while the list is open.
  */
 function timeline(rows: DateCard[], when: Filters['when'], now: Date): Timeline {
   const live: DateCard[] = [];
@@ -75,8 +76,11 @@ function timeline(rows: DateCard[], when: Filters['when'], now: Date): Timeline 
     if (day) day.push(row);
     else days.set(key, [row]);
   }
-  const sorted = [...days].sort(([a], [b]) => a.localeCompare(b));
-  return { live, days: when === 'past' ? sorted.reverse() : sorted };
+  const way = when === 'past' ? -1 : 1;
+  for (const day of days.values()) {
+    day.sort((a, b) => way * (Date.parse(a.starts_at) - Date.parse(b.starts_at)));
+  }
+  return { live, days: [...days].sort(([a], [b]) => way * a.localeCompare(b)) };
 }
 
 /** Title and text for a list with nothing in it and no category or city chosen. */
@@ -240,7 +244,8 @@ function EventList({ search, view, slug, wide }: EventListProps) {
   const { when, category, city, mine } = filters;
   const { options, loading: optionsLoading } = useEventOptions();
   const list = useEventList(filters);
-  const { rows, loadedAt, error, firstAdded, patchRow, removeRows, cancelRows, reload } = list;
+  const { rows, loadedAt, error, firstAdded, reload } = list;
+  const { patchRow, removeRows, cancelRows, patchEvent } = list;
   const [retrying, setRetrying] = useState(false);
 
   const change = (changes: Partial<Filters>) => {
@@ -275,8 +280,8 @@ function EventList({ search, view, slug, wide }: EventListProps) {
     [rows, when, loadedAt]
   );
   const outletContext = useMemo<EventsOutletContext>(
-    () => ({ patchRow, removeRows, cancelRows }),
-    [patchRow, removeRows, cancelRows]
+    () => ({ patchRow, removeRows, cancelRows, patchEvent }),
+    [patchRow, removeRows, cancelRows, patchEvent]
   );
 
   // The rows as they are on screen, and the one the open event is at. A date

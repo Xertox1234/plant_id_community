@@ -10,6 +10,8 @@ import { httpErrorMessage } from '../utils/httpError';
 import { API_ORIGIN } from '@/config/api';
 import type {
   DateCard,
+  DateInput,
+  EventDateRow,
   EventDetail,
   EventFilters,
   EventInput,
@@ -165,6 +167,20 @@ export const eventsService = {
   create(body: EventInput, key: string): Promise<EventDetail> {
     const headers = { 'Idempotency-Key': key };
     return call(apiClient.post<EventDetail>(EVENTS, body, { headers }), false);
+  },
+
+  /** Sends only what is to change: the rest stays as the event has it by then. */
+  update(slug: string, changes: Partial<EventInput>): Promise<EventDetail> {
+    return call(apiClient.patch<EventDetail>(eventUrl(slug), changes));
+  },
+
+  /**
+   * Changes one date of a repeating event. Times are "09:00" in the event's zone.
+   * One sent alone may not newly push the date past midnight, so send only what
+   * changed.
+   */
+  updateDate(slug: string, date: string, changes: DateInput): Promise<EventDateRow> {
+    return call(apiClient.patch<EventDateRow>(dateUrl(slug, date, ''), changes));
   },
 
   /** Replaces the photo there is. */

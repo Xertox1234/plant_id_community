@@ -10,7 +10,7 @@
 import { MONTH_DAY, MONTH_DAY_YEAR, WEEKDAY, addDays, utcDay, wallIn } from './eventDates';
 import { zoneCountry } from './eventZones';
 import { safeExternalUrl } from './externalUrl';
-import type { EventDetail, EventInput } from '../types/events';
+import type { EventDateRow, EventDetail, EventInput } from '../types/events';
 
 export interface EventFormState {
   title: string;
@@ -152,6 +152,29 @@ export function toBody(form: EventFormState): EventInput {
         }
       : null,
   };
+}
+
+/** What the server judges as one value, so that a change to a part sends the whole. */
+const TOGETHER: (keyof EventInput)[][] = [
+  ['all_day', 'start_date', 'start_time', 'end_date', 'end_time', 'timezone'],
+  ['venue_name', 'address', 'city', 'region', 'country', 'online_url'],
+];
+
+/**
+ * What an edit sends: the values of `now` that are not those of `before`, the
+ * event as it was loaded. Anything else may have been changed by someone else
+ * since and is left alone, a repeat whose own rule did not change included.
+ */
+export function changedBody(before: EventInput, now: EventInput): Partial<EventInput> {
+  const differs = (name: keyof EventInput) =>
+    JSON.stringify(before[name]) !== JSON.stringify(now[name]);
+  // An event that starts or stops repeating is judged with its first date.
+  const turned = (before.repeat === null) !== (now.repeat === null);
+  const sent = (Object.keys(now) as (keyof EventInput)[]).filter((name) => {
+    const group = TOGETHER.find((names) => names.includes(name)) ?? [name];
+    return group.some(differs) || (turned && group.includes('start_date'));
+  });
+  return Object.fromEntries(sent.map((name) => [name, now[name]]));
 }
 
 /** The same day next year; Feb 28 for Feb 29. */
@@ -309,5 +332,35 @@ export function moveStart(form: EventFormState, day: string, last: string): Even
         ? addDays(day, daysBetween(last, form.end_date))
         : form.end_date,
     weekdays: follows ? [weekdayOf(day)] : form.weekdays,
+  };
+}
+
+/**
+ * The form with its repeat turned off. The event becomes its first date alone,
+ * and a series that has begun has that behind it: kept as it is, it would take
+ * every date to come off the calendar. So `next`, the next date on, becomes the
+ * first, at the times it has. `saved` is the form as the event was loaded: what
+ * the host has changed since stays.
+ */
+export function stopRepeat(
+  form: EventFormState,
+  saved: EventFormState,
+  next: EventDateRow | null
+): EventFormState {
+  const off = { ...form, repeats: false };
+  if (!next || form.start_date !== saved.start_date) return off;
+  const start = next.local_start.slice(0, 10);
+  const same = (['all_day', 'start_time', 'end_date', 'end_time'] as const).every(
+    (name) => form[name] === saved[name]
+  );
+  if (!same) return { ...moveStart(off, start, form.start_date), weekdays: form.weekdays };
+  const end = next.local_end.slice(0, 10);
+  if (form.all_day) return { ...off, start_date: start, end_date: addDays(end, -1) };
+  return {
+    ...off,
+    start_date: start,
+    start_time: next.local_start.slice(11, 16),
+    end_date: end,
+    end_time: next.local_end.slice(11, 16),
   };
 }

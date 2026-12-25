@@ -1,7 +1,8 @@
 /**
- * An event's photo on its way to the server. It is sent once the event is live,
- * while the host moves on to its page, so the file is kept here rather than in a
- * page: it outlives every one of them until it is saved or given up.
+ * An event's photo on its way to the server, or being taken off it. It is sent
+ * once the event itself is saved, while the host moves on to its page, so it is
+ * kept here rather than in a page: it outlives every one of them until it is
+ * saved or given up.
  */
 import { EventGone, eventsService } from '../services/eventsService';
 import type { EventDetail } from '../types/events';
@@ -32,9 +33,12 @@ export function coverSizeProblem(width: number, height: number): string | null {
     : null;
 }
 
+/** A new photo, or the saved one taken off. */
+export type CoverChange = File | 'remove';
+
 export interface CoverUpload {
   /** Let go of once it is saved. */
-  file: File | null;
+  change: CoverChange | null;
   sending: boolean;
   error: unknown;
   /** The event as the upload left it. */
@@ -42,6 +46,8 @@ export interface CoverUpload {
 }
 
 const uploads = new Map<string, CoverUpload>();
+/** The latest choice made while another is under way. */
+const waiting = new Map<string, CoverChange>();
 const listeners = new Set<() => void>();
 /** Goes up when an account's photos are forgotten: what was under way is not its successor's. */
 let run = 0;
@@ -71,33 +77,53 @@ export const coverUploads = {
   },
 
   /** Never rejects: a failure is kept with the photo, to send it again. */
-  async send(slug: string, file: File): Promise<void> {
-    if (uploads.get(slug)?.sending) return;
-    const mine = run;
-    set(slug, { file, sending: true, error: null, saved: null });
-    try {
-      const saved = await eventsService.setCover(slug, file);
-      if (mine === run) set(slug, { file: null, sending: false, error: null, saved });
-    } catch (error) {
-      if (mine !== run) return;
-      set(slug, error instanceof EventGone ? null : { file, sending: false, error, saved: null });
+  async send(slug: string, change: CoverChange): Promise<void> {
+    const now = uploads.get(slug);
+    if (now?.sending) {
+      if (now.change === change) waiting.delete(slug);
+      else waiting.set(slug, change);
+      return;
     }
+    const mine = run;
+    set(slug, { change, sending: true, error: null, saved: null });
+    let result: CoverUpload | null;
+    try {
+      const saved =
+        change === 'remove'
+          ? await eventsService.removeCover(slug)
+          : await eventsService.setCover(slug, change);
+      result = { change: null, sending: false, error: null, saved };
+    } catch (error) {
+      result = error instanceof EventGone ? null : { change, sending: false, error, saved: null };
+    }
+    if (mine !== run) return;
+    const later = result && waiting.get(slug);
+    waiting.delete(slug);
+    if (later) {
+      // Whatever came of this one, another was chosen since.
+      uploads.delete(slug);
+      await coverUploads.send(slug, later);
+    } else set(slug, result);
   },
 
   /** `send` for an event still being published: it does nothing once the photos are forgotten. */
   sender() {
     const mine = run;
-    return async (slug: string, file: File): Promise<void> => {
-      if (mine === run) await coverUploads.send(slug, file);
+    return async (slug: string, change: CoverChange): Promise<void> => {
+      if (mine === run) await coverUploads.send(slug, change);
     };
   },
 
   /** Lets go of every photo, when the account they belong to leaves. */
   forget() {
     run += 1;
+    waiting.clear();
     [...uploads.keys()].forEach((slug) => set(slug, null));
   },
 
   /** Gives the photo up, or lets go of one that is saved. */
-  drop: (slug: string) => set(slug, null),
+  drop(slug: string) {
+    waiting.delete(slug);
+    set(slug, null);
+  },
 };

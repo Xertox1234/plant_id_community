@@ -14,6 +14,7 @@ import type {
   EventFilters,
   EventOptions,
   EventPage,
+  EventSummary,
   MemberCard,
 } from '../types/events';
 
@@ -196,6 +197,16 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     [changeRows]
   );
 
+  const patchEvent = useCallback(
+    (slug: string, partial: Partial<EventSummary>) =>
+      changeRows((rows) =>
+        rows.map((row) =>
+          row.event.slug === slug ? { ...row, event: { ...row.event, ...partial } } : row
+        )
+      ),
+    [changeRows]
+  );
+
   /** Shows the dates `event` has cancelled the way a fresh list would. */
   const cancelRows = useCallback(
     (event: EventDetail) => {
@@ -228,6 +239,7 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     patchRow,
     removeRows,
     cancelRows,
+    patchEvent,
   };
 }
 
