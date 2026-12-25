@@ -86,6 +86,7 @@ const weekly = (over: Partial<EventDetail> = {}): EventDetail => ({
   upcoming_dates: [DEC26, JAN2],
   upcoming_dates_count: 2,
   past_dates: [DEC19],
+  discussion: null,
   ...over,
 });
 const only = (row: EventDateRow, over: Partial<EventDetail> = {}) =>

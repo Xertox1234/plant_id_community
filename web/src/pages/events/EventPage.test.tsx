@@ -88,6 +88,7 @@ const detail = (over: Partial<EventDetail> = {}): EventDetail => ({
   upcoming_dates: [DEC26, JAN2, JAN9],
   upcoming_dates_count: 3,
   past_dates: [DEC19],
+  discussion: null,
   ...over,
 });
 const person = (username: string): MemberCard => ({

@@ -106,6 +106,7 @@ const weekly = (over: Partial<EventDetail> = {}): EventDetail => ({
   upcoming_dates: [DEC26, JAN2],
   upcoming_dates_count: 2,
   past_dates: [date('2026-12-19')],
+  discussion: null,
   ...over,
 });
 const single = (over: Partial<EventDetail> = {}) =>

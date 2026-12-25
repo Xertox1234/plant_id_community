@@ -12,6 +12,7 @@ import type {
   ThreadIdentification,
   ThreadPoll,
 } from '../types/forum';
+import type { ThreadEvent } from '../types/events';
 import { DELETED_AUTHOR_USERNAME } from '../utils/forumAuthor';
 
 // ---------------------------------------------------------------------------
@@ -134,6 +135,8 @@ export interface BackendTopicDetail {
    * (undefined) on a pre-M8 backend; explicitly null when the topic has none.
    */
   poll?: ThreadPoll | null;
+  /** The event the thread was started for. Detail-only; absent on an older backend. */
+  event?: ThreadEvent | null;
 }
 
 // StreamFieldBlock re-exported for consumers that import backend shapes from this module.
@@ -336,6 +339,7 @@ export function mapTopicListItemToThread(t: BackendTopicListItem): Thread {
     // renders on truthiness.
     is_solved: t.is_solved ?? false,
     solved_post_id: t.solved_post_id ?? null,
+    event: null,
   };
 }
 
@@ -371,6 +375,7 @@ export function mapTopicDetailToThread(t: BackendTopicDetail): Thread {
     // Same collapse as identification above: "pre-M8 backend" and "this topic
     // has no poll" are one state to the renderer — nothing to draw.
     poll: t.poll ?? null,
+    event: t.event ?? null,
   };
 }
 
@@ -417,6 +422,7 @@ export function mapSearchTopicToThread(t: BackendSearchTopic): Thread {
     is_pinned: t.is_pinned,
     is_solved: t.is_solved ?? false,
     is_active: true,
+    event: null,
   };
 }
 

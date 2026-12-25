@@ -160,6 +160,43 @@ describe('eventsService', () => {
       expect(adapter.mock.calls[0][0].headers.get('Idempotency-Key')).toBe('key-1');
     });
 
+    it('create sends the forum to start a thread in, and gives why one was not', async () => {
+      const thread_error = {
+        code: 'rate_limited',
+        message: "You've started too many forum threads. Try again later.",
+      };
+      // The event was made: a refused thread is part of a success.
+      answer({ slug: SLUG, discussion: { state: 'available' }, thread_error }, 201);
+      const body = { title: 'Swap' } as EventInput;
+      await expect(eventsService.create(body, 'key-1', 'local-meetups')).resolves.toMatchObject({
+        slug: SLUG,
+        thread_error,
+      });
+      expect(sent().body).toEqual({ title: 'Swap', forum: 'local-meetups' });
+      expect(adapter.mock.calls[0][0].headers.get('Idempotency-Key')).toBe('key-1');
+    });
+
+    it.each([undefined, ''])('create leaves `forum` out when it is %j', async (forum) => {
+      answer({ slug: SLUG }, 201);
+      await eventsService.create({ title: 'Swap' } as EventInput, 'key-1', forum);
+      expect(sent().body).toEqual({ title: 'Swap' });
+    });
+
+    it('startThread POSTs the forum, and gives the event as it then is', async () => {
+      const discussion = { state: 'pending' };
+      answer({ slug: SLUG, discussion }, 201);
+      await expect(eventsService.startThread(SLUG, 'local-meetups')).resolves.toEqual({
+        slug: SLUG,
+        discussion,
+      });
+      expect(sent()).toEqual({
+        method: 'post',
+        url: `${BASE}${SLUG}/thread/`,
+        body: { forum: 'local-meetups' },
+        csrf: 'csrf-123',
+      });
+    });
+
     it('setCover PUTs the file as multipart, with time for a slow connection', async () => {
       answer({ slug: SLUG });
       const file = new File(['x'], 'market.jpg', { type: 'image/jpeg' });
@@ -355,6 +392,88 @@ describe('eventsService', () => {
       expect(error).toBeInstanceOf(EventRequestError);
       expect(error).toMatchObject({ kind: 'offline', fields: {} });
       expect((error as EventRequestError).status).toBeUndefined();
+    });
+  });
+
+  describe('thread failures', () => {
+    const requests: [string, () => Promise<unknown>][] = [
+      ['create', () => eventsService.create({} as EventInput, 'key-1', 'local-meetups')],
+      ['startThread', () => eventsService.startThread(SLUG, 'local-meetups')],
+    ];
+
+    describe.each(requests)('%s', (_name, request) => {
+      it('a refused forum is told by its name', async () => {
+        const refusal = "You can't post in that forum. Pick another.";
+        fail(400, {
+          error: true,
+          message: `forum: ${refusal}`,
+          code: 'invalid',
+          status_code: 400,
+          errors: { forum: [refusal] },
+        });
+        expect(await errorFrom(request())).toMatchObject({
+          kind: 'refused',
+          status: 400,
+          code: 'invalid',
+          fields: { forum: refusal },
+        });
+      });
+
+      it('a refusal about no one input keeps its message', async () => {
+        fail(400, {
+          error: true,
+          message: 'Post body is too large.',
+          code: 'invalid',
+          status_code: 400,
+          errors: { non_field_errors: ['Post body is too large.'] },
+        });
+        expect(await errorFrom(request())).toMatchObject({
+          kind: 'refused',
+          message: 'Post body is too large.',
+          fields: { non_field_errors: 'Post body is too large.' },
+        });
+      });
+
+      it.each([
+        ['event_over', 'This event is over.', { field: null }],
+        [
+          'failed',
+          "The thread couldn't be started in that forum. Pick another forum.",
+          {
+            errors: { detail: "The thread couldn't be started in that forum. Pick another forum." },
+          },
+        ],
+      ])('a 409 %s keeps its code and message', async (code, message, rest) => {
+        fail(409, { error: true, message, code, status_code: 409, ...rest });
+        expect(await errorFrom(request())).toMatchObject({
+          kind: 'refused',
+          status: 409,
+          code,
+          message,
+          fields: {},
+        });
+      });
+
+      it('a 429 is rate_limited', async () => {
+        fail(429, {
+          error: true,
+          message: 'Rate limit exceeded. Please try again later.',
+          code: 'rate_limit_exceeded',
+          status_code: 429,
+        });
+        expect(await errorFrom(request())).toMatchObject({
+          kind: 'rate_limited',
+          status: 429,
+          code: 'rate_limit_exceeded',
+        });
+      });
+    });
+
+    it('a 404 on startThread is EventGone', async () => {
+      fail(404, { error: true, message: 'No Event matches the given query.', code: 'error' });
+      expect(await errorFrom(eventsService.startThread(SLUG, 'local-meetups'))).toBeInstanceOf(
+        EventGone
+      );
     });
   });
 

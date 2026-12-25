@@ -40,7 +40,9 @@ const OPTIONS: EventOptions = {
   ],
   cities: [],
 };
-const made = { slug: 'northside-market-a1b2c3' } as EventDetail;
+const made = { slug: 'northside-market-a1b2c3', thread_error: null } as EventDetail & {
+  thread_error: null;
+};
 const offline = new EventRequestError('offline', 'Check your connection and try again.');
 const photo = new File(['x'], 'market.jpg', { type: 'image/jpeg' });
 
@@ -224,7 +226,7 @@ describe('CreateEventPage: publishing', () => {
   });
 
   it('a double press sends one request, and the form holds still meanwhile', async () => {
-    let answer!: (event: EventDetail) => void;
+    let answer!: (event: typeof made) => void;
     create.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     await open();
     await fill();
@@ -600,7 +602,7 @@ describe('CreateEventPage: the draft', () => {
   });
 
   it('is gone when the answer comes after the page', async () => {
-    let answer!: (event: EventDetail) => void;
+    let answer!: (event: typeof made) => void;
     create.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const first = await open();
     await fill();
@@ -624,7 +626,7 @@ describe('CreateEventPage: the draft', () => {
   });
 
   it('a photo is not sent for an account that has logged out meanwhile', async () => {
-    let answer!: (event: EventDetail) => void;
+    let answer!: (event: typeof made) => void;
     create.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     await open();
     await fill();

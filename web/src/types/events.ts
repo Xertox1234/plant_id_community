@@ -60,6 +60,31 @@ export interface EventSummary {
   host: MemberCard;
 }
 
+/**
+ * The event's forum thread. The host alone is told `available` (there is none
+ * yet), `pending` (awaiting a moderator) or `hidden`.
+ */
+export type Discussion =
+  | { state: 'open'; url: string; place: string; replies: number }
+  | { state: 'available' | 'pending' | 'hidden' };
+
+/** Why an event was published without the thread asked for. */
+export interface ThreadError {
+  code: string;
+  message: string;
+}
+
+/** The `event` of a forum topic that was started for one. */
+export type ThreadEvent =
+  | { status: 'removed' }
+  | (EventSummary & {
+      /** Every date is over. */
+      ended: boolean;
+      next_date: EventDateRow | null;
+      /** The latest date that was on and is over; may be null when `ended`. */
+      last_date: EventDateRow | null;
+    });
+
 /** One row of the list: a date, with its event. */
 export interface DateCard extends EventDateRow {
   event: EventSummary;
@@ -96,6 +121,8 @@ export interface EventDetail extends EventSummary {
   upcoming_dates_count: number;
   /** The last 10, newest first. */
   past_dates: EventDateRow[];
+  /** Null when there is no thread and this viewer cannot start one. */
+  discussion: Discussion | null;
 }
 
 /** What a host sends to publish an event. Every input, empty where it does not apply. */

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, type NavigateOptions } from 'react-router-dom';
 import { CalendarDays } from 'lucide-react';
 import EventDraftNotice from './EventDraftNotice';
-import { Field, FieldError, Section, Segments, Switch } from './EventFormFields';
+import { Field, FieldError, INPUT, Section, Segments, Switch } from './EventFormFields';
 import EventPhotoField from './EventPhotoField';
 import Button from '../ui/Button';
 import DangerDialog from './DangerDialog';
@@ -69,8 +69,6 @@ interface EventFormProps {
   errorText: (error: unknown) => string;
 }
 
-const INPUT =
-  'min-h-11 w-full min-w-0 scroll-mt-32 rounded-sm border bg-surface-2/60 px-3 py-2 text-body-lg text-ink placeholder:text-ink-3 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-2 disabled:opacity-100 max-sm:text-base dark:scheme-dark';
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const NUMBERS = 'One Two Three Four Five Six Seven Eight Nine Ten'.split(' ');
 

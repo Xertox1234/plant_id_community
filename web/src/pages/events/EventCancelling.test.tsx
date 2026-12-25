@@ -96,6 +96,7 @@ const market = (rows: EventDateRow[], over: Partial<EventDetail> = {}): EventDet
     upcoming_dates: rows,
     upcoming_dates_count: rows.length,
     past_dates: [DEC19],
+    discussion: null,
     ...over,
   };
 };

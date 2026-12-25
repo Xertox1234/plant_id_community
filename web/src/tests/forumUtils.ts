@@ -84,6 +84,7 @@ export function createMockThread(overrides: Partial<Thread> = {}): Thread {
     created_at: new Date(Date.now() - 1000 * 60 * 60 * 24 * 3).toISOString(), // 3 days ago
     updated_at: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(), // 2 hours ago
     last_activity_at: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(), // 2 hours ago
+    event: null,
     post_count: 5,
     view_count: 150,
     is_pinned: false,
