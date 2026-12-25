@@ -26,7 +26,7 @@ function partsIn(
 }
 
 /** An instant as wall time in `zone`, in the form the API uses; null if unknown. */
-function wallIn(zone: string | undefined, iso: string): string | null {
+export function wallIn(zone: string | undefined, iso: string): string | null {
   const p = partsIn(zone, iso, {
     hourCycle: 'h23',
     year: 'numeric',
@@ -38,7 +38,7 @@ function wallIn(zone: string | undefined, iso: string): string | null {
   return p.year ? `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` : null;
 }
 
-const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** The wall times to show, "2026-12-26T09:00". */
 function wall(row: EventDateRow, event: Zoned): { start: string; end: string } {
@@ -65,12 +65,12 @@ const dayOf = (local: string) => local.slice(0, 10);
 const clockOf = (local: string) => local.slice(11, 16);
 
 /** The day at midnight UTC, only for counting and naming days in UTC. */
-function utcDay(day: string): Date {
+export function utcDay(day: string): Date {
   const [y, m, d] = day.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
 }
 
-function addDays(day: string, count: number): string {
+export function addDays(day: string, count: number): string {
   const d = utcDay(day);
   d.setUTCDate(d.getUTCDate() + count);
   return d.toISOString().slice(0, 10);
@@ -78,9 +78,9 @@ function addDays(day: string, count: number): string {
 
 const inUtc = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' });
-const MONTH_DAY = inUtc({ month: 'short', day: 'numeric' });
-const MONTH_DAY_YEAR = inUtc({ month: 'short', day: 'numeric', year: 'numeric' });
-const WEEKDAY = inUtc({ weekday: 'long' });
+export const MONTH_DAY = inUtc({ month: 'short', day: 'numeric' });
+export const MONTH_DAY_YEAR = inUtc({ month: 'short', day: 'numeric', year: 'numeric' });
+export const WEEKDAY = inUtc({ weekday: 'long' });
 const FULL_DAY = {
   long: { weekday: 'long', month: 'long', day: 'numeric' },
   short: { weekday: 'short', month: 'short', day: 'numeric' },

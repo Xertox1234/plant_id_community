@@ -9,6 +9,7 @@ import Attendees from './Attendees';
 import EventActions from './EventActions';
 import EventCover from './EventCover';
 import EventFacts from './EventFacts';
+import EventPhotoNotice from './EventPhotoNotice';
 import ExternalLink from './ExternalLink';
 import MemberName from './MemberName';
 import OtherDates from './OtherDates';
@@ -129,6 +130,7 @@ export default function EventBody({
   );
   const names = signedIn && !cancelled && people;
 
+  const notice = isHost && <EventPhotoNotice slug={event.slug} onEventChange={onEventChange} />;
   const cover = (
     <EventCover
       event={event}
@@ -224,6 +226,7 @@ export default function EventBody({
   if (!wide) {
     return (
       <div className={`flex flex-col ${page ? 'gap-7' : 'gap-6 p-5 pb-10'}`}>
+        {notice}
         {cover}
         {title}
         <div className="flex flex-col gap-5">
@@ -240,6 +243,7 @@ export default function EventBody({
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-x-10">
       <div className="flex min-w-0 flex-col gap-7">
+        {notice}
         {cover}
         {title}
         {about}

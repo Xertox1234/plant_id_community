@@ -26,29 +26,34 @@ function useViewerId(): number | null | undefined {
 const asError = (e: unknown) => (e instanceof Error ? e : new Error('Something went wrong.'));
 
 /** `options` stays null if they fail to load: the list works without them. */
-export function useEventOptions(): { options: EventOptions | null; loading: boolean } {
+export function useEventOptions(): {
+  options: EventOptions | null;
+  loading: boolean;
+  /** Asks again, with what there is kept until the answer. */
+  reload: () => Promise<void>;
+} {
   const viewer = useViewerId();
   const [settled, setSettled] = useState<{
     viewer: number | null;
     options: EventOptions | null;
   } | null>(null);
+  const latestRef = useRef(0);
 
-  useEffect(() => {
+  const reload = useCallback(async () => {
     if (viewer === undefined) return;
-    let stale = false;
-    eventsService
-      .options()
-      .catch(() => null)
-      .then((options) => {
-        if (!stale) setSettled({ viewer, options });
-      });
-    return () => {
-      stale = true;
-    };
+    const asked = ++latestRef.current;
+    const options = await eventsService.options().catch(() => null);
+    if (asked === latestRef.current) setSettled({ viewer, options });
   }, [viewer]);
+  useEffect(() => {
+    void reload();
+    return () => {
+      latestRef.current += 1;
+    };
+  }, [reload]);
 
   const current = settled?.viewer === viewer ? settled : null;
-  return { options: current?.options ?? null, loading: !current };
+  return { options: current?.options ?? null, loading: !current, reload };
 }
 
 interface Loaded {

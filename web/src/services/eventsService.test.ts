@@ -11,6 +11,7 @@ import {
   type AdapterMock,
 } from '../tests/apiClientHarness';
 import { EventGone, EventRequestError, eventsService } from './eventsService';
+import type { EventInput } from '../types/events';
 
 vi.mock('../utils/csrf', () => ({
   getCsrfToken: vi.fn(),
@@ -149,6 +150,32 @@ describe('eventsService', () => {
         url: `${BASE}${SLUG}/report/`,
         body: { reason: 'wrong_info', detail: 'Closed' },
       });
+    });
+
+    it('create POSTs the event with its key', async () => {
+      answer({ slug: SLUG }, 201);
+      const body = { title: 'Swap' } as EventInput;
+      await expect(eventsService.create(body, 'key-1')).resolves.toEqual({ slug: SLUG });
+      expect(sent()).toMatchObject({ method: 'post', url: BASE, body, csrf: 'csrf-123' });
+      expect(adapter.mock.calls[0][0].headers.get('Idempotency-Key')).toBe('key-1');
+    });
+
+    it('setCover PUTs the file as multipart, with time for a slow connection', async () => {
+      answer({ slug: SLUG });
+      const file = new File(['x'], 'market.jpg', { type: 'image/jpeg' });
+      await eventsService.setCover(SLUG, file);
+      const config = adapter.mock.calls[0][0];
+      expect(config.method).toBe('put');
+      expect(fullUrl(config)).toBe(`${BASE}${SLUG}/cover/`);
+      expect((config.data as FormData).get('image')).toBe(file);
+      expect(String(config.headers.get('Content-Type'))).not.toContain('json');
+      expect(config.timeout).toBeGreaterThan(30000);
+    });
+
+    it('removeCover DELETEs it', async () => {
+      answer({ slug: SLUG });
+      await eventsService.removeCover(SLUG);
+      expect(sent()).toMatchObject({ method: 'delete', url: `${BASE}${SLUG}/cover/` });
     });
 
     it('calendarUrl, for every date or for one', () => {

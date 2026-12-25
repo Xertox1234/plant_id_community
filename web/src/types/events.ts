@@ -98,6 +98,29 @@ export interface EventDetail extends EventSummary {
   past_dates: EventDateRow[];
 }
 
+/** What a host sends to publish an event. Every input, empty where it does not apply. */
+export interface EventInput {
+  title: string;
+  description: string;
+  /** A category's slug. */
+  category: string;
+  venue_name: string;
+  address: string;
+  city: string;
+  region: string;
+  country: string;
+  online_url: string;
+  external_url: string;
+  timezone: string;
+  all_day: boolean;
+  start_date: string;
+  start_time: string | null;
+  /** For an all-day event, the last day, inclusive. */
+  end_date: string;
+  end_time: string | null;
+  repeat: EventRepeat | null;
+}
+
 export interface EventCountry {
   code: string;
   name: string;
@@ -137,10 +160,15 @@ export interface EventsOutletContext {
   cancelRows: (event: EventDetail) => void;
 }
 
-/** The history state of an event opened from the list; a direct visit has none. */
+/** The history state of an event, or of the create form, opened from the list. */
 export interface OpenedFromList {
   /** The list's query string, empty when unfiltered. */
   list: string;
   /** Opened on a wide screen, beside the list. */
   panel?: boolean;
+}
+
+/** The history state of an event its host has just published. */
+export interface JustPublished {
+  published: true;
 }

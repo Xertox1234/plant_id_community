@@ -1,5 +1,5 @@
 /**
- * Events API: browse dates, open an event, reply, report.
+ * Events API: browse dates, open an event, reply, report, publish.
  *
  * Failures surface as two classes: `EventGone` (a 404 on a route under one
  * event) and `EventRequestError` (everything else, by `kind`).
@@ -12,6 +12,7 @@ import type {
   DateCard,
   EventDetail,
   EventFilters,
+  EventInput,
   EventOptions,
   EventPage,
   MemberCard,
@@ -20,6 +21,8 @@ import type {
 } from '../types/events';
 
 const EVENTS = '/api/v1/events/';
+/** A 10 MB photo takes longer than the client's 30 seconds on a weak connection. */
+const COVER_TIMEOUT_MS = 180_000;
 
 export class EventGone extends Error {
   constructor() {
@@ -156,6 +159,30 @@ export const eventsService = {
     return call(
       apiClient.get<EventDetail>(eventUrl(slug), { params: { date: date ?? undefined } })
     );
+  },
+
+  /** The same `key` again answers with the event it first made. It must be a UUID. */
+  create(body: EventInput, key: string): Promise<EventDetail> {
+    const headers = { 'Idempotency-Key': key };
+    return call(apiClient.post<EventDetail>(EVENTS, body, { headers }), false);
+  },
+
+  /** Replaces the photo there is. */
+  setCover(slug: string, file: File): Promise<EventDetail> {
+    const form = new FormData();
+    form.append('image', file);
+    return call(
+      apiClient.put<EventDetail>(eventUrl(slug, 'cover/'), form, {
+        // Not the client's JSON default, which would stringify the form; axios
+        // drops this header so that the browser adds the boundary.
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: COVER_TIMEOUT_MS,
+      })
+    );
+  },
+
+  removeCover(slug: string): Promise<EventDetail> {
+    return call(apiClient.delete<EventDetail>(eventUrl(slug, 'cover/')));
   },
 
   /** `null` withdraws the reply. */

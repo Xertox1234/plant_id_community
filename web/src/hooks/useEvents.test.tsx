@@ -452,7 +452,7 @@ describe('useEventOptions', () => {
     await waitFor(() => expect(result.current.options?.can_create).toBe(true));
     auth.user = { id: 2 };
     rerender();
-    expect(result.current).toEqual({ options: null, loading: true });
+    expect(result.current).toMatchObject({ options: null, loading: true });
     await waitFor(() => expect(result.current.options?.can_create).toBe(false));
   });
 
@@ -461,6 +461,9 @@ describe('useEventOptions', () => {
     const { result } = renderHook(() => useEventOptions());
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.options).toBeNull();
+    vi.mocked(eventsService.options).mockResolvedValueOnce({ can_create: true } as EventOptions);
+    await act(() => result.current.reload());
+    expect(result.current.options?.can_create).toBe(true);
   });
 });
 

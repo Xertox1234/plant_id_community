@@ -293,7 +293,6 @@ describe('EventsPage: the filters', () => {
     await screen.findByRole('button', { name: 'Store promo' });
     expect(screen.getByRole('button', { name: 'Attending' })).toBeInTheDocument();
     expect(screen.queryAllByRole('button', { name: 'Hosting' })).toHaveLength(hosting ? 1 : 0);
-    expect(screen.queryByText(/create event|premium/i)).toBeNull();
   });
 
   it('keeps a city and category the options do not list, and lets them go', async () => {
@@ -381,4 +380,37 @@ it('marks the events the viewer hosts', async () => {
   const own = await screen.findByRole('link', { name: /Rare aroid market/ });
   expect(own).toHaveTextContent('Hosting');
   expect(screen.getByRole('link', { name: /Riverside Farmers/ })).not.toHaveTextContent('Hosting');
+});
+
+describe('EventsPage: hosting', () => {
+  const NOTE = /Hosting events comes with a premium account/;
+
+  it('offers Create event to a member who may, with the way back to this list', async () => {
+    signIn();
+    vi.mocked(eventsService.options).mockResolvedValue({ ...OPTIONS, can_create: true });
+    renderPage('/events?category=store-promo');
+    await userEvent.click(await screen.findByRole('link', { name: 'Create event' }));
+    expect(url()).toBe('/events/new');
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it('tells a member who may not what hosting takes', async () => {
+    signIn();
+    renderPage();
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Create event' })).not.toBeInTheDocument();
+  });
+
+  it('says nothing of it signed out, or when the options did not load', async () => {
+    const { unmount } = renderPage();
+    await screen.findByRole('button', { name: 'Store promo' });
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    unmount();
+    signIn();
+    vi.mocked(eventsService.options).mockRejectedValue(new Error('offline'));
+    renderPage();
+    await screen.findByRole('button', { name: 'Attending' });
+    await waitFor(() => expect(eventsService.options).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
 });

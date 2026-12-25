@@ -15,8 +15,10 @@ import {
   type ReactNode,
 } from 'react';
 import { Outlet, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import PageMeta from '../../components/PageMeta';
 import Button from '../../components/ui/Button';
+import ButtonLink from '../../components/ui/ButtonLink';
 import Card from '../../components/ui/Card';
 import { EVENT_COVER_BOX } from '../../components/ui/dimensions';
 import { SkeletonBlock, SkeletonStatus } from '../../components/forum/ForumSkeleton';
@@ -450,26 +452,39 @@ function EventList({ search, view, slug, wide }: EventListProps) {
         >
           Events
         </h1>
-        <div
-          role="group"
-          aria-label="When"
-          className="flex rounded-pill border border-line bg-surface-2/60 p-1"
-        >
-          {WHEN.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={value === when}
-              onClick={() => value !== when && change({ when: value })}
-              className={`min-h-11 rounded-pill px-4 text-body-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary sm:min-h-9 ${
-                value === when ? 'bg-primary text-on-primary' : 'text-ink-2 hover:text-ink'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-3">
+          <div
+            role="group"
+            aria-label="When"
+            className="flex rounded-pill border border-line bg-surface-2/60 p-1"
+          >
+            {WHEN.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={value === when}
+                onClick={() => value !== when && change({ when: value })}
+                className={`min-h-11 rounded-pill px-4 text-body-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary sm:min-h-9 ${
+                  value === when ? 'bg-primary text-on-primary' : 'text-ink-2 hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {isAuthenticated && options?.can_create && (
+            <ButtonLink to="/events/new" state={{ list: search }} className="min-h-11">
+              <Plus className="-ml-0.5 mr-1.5 h-4 w-4" aria-hidden="true" />
+              Create event
+            </ButtonLink>
+          )}
         </div>
       </div>
+      {isAuthenticated && options && !options.can_create && (
+        <p className="mt-4 text-body text-ink-2">
+          Want to list a market or a sale? Hosting events comes with a premium account.
+        </p>
+      )}
       <EventFilters
         filters={filters}
         options={options}

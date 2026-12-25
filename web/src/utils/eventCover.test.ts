@@ -1,0 +1,88 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { coverProblem, coverUploads } from './eventCover';
+import { EventGone, EventRequestError, eventsService } from '../services/eventsService';
+import type { EventDetail } from '../types/events';
+
+vi.mock('../services/eventsService', async (orig) => ({
+  ...(await orig<typeof import('../services/eventsService')>()),
+  eventsService: { setCover: vi.fn() },
+}));
+const setCover = vi.mocked(eventsService.setCover);
+const saved = { slug: 'a', cover_url: 'https://media.example.com/a.jpg' } as EventDetail;
+
+const file = (name: string, type: string, size = 10) => {
+  const made = new File(['x'], name, { type });
+  Object.defineProperty(made, 'size', { value: size });
+  return made;
+};
+const photo = file('market.jpg', 'image/jpeg');
+const offline = new EventRequestError('offline', 'Check your connection and try again.');
+const leaving = () => {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+describe('coverProblem', () => {
+  it('takes what the server takes', () => {
+    for (const [name, type] of [
+      ['a.jpg', 'image/jpeg'],
+      ['a.JPEG', 'image/jpeg'],
+      ['a.png', 'image/png'],
+      ['a.gif', 'image/gif'],
+      ['a.webp', 'image/webp'],
+    ]) {
+      expect(coverProblem(file(name, type))).toBeNull();
+    }
+    expect(coverProblem(file('a.jpg', 'image/jpeg', 10 * 1024 * 1024))).toBeNull();
+  });
+
+  it('refuses another kind, by its type or its name', () => {
+    expect(coverProblem(file('a.heic', 'image/heic'))).toMatch(/JPEG, PNG, GIF or WebP/);
+    expect(coverProblem(file('a.jpg', 'application/pdf'))).toMatch(/JPEG/);
+    expect(coverProblem(file('photo', 'image/jpeg'))).toMatch(/JPEG/);
+  });
+
+  it('refuses more than 10 MB', () => {
+    expect(coverProblem(file('a.jpg', 'image/jpeg', 10 * 1024 * 1024 + 1))).toMatch(/10 MB/);
+  });
+});
+
+describe('coverUploads', () => {
+  afterEach(() => coverUploads.drop('a'));
+
+  it('keeps the photo until it is saved, and asks before the tab closes', async () => {
+    setCover.mockRejectedValueOnce(offline).mockResolvedValueOnce(saved);
+    await coverUploads.send('a', photo);
+    expect(coverUploads.get('a')).toMatchObject({ file: photo, sending: false, error: offline });
+    expect(leaving()).toBe(true);
+    await coverUploads.send('a', photo);
+    expect(setCover).toHaveBeenLastCalledWith('a', photo);
+    expect(coverUploads.get('a')).toMatchObject({ saved, error: null });
+    expect(leaving()).toBe(false);
+  });
+
+  it('sends one at a time', async () => {
+    setCover.mockResolvedValue(saved);
+    await Promise.all([coverUploads.send('a', photo), coverUploads.send('a', photo)]);
+    expect(setCover).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets a photo whose event is gone', async () => {
+    setCover.mockRejectedValue(new EventGone());
+    await coverUploads.send('a', photo);
+    expect(coverUploads.get('a')).toBeUndefined();
+    expect(leaving()).toBe(false);
+  });
+
+  it('tells whoever listens', async () => {
+    setCover.mockResolvedValue(saved);
+    const heard = vi.fn();
+    const stop = coverUploads.subscribe(heard);
+    await coverUploads.send('a', photo);
+    expect(heard).toHaveBeenCalledTimes(2);
+    stop();
+    coverUploads.drop('a');
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+});

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import EventPage from './EventPage';
 import { AnnouncerProvider } from '../../contexts/AnnouncerContext';
 import { EventGone, EventRequestError, eventsService } from '../../services/eventsService';
+import { coverUploads } from '../../utils/eventCover';
 import type { DateCard, EventDateRow, EventDetail, MemberCard } from '../../types/events';
 
 const auth = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ vi.mock('../../services/eventsService', async (orig) => {
     ...actual,
     eventsService: {
       get: vi.fn(),
+      setCover: vi.fn(),
       reply: vi.fn(),
       attendees: vi.fn(),
       report: vi.fn(),
@@ -1105,5 +1107,103 @@ describe('EventPage: when there is no event', () => {
     service.get.mockReturnValue(pending<EventDetail>().promise);
     render(tree([`/events/${SLUG}`]));
     expect(screen.getByRole('status', { name: 'Loading event' })).toBeInTheDocument();
+  });
+});
+
+describe('EventPage: just published', () => {
+  const photo = new File(['x'], 'market.jpg', { type: 'image/jpeg' });
+  const saved = detail({ cover_url: 'https://media.example.com/new.jpg' });
+  const setCover = vi.mocked(eventsService.setCover);
+  const open = (over: Partial<EventDetail> = {}) => {
+    service.get.mockResolvedValue(detail(over));
+    service.attendees.mockResolvedValue({ results: [], next: null });
+    render(tree([{ pathname: `/events/${SLUG}`, state: { published: true } }]));
+  };
+  /** On the page, not in the live region that repeats it. */
+  const shown = { ignore: '[data-announcer]' };
+  const cover = () => document.querySelector(`img[src="${saved.cover_url}"]`);
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  beforeEach(() => signIn('riverside_market'));
+  afterEach(() => coverUploads.drop(SLUG));
+
+  it('says that the event is live', async () => {
+    open();
+    expect(await screen.findByText('Your event is live.', shown)).toHaveFocus();
+  });
+
+  it('adds the photo when it arrives', async () => {
+    const upload = pending<EventDetail>();
+    setCover.mockReturnValue(upload.promise);
+    void coverUploads.send(SLUG, photo);
+    open();
+    expect(await screen.findByText('Your event is live. Adding your photo…', shown)).toHaveFocus();
+    await act(async () => upload.resolve(saved));
+    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+    expect(cover()).toBeInTheDocument();
+    expect(coverUploads.get(SLUG)).toBeUndefined();
+  });
+
+  it('says when the photo failed, and sends the same one again', async () => {
+    setCover.mockRejectedValueOnce(offline);
+    await coverUploads.send(SLUG, photo);
+    open();
+    expect(
+      await screen.findByText('Your event is live, but the photo didn’t upload.', shown)
+    ).toHaveFocus();
+    const again = pending<EventDetail>();
+    setCover.mockReturnValueOnce(again.promise);
+    await userEvent.click(button('Try again'));
+    expect(setCover).toHaveBeenLastCalledWith(SLUG, photo);
+    expect(button('Adding…')).toHaveFocus();
+    await act(async () => again.resolve(saved));
+    expect(cover()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+  });
+
+  it('still has the photo on another visit to the page', async () => {
+    setCover.mockRejectedValue(offline);
+    await coverUploads.send(SLUG, photo);
+    service.get.mockResolvedValue(detail());
+    service.attendees.mockResolvedValue({ results: [], next: null });
+    render(tree([`/events/${SLUG}`]));
+    expect(await screen.findByText('The photo didn’t upload.', shown)).toBeInTheDocument();
+    expect(button('Try again')).toBeInTheDocument();
+  });
+
+  it('asks for another photo when the server cannot use this one', async () => {
+    setCover
+      .mockRejectedValueOnce(refused('invalid', 'Check this value.'))
+      .mockResolvedValue(saved);
+    await coverUploads.send(SLUG, photo);
+    open();
+    expect(
+      await screen.findByText('The server couldn’t use that photo.', shown)
+    ).toBeInTheDocument();
+    expect(button('Choose another')).toBeInTheDocument();
+    const other = new File(['y'], 'other.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByTestId('event-photo-input'), other);
+    expect(setCover).toHaveBeenLastCalledWith(SLUG, other);
+    await waitFor(() => expect(cover()).toBeInTheDocument());
+    expect(await screen.findByText('Your event is live.', shown)).toBeInTheDocument();
+  });
+
+  it('can go without the photo', async () => {
+    setCover.mockRejectedValue(offline);
+    await coverUploads.send(SLUG, photo);
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Skip the photo' }));
+    expect(coverUploads.get(SLUG)).toBeUndefined();
+    expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+  });
+
+  it("does not show one member's photo to another", async () => {
+    setCover.mockRejectedValue(offline);
+    await coverUploads.send(SLUG, photo);
+    signIn('someone_else');
+    open();
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByText(/photo didn’t upload/)).not.toBeInTheDocument();
   });
 });

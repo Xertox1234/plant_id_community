@@ -1,5 +1,6 @@
-import { useEffect, useId, useState } from 'react';
+import { useId } from 'react';
 import { Camera, X } from 'lucide-react';
+import { useObjectUrl } from '../../../hooks/useObjectUrl';
 import { DIAGNOSE_ROLES, type ScanRole } from '../../../types/scans';
 
 /** The phone's chips and prompts, in slot order. */
@@ -20,21 +21,6 @@ interface PhotoSlotsProps {
   preparing?: Partial<Record<ScanRole, boolean>>;
 }
 
-/** A preview URL for a blob, revoked when the blob changes or the slot unmounts. */
-function usePreview(blob: Blob | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!blob) {
-      setUrl(null);
-      return;
-    }
-    const next = URL.createObjectURL(blob);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [blob]);
-  return url;
-}
-
 function Slot({
   role,
   blob,
@@ -50,7 +36,7 @@ function Slot({
   preparing: boolean;
   onChange: PhotoSlotsProps['onChange'];
 }) {
-  const url = usePreview(blob);
+  const url = useObjectUrl(blob);
   const errorId = useId();
   const { chip, prompt } = SLOT_COPY[role];
   const filled = Boolean(blob);
