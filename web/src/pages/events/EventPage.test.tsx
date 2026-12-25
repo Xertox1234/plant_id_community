@@ -1125,7 +1125,7 @@ describe('EventPage: just published', () => {
   const button = (name: string) => screen.getByRole('button', { name });
 
   beforeEach(() => signIn('riverside_market'));
-  afterEach(() => coverUploads.drop(SLUG));
+  afterEach(() => act(() => coverUploads.drop(SLUG)));
 
   it('says that the event is live', async () => {
     open();
