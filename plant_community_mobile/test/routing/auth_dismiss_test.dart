@@ -14,6 +14,7 @@ import 'package:plant_community_mobile/features/events/screens/event_screen.dart
 import 'package:plant_community_mobile/features/events/screens/events_screen.dart';
 import 'package:plant_community_mobile/features/forum/forum_screen.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_thread_screen.dart';
+import 'package:plant_community_mobile/features/forum/screens/forum_unlock_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
 import 'package:plant_community_mobile/features/profile/profile_screen.dart';
@@ -226,8 +227,17 @@ void main() {
       expect(shown.date, 'd2');
     }
 
-    Future<void> expectBackLeadsTo(WidgetTester tester, Type screen) async {
-      await back(tester);
+    Future<void> expectBackLeadsTo(
+      WidgetTester tester,
+      Type screen, {
+      bool systemBack = false,
+    }) async {
+      if (systemBack) {
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await settle(tester);
+      } else {
+        await back(tester);
+      }
       expect(find.byType(screen), findsOneWidget);
       expect(find.byType(EventScreen), findsNothing);
       expect(find.byType(LoginScreen), findsNothing);
@@ -284,7 +294,7 @@ void main() {
         await signInWithGoogle(tester);
 
         expectTheEventAndItsDate(tester);
-        await expectBackLeadsTo(tester, ForumScreen);
+        await expectBackLeadsTo(tester, ForumScreen, systemBack: true);
       });
 
       testWidgets('with register instead of login', (tester) async {
@@ -431,8 +441,63 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
     });
 
-    group('a_from_that_is_not_a_path_is_ignored', () {
-      for (final from in ['https://x.test', '//x.test', '/login']) {
+    testWidgets('sign_in_from_a_locked_forum_returns_to_its_unlock', (
+      tester,
+    ) async {
+      final (router, _) = await pumpTo(
+        tester,
+        AppRoutes.forum,
+        viaPushFromProfile: false,
+      );
+      unawaited(router.push('/forum/boards/rare-aroids/unlock'));
+      await settle(tester);
+      await openSignIn(tester);
+      await signInWithGoogle(tester);
+
+      expect(find.byType(LoginScreen), findsNothing);
+      final unlock = tester.widget<ForumUnlockScreen>(
+        find.byType(ForumUnlockScreen),
+      );
+      expect(unlock.boardSlug, 'rare-aroids');
+      expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
+      await back(tester);
+      expect(find.byType(ForumScreen), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets('a members-only from does not reopen sign-in while the '
+        'account is on its way', (tester) async {
+      final (router, auth) = await pumpTo(
+        tester,
+        AppRoutes.events,
+        viaPushFromProfile: false,
+        auth: _EmailAuth(),
+      );
+      unawaited(
+        router.push(
+          signInLocation(AppRoutes.login, from: AppRoutes.forumMessages),
+        ),
+      );
+      await settle(tester);
+      await fillSignIn(tester);
+      expect(find.byType(LoginScreen), findsNothing);
+
+      auth.setAuth(const AuthState(jwtToken: 'test-jwt'));
+      await settle(tester);
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(find.byType(EventsScreen), findsOneWidget);
+      expect(router.canPop(), isFalse);
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    group('a_from_that_is_not_a_page_is_ignored', () {
+      for (final from in [
+        'https://x.test',
+        '//x.test',
+        '/login',
+        '/no-such-page',
+        '/events/a/b/c',
+      ]) {
         testWidgets(from, (tester) async {
           final (router, _) = await pumpTo(
             tester,
@@ -491,6 +556,14 @@ void main() {
         '/events/%2E%2E/login',
         '/register',
         '/register?x=1',
+        '/events/..//login',
+        '/events/..//x.test',
+        '/camera',
+        '/camera/',
+        '/forum/messages',
+        '/forum/messages/ada?x=1',
+        '/events/../forum/messages',
+        '/my-plants/abc',
       ]) {
         expect(safeReturnAddress(from), isNull, reason: '$from');
       }

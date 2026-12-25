@@ -127,6 +127,35 @@ abstract class AppRoutes {
 /// The expanded card of plant [uuid].
 String myPlantPath(String uuid) => '${AppRoutes.myPlants}/$uuid';
 
+// Protected routes that require authentication
+// NB: AppRoutes.profile is deliberately ABSENT. It is a shell branch root,
+// and redirecting out of a branch root desyncs StatefulShellRoute's branch
+// index. ProfileScreen gates itself and renders a sign-in CTA when signed
+// out -- the same shape MyPlantsScreen already uses (todo 384).
+const _protectedRoutes = {
+  AppRoutes.garden,
+  AppRoutes.diagnose,
+  AppRoutes.camera,
+  AppRoutes.forumNotifications,
+  AppRoutes.forumMessages,
+  AppRoutes.forumBookmarks,
+  AppRoutes.forumMyImages,
+  AppRoutes.editProfile,
+};
+// Parameterised protected routes (`/forum/messages/:username`) can't be
+// matched by the exact-path set above; guard them by prefix.
+const _protectedPrefixes = {
+  AppRoutes.forumMessages,
+  AppRoutes.forumGroups,
+  AppRoutes.scanResult,
+  AppRoutes.myPlants,
+};
+
+/// Whether the router sends a signed-out visitor from [path] to sign-in.
+bool isProtectedPath(String path) =>
+    _protectedRoutes.contains(path) ||
+    _protectedPrefixes.any((p) => path.startsWith('$p/'));
+
 /// Router provider for the app
 @riverpod
 GoRouter appRouter(Ref ref) {
@@ -140,29 +169,6 @@ GoRouter appRouter(Ref ref) {
   );
   ref.onDispose(authChanged.dispose);
 
-  // Protected routes that require authentication
-  // NB: AppRoutes.profile is deliberately ABSENT. It is a shell branch root,
-  // and redirecting out of a branch root desyncs StatefulShellRoute's branch
-  // index. ProfileScreen gates itself and renders a sign-in CTA when signed
-  // out -- the same shape MyPlantsScreen already uses (todo 384).
-  const protectedRoutes = {
-    AppRoutes.garden,
-    AppRoutes.diagnose,
-    AppRoutes.camera,
-    AppRoutes.forumNotifications,
-    AppRoutes.forumMessages,
-    AppRoutes.forumBookmarks,
-    AppRoutes.forumMyImages,
-    AppRoutes.editProfile,
-  };
-  // Parameterised protected routes (`/forum/messages/:username`) can't be
-  // matched by the exact-path set above; guard them by prefix.
-  const protectedPrefixes = {
-    AppRoutes.forumMessages,
-    AppRoutes.forumGroups,
-    AppRoutes.scanResult,
-    AppRoutes.myPlants,
-  };
   // Auth routes that authenticated users should not see
   const authOnlyRoutes = {AppRoutes.login, AppRoutes.register};
 
@@ -176,10 +182,7 @@ GoRouter appRouter(Ref ref) {
       final location = state.uri.path;
 
       // Redirect unauthenticated users away from protected routes
-      final isProtected =
-          protectedRoutes.contains(location) ||
-          protectedPrefixes.any((p) => location.startsWith('$p/'));
-      if (!isAuthenticated && isProtected) {
+      if (!isAuthenticated && isProtectedPath(location)) {
         return AppRoutes.login;
       }
 
@@ -463,7 +466,7 @@ GoRouter appRouter(Ref ref) {
                   child: const ForumSearchScreen(),
                 ),
               ),
-              // Deliberately NOT in protectedRoutes: the backend's PublicProfileView
+              // Deliberately NOT in _protectedRoutes: the backend's PublicProfileView
               // is AllowAny, so an unauthenticated viewer can see a public profile.
               GoRoute(
                 path: '/forum/users/:username',
@@ -526,7 +529,7 @@ GoRouter appRouter(Ref ref) {
           child: CareListScreen(initialTab: CareListScreen.tabOf(state.uri)),
         ),
       ),
-      // Auth-only (protectedRoutes): the plants and tasks are the
+      // Auth-only (_protectedRoutes): the plants and tasks are the
       // caller's own. Reached from a plant's "···" menu ("Other care
       // tasks"), the one place that adds plants by hand and adds,
       // completes or skips tasks other than watering and feeding.
@@ -606,7 +609,7 @@ GoRouter appRouter(Ref ref) {
           child: const SettingsScreen(),
         ),
       ),
-      // Deliberately NOT in protectedRoutes: the sign-out after a deletion
+      // Deliberately NOT in _protectedRoutes: the sign-out after a deletion
       // would redirect off this page and drop its final dialog. The screen
       // gates itself (Plan B task 10).
       GoRoute(

@@ -7,6 +7,7 @@ import '../../../core/theme/green_thumb_extension.dart';
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/canopy_notice.dart';
 import '../../../shared/widgets/clay_button.dart';
+import '../../auth/return_address.dart';
 import '../models/models.dart';
 import '../providers/forum_providers.dart';
 import '../services/forum_api.dart';
@@ -212,7 +213,10 @@ class _ForumUnlockScreenState extends ConsumerState<ForumUnlockScreen> {
                   ClayButton(
                     label: 'Sign in',
                     fullWidth: true,
-                    onPressed: () => context.pushNamed('login'),
+                    onPressed: () => pushSignIn(
+                      context,
+                      from: GoRouterState.of(context).uri.toString(),
+                    ),
                   ),
                 ]
               : [
