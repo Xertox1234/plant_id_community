@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:plant_community_mobile/features/events/services/events_api.dart';
 import 'package:plant_community_mobile/features/forum/live/forum_live_channel.dart';
 import 'package:plant_community_mobile/features/forum/models/models.dart';
 import 'package:plant_community_mobile/features/forum/providers/collapsed_categories.dart';
@@ -14,6 +15,8 @@ import 'package:plant_community_mobile/models/user_profile.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/services/user_profile_service.dart';
+
+import '../../events/support/fake_events_api.dart';
 
 /// A test [UserProfileService] that resolves to a fixed account profile
 /// (the signed-in user's own `username`) without hitting `/auth/user/`.
@@ -1680,6 +1683,11 @@ ForumDirectMessage directMessage({
     createdAt: createdAt ?? DateTime(2026, 1, 1),
   );
 }
+
+/// For a test that shows the tabs or the forum: events come from memory.
+/// Pass [api] to set the answers or read what was asked.
+Override eventsTestOverride([FakeEventsApi? api]) =>
+    eventsApiProvider.overrideWithValue(api ?? FakeEventsApi());
 
 /// A test [AuthService] that returns a fixed [AuthState] without touching
 /// Firebase. Use via `authServiceProvider.overrideWith(...)`.

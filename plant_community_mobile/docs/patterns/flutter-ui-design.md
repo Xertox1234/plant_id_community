@@ -96,7 +96,12 @@ Cause analysis below is from the code (`lib/core/routing/main_shell.dart` etc.),
    in `test/routing/navigation_shell_test.dart`, not `app_router_test.dart`.
    **HOME (owner call 2026-12-19).** The Home tab hides the Identify FAB too: its
    "Something look off?" row, right under the headline, does the same job, and the
-   FAB covered the cards beside it. The other three tabs keep the FAB.
+   FAB covered the cards beside it. The other tabs keep the FAB, except Events.
+   **EVENTS (2026-12-25).** The shell hides its FAB on `/events` and
+   `/events/<slug>`: the list owns the corner ("Create event" for a host, else its own
+   `IdentifyFab` with its own `heroTag`), and an event page has its reply buttons at the
+   bottom. With five tabs a 320pt phone gives each 64pt, so `MainShell` caps the tab
+   labels at 1.2x there (1.3x from 360pt); "My Plants" wrapped at 1.3x.
 2. **Everything is one teal.** Ground, cards, borders, and text are all low-contrast
    greens. The Canopy accents (pollen/bloom/orchid, and `leaf`/`sky`/`berry`/`clay` on
    `GreenThumbExtension`) are essentially unused, and the web's accent `Tile` icon squares,

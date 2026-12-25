@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/core/routing/main_shell.dart';
+import 'package:plant_community_mobile/core/theme/app_theme.dart';
+import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
 import 'package:plant_community_mobile/features/auth/login_screen.dart';
 import 'package:plant_community_mobile/features/blog/models/blog_post.dart';
 import 'package:plant_community_mobile/features/blog/screens/blog_list_screen.dart';
@@ -15,6 +18,8 @@ import 'package:plant_community_mobile/features/blog/services/blog_api.dart';
 import 'package:plant_community_mobile/features/auth/register_screen.dart';
 import 'package:plant_community_mobile/features/scan/scan_screen.dart';
 import 'package:plant_community_mobile/features/my_plants/screens/my_plants_screen.dart';
+import 'package:plant_community_mobile/features/events/screens/event_screen.dart';
+import 'package:plant_community_mobile/features/events/screens/events_screen.dart';
 import 'package:plant_community_mobile/features/forum/forum_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
@@ -30,6 +35,7 @@ import 'package:plant_community_mobile/features/my_plants/screens/plant_screen.d
 import 'package:plant_community_mobile/services/firestore_service.dart';
 
 import '../features/blog/support/fake_blog_api.dart';
+import '../features/events/support/phone_matrix.dart';
 import '../features/forum/support/forum_test_support.dart';
 import '../features/garden/support/garden_test_support.dart';
 import '../features/my_plants/support/my_plants_test_support.dart';
@@ -74,6 +80,7 @@ void main() {
     WidgetTester tester, {
     required bool loggedIn,
     List<Override> extraOverrides = const [],
+    ThemeData? theme,
   }) async {
     final container = ProviderContainer(
       overrides: [
@@ -82,6 +89,7 @@ void main() {
           () => FakeAuthService(loggedIn: loggedIn),
         ),
         forumApiProvider.overrideWithValue(FakeForumApi()),
+        eventsTestOverride(),
         blogApiProvider.overrideWithValue(
           FakeBlogApi(
             // Served in order: Home's newest-post card takes the first,
@@ -115,7 +123,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(theme: theme, routerConfig: router),
       ),
     );
 
@@ -171,6 +179,10 @@ void main() {
       expect(h.path, AppRoutes.collection);
       expect(find.byType(MyPlantsScreen), findsOneWidget);
 
+      await tapTab(tester, LucideIcons.calendarDays);
+      expect(h.path, AppRoutes.events);
+      expect(find.byType(EventsScreen), findsOneWidget);
+
       await tapTab(tester, LucideIcons.messagesSquare);
       expect(h.path, AppRoutes.forum);
       expect(find.byType(ForumScreen), findsOneWidget);
@@ -185,6 +197,75 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
     });
 
+    testWidgets('each_tab_opens_its_own_screen', (tester) async {
+      final h = await pumpShell(tester, loggedIn: false);
+      const screens = {
+        'Home': HomePage,
+        'My Plants': MyPlantsScreen,
+        'Events': EventsScreen,
+        'Forum': ForumScreen,
+        'Profile': ProfileScreen,
+      };
+      expect(MainShell.destinations.map((d) => d.label), screens.keys);
+
+      // By position: the bar opens a branch by its index, not its name.
+      for (final (i, d) in MainShell.destinations.indexed) {
+        await tester.tap(find.byType(NavigationDestination).at(i));
+        await settle(tester);
+        expect(h.path, d.route);
+        expect(find.byType(screens[d.label]!), findsOneWidget);
+      }
+
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    for (final width in [320.0, 360.0]) {
+      final name = 'five_tabs_fit_at_${width.toInt()}_and_200_percent';
+      testWidgets(name, (tester) async {
+        await loadAppFonts();
+        tester.view.physicalSize = Size(width, 640);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await pumpShell(
+          tester,
+          loggedIn: false,
+          theme: AppTheme.build(Brightness.dark, AppDensity.cozy),
+        );
+        final tabs = find.byType(NavigationDestination);
+        expect(tabs, findsNWidgets(5));
+
+        // Each tab in turn: the selected label is the widest.
+        for (final (selected, _) in MainShell.destinations.indexed) {
+          await tester.tap(tabs.at(selected));
+          await settle(tester);
+          for (final (i, d) in MainShell.destinations.indexed) {
+            final tab = tester.getRect(tabs.at(i));
+            expect(tab.height, greaterThanOrEqualTo(48), reason: d.label);
+            final words = tester
+                .renderObjectList<RenderParagraph>(
+                  find.descendant(
+                    of: tabs.at(i),
+                    matching: find.byType(RichText),
+                  ),
+                )
+                .firstWhere((p) => p.text.toPlainText() == d.label);
+            final box = words.localToGlobal(Offset.zero) & words.size;
+            expect(tab.expandToInclude(box), tab, reason: d.label);
+            expect(
+              words.size.height,
+              lessThan(20),
+              reason: '${d.label} takes one line',
+            );
+          }
+        }
+        expect(tester.takeException(), isNull);
+
+        await tester.pump(const Duration(seconds: 4));
+      });
+    }
+
     testWidgets('every top-level destination is reachable signed IN', (
       tester,
     ) async {
@@ -192,6 +273,9 @@ void main() {
 
       await tapTab(tester, LucideIcons.leaf);
       expect(h.path, AppRoutes.collection);
+
+      await tapTab(tester, LucideIcons.calendarDays);
+      expect(h.path, AppRoutes.events);
 
       await tapTab(tester, LucideIcons.messagesSquare);
       expect(h.path, AppRoutes.forum);
@@ -393,7 +477,7 @@ void main() {
 
       expect(h.path, AppRoutes.blog);
       expect(find.byType(BlogListScreen), findsOneWidget);
-      // Nested under the Home tab, not a fifth tab: the bar stays.
+      // Nested under the Home tab, not a tab of its own: the bar stays.
       expect(find.byType(NavigationBar), findsOneWidget);
       expect(h.router.canPop(), isTrue);
 
@@ -540,9 +624,7 @@ void main() {
   });
 
   group('one floating button per screen (owner decision 2026-10-18)', () {
-    testWidgets('Home hides the Identify FAB; the other tabs show it', (
-      tester,
-    ) async {
+    testWidgets('Home hides the Identify FAB; Forum shows it', (tester) async {
       final h = await pumpShell(tester, loggedIn: false);
       expect(h.path, AppRoutes.home);
       expect(find.byKey(MainShell.identifyFabKey), findsNothing);
@@ -554,6 +636,49 @@ void main() {
 
       await tapTab(tester, LucideIcons.house);
       expect(find.byKey(MainShell.identifyFabKey), findsNothing);
+
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets('no_shell_button_on_events', (tester) async {
+      final h = await pumpShell(tester, loggedIn: false);
+      await tapTab(tester, LucideIcons.messagesSquare);
+      expect(find.byKey(MainShell.identifyFabKey), findsOneWidget);
+
+      // The list and a pushed event, from its own tab and from the forum's.
+      unawaited(h.router.push(eventPath('plant-swap-ab12cd')));
+      await settle(tester);
+      expect(find.byType(EventScreen), findsOneWidget);
+      expect(find.byKey(MainShell.identifyFabKey), findsNothing);
+      expect(
+        MainShell.fabClearanceOf(tester.element(find.byType(EventScreen))),
+        EdgeInsets.zero,
+      );
+      h.router.pop();
+      await settle(tester);
+      expect(find.byKey(MainShell.identifyFabKey), findsOneWidget);
+
+      await tapTab(tester, LucideIcons.calendarDays);
+      expect(find.byKey(MainShell.identifyFabKey), findsNothing);
+      unawaited(h.router.push(eventPath('plant-swap-ab12cd')));
+      await settle(tester);
+      expect(find.byType(EventScreen), findsOneWidget);
+      expect(find.byKey(MainShell.identifyFabKey), findsNothing);
+
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets('the shell shows an IdentifyFab, which opens the camera', (
+      tester,
+    ) async {
+      final h = await pumpShell(tester, loggedIn: true);
+      h.router.go(AppRoutes.forum);
+      await settle(tester);
+      final fab = tester.widget<IdentifyFab>(find.byType(IdentifyFab));
+      expect(fab.heroTag, 'shellIdentifyFab');
+      await tester.tap(find.byType(IdentifyFab));
+      await settle(tester);
+      expect(h.path, AppRoutes.camera);
 
       await tester.pump(const Duration(seconds: 4));
     });
@@ -591,6 +716,8 @@ void main() {
           '${AppRoutes.forumGroups}/7',
           // Home's own "Something look off?" row is its way to a check.
           AppRoutes.home,
+          AppRoutes.events,
+          eventPath('plant-swap-ab12cd'),
         ]) {
           expect(MainShell.ownsPrimaryAction(path), isTrue, reason: path);
         }
@@ -756,10 +883,10 @@ void main() {
     // The user-reported bug: the FAB hid the last row of every list. Scroll
     // each tab to its end and check no visible text is under the FAB.
     for (final size in <Size>[const Size(320, 640), const Size(375, 812)]) {
-      // Home is left out: it hides the Identify FAB (see 'Home hides the
-      // Identify FAB' below), so nothing there can sit under it.
+      // Home and Events are left out: they hide the Identify FAB, so nothing
+      // there can sit under it.
       for (final d in MainShell.destinations.where(
-        (d) => d.route != AppRoutes.home,
+        (d) => !MainShell.ownsPrimaryAction(d.route),
       )) {
         final tab = d.icon;
         testWidgets(

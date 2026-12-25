@@ -427,6 +427,31 @@ void main() {
     expect(find.text('LOGIN PAGE'), findsOneWidget);
   });
 
+  for (final (button, route) in [
+    ('Sign in', '/login'),
+    ('Sign up', '/register'),
+  ]) {
+    testWidgets('the missing-out $button returns to the topic', (tester) async {
+      final l = _Live();
+      l.api.peekDetails = [
+        topicDetail(replyCount: 1),
+        topicDetail(replyCount: 2),
+      ];
+      await l.open(tester, loggedIn: false);
+      l.router.go('/?postId=2');
+      await tester.pump(missingOutPollInterval);
+      await tester.pump(missingOutPollInterval);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(button));
+      await tester.pumpAndSettle();
+
+      final opened = l.router.state.uri;
+      expect(opened.path, route);
+      expect(opened.queryParameters, {'from': '/?postId=2'});
+    });
+  }
+
   testWidgets('reduce motion: an inserted reply is highlighted but not '
       'animated', (tester) async {
     final l = _Live();

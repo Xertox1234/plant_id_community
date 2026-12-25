@@ -19,6 +19,8 @@ import '../../features/settings/settings_screen.dart';
 import '../../features/care/care_screen.dart';
 import '../../features/blog/screens/blog_list_screen.dart';
 import '../../features/blog/screens/blog_post_screen.dart';
+import '../../features/events/screens/event_screen.dart';
+import '../../features/events/screens/events_screen.dart';
 import '../../features/forum/forum_screen.dart';
 import '../../features/forum/screens/forum_bookmarks_screen.dart';
 import '../../features/forum/screens/forum_my_images_screen.dart';
@@ -51,6 +53,13 @@ String scanResultPath(String id) => '${AppRoutes.scanResult}/$id';
 /// `/scans/<id>/full`.
 String scanFullResultPath(String id) => '${scanResultPath(id)}/full';
 
+/// The page of the event [slug], on [date] (a date's uuid) or on its next one.
+/// Open it with `push`: Back then returns to the list, thread or forum page.
+String eventPath(String slug, {String? date}) => Uri(
+  path: '${AppRoutes.events}/${Uri.encodeComponent(slug)}',
+  queryParameters: date == null ? null : {'date': date},
+).toString();
+
 /// App route paths
 abstract class AppRoutes {
   static const splash = '/';
@@ -80,6 +89,9 @@ abstract class AppRoutes {
   // Blog (todo 385): nested under the Home tab, opened from its feature
   // grid. `?tag=` narrows the list (the care guides use `care-guide`).
   static const blog = '/blog';
+
+  /// The Events tab; one event is [eventPath]. Open to everyone.
+  static const events = '/events';
   static const forum = '/forum';
   // Auth-only: the notifications feed is the caller's own inbox and the
   // backend 401s an anonymous request, which the screen could only render as
@@ -274,7 +286,35 @@ GoRouter appRouter(Ref ref) {
               ),
             ],
           ),
-          // 2 Forum -- the whole feature stays in one branch so its own internal
+          // 2 Events
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.events,
+                name: 'events',
+                pageBuilder: (context, state) => _buildPageWithTransition(
+                  context: context,
+                  state: state,
+                  child: const EventsScreen(),
+                ),
+                routes: [
+                  GoRoute(
+                    path: ':slug',
+                    name: 'event',
+                    pageBuilder: (context, state) => _buildPageWithTransition(
+                      context: context,
+                      state: state,
+                      child: EventScreen(
+                        slug: state.pathParameters['slug']!,
+                        date: state.uri.queryParameters['date'],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          // 3 Forum -- the whole feature stays in one branch so its own internal
           // navigation (boards, threads, DMs) keeps the nav bar and its own back
           // stack. `forumNewGroup` must stay BEFORE `forumGroupConversation`.
           StatefulShellBranch(
@@ -438,7 +478,7 @@ GoRouter appRouter(Ref ref) {
               ),
             ],
           ),
-          // 3 Profile
+          // 4 Profile
           StatefulShellBranch(
             routes: [
               GoRoute(
