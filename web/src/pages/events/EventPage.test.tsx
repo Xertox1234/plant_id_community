@@ -871,6 +871,79 @@ describe('EventPage: trying again', () => {
     expect(screen.getByRole('link', { name: 'late_one' })).toHaveFocus();
   });
 
+  describe('with a reply just sent', () => {
+    type People = { results: MemberCard[]; next: string | null };
+    /** Two pages of names shown, and a reply that asks for the first again. */
+    const replied = async () => {
+      wideScreen();
+      signIn();
+      service.reply.mockResolvedValue({ attending_count: 19, my_reply: 'attending' });
+      const first = pending<People>();
+      service.attendees
+        .mockResolvedValueOnce({ results: [person('ada')], next: 'page-2' })
+        .mockResolvedValueOnce({ results: [person('bee')], next: 'page-3' })
+        .mockReturnValueOnce(first.promise);
+      await renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+      await screen.findByRole('link', { name: 'bee' });
+      await userEvent.click(attending());
+      await waitFor(() => expect(service.attendees).toHaveBeenCalledTimes(3));
+      return first;
+    };
+    const press = async () => {
+      screen.getByRole('button', { name: 'Show more' }).focus();
+      await userEvent.keyboard('{Enter}');
+      expect(loading()).toHaveFocus();
+      expect(loading()).toHaveAttribute('aria-disabled', 'true');
+    };
+
+    it('shows more once the new names are in, and goes to the first of them', async () => {
+      const first = await replied();
+      const more = pending<People>();
+      service.attendees.mockReturnValueOnce(more.promise);
+      await press();
+      await act(async () =>
+        first.resolve({ results: [person('fernkeeper'), person('ada')], next: 'new-2' })
+      );
+      expect(loading()).toHaveFocus();
+      await act(async () => more.resolve({ results: [person('bee'), person('cy')], next: null }));
+      expect(screen.getByRole('link', { name: 'bee' })).toHaveFocus();
+    });
+
+    it('stays on the button, and says so, when they don’t load', async () => {
+      const first = await replied();
+      await press();
+      await act(async () => first.reject(offline));
+      expect(screen.getByRole('button', { name: 'Show more' })).toHaveFocus();
+      region(/out of date/);
+    });
+
+    it('stays among the names when they are all in', async () => {
+      const first = await replied();
+      await press();
+      await act(async () => first.resolve({ results: [person('fernkeeper')], next: null }));
+      expect(screen.getByRole('link', { name: 'fernkeeper' })).toHaveFocus();
+    });
+  });
+
+  it('unfolds names that may be out of date', async () => {
+    wideScreen();
+    signIn();
+    service.reply.mockResolvedValue({ attending_count: 19, my_reply: 'attending' });
+    service.attendees
+      .mockResolvedValueOnce({ results: 'abcdefgh'.split('').map((n) => person(n)), next: null })
+      .mockRejectedValueOnce(offline);
+    await renderPage();
+    await screen.findByRole('button', { name: 'Show 2 more' });
+    await userEvent.click(attending());
+    await screen.findByText(/out of date/);
+    screen.getByRole('button', { name: 'Show 2 more' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByRole('button', { name: /^Show \d/ })).toBeNull();
+    expect(screen.getByRole('link', { name: 'g' })).toHaveFocus();
+    expect(again()).toBeVisible();
+  });
+
   describe('for the other dates', () => {
     const day = (i: number) => new Date(Date.UTC(2027, 0, 2 + i)).toISOString().slice(0, 10);
     const all = Array.from({ length: 62 }, (_, i) => date(day(i)));

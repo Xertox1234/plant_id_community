@@ -72,11 +72,7 @@ export default function EventPanel({
   useEffect(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }, []);
-  // Escape belongs to a dialog open over the panel, such as the report's.
-  useModalFocus(true, dialogRef, () => {
-    const dialogs = [...document.querySelectorAll('[aria-modal="true"]')];
-    if (dialogs.every((dialog) => dialog === dialogRef.current)) onClose();
-  });
+  useModalFocus(true, dialogRef, onClose);
   useBodyScrollLock(true);
 
   // What had focus can go with the event it belonged to.

@@ -22,33 +22,40 @@ export default function Attendees({ attendees, count }: AttendeesProps) {
   const length = shown?.length ?? 0;
   const folded = (people?.length ?? 0) - length;
 
-  // A button may go once it has done its work, so focus moves on from it: to the
-  // first new name, which is where the awaited function finds it.
+  // A button may go once it has done its work, so focus moves on from it, to the
+  // first name that was not there before. Null when no button has been pressed.
   const { heldRef, holder } = useHeldFocus();
   const emptyRef = useRef<HTMLParagraphElement>(null);
-  const awaitedRef = useRef<((names: string[]) => number) | null>(null);
+  const beforeRef = useRef<string[] | null>(null);
   useEffect(() => {
-    const awaited = awaitedRef.current;
-    if (!awaited || loadingMore || retrying) return;
-    awaitedRef.current = null;
-    if (error || !heldRef.current) return;
-    const i = awaited(shown?.map((person) => person.username) ?? []);
+    const before = beforeRef.current;
+    if (!before) return;
+    const names = shown?.map((person) => person.username) ?? [];
+    // The first page can be replaced while the next is awaited.
+    if (loadingMore) beforeRef.current = names;
+    if (loadingMore || retrying) return;
+    beforeRef.current = null;
+    if (!heldRef.current) return;
+    const i = names.findIndex((name) => !before.includes(name));
+    // Nothing new, as after a failure: focus stays, unless its button went.
     if (i < 0 && document.activeElement !== document.body) return;
     const row = listRef.current?.children[Math.max(i, 0)];
     const target = row?.querySelector('a') ?? (row as HTMLElement | undefined) ?? emptyRef.current;
     target?.focus({ preventScroll: true });
   });
+  const awaitNames = () => {
+    beforeRef.current = shown?.map((person) => person.username) ?? [];
+  };
 
   const more = () => {
     if (loadingMore) return;
-    awaitedRef.current = (names) => (names.length > length ? length : -1);
+    awaitNames();
     if (folded > 0) setExpanded(true);
     else void loadMore();
   };
 
   const again = () => {
-    const before = new Set(shown?.map((person) => person.username));
-    awaitedRef.current = (names) => names.findIndex((name) => !before.has(name));
+    awaitNames();
     retry();
   };
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState, type ReactNode } from 'react';
 import { useModalFocus } from './useModalFocus';
@@ -211,5 +212,88 @@ describe('useModalFocus: one dialog over another', () => {
     );
     button('Upper one').focus();
     await expectTabInUpper();
+  });
+});
+
+describe('useModalFocus: Escape', () => {
+  type Name = 'A' | 'B' | 'C';
+  type Tree = (modal: (name: Name, children?: ReactNode) => ReactNode) => ReactNode;
+  const names = () => screen.queryAllByRole('dialog').map((d) => d.getAttribute('aria-label'));
+  const escape = () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+  function Modal({
+    name,
+    onClose,
+    children,
+  }: {
+    name: Name;
+    onClose: (name: Name) => void;
+    children?: ReactNode;
+  }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useModalFocus(true, ref, () => onClose(name));
+    return (
+      <div ref={ref} role="dialog" aria-label={name}>
+        <button data-autofocus>{name} one</button>
+        {children}
+      </div>
+    );
+  }
+
+  /** `tree` lays out the dialogs that are open; `first` are open from the start. */
+  function Page({ first, tree, sync }: { first: Name[]; tree: Tree; sync: boolean }) {
+    const [open, setOpen] = useState(first);
+    const close = (name: Name) => {
+      const update = () => setOpen((now) => now.filter((other) => other !== name));
+      // A key press in a browser lets React render before the next listener runs.
+      if (sync) flushSync(update);
+      else update();
+    };
+    return (
+      <>
+        {tree(
+          (name, children) =>
+            open.includes(name) && (
+              <Modal key={name} name={name} onClose={close}>
+                {children}
+              </Modal>
+            )
+        )}
+        <button onClick={() => setOpen(['A', 'B', 'C'])}>Open all</button>
+      </>
+    );
+  }
+
+  describe.each([
+    ['at once', true],
+    ['after every listener', false],
+  ])('with the closed one gone %s', (_when, sync) => {
+    it.each<[string, Tree]>([
+      ['side by side', (m) => [m('A'), m('B'), m('C')]],
+      ['one inside another', (m) => m('A', m('B', m('C')))],
+      ['inside, and side by side', (m) => [m('A', m('B')), m('C')]],
+    ])('closes one at a time, opened together: %s', (_name, tree) => {
+      render(<Page first={['A', 'B', 'C']} tree={tree} sync={sync} />);
+      for (const left of [['A', 'B'], ['A'], []]) {
+        escape();
+        expect(names()).toEqual(left);
+      }
+    });
+
+    it.each<[string, Tree]>([
+      ['before', (m) => [m('C'), m('B'), m('A')]],
+      ['after', (m) => [m('A'), m('B'), m('C')]],
+      ['inside', (m) => m('A', [m('B'), m('C')])],
+    ])('closes the later ones first, %s the lower one', (_name, tree) => {
+      render(<Page first={['A']} tree={tree} sync={sync} />);
+      fireEvent.click(button('Open all'));
+      escape();
+      expect(names()).toHaveLength(2);
+      expect(names()).toContain('A');
+      escape();
+      expect(names()).toEqual(['A']);
+      escape();
+      expect(names()).toEqual([]);
+    });
   });
 });

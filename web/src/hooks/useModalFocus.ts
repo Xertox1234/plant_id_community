@@ -23,17 +23,22 @@ const follows = (el: Node, other: Node) =>
 /** The dialogs now open, in the order they opened. */
 const openDialogs: RefObject<HTMLElement | null>[] = [];
 
-/** Whether another open dialog is over `mine`: inside it, or opened after it. */
-function isCovered(mine: RefObject<HTMLElement | null>): boolean {
-  const within = (outer: typeof mine, inner: typeof mine) =>
-    outer.current !== null && inner.current !== null && outer.current.contains(inner.current);
+/** The dialog over all the others: the last opened of those with none inside them. */
+function topDialog() {
   // One inside another that opens with it comes first here: child effects run first.
-  return openDialogs.some(
-    (other, i) =>
-      other !== mine &&
-      (within(mine, other) || (i > openDialogs.indexOf(mine) && !within(other, mine)))
-  );
+  const holdsAnother = (outer: (typeof openDialogs)[number]) =>
+    openDialogs.some(
+      (inner) => inner !== outer && inner.current && outer.current?.contains(inner.current)
+    );
+  return openDialogs.filter((dialog) => !holdsAnother(dialog)).at(-1);
 }
+
+/**
+ * The dialog each Escape is for, settled by the first listener it reaches. React
+ * may render between two listeners, so by the next one that dialog can be gone,
+ * and the one under it on top.
+ */
+const escapeFor = new WeakMap<KeyboardEvent, ReturnType<typeof topDialog>>();
 
 /**
  * Modal focus management for a `role="dialog"` + `aria-modal` panel (todo 396).
@@ -42,7 +47,8 @@ function isCovered(mine: RefObject<HTMLElement | null>): boolean {
  *   - the element marked `data-autofocus` inside `dialogRef` is focused;
  *   - Escape calls `onClose`;
  *   - Tab / Shift+Tab wrap inside the dialog instead of leaving it for the
- *     inert page behind it, unless another such dialog is over this one.
+ *     inert page behind it.
+ * Both keys are the top dialog's alone when several are open.
  * On close, focus returns to whatever was focused when the dialog opened.
  *
  * The trigger is captured ONCE per open. The effect that captures it depends
@@ -73,10 +79,11 @@ export function useModalFocus(
     openDialogs.push(dialogRef);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onCloseRef.current();
+        if (!escapeFor.has(e)) escapeFor.set(e, topDialog());
+        if (escapeFor.get(e) === dialogRef) onCloseRef.current();
         return;
       }
-      if (e.key !== 'Tab' || isCovered(dialogRef)) return;
+      if (e.key !== 'Tab' || topDialog() !== dialogRef) return;
       const dialog = dialogRef.current;
       if (!dialog) return;
       const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));

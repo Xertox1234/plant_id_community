@@ -383,6 +383,8 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
   const [attempt, setAttempt] = useState(0);
   const latestRef = useRef(0);
   const busyRef = useRef(false);
+  // The first page in flight; gives the cursor to go on from, null if there is none.
+  const firstPageRef = useRef<Promise<string | null> | null>(null);
 
   useEffect(() => {
     if (!date) return;
@@ -391,19 +393,28 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
     setLoaded((prev) => (prev?.key === key ? asked(prev) : prev));
     const settle = (page: EventPage<MemberCard> | null, error: Error | null) => {
       if (id !== latestRef.current) return;
+      firstPageRef.current = null;
+      // A press of "Show more" that waits for this page goes on to the next.
+      const loadingMore = busyRef.current && !!page?.next;
       setLoaded((prev) => {
         const kept = prev?.key === key ? prev : { people: null, next: null };
         const { people, next } = page ? { people: page.results, next: page.next } : kept;
-        const idle = { moreFailed: false, loadingMore: false, retrying: false };
-        return { key, people, next, error, ...idle };
+        return { key, people, next, error, moreFailed: false, loadingMore, retrying: false };
       });
     };
-    eventsService.attendees(slug, date).then(
-      (page) => settle(page, null),
-      (e: unknown) => settle(null, asError(e))
+    firstPageRef.current = eventsService.attendees(slug, date).then(
+      (page) => {
+        settle(page, null);
+        return page.next;
+      },
+      (e: unknown) => {
+        settle(null, asError(e));
+        return null;
+      }
     );
     return () => {
       latestRef.current += 1;
+      firstPageRef.current = null;
     };
   }, [slug, date, key, replied, attempt]);
 
@@ -420,7 +431,10 @@ export function useAttendees(slug: string, date: string | null, replied: boolean
     };
     update(() => ({ loadingMore: true, error: null, moreFailed: false }));
     try {
-      const page = await eventsService.attendees(slug, date, next);
+      // The cursor of a list about to be replaced would skip the names between.
+      const cursor = firstPageRef.current ? await firstPageRef.current : next;
+      if (!cursor || id !== latestRef.current) return;
+      const page = await eventsService.attendees(slug, date, cursor);
       update((prev) => ({
         people: [...(prev.people ?? []), ...page.results],
         next: page.next,

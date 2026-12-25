@@ -33,10 +33,12 @@ const offline = new EventRequestError('offline', 'Check your connection and try 
 /** A request answered by hand, the list's unless said otherwise. */
 function pending<T = EventPage<DateCard>>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((r, j) => {
     resolve = r;
+    reject = j;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 const renderList = (initialProps: EventFilters = { when: 'upcoming' }) =>
@@ -771,5 +773,110 @@ describe('useAttendees', () => {
       expect(result.current).toMatchObject({ error: offline, moreFailed: false, retrying: false })
     );
     expect(names(result)).toEqual(['fern']);
+  });
+
+  describe('the next page, with a reply just sent', () => {
+    /** Two pages loaded, and the first asked for again. */
+    const replied = async () => {
+      const first = pending<EventPage<MemberCard>>();
+      attendees
+        .mockResolvedValueOnce({ results: people('a1', 'a2'), next: 'page-2' })
+        .mockResolvedValueOnce({ results: people('b1'), next: 'page-3' })
+        .mockReturnValueOnce(first.promise);
+      const { result, rerender } = renderPeople('d1');
+      await waitFor(() => expect(result.current.hasMore).toBe(true));
+      await act(() => result.current.loadMore());
+      rerender({ date: 'd1', mine: true });
+      expect(attendees).toHaveBeenCalledTimes(3);
+      return { result, rerender, first };
+    };
+
+    it('waits for the new first page, and follows it', async () => {
+      const { result, first } = await replied();
+      const more = pending<EventPage<MemberCard>>();
+      attendees.mockReturnValueOnce(more.promise);
+      act(() => {
+        void result.current.loadMore();
+        void result.current.loadMore();
+      });
+      expect(result.current.loadingMore).toBe(true);
+      expect(attendees).toHaveBeenCalledTimes(3);
+
+      await act(async () => first.resolve({ results: people('me', 'a1'), next: 'new-2' }));
+      expect(names(result)).toEqual(['me', 'a1']);
+      expect(result.current.loadingMore).toBe(true);
+      expect(attendees).toHaveBeenCalledTimes(4);
+      expect(attendees).toHaveBeenLastCalledWith('a', 'd1', 'new-2');
+
+      await act(async () => more.resolve({ results: people('a2', 'b1'), next: null }));
+      expect(names(result)).toEqual(['me', 'a1', 'a2', 'b1']);
+      expect(result.current).toMatchObject({ loadingMore: false, hasMore: false });
+    });
+
+    it('is asked for no more when the new first page is the last', async () => {
+      const { result, first } = await replied();
+      act(() => void result.current.loadMore());
+      await act(async () => first.resolve({ results: people('me'), next: null }));
+      expect(names(result)).toEqual(['me']);
+      expect(result.current).toMatchObject({ loadingMore: false, hasMore: false });
+      expect(attendees).toHaveBeenCalledTimes(3);
+    });
+
+    it('keeps the names, and its place in them, when the first page fails', async () => {
+      const { result, first } = await replied();
+      act(() => void result.current.loadMore());
+      await act(async () => first.reject(offline));
+      expect(names(result)).toEqual(['a1', 'a2', 'b1']);
+      expect(result.current).toMatchObject({
+        error: offline,
+        moreFailed: false,
+        loadingMore: false,
+      });
+      expect(attendees).toHaveBeenCalledTimes(3);
+      attendees.mockResolvedValueOnce({ results: people('c1'), next: null });
+      await act(() => result.current.loadMore());
+      expect(attendees).toHaveBeenLastCalledWith('a', 'd1', 'page-3');
+      expect(names(result)).toEqual(['a1', 'a2', 'b1', 'c1']);
+    });
+
+    it('is dropped for a second reply, and can be asked for after it', async () => {
+      const { result, rerender, first } = await replied();
+      act(() => void result.current.loadMore());
+      const second = pending<EventPage<MemberCard>>();
+      attendees.mockReturnValueOnce(second.promise);
+      rerender({ date: 'd1', mine: false });
+      await act(async () => first.resolve({ results: people('me', 'a1'), next: 'stale' }));
+      await act(async () => second.resolve({ results: people('a1'), next: 'new-2' }));
+      expect(names(result)).toEqual(['a1']);
+      expect(attendees).toHaveBeenCalledTimes(4);
+      expect(result.current.loadingMore).toBe(false);
+      attendees.mockResolvedValueOnce({ results: people('a2'), next: null });
+      await act(() => result.current.loadMore());
+      expect(names(result)).toEqual(['a1', 'a2']);
+    });
+
+    it.each(['before', 'after'])(
+      'drops a page asked for before the reply that lands %s the first',
+      async (order) => {
+        const more = pending<EventPage<MemberCard>>();
+        const first = pending<EventPage<MemberCard>>();
+        attendees
+          .mockResolvedValueOnce({ results: people('a1', 'a2'), next: 'page-2' })
+          .mockReturnValueOnce(more.promise)
+          .mockReturnValueOnce(first.promise);
+        const { result, rerender } = renderPeople('d1');
+        await waitFor(() => expect(result.current.hasMore).toBe(true));
+        act(() => void result.current.loadMore());
+        rerender({ date: 'd1', mine: true });
+        const lands = [
+          () => more.resolve({ results: people('b1'), next: 'page-3' }),
+          () => first.resolve({ results: people('me', 'a1'), next: 'new-2' }),
+        ];
+        if (order === 'after') lands.reverse();
+        for (const land of lands) await act(async () => land());
+        expect(names(result)).toEqual(['me', 'a1']);
+        expect(result.current).toMatchObject({ loadingMore: false, hasMore: true });
+      }
+    );
   });
 });
