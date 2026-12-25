@@ -42,7 +42,7 @@ const ZONES: Record<string, [name: string, zones: [id: string, label: string][]]
 
 export const ZONE_GROUPS = Object.values(ZONES);
 
-/** The code of the country a listed zone is offered under. */
+/** The code of the country a listed zone is offered under; unknown for any other. */
 export function zoneCountry(zone: string): string | undefined {
   return Object.keys(ZONES).find((code) => ZONES[code][1].some(([id]) => id === zone));
 }

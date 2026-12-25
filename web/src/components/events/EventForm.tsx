@@ -1,19 +1,24 @@
 /**
  * The form an event is published with. It checks what the server would, shows
  * the server's own complaints beside the same inputs, sends once per press and
- * asks before unsaved work is left.
+ * asks before unsaved work is left. With a `draftKey` it also keeps that work as
+ * a draft, for a session that ends under it.
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, type NavigateOptions } from 'react-router-dom';
 import { CalendarDays } from 'lucide-react';
+import EventDraftNotice from './EventDraftNotice';
 import { Field, FieldError, Section, Segments, Switch } from './EventFormFields';
 import EventPhotoField from './EventPhotoField';
 import Button from '../ui/Button';
 import Chip from '../ui/Chip';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
+import { useIdempotencyKey } from '../../hooks/useIdempotencyKey';
 import { useLeaveGuard } from '../../hooks/useLeaveGuard';
 import { EventRequestError } from '../../services/eventsService';
+import { loadEventDraft, saveEventDraft, settleEventDraft } from '../../utils/eventDraft';
+import { isUnconfirmed } from '../../utils/eventErrors';
 import {
   check,
   isDay,
@@ -25,6 +30,7 @@ import {
   type FieldErrors,
 } from '../../utils/eventForm';
 import { ZONE_GROUPS, zoneCity } from '../../utils/eventZones';
+import { clearDraft } from '../../utils/forumDrafts';
 import type { EventInput, EventOptions } from '../../types/events';
 
 interface EventFormProps {
@@ -35,10 +41,19 @@ interface EventFormProps {
   busyLabel: string;
   /** Beside the button. */
   note?: string;
-  /** Sends the event and answers where to go next. The photo is the caller's to send. */
+  /**
+   * Where to keep a new event's draft. Without it, as when editing, nothing is
+   * kept, and a failure never means that a second event could come of it.
+   */
+  draftKey?: string;
+  /**
+   * Sends the event and answers where to go next. The photo is the caller's to
+   * send. `key` is the same for as long as what is sent is.
+   */
   onSubmit: (
     body: EventInput,
-    photo: File | null
+    photo: File | null,
+    key: string
   ) => Promise<{ to: string; state?: NavigateOptions['state'] }>;
   /** What a failure that is about no input says. */
   errorText: (error: unknown) => string;
@@ -78,14 +93,22 @@ export default function EventForm({
   submitLabel,
   busyLabel,
   note,
+  draftKey,
   onSubmit,
   errorText,
 }: EventFormProps) {
   const announce = useAnnounce();
   const navigate = useNavigate();
   const [start] = useState(initial);
-  const [form, setForm] = useState(start);
+  const [draft] = useState(() => (draftKey ? loadEventDraft(draftKey) : null));
+  const [opened] = useState(draft?.form ?? start);
+  const [form, setForm] = useState(opened);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [restored, setRestored] = useState(draft !== null);
+  const [photoLost, setPhotoLost] = useState(draft?.photo ?? false);
+  /** The last event that may be live although nothing said so. */
+  const [sent, setSent] = useState(draft?.sent ?? null);
+  const keys = useIdempotencyKey();
   /** The inputs found wrong at the last press: others wait for the next one. */
   const [flagged, setFlagged] = useState<string[]>([]);
   const [refused, setRefused] = useState<FieldErrors>({});
@@ -95,7 +118,7 @@ export default function EventForm({
   const sendingRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
-  const lastStartRef = useRef(start.start_date);
+  const lastStartRef = useRef(opened.start_date);
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
@@ -104,8 +127,42 @@ export default function EventForm({
     };
   }, []);
 
-  const dirty = photo !== null || JSON.stringify(form) !== JSON.stringify(start);
-  const guard = useLeaveGuard(dirty);
+  const filled = JSON.stringify(form) !== JSON.stringify(start);
+  const guard = useLeaveGuard(photo !== null || filled);
+
+  // Published or left: what this form still holds is not to be kept again.
+  const doneRef = useRef(false);
+  const hasPhoto = photo !== null || photoLost;
+  useEffect(() => {
+    if (!draftKey || doneRef.current) return;
+    if (filled) saveEventDraft(draftKey, { form, photo: hasPhoto, sent });
+    else clearDraft(draftKey);
+  }, [draftKey, filled, form, hasPhoto, sent]);
+  const leave = () => {
+    doneRef.current = true;
+    if (draftKey) clearDraft(draftKey);
+    guard.leave();
+  };
+
+  const [confirmingStartOver, setConfirmingStartOver] = useState(false);
+  const [startedOver, setStartedOver] = useState(false);
+  const startOver = () => {
+    setConfirmingStartOver(false);
+    setForm(start);
+    lastStartRef.current = start.start_date;
+    setPhoto(null);
+    setPhotoLost(false);
+    setSent(null);
+    setFlagged([]);
+    setRefused({});
+    setFailure('');
+    setRestored(false);
+    setStartedOver(true);
+  };
+  // The pressed button went with the notice.
+  useEffect(() => {
+    if (startedOver) formRef.current?.querySelector<HTMLElement>('[data-field="title"]')?.focus();
+  }, [startedOver]);
 
   /** What is being sent is not to be changed under way. */
   const change = (patch: Partial<EventFormState>) => {
@@ -148,15 +205,34 @@ export default function EventForm({
       setToFirst(wrong);
       return;
     }
+    const body = toBody(form);
+    const fingerprint = JSON.stringify(body);
+    // One that may be live keeps its key, even after others were tried.
+    const key = sent?.fingerprint === fingerprint ? sent.key : keys.keyFor(fingerprint);
     sendingRef.current = true;
     setSending(true);
+    // Kept before the answer: the session can end while it is awaited.
+    if (draftKey) setSent({ fingerprint, key });
     try {
-      const { to, state } = await onSubmit(toBody(form), photo);
+      const { to, state } = await onSubmit(body, photo, key);
+      doneRef.current = true;
+      if (draftKey) settleEventDraft(draftKey, key, { published: true });
       // Someone who chose to leave meanwhile is not brought back.
       if (!mountedRef.current) return;
       guard.release();
       void navigate(to, { replace: true, state });
     } catch (error) {
+      if (draftKey && !isUnconfirmed(error)) {
+        // Refused for what it says, it is not live. Any other refusal, such as
+        // too many requests, comes before the server looks for an earlier one.
+        const settled =
+          sent?.fingerprint === fingerprint &&
+          error instanceof EventRequestError &&
+          error.status === 400;
+        const unanswered = settled ? null : sent;
+        setSent(unanswered);
+        settleEventDraft(draftKey, key, { sent: unanswered });
+      }
       sendingRef.current = false;
       setSending(false);
       const found = serverErrors(error);
@@ -201,7 +277,9 @@ export default function EventForm({
         : [...form.weekdays, day],
     });
 
-  const listed = ZONE_GROUPS.some(([, zones]) => zones.some(([id]) => id === start.timezone));
+  const unlisted = [...new Set([start.timezone, opened.timezone])].filter(
+    (zone) => zone && !ZONE_GROUPS.some(([, zones]) => zones.some(([id]) => id === zone))
+  );
   const regions = options.countries.find(({ code }) => code === form.country)?.regions ?? [];
   const preview = repeatPreview(form);
 
@@ -248,7 +326,6 @@ export default function EventForm({
         inputMode="url"
         autoCapitalize="none"
         spellCheck={false}
-        maxLength={500}
         placeholder="https://"
       />
     </Field>
@@ -259,7 +336,9 @@ export default function EventForm({
       <EventPhotoField
         photo={photo}
         onChange={(file) => {
-          if (!sending) setPhoto(file);
+          if (sending) return;
+          setPhoto(file);
+          if (file) setPhotoLost(false);
         }}
       />
       <form
@@ -268,11 +347,19 @@ export default function EventForm({
         onSubmit={(e) => void submit(e)}
         className="@container flex min-w-0 flex-col gap-7"
       >
+        {restored && (
+          <EventDraftNotice
+            photoLost={photoLost}
+            unconfirmed={sent !== null && !failure}
+            disabled={sending}
+            onStartOver={() => setConfirmingStartOver(true)}
+          />
+        )}
         {count > 0 && (
           <div
             ref={summaryRef}
             tabIndex={-1}
-            className="scroll-mt-32 rounded-md border border-error/35 bg-error/8 px-4 py-3 text-body font-medium text-error focus:outline-none"
+            className="scroll-mt-32 rounded-md border border-error/35 bg-error/8 px-4 py-3 text-body font-medium text-ink focus:outline-none"
           >
             <p>{countText(count)}</p>
             {unshown.map((name) => (
@@ -337,10 +424,12 @@ export default function EventForm({
               value={form.timezone}
               onChange={(e) => change({ timezone: e.target.value })}
             >
-              {!start.timezone && <option value="">Pick a time zone</option>}
-              {start.timezone && !listed && (
-                <option value={start.timezone}>{zoneCity(start.timezone)}</option>
-              )}
+              {(!start.timezone || !form.timezone) && <option value="">Pick a time zone</option>}
+              {unlisted.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zoneCity(zone)}
+                </option>
+              ))}
               {ZONE_GROUPS.map(([country, zones]) => (
                 <optgroup key={country} label={country}>
                   {zones.map(([id, label]) => (
@@ -360,7 +449,8 @@ export default function EventForm({
             onChange={(repeats) => change({ repeats })}
           />
           {form.repeats && (
-            <div className="flex flex-col gap-4 rounded-md bg-surface-3/70 p-4">
+            // Outlined, not filled: on any lighter fill, dark error text is under 4.5:1.
+            <div className="flex flex-col gap-4 rounded-md border border-line-2 p-[15px]">
               <div className="grid gap-4 @lg:grid-cols-2">
                 <Field
                   id="event-repeat.interval"
@@ -397,7 +487,7 @@ export default function EventForm({
                   errors['repeat.weekdays'] ? 'event-repeat.weekdays-error' : undefined
                 }
               >
-                <div className="grid grid-cols-7 gap-1.5 max-sm:-mx-2 max-sm:gap-[3px] sm:max-w-md">
+                <div className="grid grid-cols-7 gap-1.5 max-sm:-mx-2 max-sm:gap-[3px] sm:max-w-md @max-[343px]:mx-0 @max-[343px]:grid-cols-4 @max-[343px]:gap-1.5">
                   {DAYS.map((name, day) => {
                     const on = form.weekdays.includes(day);
                     return (
@@ -467,7 +557,7 @@ export default function EventForm({
                     value={form.region}
                     onChange={(e) => change({ region: e.target.value })}
                   >
-                    <option value="">Pick one</option>
+                    <option value="">{form.country ? 'Pick one' : 'Pick a country first'}</option>
                     {regions.map(({ code, name }) => (
                       <option key={code} value={code}>
                         {name}
@@ -512,7 +602,7 @@ export default function EventForm({
 
         <div className="border-t border-line pt-6">
           {failure && (
-            <p className="mb-4 rounded-md border border-error/35 bg-error/8 px-4 py-3 text-body font-medium text-error">
+            <p className="mb-4 rounded-md border border-error/35 bg-error/8 px-4 py-3 text-body font-medium text-ink">
               {failure}
             </p>
           )}
@@ -533,16 +623,31 @@ export default function EventForm({
 
       <ConfirmDialog
         open={guard.asking}
-        title={sending ? 'Leave this page?' : 'Leave without publishing?'}
+        title={sending || sent ? 'Leave this page?' : 'Leave without publishing?'}
         message={
           sending
             ? 'Your event is still being published, and it may go live after you leave.'
-            : 'What you’ve filled in will be lost.'
+            : sent
+              ? 'We couldn’t confirm that your event was published, and it may already be live. What you’ve filled in here will be lost.'
+              : 'What you’ve filled in will be lost.'
         }
         confirmLabel="Leave"
         cancelLabel="Keep editing"
-        onConfirm={guard.leave}
+        onConfirm={leave}
         onCancel={guard.stay}
+      />
+      <ConfirmDialog
+        open={confirmingStartOver}
+        title="Start over?"
+        message={
+          sent
+            ? 'Your event may already be live, and starting over doesn’t remove it. What you’ve filled in here will be cleared.'
+            : 'What you’ve filled in will be cleared.'
+        }
+        confirmLabel="Start over"
+        cancelLabel="Keep it"
+        onConfirm={startOver}
+        onCancel={() => setConfirmingStartOver(false)}
       />
     </div>
   );

@@ -95,7 +95,9 @@ describe('useLeaveGuard', () => {
 
   it('listens before the router does: Chrome goes by order, not by capture', () => {
     const main = readFileSync('src/main.tsx', 'utf8');
-    expect(main).toContain("import './utils/popGuard'");
+    const guard = main.indexOf("import './utils/popGuard'");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(main.indexOf("from 'react-router-dom'"));
   });
 
   it('lets a jump within the page through', async () => {

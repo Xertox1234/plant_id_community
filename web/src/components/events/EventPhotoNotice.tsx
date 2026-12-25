@@ -112,7 +112,7 @@ export default function EventPhotoNotice({ slug, onEventChange }: EventPhotoNoti
             ) : (
               <Button
                 className="min-h-11"
-                onClick={() => send(upload.file)}
+                onClick={() => upload.file && send(upload.file)}
                 loading={upload.sending}
                 loadingText="Adding…"
               >

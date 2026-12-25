@@ -52,6 +52,13 @@ describe('emptyForm', () => {
     expect(emptyForm(NOW, 'America/Mexico_City').country).toBe('MX');
   });
 
+  it('leaves the country to the host where the zone does not tell', () => {
+    for (const zone of ['America/Detroit', 'America/Boise', 'America/Monterrey', 'Asia/Tokyo']) {
+      expect(emptyForm(NOW, zone).country).toBe('');
+    }
+    expect(check(emptyForm(NOW, 'America/Detroit')).country).toBe('Pick a country.');
+  });
+
   it('asks for a zone when the browser has none', () => {
     const empty = emptyForm(NOW, '');
     expect(empty.start_date).toBe('2026-12-26');
@@ -274,9 +281,10 @@ describe('check', () => {
     expect(check(form({ venue_name: '', city: ' ', region: '', country: '' }))).toEqual({
       venue_name: 'Say where it takes place.',
       city: 'Add the city.',
-      region: 'Pick a province or state.',
+      // The country first: it decides what there is to pick from.
       country: 'Pick a country.',
     });
+    expect(check(form({ region: '' }))).toEqual({ region: 'Pick a province or state.' });
   });
 
   it('a link to join only online, and links that can be opened', () => {
@@ -288,6 +296,17 @@ describe('check', () => {
     );
     expect(check(form({ external_url: 'two words' }))).toHaveProperty('external_url');
     expect(check(form({ online_url: 'two words' }))).toEqual({});
+  });
+});
+
+describe('check: long links', () => {
+  it('counts what is sent, https:// included', () => {
+    const link = (length: number) => `example.com/${'a'.repeat(length - 12)}`;
+    expect(check(form({ external_url: link(492) }))).toEqual({});
+    expect(check(form({ external_url: link(493) }))).toEqual({
+      external_url: 'This link is too long. Use one of up to 500 characters.',
+    });
+    expect(check(form({ place: 'online', online_url: link(493) }))).toHaveProperty('online_url');
   });
 });
 

@@ -82,7 +82,7 @@ export function emptyForm(now: Date, zone: string): EventFormState {
     address: '',
     city: '',
     region: '',
-    country: zoneCountry(zone) ?? 'CA',
+    country: zoneCountry(zone) ?? '',
     online_url: '',
     description: '',
     external_url: '',
@@ -200,15 +200,25 @@ function checkPlace(form: EventFormState, wrong: FieldErrors) {
   if (form.place === 'in_person') {
     if (!form.venue_name.trim() && !link) wrong.venue_name = 'Say where it takes place.';
     if (!form.city.trim()) wrong.city = 'Add the city.';
-    if (!form.region) wrong.region = 'Pick a province or state.';
     if (!form.country) wrong.country = 'Pick a country.';
+    else if (!form.region) wrong.region = 'Pick a province or state.';
   } else if (!link) {
     wrong.online_url = 'Add the link people join with.';
   }
-  if (link && !safeExternalUrl(link)) wrong.online_url = BAD_LINK;
+  const problem = linkProblem(link);
+  if (problem) wrong.online_url = problem;
 }
 
-const BAD_LINK = 'Check this link. It should look like https://example.com.';
+const MAX_LINK = 500;
+
+/** What is wrong with a link as it is sent, https:// included. */
+function linkProblem(link: string): string | null {
+  if (!link) return null;
+  if (!safeExternalUrl(link)) return 'Check this link. It should look like https://example.com.';
+  return link.length > MAX_LINK
+    ? `This link is too long. Use one of up to ${MAX_LINK} characters.`
+    : null;
+}
 
 export function check(form: EventFormState): FieldErrors {
   const wrong: FieldErrors = {};
@@ -226,8 +236,8 @@ export function check(form: EventFormState): FieldErrors {
   if (form.repeats) checkRepeat(form, wrong);
 
   checkPlace(form, wrong);
-  const { external_url: website } = toBody(form);
-  if (website && !safeExternalUrl(website)) wrong.external_url = BAD_LINK;
+  const website = linkProblem(toBody(form).external_url);
+  if (website) wrong.external_url = website;
   return wrong;
 }
 

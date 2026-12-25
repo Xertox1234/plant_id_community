@@ -13,10 +13,14 @@ const pathOf = (to: To) => (typeof to === 'string' ? to.split(/[?#]/)[0] : to.pa
 /**
  * Asks before the page is left with something unsaved on it, while `active`.
  * The app runs on <BrowserRouter>, where React Router's own `useBlocker` does
- * not work, so every way out is caught here: a link or `navigate()` anywhere in
+ * not work, so the ways out are caught here: a link or `navigate()` anywhere in
  * the app (the sidebar, the command palette), the browser's Back and Forward,
  * and closing the tab, for which the browser asks in its own words. While
  * `asking`, show a dialog that calls `leave` or `stay`.
+ *
+ * Not caught: the page being taken away by its parent, as when the session ends
+ * or the member logs out and `ProtectedLayout` redirects. Work that must survive
+ * that has to be kept as a draft.
  */
 export function useLeaveGuard(active: boolean) {
   const { navigator } = useContext(UNSAFE_NavigationContext);

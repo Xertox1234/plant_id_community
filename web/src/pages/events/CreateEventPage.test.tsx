@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import CreateEventPage from './CreateEventPage';
+import EventForm from '../../components/events/EventForm';
 import { AnnouncerProvider } from '../../contexts/AnnouncerContext';
 import { EventRequestError, eventsService } from '../../services/eventsService';
 import { coverUploads } from '../../utils/eventCover';
+import { emptyForm } from '../../utils/eventForm';
 import type { EventDetail, EventInput, EventOptions } from '../../types/events';
 
 const auth = vi.hoisted(() => ({ user: { id: 7, username: 'fernkeeper' }, isLoading: false }));
@@ -56,7 +58,7 @@ function Location() {
 const url = () => screen.getByTestId('location').textContent;
 
 async function open(list?: string) {
-  render(
+  const page = render(
     <AnnouncerProvider>
       <MemoryRouter initialEntries={[{ pathname: '/events/new', state: list ? { list } : null }]}>
         <Routes>
@@ -68,6 +70,7 @@ async function open(list?: string) {
     </AnnouncerProvider>
   );
   await waitFor(() => expect(screen.queryByText('Loading the form')).not.toBeInTheDocument());
+  return page;
 }
 
 const field = (name: string | RegExp) => screen.getByLabelText<HTMLInputElement>(name);
@@ -96,6 +99,8 @@ async function fill() {
 }
 
 beforeEach(() => {
+  sessionStorage.clear();
+  auth.user = { id: 7, username: 'fernkeeper' };
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T18:00:00Z') });
   vi.stubEnv('TZ', 'America/Los_Angeles');
   vi.stubGlobal(
@@ -401,5 +406,246 @@ describe('CreateEventPage: leaving', () => {
     await open('?when=past');
     await userEvent.click(screen.getByRole('link', { name: 'Events' }));
     expect(url()).toBe('/events?when=past');
+  });
+});
+
+describe('CreateEventPage: after an unconfirmed publish', () => {
+  it('leaving says that the event may be live', async () => {
+    create.mockRejectedValueOnce(offline);
+    await open();
+    await fill();
+    await publish();
+    await screen.findByText(/It may already be live/, shown);
+    await press('Sidebar');
+    expect(screen.getByRole('dialog', { name: 'Leave this page?' })).toHaveTextContent(
+      /may already be live/
+    );
+    expect(screen.queryByText('Leave without publishing?')).not.toBeInTheDocument();
+  });
+
+  it('keeps saying so when a later try is turned away before the event is looked for', async () => {
+    const limited = new EventRequestError('rate_limited', 'Too many requests.', { status: 429 });
+    create.mockRejectedValueOnce(offline).mockRejectedValueOnce(limited);
+    await open();
+    await fill();
+    await publish();
+    await screen.findByText(/It may already be live/, shown);
+    await publish();
+    await screen.findByText('Too many requests.', shown);
+    await press('Sidebar');
+    expect(screen.getByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+  });
+});
+
+describe('CreateEventPage: the draft', () => {
+  it('no longer says it may be live once the same event was refused', async () => {
+    const refusal = new EventRequestError('refused', 'No.', {
+      status: 400,
+      fields: { city: 'No.' },
+    });
+    create.mockRejectedValueOnce(offline).mockRejectedValueOnce(refusal);
+    const first = await open();
+    await fill();
+    await publish();
+    await screen.findByText(/It may already be live/, shown);
+    await publish();
+    await waitFor(() => expect(field('City')).toHaveFocus());
+    await press('Sidebar');
+    expect(screen.getByRole('dialog', { name: 'Leave without publishing?' })).toBeInTheDocument();
+    first.unmount();
+    await open();
+    expect(screen.queryByText(/It may already be live/)).not.toBeInTheDocument();
+  });
+
+  it('goes back to the first key when a change tried meanwhile is undone', async () => {
+    const limited = new EventRequestError('rate_limited', 'Too many requests.', { status: 429 });
+    create.mockRejectedValueOnce(offline).mockRejectedValueOnce(limited);
+    await open();
+    await fill();
+    await publish();
+    await screen.findByText(/It may already be live/, shown);
+    set('City', 'Airdrie');
+    await publish();
+    await screen.findByText('Too many requests.', shown);
+    set('City', 'Calgary');
+    await publish();
+    expect(key(1)).not.toBe(key(0));
+    expect(key(2)).toBe(key(0));
+  });
+
+  const RESTORED = 'We kept what you filled in.';
+  const stored = () => Object.keys(sessionStorage);
+
+  it('is there again after a session that ended', async () => {
+    const first = await open();
+    await fill();
+    await switchOn('Repeats');
+    await pickPhoto();
+    first.unmount();
+    await open();
+    expect(screen.getByText(RESTORED)).toBeInTheDocument();
+    expect(field('Name')).toHaveValue('Northside Winter Market');
+    expect(field('First date')).toHaveValue('2027-01-09');
+    expect(field('Province or state')).toHaveValue('AB');
+    // A photo cannot be kept, so it says so until there is one again.
+    expect(screen.getByText('Your photo has to be picked again.')).toBeInTheDocument();
+    await pickPhoto();
+    expect(screen.queryByText('Your photo has to be picked again.')).not.toBeInTheDocument();
+  });
+
+  it('is not made by opening the page, and goes when the form is empty again', async () => {
+    const first = await open();
+    expect(stored()).toEqual([]);
+    set('Name', 'S');
+    expect(stored()).toHaveLength(1);
+    set('Name', '');
+    expect(stored()).toEqual([]);
+    first.unmount();
+    await open();
+    expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
+  });
+
+  it('asks before a restored form is left, and is not shown to another account', async () => {
+    const first = await open();
+    await fill();
+    first.unmount();
+    auth.user = { id: 8, username: 'someone_else' };
+    const second = await open();
+    expect(field('Name')).toHaveValue('');
+    second.unmount();
+    auth.user = { id: 7, username: 'fernkeeper' };
+    await open();
+    await press('Sidebar');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('goes with Leave, and with publishing', async () => {
+    const first = await open();
+    await fill();
+    await press('Sidebar');
+    await press('Leave');
+    expect(stored()).toEqual([]);
+    first.unmount();
+    await open();
+    await fill();
+    await publish();
+    await waitFor(() => expect(url()).toBe(`/events/${made.slug}`));
+    expect(stored()).toEqual([]);
+  });
+
+  it('can be started over, once that is confirmed', async () => {
+    const first = await open();
+    await fill();
+    first.unmount();
+    await open();
+    await press('Start over');
+    await press('Keep it');
+    expect(field('Name')).toHaveValue('Northside Winter Market');
+    await press('Start over');
+    const dialog = screen.getByRole('dialog', { name: 'Start over?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Start over' }));
+    expect(field('Name')).toHaveValue('');
+    expect(field('Name')).toHaveFocus();
+    expect(screen.queryByText(RESTORED)).not.toBeInTheDocument();
+    expect(stored()).toEqual([]);
+  });
+
+  it('sends the same key after a lost answer, and says what may have happened', async () => {
+    create.mockRejectedValueOnce(offline);
+    const first = await open();
+    await fill();
+    await publish();
+    await screen.findByText(/It may already be live/, shown);
+    first.unmount();
+    await open();
+    expect(screen.getByText(/It may already be live/)).toBeInTheDocument();
+    await publish();
+    expect(key(1)).toBe(key(0));
+    await waitFor(() => expect(url()).toBe(`/events/${made.slug}`));
+  });
+
+  it('sends the same key when the session ended before any answer', async () => {
+    create.mockReturnValueOnce(new Promise(() => {}));
+    const first = await open();
+    await fill();
+    await publish();
+    first.unmount();
+    await open();
+    expect(screen.getByText(/It may already be live/)).toBeInTheDocument();
+    await publish();
+    expect(key(1)).toBe(key(0));
+  });
+
+  it('is gone when the answer comes after the page', async () => {
+    let answer!: (event: EventDetail) => void;
+    create.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const first = await open();
+    await fill();
+    await publish();
+    first.unmount();
+    expect(stored()).toHaveLength(1);
+    await act(async () => answer(made));
+    expect(stored()).toEqual([]);
+  });
+
+  it('is not put back by a failure that comes after it was cleared', async () => {
+    let fail!: (error: Error) => void;
+    create.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    const first = await open();
+    await fill();
+    await publish();
+    first.unmount();
+    sessionStorage.clear(); // a logout
+    await act(async () => fail(offline));
+    expect(stored()).toEqual([]);
+  });
+
+  it('a photo is not sent for an account that has logged out meanwhile', async () => {
+    let answer!: (event: EventDetail) => void;
+    create.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    await fill();
+    await pickPhoto();
+    await publish();
+    coverUploads.forget();
+    await act(async () => answer(made));
+    expect(setCover).not.toHaveBeenCalled();
+  });
+
+  it('opens with a first date that has passed, and shows the usual error', async () => {
+    const first = await open();
+    await fill();
+    first.unmount();
+    vi.setSystemTime(new Date('2027-02-01T18:00:00Z'));
+    create.mockRejectedValue(
+      new EventRequestError('refused', 'This is in the past.', {
+        status: 400,
+        fields: { end_time: 'This is in the past.' },
+      })
+    );
+    await open();
+    expect(field('Starts')).toHaveValue('2027-01-09');
+    await publish();
+    await waitFor(() => expect(field('End time')).toHaveFocus());
+    expect(field('End time')).toHaveAccessibleDescription('This is in the past.');
+  });
+
+  it('is not kept by a form that did not ask for one, such as an edit', () => {
+    render(
+      <AnnouncerProvider>
+        <MemoryRouter>
+          <EventForm
+            initial={emptyForm(new Date(), 'America/Los_Angeles')}
+            options={OPTIONS}
+            submitLabel="Save"
+            busyLabel="Saving…"
+            onSubmit={vi.fn()}
+            errorText={() => ''}
+          />
+        </MemoryRouter>
+      </AnnouncerProvider>
+    );
+    set('Name', 'Swap');
+    expect(stored()).toEqual([]);
   });
 });

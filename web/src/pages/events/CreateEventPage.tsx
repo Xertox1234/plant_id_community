@@ -8,13 +8,14 @@ import EventNotice from '../../components/events/EventNotice';
 import { SkeletonBlock, SkeletonStatus } from '../../components/forum/ForumSkeleton';
 import Button from '../../components/ui/Button';
 import ButtonLink from '../../components/ui/ButtonLink';
+import { useAuth } from '../../contexts/AuthContext';
 import { useEventOptions } from '../../hooks/useEvents';
-import { useIdempotencyKey } from '../../hooks/useIdempotencyKey';
 import { eventsService } from '../../services/eventsService';
 import { coverUploads } from '../../utils/eventCover';
 import { browserZone } from '../../utils/eventDates';
 import { publishErrorText } from '../../utils/eventErrors';
 import { emptyForm } from '../../utils/eventForm';
+import { draftKey } from '../../utils/forumDrafts';
 import type { EventInput, JustPublished, OpenedFromList } from '../../types/events';
 
 function FormSkeleton() {
@@ -40,7 +41,7 @@ export default function CreateEventPage() {
   const toList = `/events${from?.list ?? ''}`;
   const { options, loading, reload } = useEventOptions();
   const [initial] = useState(() => emptyForm(new Date(), browserZone() ?? ''));
-  const keys = useIdempotencyKey();
+  const { user } = useAuth();
 
   const [retrying, setRetrying] = useState(false);
   const retry = async () => {
@@ -57,10 +58,11 @@ export default function CreateEventPage() {
     failedRef.current = failed;
   }, [failed]);
 
-  const publish = async (body: EventInput, photo: File | null) => {
-    const { slug } = await eventsService.create(body, keys.keyFor(JSON.stringify(body)));
+  const publish = async (body: EventInput, photo: File | null, key: string) => {
+    const sendPhoto = coverUploads.sender();
+    const { slug } = await eventsService.create(body, key);
     // Not waited for: the event's own page shows how it goes, and can try again.
-    if (photo) void coverUploads.send(slug, photo);
+    if (photo) void sendPhoto(slug, photo);
     const state: JustPublished = { published: true };
     return { to: `/events/${encodeURIComponent(slug)}`, state };
   };
@@ -102,7 +104,9 @@ export default function CreateEventPage() {
         </h1>
         {options ? (
           <EventForm
+            key={user?.id}
             initial={initial}
+            draftKey={user ? draftKey('event', String(user.id)) : undefined}
             options={options}
             submitLabel="Publish event"
             busyLabel="Publishing…"

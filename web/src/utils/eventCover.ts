@@ -33,7 +33,8 @@ export function coverSizeProblem(width: number, height: number): string | null {
 }
 
 export interface CoverUpload {
-  file: File;
+  /** Let go of once it is saved. */
+  file: File | null;
   sending: boolean;
   error: unknown;
   /** The event as the upload left it. */
@@ -42,6 +43,8 @@ export interface CoverUpload {
 
 const uploads = new Map<string, CoverUpload>();
 const listeners = new Set<() => void>();
+/** Goes up when an account's photos are forgotten: what was under way is not its successor's. */
+let run = 0;
 
 const warn = (e: BeforeUnloadEvent) => e.preventDefault();
 
@@ -70,13 +73,29 @@ export const coverUploads = {
   /** Never rejects: a failure is kept with the photo, to send it again. */
   async send(slug: string, file: File): Promise<void> {
     if (uploads.get(slug)?.sending) return;
+    const mine = run;
     set(slug, { file, sending: true, error: null, saved: null });
     try {
       const saved = await eventsService.setCover(slug, file);
-      set(slug, { file, sending: false, error: null, saved });
+      if (mine === run) set(slug, { file: null, sending: false, error: null, saved });
     } catch (error) {
+      if (mine !== run) return;
       set(slug, error instanceof EventGone ? null : { file, sending: false, error, saved: null });
     }
+  },
+
+  /** `send` for an event still being published: it does nothing once the photos are forgotten. */
+  sender() {
+    const mine = run;
+    return async (slug: string, file: File): Promise<void> => {
+      if (mine === run) await coverUploads.send(slug, file);
+    };
+  },
+
+  /** Lets go of every photo, when the account they belong to leaves. */
+  forget() {
+    run += 1;
+    [...uploads.keys()].forEach((slug) => set(slug, null));
   },
 
   /** Gives the photo up, or lets go of one that is saved. */

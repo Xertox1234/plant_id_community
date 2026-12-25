@@ -11,6 +11,7 @@ import { AuthProvider, useAuth, AuthErrorCode } from './AuthContext';
 import * as authService from '../services/authService';
 import * as forumService from '../services/forumService';
 import { releaseBrowserPushOnLogout } from '../services/pushService';
+import { coverUploads } from '../utils/eventCover';
 import type { User, LoginCredentials, SignupData } from '../types/auth';
 
 // Mock the auth service
@@ -727,6 +728,7 @@ describe('AuthContext', () => {
     const userB: User = { id: 2, username: 'user-b', email: 'b@example.com' };
 
     it('drops composer drafts when a focus revalidation swaps to another account (audit L4)', async () => {
+      const forgetPhotos = vi.spyOn(coverUploads, 'forget');
       vi.mocked(authService.getStoredUser).mockReturnValue(userA);
       vi.mocked(authService.getCurrentUser).mockResolvedValueOnce(userA);
       sessionStorage.setItem('forum-draft:reply:28', '<p>account A, unsent</p>');
@@ -743,9 +745,11 @@ describe('AuthContext', () => {
 
       await waitFor(() => expect(result.current.user).toEqual(userB));
       expect(sessionStorage.getItem('forum-draft:reply:28')).toBeNull();
+      expect(forgetPhotos).toHaveBeenCalledTimes(1);
     });
 
     it('keeps composer drafts across an expired session re-entered by the same account', async () => {
+      const forgetPhotos = vi.spyOn(coverUploads, 'forget');
       vi.mocked(authService.getStoredUser).mockReturnValue(userA);
       vi.mocked(authService.getCurrentUser).mockResolvedValueOnce(userA);
       sessionStorage.setItem('forum-draft:reply:28', '<p>still mine</p>');
@@ -767,6 +771,7 @@ describe('AuthContext', () => {
       await waitFor(() => expect(result.current.user).toEqual(userA));
 
       expect(sessionStorage.getItem('forum-draft:reply:28')).toBe('<p>still mine</p>');
+      expect(forgetPhotos).not.toHaveBeenCalled();
     });
 
     it('updates the context when a window focus reveals a changed identity', async () => {
@@ -884,7 +889,9 @@ describe('AuthContext', () => {
       const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
       await waitFor(() => expect(result.current.user).toEqual(mockUser));
 
+      const forgetPhotos = vi.spyOn(coverUploads, 'forget');
       act(() => result.current.clearLocalSession());
+      expect(forgetPhotos).toHaveBeenCalledTimes(1);
 
       expect(releaseBrowserPushOnLogout).toHaveBeenCalledTimes(1);
       expect(result.current.user).toBeNull();

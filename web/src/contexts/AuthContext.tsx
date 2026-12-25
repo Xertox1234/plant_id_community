@@ -15,6 +15,7 @@ import { releaseBrowserPushOnLogout } from '../services/pushService';
 import { logger } from '../utils/logger';
 import { rotateRequestId } from '../utils/requestId';
 import { clearAllDrafts } from '../utils/forumDrafts';
+import { coverUploads } from '../utils/eventCover';
 import { rescanTracker } from '../services/rescanTracker';
 import { AuthErrorCode } from '../types/auth';
 import type { User, LoginCredentials, SignupData, AuthError } from '../types/auth';
@@ -218,6 +219,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     if (nextId === null) return;
     if (draftsOwnerIdRef.current !== null && draftsOwnerIdRef.current !== nextId) {
       clearAllDrafts();
+      coverUploads.forget();
     }
     draftsOwnerIdRef.current = nextId;
   }, [user?.id]);
@@ -432,6 +434,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     sessionStorage.removeItem('user');
     clearAllDrafts();
     rescanTracker.forget();
+    coverUploads.forget();
     setUser(null);
     setError(null);
   };

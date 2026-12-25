@@ -58,7 +58,7 @@ describe('coverUploads', () => {
     expect(leaving()).toBe(true);
     await coverUploads.send('a', photo);
     expect(setCover).toHaveBeenLastCalledWith('a', photo);
-    expect(coverUploads.get('a')).toMatchObject({ saved, error: null });
+    expect(coverUploads.get('a')).toMatchObject({ saved, file: null, error: null });
     expect(leaving()).toBe(false);
   });
 
@@ -84,5 +84,32 @@ describe('coverUploads', () => {
     stop();
     coverUploads.drop('a');
     expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets every photo with its account, and a late answer does not bring one back', async () => {
+    let answer!: (event: EventDetail) => void;
+    setCover.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const sending = coverUploads.send('a', photo);
+    const send = coverUploads.sender();
+    coverUploads.forget();
+    expect(coverUploads.get('a')).toBeUndefined();
+    expect(leaving()).toBe(false);
+    answer(saved);
+    await sending;
+    expect(coverUploads.get('a')).toBeUndefined();
+
+    setCover.mockClear();
+    await send('b', photo);
+    expect(setCover).not.toHaveBeenCalled();
+  });
+
+  it('nor does a late failure', async () => {
+    let fail!: (error: Error) => void;
+    setCover.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    const sending = coverUploads.send('a', photo);
+    coverUploads.forget();
+    fail(offline);
+    await sending;
+    expect(coverUploads.get('a')).toBeUndefined();
   });
 });

@@ -31,10 +31,12 @@ import { clearCsrfToken } from '../utils/csrf';
 import { clearAllDrafts } from '../utils/forumDrafts';
 import { releaseBrowserPushOnLogout } from './pushService';
 import { rescanTracker } from './rescanTracker';
+import { coverUploads } from '../utils/eventCover';
 import type { User, LoginCredentials, SignupData, AuthResponse } from '../types/auth';
 
 // Mock logger to prevent console noise in tests
 vi.mock('../utils/forumDrafts', () => ({ clearAllDrafts: vi.fn() }));
+vi.mock('../utils/eventCover', () => ({ coverUploads: { forget: vi.fn() } }));
 vi.mock('./rescanTracker', () => ({ rescanTracker: { forget: vi.fn() } }));
 vi.mock('./pushService', () => ({ releaseBrowserPushOnLogout: vi.fn(async () => undefined) }));
 vi.mock('../utils/logger', () => ({
@@ -668,6 +670,16 @@ describe('authService', () => {
       fetchMock.mockRejectedValueOnce(new Error('network'));
       await expect(logout()).rejects.toThrow();
       expect(rescanTracker.forget).toHaveBeenCalledTimes(1);
+    });
+
+    it('forgets an event photo not sent yet, whether or not the API answers', async () => {
+      vi.mocked(coverUploads.forget).mockClear();
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+      await logout();
+      expect(coverUploads.forget).toHaveBeenCalledTimes(1);
+      fetchMock.mockRejectedValueOnce(new Error('Network error'));
+      await expect(logout()).rejects.toThrow();
+      expect(coverUploads.forget).toHaveBeenCalledTimes(2);
     });
 
     it('drops every composer draft so the next account in this tab never sees them (audit L4)', async () => {
