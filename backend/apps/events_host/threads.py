@@ -9,7 +9,6 @@ from django.core.validators import validate_slug
 from django.db import transaction
 from django.utils import timezone
 from django.utils.html import linebreaks
-from django.utils.text import slugify
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.request import Request
 from wagtail_events.models import Event
@@ -19,11 +18,7 @@ from wagtail_forum.models import Forum
 from wagtail_forum.services.forum_permissions import POST
 from wagtail_forum.services.topics import create_topic, submit_topic
 
-from .constants import (
-    THREAD_BLANK_BODY,
-    THREAD_FORUM_REFUSED,
-    THREAD_SLUG_MAX_LENGTH,
-)
+from .constants import THREAD_BLANK_BODY, THREAD_FORUM_REFUSED
 from .models import EventThread
 
 
@@ -60,7 +55,8 @@ def opening_body(description: str) -> list[dict]:
 
 def start_thread(event: Event, board: Forum, request: Request) -> EventThread:
     """The event's thread, started in ``board`` if it has none. The caller has
-    checked that the member is the host and may post in ``board``.
+    checked that the member is the host and may post in ``board``. Never call it
+    inside a transaction: it may fetch pages, and it submits after its own commit.
 
     Raises ``ThreadRefused``, or the forum's ``ValidationError`` for a
     description it does not take."""
@@ -74,7 +70,7 @@ def start_thread(event: Event, board: Forum, request: Request) -> EventThread:
     body = validate_forum_body(
         opening_body(event.description), {user.pk}, user=user, request=request
     )
-    with transaction.atomic():
+    with transaction.atomic(durable=True):
         # The member first, as when their account is erased: the new topic points
         # at them, so the other order could deadlock. NO KEY as in create_event.
         author = get_user_model().objects.select_for_update(no_key=True).get(pk=user.pk)
@@ -90,7 +86,9 @@ def start_thread(event: Event, board: Forum, request: Request) -> EventThread:
             author=author,
             board=board,
             title=event.title,
-            slug=slugify(event.title)[:THREAD_SLUG_MAX_LENGTH] or "event",
+            # Unique, so events with one title do not use up the forum's few tries
+            # at a free slug.
+            slug=event.slug,
             body=body,
         )
         link = EventThread.objects.create(event=event, topic=topic)

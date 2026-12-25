@@ -82,7 +82,7 @@ def test_trusted_host_gets_a_live_thread(host, board):
     assert (link.event, link.topic) == (event, topic)
     assert topic.live is True
     assert (topic.author, topic.board) == (host, board)
-    assert (topic.title, topic.slug) == ("Riverside swap", "riverside-swap")
+    assert (topic.title, topic.slug) == ("Riverside swap", event.slug)
     assert "Bring cuttings." in body_of(link)
 
 
@@ -130,19 +130,26 @@ def test_only_the_host_may_be_the_author(host, board, make_user):
     assert not Topic.objects.exists()
 
 
-@pytest.mark.parametrize(
-    ("title", "slug"),
-    [
-        ("植物交換会", "event"),
-        # The longest title, whose slug is four times as long.
-        ("Ⅷ" * 120, "viii" * 63 + "vii"),
-        ("T" * 120, "t" * 120),
-    ],
-)
-def test_any_event_title_makes_a_topic(host, board, title, slug):
-    topic = start(make_event(host, title=title), board).topic
-    topic.refresh_from_db()
-    assert (topic.title, topic.slug) == (title, slug)
+@pytest.mark.parametrize("title", ["Plant swap", "植物交換会", "Ⅷ" * 120])
+def test_events_with_one_title_all_get_threads(host, board, title):
+    events = [make_event(host, title=title) for _ in range(6)]
+
+    for event in events:
+        start(event, board)
+
+    topics = Topic.objects.filter(board=board, title=title)
+    assert set(topics.values_list("slug", flat=True)) == {e.slug for e in events}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_refuses_to_run_in_a_callers_transaction():
+    ensure_default_workflow()
+    event, board = make_event(trusted_host()), make_forum()
+
+    with pytest.raises(RuntimeError, match="durable"), transaction.atomic():
+        start(event, board)
+
+    assert not Topic.objects.exists()
 
 
 # --- The opening post -------------------------------------------------------

@@ -31,9 +31,7 @@ URGENT_WINDOW = timedelta(hours=24)
 DEVICE_RETRY_DELAY = 30
 DEVICE_MAX_RETRIES = 3
 
-# An event's forum thread. The forum's limit on a topic slug: slugify can make a
-# title longer ("Ⅷ" becomes "viii").
-THREAD_SLUG_MAX_LENGTH = 255
+# The first post of an event with no description.
 THREAD_BLANK_BODY = "Ask questions and make plans for this event here."
 # One text for every reason, so it does not tell that a hidden forum exists.
 THREAD_FORUM_REFUSED = "You can't post in that forum. Pick another."
