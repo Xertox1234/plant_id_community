@@ -103,6 +103,13 @@ describe('ForumField', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it('does not take the focus for a list that loaded at the first try', async () => {
+    fetch.mockResolvedValue(ROWS);
+    render(<Field />);
+    await waitFor(() => expect(select()).toBeEnabled());
+    expect(document.body).toHaveFocus();
+  });
+
   it('offers a retry when the list did not load, keeping focus through it', async () => {
     fetch.mockRejectedValueOnce(new Error('offline'));
     fetch.mockRejectedValueOnce(new Error('offline'));

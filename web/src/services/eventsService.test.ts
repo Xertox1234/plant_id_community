@@ -415,6 +415,8 @@ describe('eventsService', () => {
           kind: 'refused',
           status: 400,
           code: 'invalid',
+          // The server's prefix stays on `message`: the input's own text is in `fields`.
+          message: `forum: ${refusal}`,
           fields: { forum: refusal },
         });
       });

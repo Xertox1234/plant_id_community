@@ -558,7 +558,21 @@ describe("a thread's event", () => {
   });
 
   it('is null on a list or search row, which carry none', () => {
-    expect(mapTopicListItemToThread(detail as unknown as BackendTopicListItem).event).toBeNull();
-    expect(mapSearchTopicToThread(detail as unknown as BackendSearchTopic).event).toBeNull();
+    const { id, title, slug, author } = detail;
+    const counts = { reply_count: 0, view_count: 0, last_post_at: null, is_pinned: false };
+    const row: BackendTopicListItem = {
+      ...{ id, title, slug, author, ...counts },
+      is_closed: false,
+      locked: false,
+      last_post_author: null,
+      is_unread: false,
+    };
+    const hit: BackendSearchTopic = {
+      ...{ id, title, slug, ...counts },
+      board_id: 2,
+      board_slug: 'local-meetups',
+    };
+    expect(mapTopicListItemToThread(row).event).toBeNull();
+    expect(mapSearchTopicToThread(hit).event).toBeNull();
   });
 });

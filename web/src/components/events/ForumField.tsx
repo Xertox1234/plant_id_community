@@ -1,7 +1,9 @@
 /** The forum an event's thread is to be started in. The value is its slug. */
 import { useEffect, useRef, useState } from 'react';
-import { Field, INPUT } from './EventFormFields';
+import { Field } from './EventFormFields';
+import { INPUT } from './fieldStyles';
 import Button from '../ui/Button';
+import { useHeldFocus } from '../../hooks/useHeldFocus';
 import { usePostableForums } from '../../hooks/usePostableForums';
 
 interface ForumFieldProps {
@@ -19,9 +21,12 @@ export default function ForumField({ id, value, onChange, error }: ForumFieldPro
   const loading = !forums && !failed;
 
   // Try again goes once the list is in, and would take the focus with it.
+  const { heldRef, holder } = useHeldFocus();
   useEffect(() => {
-    if (retried && forums && document.activeElement === document.body) selectRef.current?.focus();
-  }, [retried, forums]);
+    if (!forums || !heldRef.current) return;
+    heldRef.current = false;
+    selectRef.current?.focus();
+  }, [forums, heldRef]);
 
   const shared = new Set(
     forums?.map((f) => f.name).filter((name, i, names) => names.indexOf(name) !== i)
@@ -61,6 +66,7 @@ export default function ForumField({ id, value, onChange, error }: ForumFieldPro
       {!forums && (failed || retried) && (
         // Stays through the retry, so that the focus stays on it.
         <Button
+          {...holder}
           variant="outline"
           className="mt-2 min-h-11"
           loading={!failed}
