@@ -215,8 +215,13 @@ the edit get none. Code: `backend/apps/events_host/notices.py` (who and what) an
   for any other change, the earliest still to come. So a change to a date already
   under way waits for the morning. When the member changes their quiet hours, held
   notices are due at once and decided again. Nothing is coalesced.
-- **Links.** A push always opens `/events/{slug}`. The email leaves the link out when
-  the event was deleted or removed; a cancelled event keeps its page.
+- **Links.** A notice that counts exactly one date opens that date, cancelled or not:
+  `/events/{slug}?date={uuid}` in the browser push and the email, and an `event_date`
+  key with the uuid beside `event_slug` in the phone push data. One that counts
+  several opens `/events/{slug}` and has no such key, and so does one whose date no
+  longer exists. The uuid is looked up at each send and is not in the outbox row. The
+  email leaves the link out when the event was deleted or removed; a cancelled event
+  keeps its page.
 - **Unconfigured channel.** Without Firebase or VAPID keys the rows end `suppressed`
   / `channel_off`, with no alert.
 - **Credentials stop.** After three members fail on a Firebase credentials error

@@ -28,7 +28,7 @@ from firebase_admin import exceptions as fb_exceptions
 from firebase_admin import messaging
 from freezegun import freeze_time
 from pywebpush import WebPushException
-from wagtail_events.models import Attendance, Event
+from wagtail_events.models import Attendance, Event, EventDate
 from wagtail_events.recurrence import RepeatRule
 from wagtail_events.services import (
     cancel_date,
@@ -212,6 +212,7 @@ def test_a_cancellation_reaches_phone_browser_and_inbox(
     assert push.data == {
         "type": "event_notice",
         "event_slug": event.slug,
+        "event_date": str(event.dates.get().uuid),
         "kind": "cancelled",
     }
     assert push.notification.title == f"Cancelled: {TITLE}"
@@ -224,7 +225,8 @@ def test_a_cancellation_reaches_phone_browser_and_inbox(
         f"Cancelled: {TITLE}",
         "Sat, May 1, 9:00 AM is cancelled.",
     )
-    assert shown["data"]["url"] == f"/events/{event.slug}"
+    path = f"/events/{event.slug}?date={event.dates.get().uuid}"
+    assert shown["data"]["url"] == path
     assert shown["tag"] == key
     assert PushSubscription.objects.get().last_used is not None
 
@@ -234,7 +236,7 @@ def test_a_cancellation_reaches_phone_browser_and_inbox(
     html = message.alternatives[0][0]
     for text in (message.body, html):
         assert "Sat, May 1, 9:00 AM is cancelled." in text
-        assert f"{SITE}/events/{event.slug}" in text
+        assert f"{SITE}{path}" in text
         assert "/unsubscribe" in text
     assert "List-Unsubscribe" in message.extra_headers
     for kind in (Kind.EVENT_PUSH, Kind.EVENT_WEB_PUSH, Kind.EVENT_EMAIL):
@@ -294,7 +296,117 @@ def test_push_disabled_marks_rows_suppressed(settings, member, market, commit, c
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
-# --- whether the page is linked -------------------------------------------------
+# --- what is linked -------------------------------------------------------------
+
+
+def urls(web):
+    """The page each browser push opens."""
+    return [json.loads(c.kwargs["data"])["data"]["url"] for c in web.call_args_list]
+
+
+def email_link(message):
+    """The event link of the plain text part, or None."""
+    marker = "View the event: "
+    lines = message.body.splitlines()
+    return next((x.removeprefix(marker) for x in lines if marker in x), None)
+
+
+def test_a_notice_about_one_cancelled_date_opens_that_date(
+    fcm, web, member, make_user, commit
+):
+    fern = member(phones=["phone"], browser=True)
+    event, dates = weekly(make_user("host"), fern)
+    commit(cancel_date, dates[2])
+    path = f"/events/{event.slug}?date={dates[2].uuid}"
+    assert fcm.sent[0].data["event_date"] == str(dates[2].uuid)
+    assert urls(web) == [path]
+    assert email_link(mail.outbox[0]) == f"{SITE}{path}"
+
+
+def test_each_member_of_a_batch_gets_their_own_link(
+    fcm, web, member, make_user, commit
+):
+    """A notice that counts several dates opens the event, not one of them."""
+    fern = member(phones=["one"], browser=True)
+    moss = member("moss", phones=["two"], browser=True)
+    event, dates = weekly(make_user("host"), fern)
+    make_attendance(dates[1], moss)
+    commit(cancel_event, event)
+    plain = f"/events/{event.slug}"
+    dated = f"{plain}?date={dates[1].uuid}"
+    several, one = sorted(fcm.sent, key=lambda message: message.token)
+    assert "event_date" not in several.data
+    assert one.data["event_date"] == str(dates[1].uuid)
+    assert sorted(urls(web)) == [plain, dated]
+    assert {m.to[0]: email_link(m) for m in mail.outbox} == {
+        fern.email: f"{SITE}{plain}",
+        moss.email: f"{SITE}{dated}",
+    }
+
+
+def test_a_date_deleted_before_the_send_opens_the_event(
+    fcm, web, member, make_user, django_capture_on_commit_callbacks
+):
+    fern = member(phones=["phone"], browser=True)
+    event, dates = weekly(make_user("host"), fern)
+    with django_capture_on_commit_callbacks(execute=True):
+        cancel_date(dates[2], actor=None)
+        event.dates.filter(pk=dates[2].pk).delete()
+    assert "event_date" not in fcm.sent[0].data
+    assert urls(web) == [f"/events/{event.slug}"]
+    assert email_link(mail.outbox[0]) == f"{SITE}/events/{event.slug}"
+
+
+def test_a_date_of_another_event_is_not_linked(fcm, member, market, commit):
+    """The id alone is not trusted: the date must be of the notice's event."""
+    other = make_event(None, title="Seed swap").dates.get()
+    with patch.object(tasks.send_event_push_batch, "delay") as delay:
+        commit(cancel_event, market(member(phones=["phone"])))
+    push = row(Kind.EVENT_PUSH)
+    push.payload["date_ids"] = [other.pk]
+    push.save()
+    tasks.send_event_push_batch(*delay.call_args.args)
+    assert "event_date" not in fcm.sent[0].data
+
+
+def test_the_date_joins_an_address_with_a_query_and_a_fragment(
+    settings, member, market, commit
+):
+    settings.WAGTAILEVENTS_EVENT_URL_TEMPLATE = f"{SITE}/?e={{slug}}#when"
+    event = market(member())
+    commit(cancel_event, event)
+    want = f"{SITE}/?e={event.slug}&date={event.dates.get().uuid}#when"
+    assert email_link(mail.outbox[0]) == want
+
+
+@pytest.mark.parametrize("task", tasks.BATCH_TASKS.values())
+def test_the_dates_of_a_batch_are_one_query(task, fcm, member, make_user, commit):
+    host = make_user("host")
+    people = [member(f"p{n}", phones=[f"p{n}"], browser=True) for n in range(4)]
+    event, dates = weekly(host, people[0])
+    for user, event_date in zip(people[1:], dates, strict=False):
+        make_attendance(event_date, user)
+    with patch.object(task, "delay") as delay:
+        commit(cancel_event, event)
+    with CaptureQueriesContext(connection) as queries:
+        task(*delay.call_args.args)
+    table = f'FROM "{EventDate._meta.db_table}"'
+    assert sum(table in query["sql"] for query in queries) == 1
+
+
+@pytest.mark.parametrize("task", tasks.BATCH_TASKS.values())
+def test_the_date_is_looked_up_before_the_rows_are_claimed(
+    task, fcm, member, market, commit
+):
+    """So a database error in it retries the task with nothing claimed."""
+    fern = member(phones=["phone"], browser=True)
+    with patch.object(task, "delay") as delay:
+        commit(cancel_event, market(fern))
+    with patch.object(tasks, "_date_uuids", side_effect=OperationalError), patch(
+        "apps.core.delivery.claim_batch"
+    ) as claim_batch, pytest.raises(OperationalError):
+        task(*delay.call_args.args)
+    claim_batch.assert_not_called()
 
 
 def test_email_for_a_deleted_event_has_no_link(
@@ -307,7 +419,8 @@ def test_email_for_a_deleted_event_has_no_link(
         cancel_event(event, actor=None)
         Event.objects.all().delete()
     [message] = mail.outbox
-    assert "/events/" not in message.body + message.alternatives[0][0]
+    text = message.body + message.alternatives[0][0]
+    assert "/events/" not in text and "date=" not in text
     # The push still opens the event: the app has its own not-found page.
     assert fcm.sent[0].data["event_slug"] == slug
 
@@ -316,7 +429,8 @@ def test_email_for_a_removed_event_has_no_link(member, market, commit):
     commit(remove_event, market(member()))
     [message] = mail.outbox
     assert "won't take place" in message.body
-    assert "/events/" not in message.body + message.alternatives[0][0]
+    text = message.body + message.alternatives[0][0]
+    assert "/events/" not in text and "date=" not in text
 
 
 def test_notice_sends_after_the_event_is_deleted(
@@ -1620,6 +1734,13 @@ def test_a_device_retry_rechecks(moved_on, fcm, retry, commit):
             commit(cancel_event, retry.event)
     retry.run()
     assert fcm.tried == ([] if moved_on else ["flaky"])
+
+
+def test_a_device_retry_carries_the_same_data(fcm, retry):
+    first = fcm.sent[0].data
+    assert first["event_date"] == str(retry.event.dates.get().uuid)
+    retry.run()
+    assert [message.data for message in fcm.sent] == [first, first]
 
 
 def test_a_device_retry_drops_a_payload_it_cannot_read(fcm, retry, caplog):

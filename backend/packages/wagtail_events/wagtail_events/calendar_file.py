@@ -6,6 +6,7 @@ It holds what anyone may read on the event page and nothing about people.
 import unicodedata
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from .models import Event, EventDate
@@ -42,7 +43,7 @@ def build(
             lines.append(f"LOCATION:{_text(location)}")
         if event_url:
             # A URI is not escaped, only kept to its own line.
-            lines.append(f"URL:{_printable(_at_date(event_url, row))}")
+            lines.append(f"URL:{_printable(at_date(event_url, row.uuid))}")
         if row.cancelled_at is not None:
             lines.append("STATUS:CANCELLED")
         lines.append("END:VEVENT")
@@ -50,9 +51,11 @@ def build(
     return b"".join(_folded(line) + b"\r\n" for line in lines)
 
 
-def _at_date(url: str, row: EventDate) -> str:
+def at_date(url: str, date_uuid: UUID) -> str:
+    """The event page at ``url``, opened at one of its dates. ``url`` may already
+    hold a query or a fragment."""
     base, mark, fragment = url.partition("#")
-    return f"{base}{'&' if '?' in base else '?'}date={row.uuid}{mark}{fragment}"
+    return f"{base}{'&' if '?' in base else '?'}date={date_uuid}{mark}{fragment}"
 
 
 def _times(event: Event, row: EventDate) -> list[str]:
