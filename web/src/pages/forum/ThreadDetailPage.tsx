@@ -49,6 +49,7 @@ import { useIdentitySwap } from '../../hooks/useIdentitySwap';
 import { useIdempotencyKey } from '../../hooks/useIdempotencyKey';
 import { specimenAvatar } from '../../utils/forumAvatars';
 import PostCard from '../../components/forum/PostCard';
+import ThreadEventCard from '../../components/forum/ThreadEventCard';
 import IdentificationCard from '../../components/forum/IdentificationCard';
 import PollCard from '../../components/forum/PollCard';
 import ThreadSummaryPanel from '../../components/forum/ThreadSummaryPanel';
@@ -69,6 +70,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
 import { useScrollToTop } from '../../hooks/useScrollToTop';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { useThreadEvent } from '../../hooks/useThreadEvent';
 import { useTopicLive } from '../../hooks/useTopicLive';
 import { useForumCategory } from '../../hooks/useForumCategory';
 import { forumThemeAttr } from '../../utils/forumDisplay';
@@ -191,6 +193,9 @@ export default function ThreadDetailPage() {
   const topicId = parseLeadingId(threadSlug);
 
   const [thread, setThread] = useState<Thread | null>(null);
+  // The thread's event is shown from here, never from `thread.event`: every read
+  // that replaces `thread` hands its event over.
+  const { event, eventKey, startEventRead, rereadEvent, changeDate } = useThreadEvent(topicId);
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -438,6 +443,7 @@ export default function ThreadDetailPage() {
         setError(null);
         setNotFound(false);
 
+        const showEvent = startEventRead();
         const [threadData, postsData] = (await Promise.all([
           fetchThread(topicId),
           fetchPosts({ thread: topicId }),
@@ -445,6 +451,7 @@ export default function ThreadDetailPage() {
 
         if (ignore) return;
         setThread(threadData);
+        showEvent(threadData.event);
         setPosts(postsData.items);
         // meta.count is 0 for cursor pages (no total); seed from thread.post_count.
         setTotalPosts(threadData.post_count ?? 0);
@@ -467,7 +474,7 @@ export default function ThreadDetailPage() {
     return () => {
       ignore = true;
     };
-  }, [topicId, threadSlug, categorySlug, reloadKey, restoreDraft]);
+  }, [topicId, threadSlug, categorySlug, reloadKey, restoreDraft, startEventRead]);
 
   // Load more posts (cursor pagination)
   const handleLoadMore = useCallback(async () => {
@@ -568,23 +575,29 @@ export default function ThreadDetailPage() {
 
   // topic.updated (and removing the accepted answer): refetch the topic with
   // a peek read, collapsing a burst into one request.
-  const scheduleTopicRefetch = useCallback((requestTopicId: number) => {
-    if (topicRefetchTimerRef.current) clearTimeout(topicRefetchTimerRef.current);
-    topicRefetchTimerRef.current = setTimeout(() => {
-      topicRefetchTimerRef.current = null;
-      fetchThread(requestTopicId, { peek: true })
-        .then((fresh) => {
-          if (currentTopicIdRef.current === requestTopicId) setThread(fresh);
-        })
-        .catch((err) => {
-          logger.warn('Live topic refetch failed', {
-            component: 'ThreadDetailPage',
-            error: err,
-            context: { threadId: requestTopicId },
+  const scheduleTopicRefetch = useCallback(
+    (requestTopicId: number) => {
+      if (topicRefetchTimerRef.current) clearTimeout(topicRefetchTimerRef.current);
+      topicRefetchTimerRef.current = setTimeout(() => {
+        topicRefetchTimerRef.current = null;
+        const showEvent = startEventRead();
+        fetchThread(requestTopicId, { peek: true })
+          .then((fresh) => {
+            if (currentTopicIdRef.current !== requestTopicId) return;
+            setThread(fresh);
+            showEvent(fresh.event);
+          })
+          .catch((err) => {
+            logger.warn('Live topic refetch failed', {
+              component: 'ThreadDetailPage',
+              error: err,
+              context: { threadId: requestTopicId },
+            });
           });
-        });
-    }, LIVE_TOPIC_DEBOUNCE_MS);
-  }, []);
+      }, LIVE_TOPIC_DEBOUNCE_MS);
+    },
+    [startEventRead]
+  );
   useEffect(
     () => () => {
       if (topicRefetchTimerRef.current) clearTimeout(topicRefetchTimerRef.current);
@@ -776,9 +789,11 @@ export default function ThreadDetailPage() {
     // Replies waiting in the pill are on the server but not in totalPosts:
     // counted here, or every reconnect while the pill shows walks every page.
     const totalBefore = totalPostsRef.current + newReplyCountRef.current;
+    const showEvent = startEventRead();
     void checkForNewReplies(requestTopicId, () => true).then((fresh) => {
       if (!fresh) return;
       setThread(fresh);
+      showEvent(fresh.event);
       const changed =
         (fresh.post_count ?? 0) !== totalBefore ||
         fresh.last_activity_at !== shownBefore?.last_activity_at;
@@ -842,7 +857,7 @@ export default function ThreadDetailPage() {
           setNewReplyCount(() => offered);
         });
     });
-  }, [checkForNewReplies, dropRemovedPost]);
+  }, [checkForNewReplies, dropRemovedPost, startEventRead]);
 
   const bumpLiveStatusSeq = useCallback(() => {
     liveStatusSeqRef.current += 1;
@@ -1491,6 +1506,11 @@ export default function ThreadDetailPage() {
       if (requestTopicId == null || currentTopicIdRef.current !== requestTopicId) return;
       relationRefreshRef.current += 1;
       const refresh = relationRefreshRef.current;
+      // An event whose host the reader blocks is not shown to them. The host is
+      // the one who started its thread.
+      if (verb.endsWith('block') && username === threadRef.current?.author.username) {
+        void rereadEvent();
+      }
       try {
         const fresh = await refetchLoadedPosts(
           requestTopicId,
@@ -1516,7 +1536,7 @@ export default function ThreadDetailPage() {
         );
       }
     },
-    []
+    [rereadEvent]
   );
   const handleBlockAuthor = useCallback(
     (username: string) => changeRelation(username, 'block', blockUser),
@@ -1920,6 +1940,17 @@ export default function ThreadDetailPage() {
           key={topicId}
           topicId={topicId}
           postCount={totalPosts + newReplyCount + 1}
+        />
+      )}
+
+      {/* The event the thread was started for: about the topic, like the cards below. */}
+      {event && (
+        <ThreadEventCard
+          key={eventKey}
+          event={event}
+          signedIn={isAuthenticated}
+          onDateChange={changeDate}
+          onReload={rereadEvent}
         />
       )}
 

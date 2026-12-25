@@ -24,7 +24,7 @@ import { useHostActions } from '../../hooks/useHostActions';
 import { useAttendees, type EventAnswer, type EventChange } from '../../hooks/useEvents';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { eventsService } from '../../services/eventsService';
-import { shownDate } from '../../utils/eventRows';
+import { patchDate, shownDate } from '../../utils/eventRows';
 import { safeExternalUrl } from '../../utils/externalUrl';
 import type { EventDetail, EventsOutletContext, Reply } from '../../types/events';
 
@@ -71,7 +71,7 @@ export default function EventBody({
   const replies = useEventReplies({
     event,
     shown: uuid,
-    onEventChange,
+    onDateChange: (id, partial) => onEventChange((e) => patchDate(e, id, partial)),
     list,
     onReload: reload,
     onStay: onDateChange,

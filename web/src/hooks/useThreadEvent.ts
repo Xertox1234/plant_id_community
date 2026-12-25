@@ -1,0 +1,114 @@
+/**
+ * The event of the forum thread on screen. The thread page reads its topic for
+ * many reasons and at any time, so an answer can be older than a reply given
+ * meanwhile, than a newer answer, or than the member now signed in. Held here,
+ * apart from the thread, so that none of those undoes what the reader sees.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchThread } from '../services/forumService';
+import { logger } from '../utils/logger';
+import { useViewerId } from './useEvents';
+import type { EventDateRow, ThreadEvent } from '../types/events';
+
+interface Shown {
+  topicId: number | null;
+  /** Whose reply the event carries; see `account` below. */
+  account: number;
+  event: ThreadEvent | null;
+}
+
+function patchNext(
+  event: ThreadEvent | null,
+  uuid: string,
+  partial: Partial<EventDateRow>
+): ThreadEvent | null {
+  if (!event || event.status === 'removed' || event.next_date?.uuid !== uuid) return event;
+  return { ...event, next_date: { ...event.next_date, ...partial } };
+}
+
+const withoutReply = (event: ThreadEvent | null): ThreadEvent | null =>
+  event && event.status !== 'removed' && event.next_date
+    ? patchNext(event, event.next_date.uuid, { my_reply: null })
+    : event;
+
+export function useThreadEvent(topicId: number | null) {
+  const viewer = useViewerId();
+  // Counts the accounts seen here. Finding out who was signed in all along is no
+  // change: the session's cookies had already answered for that member.
+  const [known, setKnown] = useState({ viewer, account: 0 });
+  if (viewer !== undefined && viewer !== known.viewer) {
+    setKnown({ viewer, account: known.account + (known.viewer === undefined ? 0 : 1) });
+  }
+  const { account } = known;
+  const [shown, setShown] = useState<Shown | null>(null);
+
+  const nowRef = useRef({ topicId, account });
+  useEffect(() => {
+    nowRef.current = { topicId, account };
+  }, [topicId, account]);
+  // One clock for the reads and the changes, to tell which came first.
+  const clockRef = useRef(0);
+  const shownReadRef = useRef(0);
+  const changesRef = useRef<{ at: number; uuid: string; partial: Partial<EventDateRow> }[]>([]);
+
+  /** Call it as a read of the topic starts, and what it returns with the answer. */
+  const startEventRead = useCallback(() => {
+    const at = ++clockRef.current;
+    const { topicId: asked, account: asker } = nowRef.current;
+    return (event: ThreadEvent | null) => {
+      if (at < shownReadRef.current) return;
+      shownReadRef.current = at;
+      const since = changesRef.current.filter((change) => change.at > at);
+      changesRef.current = since;
+      setShown({
+        topicId: asked,
+        account: asker,
+        event: since.reduce((e, { uuid, partial }) => patchNext(e, uuid, partial), event),
+      });
+    };
+  }, []);
+
+  /** Reads the topic again for its event alone, without counting a view. */
+  const rereadEvent = useCallback(async () => {
+    if (topicId === null || nowRef.current.topicId !== topicId) return;
+    const showEvent = startEventRead();
+    try {
+      showEvent((await fetchThread(topicId, { peek: true })).event);
+    } catch (error) {
+      logger.warn('Could not read the event of a thread again', {
+        component: 'useThreadEvent',
+        error,
+        context: { threadId: topicId },
+      });
+    }
+  }, [topicId, startEventRead]);
+
+  const changeDate = useCallback(
+    (uuid: string, partial: Partial<EventDateRow>) => {
+      // The answer to a reply another member sent.
+      if (nowRef.current.account !== account) return;
+      changesRef.current.push({ at: ++clockRef.current, uuid, partial });
+      setShown((prev) => {
+        if (!prev) return prev;
+        const event = prev.account === account ? prev.event : withoutReply(prev.event);
+        return { ...prev, account, event: patchNext(event, uuid, partial) };
+      });
+    },
+    [account]
+  );
+
+  const current = shown?.topicId === topicId ? shown : null;
+  const isForAnother = !!current?.event && current.account !== account;
+  useEffect(() => {
+    if (isForAnother) void rereadEvent();
+  }, [isForAnother, account, rereadEvent]);
+
+  return {
+    event: (isForAnother ? withoutReply(current.event) : current?.event) ?? null,
+    /** For the card's `key`: a reply being sent belongs to one member and thread. */
+    eventKey: `${topicId}-${account}`,
+    startEventRead,
+    rereadEvent,
+    changeDate,
+  };
+}

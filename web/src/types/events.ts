@@ -74,16 +74,17 @@ export interface ThreadError {
   message: string;
 }
 
+/** An event as its forum thread shows it. */
+export interface ThreadEventDetails extends EventSummary {
+  /** Every date is over. */
+  ended: boolean;
+  next_date: EventDateRow | null;
+  /** The latest date that was on and is over; may be null when `ended`. */
+  last_date: EventDateRow | null;
+}
+
 /** The `event` of a forum topic that was started for one. */
-export type ThreadEvent =
-  | { status: 'removed' }
-  | (EventSummary & {
-      /** Every date is over. */
-      ended: boolean;
-      next_date: EventDateRow | null;
-      /** The latest date that was on and is over; may be null when `ended`. */
-      last_date: EventDateRow | null;
-    });
+export type ThreadEvent = { status: 'removed' } | ThreadEventDetails;
 
 /** One row of the list: a date, with its event. */
 export interface DateCard extends EventDateRow {

@@ -19,7 +19,7 @@ import type {
 } from '../types/events';
 
 /** The member's id, null signed out, undefined while that is being checked. */
-function useViewerId(): number | null | undefined {
+export function useViewerId(): number | null | undefined {
   const { user, isLoading } = useAuth();
   return isLoading ? undefined : (user?.id ?? null);
 }
