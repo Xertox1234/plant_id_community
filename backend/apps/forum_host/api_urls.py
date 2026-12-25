@@ -8,6 +8,9 @@ package endpoint cannot silently ship unmounted or unthrottled.
 
 # Registers the forum_username converter the username routes below use (F210).
 import wagtail_forum.api.converters  # noqa: F401
+
+# This app's throttled view, with the topic's event added.
+from apps.events_host.topics import TopicDetailView
 from django.urls import path
 
 # Same treatment as NotificationListView — a page load, not a polling target.
@@ -77,7 +80,6 @@ from .api import (
     SearchView,
     SyncView,
     TopicBookmarkView,
-    TopicDetailView,
     TopicListView,
     TopicPinView,
     TopicSolutionView,
