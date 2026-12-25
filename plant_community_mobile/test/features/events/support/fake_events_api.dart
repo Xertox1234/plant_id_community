@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:plant_community_mobile/features/events/models/event.dart';
 import 'package:plant_community_mobile/features/events/services/events_api.dart';
+import 'package:plant_community_mobile/features/forum/models/cursor_page.dart';
 
 /// One request made of [FakeEventsApi].
 typedef EventsCall = ({String method, List<Object?> args});
@@ -10,16 +11,19 @@ typedef EventsCall = ({String method, List<Object?> args});
 /// make a method fail or hold it open, then read what was asked.
 class FakeEventsApi implements EventsApi {
   EventOptions optionsResult = const EventOptions();
-  CursorPage<DateCard> listResult = const CursorPage(results: []);
+  CursorPage<DateCard> listResult = const CursorPage(items: []);
 
-  /// Later pages, by the address asked for.
+  /// Later pages of [list], by the address asked for.
   Map<String, CursorPage<DateCard>> pages = {};
 
   /// Unset, [detail] finds no event.
   EventDetail? detailResult;
   List<EventDateRow> allDatesResult = const [];
   ReplyResult replyResult = (attendingCount: 1, myReply: Reply.attending);
-  List<MemberCard> attendeesResult = const [];
+  CursorPage<MemberCard> attendeesResult = const CursorPage(items: []);
+
+  /// Later pages of [attendees], by the address asked for.
+  Map<String, CursorPage<MemberCard>> attendeePages = {};
 
   /// What a method throws, by its name, until removed.
   final Map<String, Object> failures = {};
@@ -58,7 +62,7 @@ class FakeEventsApi implements EventsApi {
   @override
   Future<CursorPage<DateCard>> nextPage(String next) => _answer('nextPage', [
     next,
-  ], () => pages[next] ?? const CursorPage(results: []));
+  ], () => pages[next] ?? const CursorPage(items: []));
 
   @override
   Future<EventDetail> detail(String slug, {String? date}) => _answer(
@@ -82,8 +86,17 @@ class FakeEventsApi implements EventsApi {
       _answer('reply', [slug, date, reply], () => replyResult);
 
   @override
-  Future<List<MemberCard>> attendees(String slug, String date) =>
-      _answer('attendees', [slug, date], () => attendeesResult);
+  Future<CursorPage<MemberCard>> attendees(
+    String slug,
+    String date, {
+    String? next,
+  }) => _answer(
+    'attendees',
+    [slug, date, next],
+    () => next == null
+        ? attendeesResult
+        : attendeePages[next] ?? const CursorPage(items: []),
+  );
 
   @override
   Future<void> report(String slug, ReportReason reason, String detail) =>

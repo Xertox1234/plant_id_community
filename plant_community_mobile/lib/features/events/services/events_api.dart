@@ -2,6 +2,7 @@ import 'package:dio/dio.dart' show Response;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../services/api_service.dart';
+import '../../forum/models/cursor_page.dart';
 import '../models/event.dart';
 
 enum FailureKind { offline, rateLimited, server, refused, gone }
@@ -93,8 +94,13 @@ abstract interface class EventsApi {
   /// A null [reply] withdraws it.
   Future<ReplyResult> reply(String slug, String date, Reply? reply);
 
-  /// Everyone attending one date. Signed-in members only.
-  Future<List<MemberCard>> attendees(String slug, String date);
+  /// A page of those attending one date; [next] is a later page's address.
+  /// Signed-in members only.
+  Future<CursorPage<MemberCard>> attendees(
+    String slug,
+    String date, {
+    String? next,
+  });
 
   Future<void> report(String slug, ReportReason reason, String detail);
 
@@ -164,8 +170,6 @@ class HttpEventsApi implements EventsApi {
     () =>
         _api.get(_events, queryParameters: {'when': 'upcoming', 'event': slug}),
     EventDateRow.fromJson,
-    // The list answers an unknown event with no rows.
-    underEvent: false,
   );
 
   @override
@@ -184,10 +188,16 @@ class HttpEventsApi implements EventsApi {
   }
 
   @override
-  Future<List<MemberCard>> attendees(String slug, String date) => _everyPage(
-    () => _api.get(_datePath(slug, date, 'attendees/')),
-    MemberCard.fromJson,
-  );
+  Future<CursorPage<MemberCard>> attendees(
+    String slug,
+    String date, {
+    String? next,
+  }) async {
+    final url = next == null
+        ? _datePath(slug, date, 'attendees/')
+        : _pageUrl(next);
+    return _page(() => _api.get(url), MemberCard.fromJson);
+  }
 
   @override
   Future<void> report(String slug, ReportReason reason, String detail) => _send(
@@ -250,31 +260,23 @@ class HttpEventsApi implements EventsApi {
     Future<Response<dynamic>> Function() request,
     T Function(Map<String, dynamic>) fromJson, {
     bool underEvent = true,
-  }) async {
-    final data = await _send(request, underEvent: underEvent);
-    final results = data['results'];
-    final next = data['next'];
-    return CursorPage(
-      results: results is List
-          ? List.unmodifiable(
-              results.whereType<Map<String, dynamic>>().map(fromJson),
-            )
-          : const [],
-      next: next is String ? next : null,
-    );
-  }
+  }) async => CursorPage.fromJson(
+    await _send(request, underEvent: underEvent),
+    fromJson,
+  );
 
+  /// [first] and every page after it, of the events list: it answers an unknown
+  /// event with no rows, so a 404 there is a bad cursor.
   Future<List<T>> _everyPage<T>(
     Future<Response<dynamic>> Function() first,
-    T Function(Map<String, dynamic>) fromJson, {
-    bool underEvent = true,
-  }) async {
-    var page = await _page(first, fromJson, underEvent: underEvent);
-    final all = [...page.results];
+    T Function(Map<String, dynamic>) fromJson,
+  ) async {
+    var page = await _page(first, fromJson, underEvent: false);
+    final all = [...page.items];
     while (page.next != null) {
       final url = _pageUrl(page.next!);
-      page = await _page(() => _api.get(url), fromJson, underEvent: underEvent);
-      all.addAll(page.results);
+      page = await _page(() => _api.get(url), fromJson, underEvent: false);
+      all.addAll(page.items);
     }
     return all;
   }

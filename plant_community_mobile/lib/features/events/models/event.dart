@@ -44,16 +44,6 @@ typedef ReplyResult = ({int attendingCount, Reply? myReply});
 typedef CancelScope = ({int dates, int people});
 
 @immutable
-class CursorPage<T> {
-  const CursorPage({required this.results, this.next});
-
-  final List<T> results;
-
-  /// The next page's absolute address.
-  final String? next;
-}
-
-@immutable
 class EventFilters {
   const EventFilters({
     this.when = EventsWhen.upcoming,

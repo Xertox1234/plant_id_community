@@ -95,7 +95,7 @@ void main() {
       'next': '$_root/events/?cursor=two',
     };
     final first = await api.list(const EventFilters());
-    expect(first.results.single.uuid, 'd1');
+    expect(first.items.single.uuid, 'd1');
 
     await api.nextPage(first.next!);
     expect(server.asked, 'GET $_root/events/?cursor=two');
@@ -157,29 +157,37 @@ void main() {
     );
   });
 
-  test('attendees_follows_every_page', () async {
-    server.pages.addAll([
-      {
-        'results': [
-          {'username': 'fern', 'avatar_url': 'http://api.test/f.png'},
-        ],
-        'next': '$_root/events/swap-ab12cd/dates/d1/attendees/?cursor=two',
-      },
-      {
-        'results': [
-          {'username': 'moss', 'avatar_url': null},
-        ],
-        'next': null,
-      },
-    ]);
-    final people = await api.attendees('swap-ab12cd', 'd1');
+  test('attendees_asks_for_one_page_at_a_time', () async {
+    const path = '$_root/events/swap-ab12cd/dates/d1/attendees/';
+    server.body = {
+      'results': [
+        {'username': 'fern', 'avatar_url': 'http://api.test/f.png'},
+      ],
+      'next': '$path?cursor=two',
+    };
+    final first = await api.attendees('swap-ab12cd', 'd1');
 
-    expect(people.map((p) => p.username), ['fern', 'moss']);
-    expect(people.first.avatarUrl, 'http://api.test/f.png');
-    expect(
-      server.requests.first.uri.toString(),
-      '$_root/events/swap-ab12cd/dates/d1/attendees/',
-    );
+    expect(server.requests, hasLength(1));
+    expect(server.asked, 'GET $path');
+    expect(first.items.single.username, 'fern');
+    expect(first.items.single.avatarUrl, 'http://api.test/f.png');
+
+    await api.attendees('swap-ab12cd', 'd1', next: first.next);
+    expect(server.requests, hasLength(2));
+    expect(server.asked, 'GET $path?cursor=two');
+  });
+
+  test('a_foreign_next_attendees_page_is_refused', () async {
+    for (final next in [
+      'http://evil.test/api/v1/events/swap-ab12cd/dates/d1/attendees/',
+      'http://api.test/api/v1/users/',
+    ]) {
+      final failure = await failureOf(
+        api.attendees('swap-ab12cd', 'd1', next: next),
+      );
+      expect(failure.kind, FailureKind.refused, reason: next);
+    }
+    expect(server.requests, isEmpty);
   });
 
   test('replying_puts_the_status', () async {
@@ -345,7 +353,7 @@ void main() {
     await pumpEventQueue();
     expect(answered, isFalse);
     held.complete();
-    expect((await list).results, isEmpty);
+    expect((await list).items, isEmpty);
 
     await expectLater(fake.reply('s', 'd1', null), throwsStateError);
     expect(fake.callsTo('reply').single.args, ['s', 'd1', null]);
