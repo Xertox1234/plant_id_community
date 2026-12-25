@@ -3,7 +3,8 @@ import { createContext, useCallback, useContext, useMemo, useState, ReactNode } 
 
 /**
  * Screen-reader politeness. `polite` waits for the reader to finish (status
- * updates, success); `assertive` interrupts (errors).
+ * updates, success); `assertive` interrupts (errors). An empty message empties
+ * the region, so that the one it held can be heard again.
  */
 export type Announce = (message: string, politeness?: 'polite' | 'assertive') => void;
 
@@ -47,15 +48,13 @@ export interface AnnouncerProviderProps {
  *
  * Renders two visually-hidden, always-present live regions and swaps their text
  * on `announce()`. Content-swap (not conditional mount) is what makes the
- * announcement fire. Duplicate consecutive messages rely on the reader's own
- * re-read; the forum flows never announce the same string twice in a row.
+ * announcement fire. To repeat the message a region holds, empty it first.
  */
 export function AnnouncerProvider({ children }: AnnouncerProviderProps) {
   const [politeMessage, setPoliteMessage] = useState('');
   const [assertiveMessage, setAssertiveMessage] = useState('');
 
   const announce = useCallback<Announce>((message, politeness = 'polite') => {
-    if (!message) return;
     if (politeness === 'assertive') {
       setAssertiveMessage(message);
     } else {

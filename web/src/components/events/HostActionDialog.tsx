@@ -40,7 +40,7 @@ export default function HostActionDialog({ event, isHost, host }: HostActionDial
     const returns = event.repeat
       ? 'Its upcoming dates return, except any cancelled on their own,'
       : 'Its date returns,';
-    text = `${returns} and everyone attending is told.`;
+    text = `${returns} and anyone attending is told.`;
   }
   return (
     <DangerDialog

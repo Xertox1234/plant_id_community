@@ -245,7 +245,7 @@ function EventList({ search, view, slug, wide }: EventListProps) {
   const { options, loading: optionsLoading } = useEventOptions();
   const list = useEventList(filters);
   const { rows, loadedAt, error, firstAdded, reload } = list;
-  const { patchRow, removeRows, cancelRows, patchEvent, refresh } = list;
+  const { patchRow, removeRows, cancelRows, patchEvent, refresh, catchUp } = list;
   const [retrying, setRetrying] = useState(false);
 
   const change = (changes: Partial<Filters>) => {
@@ -274,6 +274,11 @@ function EventList({ search, view, slug, wide }: EventListProps) {
   useEffect(() => {
     if (firstAdded && viewRef.current === 'list') cardLink(firstAdded)?.focus(STAY);
   }, [firstAdded]);
+
+  // Back from an event whose change the list could not take in.
+  useEffect(() => {
+    if (view === 'list') void catchUp();
+  }, [view, catchUp]);
 
   const { live, days } = useMemo(
     () => (loadedAt ? timeline(rows, when, loadedAt) : { live: [], days: [] }),

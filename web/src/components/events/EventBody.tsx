@@ -17,6 +17,7 @@ import MemberName from './MemberName';
 import OtherDates from './OtherDates';
 import ReplyCard from './ReplyCard';
 import ReportDialog from './ReportDialog';
+import { useAnnounce } from '../../contexts/AnnouncerContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEventReplies } from '../../hooks/useEventReplies';
 import { useHostActions } from '../../hooks/useHostActions';
@@ -50,6 +51,7 @@ export default function EventBody({
   layout,
 }: EventBodyProps) {
   const { user } = useAuth();
+  const announce = useAnnounce();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const wide = useMediaQuery('(min-width: 1024px)') && layout === 'page';
@@ -77,6 +79,7 @@ export default function EventBody({
   const host = useHostActions({
     event,
     shown,
+    over,
     dateUuid,
     list,
     onEventChange,
@@ -114,22 +117,23 @@ export default function EventBody({
   }, [closed, refusedHere]);
 
   // The button pressed can go with what it did. A date that came back has focus
-  // then, and otherwise the news.
+  // then, and otherwise the news, which is read out for that alone.
   const newsRef = useRef<HTMLParagraphElement>(null);
   const { ended } = host;
   const endedRef = useRef(ended);
   useEffect(() => {
     if (endedRef.current === ended) return;
     endedRef.current = ended;
-    if (!ended || document.activeElement !== document.body) return;
-    const { act, row } = ended;
-    let target: HTMLElement | null = null;
-    if (act === 'restore' && row) {
-      target =
-        row.uuid === uuid ? whenRef.current : document.getElementById(`other-date-${row.uuid}`);
+    if (!ended) return;
+    if (document.activeElement === document.body) {
+      const { restored } = ended;
+      const target =
+        restored &&
+        (restored === uuid ? whenRef.current : document.getElementById(`other-date-${restored}`));
+      (target || newsRef.current)?.focus({ preventScroll: true });
     }
-    (target ?? newsRef.current)?.focus({ preventScroll: true });
-  }, [ended, uuid]);
+    if (document.activeElement !== newsRef.current) announce(ended.text);
+  }, [ended, uuid, announce]);
 
   const [reporting, setReporting] = useState(false);
   const [thanked, setThanked] = useState(false);
@@ -170,7 +174,7 @@ export default function EventBody({
       }}
     />
   );
-  const bar = event.can_edit && (
+  const bar = event.can_edit ? (
     <HostBar
       event={event}
       row={shown}
@@ -183,6 +187,17 @@ export default function EventBody({
       host={host}
       newsRef={newsRef}
     />
+  ) : (
+    // The bar went with the right to manage the event, and this says so.
+    host.news && (
+      <p
+        ref={newsRef}
+        tabIndex={-1}
+        className="rounded-md border border-line-2 bg-surface-3 p-3 px-4 text-body text-ink focus:outline-none"
+      >
+        {host.news}
+      </p>
+    )
   );
   const cover = (
     <EventCover
@@ -302,7 +317,7 @@ export default function EventBody({
   }
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-x-10 gap-y-7">
-      {event.can_edit && (
+      {(notice || bar) && (
         <div className="col-span-2 flex flex-col gap-4">
           {notice}
           {bar}

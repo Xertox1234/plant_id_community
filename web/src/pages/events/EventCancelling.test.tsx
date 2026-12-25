@@ -149,6 +149,8 @@ const press = async (name: string | RegExp) =>
   userEvent.click(await screen.findByRole('button', { name }));
 const dialog = (name: string | RegExp) => screen.getByRole('dialog', { name });
 const noDialog = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+const noQuestion = () =>
+  waitFor(() => expect(screen.queryByRole('dialog', { name: /^Put / })).not.toBeInTheDocument());
 const confirm = (name: string) =>
   userEvent.click(within(screen.getAllByRole('dialog').at(-1)!).getByRole('button', { name }));
 const announced = (politeness: 'polite' | 'assertive') =>
@@ -307,6 +309,8 @@ describe('Cancelling', () => {
     service.cancelDate.mockResolvedValue(market([off(DEC26)], { past_dates: [] }));
     await confirm('Cancel date');
     expect(await screen.findByText('Sat, Dec 26 is cancelled.', shown)).toHaveFocus();
+    // Focus reads it already.
+    expect(announced('polite')).toBeEmptyDOMElement();
     expect(screen.getByText('This date is cancelled')).toBeInTheDocument();
   });
 
@@ -358,6 +362,90 @@ describe('Cancelling', () => {
     expect(await screen.findByText('This date is cancelled')).toBeInTheDocument();
     expect(url()).toContain(far.uuid);
     expect(service.get).toHaveBeenLastCalledWith(SLUG, far.uuid);
+  });
+});
+
+/** 70 dates, of which the API lists the first 60, and the one asked for. */
+describe('A date past those an answer lists', () => {
+  const day = (i: number) => new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10);
+  const all = Array.from({ length: 70 }, (_, i) => date(day(i)));
+  const first = all.slice(0, 60);
+  const far = all[65];
+  const NAME = 'Sun, Mar 7, 2027';
+  const page = (rows: EventDateRow[], over: Partial<EventDetail> = {}) =>
+    market(rows, { upcoming_dates_count: 70, ...over });
+  const at = `/events/${SLUG}?date=${far.uuid}`;
+
+  it('is cancelled, although it cannot be looked up after', async () => {
+    show(page([...first, far]), at);
+    await chooseDate();
+    service.cancelDate.mockResolvedValue(page(first));
+    service.get.mockRejectedValue(offline);
+    await confirm('Cancel date');
+    expect(await screen.findByText(`${NAME} is cancelled.`, shown)).toBeInTheDocument();
+    expect(screen.getByText('This date is cancelled')).toBeInTheDocument();
+    expect(screen.getByText('Sunday, March 7, 2027')).toBeInTheDocument();
+    expect(button(BACK_ON)).toBeInTheDocument();
+    expect(replyButtons()).toHaveLength(0);
+  });
+
+  it('is back on, although it cannot be looked up after', async () => {
+    show(page([...first, off(far)]), at);
+    await press(BACK_ON);
+    service.restoreDate.mockResolvedValue(page(first));
+    service.get.mockRejectedValue(offline);
+    await confirm(BACK_ON);
+    expect(await screen.findByText(`${NAME} is back on.`, shown)).toBeInTheDocument();
+    expect(screen.queryByText('This date is cancelled')).not.toBeInTheDocument();
+    expect(replyButtons()).toHaveLength(2);
+  });
+
+  it('stays on the page when its whole event is cancelled', async () => {
+    show(page([...first, far]), at);
+    await chooseEvent();
+    service.cancel.mockResolvedValue(cancelledMarket(first, { upcoming_dates_count: 70 }));
+    service.get.mockRejectedValue(offline);
+    await confirm('Cancel event');
+    expect(await screen.findByText(`${TITLE} is cancelled.`, shown)).toBeInTheDocument();
+    expect(screen.getByText('Sunday, March 7, 2027')).toBeInTheDocument();
+    expect(replyButtons()).toHaveLength(0);
+  });
+
+  it('is not known to be cancelled when neither answer has it', async () => {
+    show(page([...first, far]), at);
+    await chooseDate();
+    service.cancelDate.mockRejectedValue(refused('date_over', 'This date is over.'));
+    // The reload answers without the date, as one that did not ask for it does.
+    service.get.mockResolvedValueOnce(page(first)).mockRejectedValue(offline);
+    await confirm('Cancel date');
+    expect(await screen.findByText(/couldn’t confirm that it’s cancelled/, shown)).toBeVisible();
+    expect(screen.queryByText(/was taken off/, shown)).not.toBeInTheDocument();
+    expect(dialog(`Cancel ${NAME}?`)).toBeInTheDocument();
+  });
+
+  it('was taken off when an answer that was asked for it lacks it', async () => {
+    show(page([...first, far]), at);
+    await chooseDate();
+    service.cancelDate.mockRejectedValue(new EventGone());
+    service.get.mockResolvedValue(page(first));
+    await confirm('Cancel date');
+    expect(await screen.findByText(`${NAME} was taken off.`, shown)).toBeInTheDocument();
+    expect(service.get).toHaveBeenLastCalledWith(SLUG, far.uuid);
+  });
+
+  it.each([
+    ['may be off for all the page knows', first, 'Any dates cancelled on their own stay off.'],
+    [
+      'and one listed is off',
+      [off(all[0]), ...all.slice(1, 60)],
+      'Dates cancelled on their own are still off.',
+    ],
+  ])('%s after its event is back on', async (_what, rows, text) => {
+    show(cancelledMarket(first, { upcoming_dates_count: 70 }));
+    await press(BACK_ON);
+    service.restore.mockResolvedValue(page(rows));
+    await confirm(BACK_ON);
+    expect(await screen.findByText(`${TITLE} is back on. ${text}`, shown)).toBeInTheDocument();
   });
 });
 
@@ -416,7 +504,7 @@ describe('Putting back on', () => {
     show(cancelledMarket([DEC26, JAN2, JAN9]));
     await press(BACK_ON);
     expect(dialog(`Put ${TITLE} back on?`)).toHaveTextContent(
-      'Its upcoming dates return, except any cancelled on their own, and everyone attending is told.'
+      'Its upcoming dates return, except any cancelled on their own, and anyone attending is told.'
     );
     service.restore.mockResolvedValue(JAN2_OFF);
     await confirm(BACK_ON);
@@ -443,7 +531,7 @@ describe('Putting back on', () => {
     );
     await press(BACK_ON);
     expect(dialog(`Put ${TITLE} back on?`)).toHaveTextContent(
-      'Its date returns, and everyone attending is told.'
+      'Its date returns, and anyone attending is told.'
     );
     service.restore.mockResolvedValue(single());
     await confirm(BACK_ON);
@@ -606,7 +694,6 @@ describe('When it does not go through', () => {
   it.each([
     [429, 'rate_limit_exceeded', 'Too many requests. Try again later.'],
     [401, 'not_authenticated', 'Your session has expired. Log in again in another tab'],
-    [403, 'permission_denied', 'You can’t manage this event any more.'],
   ])('a %i did nothing, so it asks for nothing again', async (status, code, text) => {
     show(JAN2_OFF, `/events/${SLUG}?date=${JAN2.uuid}`);
     await press(BACK_ON);
@@ -617,6 +704,74 @@ describe('When it does not go through', () => {
     expect(await screen.findByText(new RegExp(text), shown)).toBeInTheDocument();
     expect(service.get).toHaveBeenCalledTimes(1);
     expect(dialog(/Put Sat, Jan 2, 2027/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the event', chooseEvent, 'cancel', 'Cancel event'],
+    ['a date', chooseDate, 'cancelDate', 'Cancel date'],
+  ] as const)(
+    'a member who may not manage it any more sees that, and no way to cancel %s',
+    async (_what, choose, method, yes) => {
+      show(LIVE);
+      await choose();
+      service[method].mockRejectedValue(
+        new EventRequestError('refused', 'You do not have permission to perform this action.', {
+          status: 403,
+          code: 'permission_denied',
+        })
+      );
+      service.get.mockResolvedValue(
+        market([DEC26, JAN2, JAN9], { can_edit: false, cancel_scope: null })
+      );
+      await confirm(yes);
+      const news = await screen.findByText('You can’t manage this event any more.', shown);
+      await noDialog();
+      expect(service.get).toHaveBeenCalledTimes(2);
+      expect(news).toHaveFocus();
+      expect(screen.queryByText('You’re hosting this event')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /cancel|edit/i })).not.toBeInTheDocument();
+      expect(replyButtons()).toHaveLength(2);
+    }
+  );
+
+  it('says why also when the event cannot be loaded again', async () => {
+    show(JAN2_OFF, `/events/${SLUG}?date=${JAN2.uuid}`);
+    await press(BACK_ON);
+    service.restoreDate.mockRejectedValue(
+      new EventRequestError('refused', 'No.', { status: 403, code: 'permission_denied' })
+    );
+    service.get.mockRejectedValue(offline);
+    await confirm(BACK_ON);
+    const news = await screen.findByText('You can’t manage this event any more.', shown);
+    await noDialog();
+    expect(news).toBeInTheDocument();
+    expect(announced('polite')).toHaveTextContent('You can’t manage this event any more.');
+  });
+
+  it('a CSRF refusal is not that: it can be sent again', async () => {
+    show(LIVE);
+    await chooseDate();
+    service.cancelDate.mockRejectedValue(
+      new EventRequestError('refused', 'CSRF Failed: CSRF token missing.', { status: 403 })
+    );
+    await confirm('Cancel date');
+    expect(await screen.findByText('That didn’t go through. Try again.', shown)).toBeVisible();
+    expect(service.get).toHaveBeenCalledTimes(1);
+    expect(dialog('Cancel Sat, Dec 26?')).toBeInTheDocument();
+  });
+
+  it('the same failure twice is announced twice', async () => {
+    show(LIVE);
+    await chooseDate();
+    service.cancelDate.mockRejectedValueOnce(offline);
+    await confirm('Cancel date');
+    await waitFor(() => expect(announced('assertive')).toHaveTextContent('still on. Try again.'));
+    const again = pending<EventDetail>();
+    service.cancelDate.mockReturnValueOnce(again.promise.then(() => Promise.reject(offline)));
+    await confirm('Cancel date');
+    expect(announced('assertive')).toBeEmptyDOMElement();
+    again.resolve(LIVE);
+    await waitFor(() => expect(announced('assertive')).toHaveTextContent('still on. Try again.'));
   });
 
   it('a date taken off, and an event removed', async () => {
@@ -669,6 +824,35 @@ describe('With the list behind', () => {
     await confirm(BACK_ON);
     await waitFor(() => expect(link(DEC26)).toBeInTheDocument());
     expect(within(panel).getByText('Saturday, December 26')).toHaveFocus();
+  });
+
+  it.each(['?mine=hosting', '?mine=attending'])(
+    'keeps a date that could not be looked up after: %s',
+    async (query) => {
+      const day = (i: number) => new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10);
+      const all = Array.from({ length: 70 }, (_, i) => date(day(i)));
+      const page = (rows: EventDateRow[]) => market(rows, { upcoming_dates_count: 70 });
+      await open(page([...all.slice(0, 60), all[65]]), [all[65]], query);
+      await chooseDate();
+      service.cancelDate.mockResolvedValue(page(all.slice(0, 60)));
+      service.get.mockRejectedValue(offline);
+      await confirm('Cancel date');
+      await waitFor(() => expect(link(all[65])).toHaveTextContent('Cancelled'));
+    }
+  );
+
+  it('asks for the list again on closing when that failed, once', async () => {
+    await open(market([off(DEC26), JAN2]), [JAN2]);
+    await press(`${BACK_ON}: Sat, Dec 26`);
+    service.restoreDate.mockResolvedValue(market([DEC26, JAN2]));
+    service.list.mockRejectedValueOnce(offline);
+    await confirm(BACK_ON);
+    await noQuestion();
+    expect(link(DEC26)).not.toBeInTheDocument();
+    service.list.mockResolvedValue({ results: [DEC26, JAN2].map(card), next: null });
+    await press('Close');
+    await waitFor(() => expect(link(DEC26)).toBeInTheDocument());
+    expect(service.list).toHaveBeenCalledTimes(3);
   });
 
   it('every date of a cancelled event leaves it', async () => {

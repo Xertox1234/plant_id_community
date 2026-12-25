@@ -100,9 +100,15 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
   // Bumped by every new list and on unmount: an answer to an older one is dropped.
   const latestRef = useRef(0);
   // The first page in flight, with the changes made since it was asked for.
-  const firstPageRef = useRef<{ viewer: number | null; changes: RowChange[] } | null>(null);
+  const firstPageRef = useRef<{
+    viewer: number | null;
+    changes: RowChange[];
+    refreshing: boolean;
+  } | null>(null);
   // The changes made since "Show more" was last asked for a page.
   const moreChangesRef = useRef<RowChange[]>([]);
+  // Whether the last refresh failed, so that the rows may lack a date.
+  const staleRef = useRef(false);
   const loadRef = useRef<((refreshing?: boolean) => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -110,27 +116,38 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     const load = async (refreshing = false) => {
       const id = ++latestRef.current;
       const changes: RowChange[] = [];
-      firstPageRef.current = { viewer, changes };
+      firstPageRef.current = { viewer, changes, refreshing };
       const filters = { when, category, city, mine };
-      const shown = loadedRef.current?.key === key ? loadedRef.current.rows.length : 0;
+      const before = loadedRef.current?.key === key ? loadedRef.current.rows : NO_ROWS;
+      // "Show more" was pressed, before the refresh or during it.
+      const wanted = () => loadedRef.current?.key === key && loadedRef.current.loadingMore;
       let list: Loaded;
       try {
         let { results, next } = await eventsService.list(filters);
         // The pages "Show more" added come with it, not to move the reader.
-        while (refreshing && next && results.length < shown && id === latestRef.current) {
+        let extra = false;
+        while (refreshing && next && id === latestRef.current) {
+          if (results.length >= before.length) {
+            if (extra || !wanted()) break;
+            extra = true;
+          }
           const page = await eventsService.list(filters, next);
           results = [...results, ...unlisted(page.results, results)];
           next = page.next;
         }
         const rows = changed(results, changes, !!mine);
-        list = { ...EMPTY, key, viewer, mine: !!mine, rows, next, at: new Date() };
+        const last = rows.findIndex((row) => row.uuid === before.at(-1)?.uuid);
+        const firstAdded = (refreshing && wanted() && last >= 0 && rows[last + 1]?.uuid) || null;
+        list = { ...EMPTY, key, viewer, mine: !!mine, rows, next, at: new Date(), firstAdded };
+        if (id === latestRef.current) staleRef.current = false;
       } catch (e) {
         // A failed refresh keeps the rows already shown.
         const prev = loadedRef.current;
         const kept =
           prev?.key === key ? prev : { ...EMPTY, key, viewer, mine: !!mine, at: new Date() };
-        // Nobody asked for a refresh, so its failure is no news.
-        const quiet = refreshing && kept === prev;
+        // Nobody asked for a refresh, so its failure is no news, unless "Show more" waits.
+        const quiet = refreshing && kept === prev && !prev.loadingMore;
+        if (refreshing && id === latestRef.current) staleRef.current = true;
         list = { ...kept, error: quiet ? prev.error : asError(e), loadingMore: false };
       }
       if (id !== latestRef.current) return;
@@ -156,6 +173,13 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     await loadRef.current?.(true);
   }, []);
 
+  /** Makes up for a refresh that failed, if one did. */
+  const catchUp = useCallback(async () => {
+    if (!staleRef.current) return;
+    staleRef.current = false;
+    await refresh();
+  }, [refresh]);
+
   const current = loaded?.key === key ? loaded : null;
   const next = current?.next ?? null;
 
@@ -163,7 +187,15 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     const list = loadedRef.current;
     // Only for the list whose cursor this is, and not while it is being replaced.
     if (!next || list?.key !== key || list.next !== next) return;
-    if (list.loadingMore || firstPageRef.current) return;
+    if (list.loadingMore) return;
+    const inFlight = firstPageRef.current;
+    if (inFlight || staleRef.current) {
+      if (inFlight && !inFlight.refreshing) return;
+      // The refresh goes on to the next page: this cursor may be out of date by then.
+      store({ ...list, error: null, loadingMore: true });
+      if (!inFlight) await catchUp();
+      return;
+    }
     const id = latestRef.current;
     const changes: RowChange[] = [];
     moreChangesRef.current = changes;
@@ -186,7 +218,7 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     }
     if (id !== latestRef.current || !loadedRef.current) return;
     store({ ...settle(loadedRef.current), loadingMore: false });
-  }, [key, next, when, category, city, mine, store]);
+  }, [key, next, when, category, city, mine, store, catchUp]);
 
   /** For any list of the same viewer's: a reply can land after the filters change. */
   const changeRows = useCallback(
@@ -255,6 +287,7 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     loadMore,
     reload,
     refresh,
+    catchUp,
     patchRow,
     removeRows,
     cancelRows,

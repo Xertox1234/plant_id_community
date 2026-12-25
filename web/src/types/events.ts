@@ -167,7 +167,7 @@ export interface EventsOutletContext {
   cancelRows: (event: EventDetail) => void;
   /** Changes what every date of an event has in common, such as its photo. */
   patchEvent: (slug: string, partial: Partial<EventSummary>) => void;
-  /** Asks for the rows again, for dates that belong in the list once more. */
+  /** Asks for the rows again, unseen, for dates that belong in the list once more. */
   refresh: () => Promise<void>;
 }
 

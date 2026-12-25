@@ -50,6 +50,13 @@ function merge(rows: EventDateRow[], more: EventDateRow[]): EventDateRow[] {
   );
 }
 
+/** `event` with one more date, which it does not list. */
+export function withDate(event: EventDetail, row: EventDateRow, over: boolean): EventDetail {
+  return over
+    ? { ...event, past_dates: [...event.past_dates, row] }
+    : { ...event, upcoming_dates: merge(event.upcoming_dates, [row]) };
+}
+
 /**
  * A fresh `event` with the dates `prev` had loaded past the first 60. The API
  * lists the date `asked` for if there is one, so if it is not here, it is gone.

@@ -54,25 +54,30 @@ export function saveErrorText(error: unknown): string {
   return eventErrorText(error);
 }
 
+/** Whether the member may not change the event, or not any more. */
+export const isForbidden = (error: unknown) =>
+  error instanceof EventRequestError && error.status === 403 && !isCsrf(error);
+
 /**
  * What a refusal to cancel or put back on says when it surely did nothing and
- * the event is as the page shows it. Null when only the event itself can tell.
+ * can be tried again on the event as the page shows it. Null when the event has
+ * to be loaded again: it may have happened, or the page is out of date.
  */
 export function hostActionErrorText(error: unknown): string | null {
   if (error instanceof EventGone || isUnconfirmed(error)) return null;
   if (error instanceof EventRequestError) {
-    if (error.status === 409) return null;
+    if (error.status === 409 || isForbidden(error)) return null;
     if (error.status === 401) {
       return 'Your session has expired. Log in again in another tab, then try again.';
     }
     if (isCsrf(error)) return 'That didn’t go through. Try again.';
-    if (error.status === 403) return 'You can’t manage this event any more.';
   }
   return eventErrorText(error);
 }
 
 /** Why `what`, a day or the event, could not be cancelled or put back on. */
 export function hostActionRefusal(error: unknown, act: 'cancel' | 'restore', what: string): string {
+  if (isForbidden(error)) return 'You can’t manage this event any more.';
   const so = act === 'cancel' ? 'so it can’t be cancelled.' : 'so it can’t come back on.';
   switch (error instanceof EventRequestError ? error.code : undefined) {
     case 'date_over':

@@ -2,12 +2,17 @@
  * Cancelling an event or one of its dates, and putting it back on: one question
  * at a time, what became of it, and the page and the list behind it kept right.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAnnounce } from '../contexts/AnnouncerContext';
-import { eventsService } from '../services/eventsService';
+import { EventGone, eventsService } from '../services/eventsService';
 import { dayText } from '../utils/eventDates';
-import { hostActionErrorText, hostActionRefusal, isUnconfirmed } from '../utils/eventErrors';
-import { findDate, withLaterDates } from '../utils/eventRows';
+import {
+  hostActionErrorText,
+  hostActionRefusal,
+  isForbidden,
+  isUnconfirmed,
+} from '../utils/eventErrors';
+import { findDate, withDate, withLaterDates } from '../utils/eventRows';
 import type { EventAnswer, EventChange } from './useEvents';
 import type { EventDateRow, EventDetail, EventsOutletContext } from '../types/events';
 
@@ -17,10 +22,19 @@ export interface HostAction {
   row: EventDateRow | null;
 }
 
+/** What came of an action that is over with. */
+export interface HostActionEnd {
+  text: string;
+  /** The date it put back on. */
+  restored: string | null;
+}
+
 interface Options {
   event: EventDetail;
   /** The date on screen, and the one the address asks for. */
   shown: EventDateRow | null;
+  /** Whether that date has ended. */
+  over: boolean;
   dateUuid: string | null;
   list?: EventsOutletContext | null;
   onEventChange: (change: EventChange) => void;
@@ -53,14 +67,18 @@ function outcome(event: EventDetail, { act, row }: HostAction): string {
   if (!event.next_date) {
     return `${back} Its dates were cancelled on their own, so none is on yet.`;
   }
-  return event.upcoming_dates.some((one) => one.cancelled)
-    ? `${back} Dates cancelled on their own are still off.`
-    : back;
+  if (event.upcoming_dates.some((one) => one.cancelled)) {
+    return `${back} Dates cancelled on their own are still off.`;
+  }
+  // Those not listed may be off as well.
+  const unlisted = event.upcoming_dates_count > event.upcoming_dates.length;
+  return unlisted ? `${back} Any dates cancelled on their own stay off.` : back;
 }
 
 export function useHostActions({
   event,
   shown,
+  over,
   dateUuid,
   list,
   onEventChange,
@@ -74,8 +92,15 @@ export function useHostActions({
   const sendingRef = useRef(false);
   const [failure, setFailure] = useState('');
   const [news, setNews] = useState('');
-  /** The last action to be over with, whatever came of it. */
-  const [ended, setEnded] = useState<HostAction | null>(null);
+  /** The last action to be over with: the page says it, and finds a place for focus. */
+  const [ended, setEnded] = useState<HostActionEnd | null>(null);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const say = (text: string) => {
     setNews(text);
@@ -114,11 +139,46 @@ export function useHostActions({
     return now;
   };
 
-  /** An answer lists only some dates: this one has the date acted on and the one shown. */
-  const withDates = async (now: EventDetail, uuid?: string): Promise<EventDetail> => {
-    const missing = [uuid, shown?.uuid].find((one) => one && !findDate(now, one));
-    if (!missing) return now;
-    return (await eventsService.get(slug, missing).catch(() => null)) ?? now;
+  /**
+   * An answer lists only some dates: this gives one with the date acted on and the
+   * one shown. A date is left out only if an answer that was asked for it lacks it.
+   * Null if nothing tells what became of the date acted on.
+   */
+  const withDates = async (
+    now: EventDetail,
+    { act, row }: HostAction,
+    failed: boolean
+  ): Promise<EventAnswer> => {
+    const wanted = [row, shown?.uuid === row?.uuid ? null : shown].filter(
+      (one) => one !== null && !findDate(now, one.uuid)
+    ) as EventDateRow[];
+    if (!wanted.length) return now;
+    const asked = wanted[0].uuid;
+    const found: EventAnswer = await eventsService
+      .get(slug, asked)
+      .catch((e: unknown) => (e instanceof EventGone ? 'gone' : null));
+    // The page has to find that out as well.
+    if (found === 'gone') return onReload();
+
+    let known = found ?? now;
+    for (const one of wanted) {
+      if (findDate(known, one.uuid) || (found && one.uuid === asked)) continue;
+      const past = one.uuid === shown?.uuid && over;
+      const isActedOn = one.uuid === row?.uuid;
+      let as = one;
+      if (known.status === 'cancelled') {
+        as = { ...one, cancelled: one.cancelled || !past, can_restore: false };
+      } else if (isActedOn && failed) {
+        return null;
+      } else if (isActedOn) {
+        as = { ...one, cancelled: act === 'cancel', can_restore: act === 'cancel' };
+      } else if (!row && act === 'restore') {
+        // It most likely came back with its event. If not, a reply to it will tell.
+        as = { ...one, cancelled: false };
+      }
+      known = withDate(known, as, past);
+    }
+    return known;
   };
 
   const ask = (action: HostAction) => {
@@ -138,11 +198,17 @@ export function useHostActions({
     setFailure(text);
     announce(text, 'assertive');
   };
-  const finish = (action: HostAction, text: string) => {
+  const finish = (text: string, restored: string | null = null) => {
     stop();
     setAsking(null);
-    setEnded(action);
-    say(text);
+    setNews(text);
+    if (mountedRef.current) setEnded({ text, restored });
+    else announce(text);
+  };
+  const gone = () => {
+    stop();
+    setAsking(null);
+    announce('This event isn’t available.');
   };
 
   const run = async () => {
@@ -152,6 +218,8 @@ export function useHostActions({
     sendingRef.current = true;
     setSending(true);
     setFailure('');
+    // The same failure again would otherwise not be heard.
+    announce('', 'assertive');
     // The next date can be another one by the time there is an answer.
     if (shown && shown.uuid !== dateUuid) onStay(shown.uuid);
 
@@ -166,13 +234,16 @@ export function useHostActions({
       error = e;
       now = await onReload();
     }
-    if (now === 'gone') return finish(asking, 'This event isn’t available.');
-    if (!now) {
+    if (now === 'gone') return gone();
+    if (isForbidden(error)) return finish(hostActionRefusal(error, act, ''));
+
+    const known = now && (await withDates(now, asking, error !== null));
+    if (known === 'gone') return gone();
+    if (!known) {
       const state = act === 'cancel' ? 'cancelled' : 'back on';
       return fail(`We couldn’t confirm that it’s ${state}. Check your connection, then try again.`);
     }
 
-    const known = await withDates(now, uuid);
     wrote(uuid);
     // Rows loaded past the first 60 are right still, but not after the whole event changed.
     onEventChange((e) => (uuid ? withLaterDates(known, e, uuid) : known));
@@ -181,14 +252,14 @@ export function useHostActions({
     if (isDone(known, asking)) {
       // A list that leaves cancelled dates out no longer has it to change.
       if (act === 'restore') void list?.refresh();
-      return finish(asking, outcome(known, asking));
+      return finish(outcome(known, asking), act === 'restore' ? uuid : null);
     }
-    if (uuid && !findDate(known, uuid)) return finish(asking, `${day} was taken off.`);
+    if (uuid && !findDate(known, uuid)) return finish(`${day} was taken off.`);
     if (isUnconfirmed(error)) {
       const still = act === 'cancel' ? 'still on' : 'still cancelled';
       return fail(`That didn’t go through, so it’s ${still}. Try again.`);
     }
-    finish(asking, hostActionRefusal(error, act, day ?? 'This event'));
+    finish(hostActionRefusal(error, act, day ?? 'This event'));
   };
 
   return {
