@@ -1,5 +1,5 @@
 /** ThreadDetailPage: the event a thread was started for. */
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import * as ReactRouter from 'react-router-dom';
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ThreadDetailPage from './ThreadDetailPage';
 import { AnnouncerProvider } from '../../contexts/AnnouncerContext';
 import { useAuth } from '../../contexts/AuthContext';
+import { useThreadEvent } from '../../hooks/useThreadEvent';
 import * as blogService from '../../services/blogService';
 import { EventRequestError, eventsService } from '../../services/eventsService';
 import * as forumService from '../../services/forumService';
@@ -238,6 +239,20 @@ describe('ThreadDetailPage: the event', () => {
     await act(async () => late.resolve(topic(cancelled())));
     expect(screen.getByRole('heading', { level: 2, name: 'Cutting swap' })).toBeInTheDocument();
     expect(screen.queryByText('This event is cancelled')).not.toBeInTheDocument();
+  });
+
+  it('has no event while the next thread is being read, not even a late one', () => {
+    const { result, rerender } = renderHook(({ id }) => useThreadEvent(id), {
+      initialProps: { id: 12 },
+    });
+    act(() => result.current.startEventRead()(card()));
+    expect(result.current.event).not.toBeNull();
+    const late = result.current.startEventRead();
+
+    rerender({ id: 13 });
+    expect(result.current.event).toBeNull();
+    act(() => late(cancelled()));
+    expect(result.current.event).toBeNull();
   });
 
   it.each([null, 2])('does not show one member’s reply to the next viewer (%s)', async (next) => {
