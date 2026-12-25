@@ -1,0 +1,99 @@
+{
+  "slug": "riverside-farmers-market-7yzeof",
+  "title": "Riverside Farmers Market",
+  "cover_url": "http://localhost:8010/media/images/1efa0ff0b59345f58cadbf1b5ee1c367.2e16d0ba.fill-800x450.jpg",
+  "category": {
+    "slug": "farmers-market",
+    "name": "Farmers market"
+  },
+  "venue_name": "Riverside Community Hall",
+  "city": "Calgary",
+  "region": "AB",
+  "country": "CA",
+  "is_online": false,
+  "timezone": "America/Edmonton",
+  "all_day": false,
+  "status": "live",
+  "repeat_text": "Every Saturday until Apr 24, 2027",
+  "host": {
+    "username": "demo_host",
+    "display_name": "demo_host",
+    "avatar_url": null
+  },
+  "address": "1180 Cottonwood Lane",
+  "description": "Thirty local growers and makers, every Saturday. Expect cut greens, seedlings, and two tables of houseplants near the back door.\n\nFree parking behind the hall. Dogs on leads are welcome.",
+  "online_url": "",
+  "external_url": "",
+  "repeat": {
+    "interval": 1,
+    "weekdays": [
+      5
+    ],
+    "until": "2027-04-24"
+  },
+  "start_date": "2026-12-26",
+  "start_time": "09:00",
+  "end_date": "2026-12-26",
+  "end_time": "15:00",
+  "can_edit": false,
+  "can_restore": false,
+  "cancel_scope": null,
+  "has_reported": false,
+  "next_date": {
+    "uuid": "05d0e07d-9fc8-447b-bb87-1c07fbe29f67",
+    "starts_at": "2026-12-26T15:00:00Z",
+    "ends_at": "2026-12-26T21:00:00Z",
+    "local_start": "2026-12-26T09:00",
+    "local_end": "2026-12-26T15:00",
+    "local_date": "2026-12-26",
+    "cancelled": false,
+    "note": "Indoors today",
+    "attending_count": 0,
+    "my_reply": null,
+    "can_restore": false
+  },
+  "upcoming_dates": [
+    {
+      "uuid": "05d0e07d-9fc8-447b-bb87-1c07fbe29f67",
+      "starts_at": "2026-12-26T15:00:00Z",
+      "ends_at": "2026-12-26T21:00:00Z",
+      "local_start": "2026-12-26T09:00",
+      "local_end": "2026-12-26T15:00",
+      "local_date": "2026-12-26",
+      "cancelled": false,
+      "note": "Indoors today",
+      "attending_count": 0,
+      "my_reply": null,
+      "can_restore": false
+    },
+    {
+      "uuid": "c1e0d57b-908b-43ae-b2d4-0ee1ad25bf8a",
+      "starts_at": "2027-01-02T15:00:00Z",
+      "ends_at": "2027-01-02T21:00:00Z",
+      "local_start": "2027-01-02T09:00",
+      "local_end": "2027-01-02T15:00",
+      "local_date": "2027-01-02",
+      "cancelled": true,
+      "note": "Hall closed that day",
+      "attending_count": 0,
+      "my_reply": null,
+      "can_restore": false
+    },
+    {
+      "uuid": "6d208d3e-1e37-4296-a0f8-e929d2076338",
+      "starts_at": "2027-01-09T15:00:00Z",
+      "ends_at": "2027-01-09T21:00:00Z",
+      "local_start": "2027-01-09T09:00",
+      "local_end": "2027-01-09T15:00",
+      "local_date": "2027-01-09",
+      "cancelled": false,
+      "note": "",
+      "attending_count": 1,
+      "my_reply": null,
+      "can_restore": false
+    }
+  ],
+  "upcoming_dates_count": 18,
+  "past_dates": [],
+  "discussion": null
+}
