@@ -68,7 +68,7 @@ final class EventOptionsProvider
   }
 }
 
-String _$eventOptionsHash() => r'51ed92db3bb8eb08f8a4a98c8a8c509bfce9cf5f';
+String _$eventOptionsHash() => r'3f4b7897d502a18ad1e62837aabe8ecc0a040b01';
 
 /// The list's filters and the form's choices, for [viewer].
 
@@ -95,11 +95,10 @@ final class EventOptionsFamily extends $Family
 /// The changes the viewer has made or met, in order. Its state is the time of
 /// the last one.
 ///
-/// A provider that shows events listens to it. A paused provider may be told of
-/// the last change only, so listeners ask for all [since] the last they took in.
-/// An entry is dropped only once a newer one [_covers] it, which breaks no
-/// reader, however old its mark: what is left is a few entries at most for each
-/// date the viewer has touched.
+/// A provider that shows events listens to it, and is told of each change as it
+/// is made, also while no visible screen watches it. An entry is dropped only
+/// once a newer one [_covers] it, which breaks no reader, however old its mark:
+/// what is left is a few entries at most for each date the viewer has touched.
 
 @ProviderFor(EventChanges)
 final eventChangesProvider = EventChangesProvider._();
@@ -107,20 +106,18 @@ final eventChangesProvider = EventChangesProvider._();
 /// The changes the viewer has made or met, in order. Its state is the time of
 /// the last one.
 ///
-/// A provider that shows events listens to it. A paused provider may be told of
-/// the last change only, so listeners ask for all [since] the last they took in.
-/// An entry is dropped only once a newer one [_covers] it, which breaks no
-/// reader, however old its mark: what is left is a few entries at most for each
-/// date the viewer has touched.
+/// A provider that shows events listens to it, and is told of each change as it
+/// is made, also while no visible screen watches it. An entry is dropped only
+/// once a newer one [_covers] it, which breaks no reader, however old its mark:
+/// what is left is a few entries at most for each date the viewer has touched.
 final class EventChangesProvider extends $NotifierProvider<EventChanges, int> {
   /// The changes the viewer has made or met, in order. Its state is the time of
   /// the last one.
   ///
-  /// A provider that shows events listens to it. A paused provider may be told of
-  /// the last change only, so listeners ask for all [since] the last they took in.
-  /// An entry is dropped only once a newer one [_covers] it, which breaks no
-  /// reader, however old its mark: what is left is a few entries at most for each
-  /// date the viewer has touched.
+  /// A provider that shows events listens to it, and is told of each change as it
+  /// is made, also while no visible screen watches it. An entry is dropped only
+  /// once a newer one [_covers] it, which breaks no reader, however old its mark:
+  /// what is left is a few entries at most for each date the viewer has touched.
   EventChangesProvider._()
     : super(
         from: null,
@@ -153,11 +150,10 @@ String _$eventChangesHash() => r'9c95671a4bd98515ad2eebc39fc69ffee79bc273';
 /// The changes the viewer has made or met, in order. Its state is the time of
 /// the last one.
 ///
-/// A provider that shows events listens to it. A paused provider may be told of
-/// the last change only, so listeners ask for all [since] the last they took in.
-/// An entry is dropped only once a newer one [_covers] it, which breaks no
-/// reader, however old its mark: what is left is a few entries at most for each
-/// date the viewer has touched.
+/// A provider that shows events listens to it, and is told of each change as it
+/// is made, also while no visible screen watches it. An entry is dropped only
+/// once a newer one [_covers] it, which breaks no reader, however old its mark:
+/// what is left is a few entries at most for each date the viewer has touched.
 
 abstract class _$EventChanges extends $Notifier<int> {
   int build();
@@ -225,7 +221,7 @@ final class EventsListProvider
   }
 }
 
-String _$eventsListHash() => r'a9d9034c21ccd7354d22268eb9063f86be736ee6';
+String _$eventsListHash() => r'98f753cc36cd690fe0a602a8915decdfc4785484';
 
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh.
@@ -464,7 +460,7 @@ final class EventDetailNotifierProvider
 }
 
 String _$eventDetailNotifierHash() =>
-    r'5825eb8aa886309433443ff8703da1f1756242af';
+    r'bae69a7bcf2449460292bc51b1fd40017f854a0f';
 
 /// One event, `eventDetailProvider(slug, viewer)`. Which of its dates is on
 /// screen is the screen's to know, so that another one shows without loading.
@@ -593,7 +589,7 @@ final class EventRepliesProvider
   }
 }
 
-String _$eventRepliesHash() => r'5de3618b86dd97e4b3a765e59021cf5ebfa0cedb';
+String _$eventRepliesHash() => r'a95c7f882c4fcb35150f3c9ff3452c11bea90ae8';
 
 /// [viewer]'s replies to an event's dates, for its page and for its card in a
 /// thread. A reply shows at once, for its own date only, and goes back with a

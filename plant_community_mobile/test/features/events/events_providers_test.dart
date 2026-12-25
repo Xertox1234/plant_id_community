@@ -397,6 +397,111 @@ void main() {
       expect(app.ids, ['d2', 'd3']);
     });
 
+    test('a list with no more to load catches up after a failure', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)]);
+      final list = await app.openList();
+      await list.catchUp();
+      expect(app.api.callsTo('list'), hasLength(1), reason: 'up to date');
+
+      app.api.failures['list'] = _offline;
+      app.changes.add(EventReplaced(anEvent()));
+      await pumpEventQueue();
+      expect(await _failureOf(list.catchUp()), _offline);
+      expect(app.ids, ['d1']);
+
+      app.api
+        ..failures.clear()
+        ..listResult = CursorPage(items: [aCard(2)]);
+      await list.catchUp();
+      expect(app.ids, ['d2']);
+      await list.catchUp();
+      expect(app.api.callsTo('list'), hasLength(4));
+    });
+
+    test('an edit shows on its rows before the list is read again', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(
+        items: [
+          aCard(1),
+          aCard(2),
+          aCard(90),
+          aCard(3, slug: 'sale'),
+        ],
+      );
+      await app.openList();
+      app.api.failures['list'] = _offline;
+      List<bool> cancelled() => [
+        for (final row in app.list().items) row.cancelled,
+      ];
+      app.changes.add(
+        EventReplaced(
+          anEvent(
+            status: EventStatus.cancelled,
+            upcoming: [aDate(1, cancelled: true), aDate(2, cancelled: true)],
+          ),
+        ),
+      );
+      // Cancelling takes the dates the event does not list too.
+      expect(cancelled(), [true, true, true, false]);
+      expect(app.list().items.first.event.status, EventStatus.cancelled);
+
+      app.changes.add(
+        EventReplaced(anEvent(upcoming: [aDate(1), aDate(2, cancelled: true)])),
+      );
+      expect(cancelled(), [false, true, true, false]);
+      expect(app.list().items.first.event.status, EventStatus.live);
+      await pumpEventQueue();
+      expect(cancelled(), [false, true, true, false]);
+    });
+
+    for (final first in ['reread', 'page']) {
+      test(
+        'more fails with the reread that overtakes it: $first ends first',
+        () async {
+          final app = _App();
+          app.api
+            ..listResult = CursorPage(items: [aCard(1)], next: 'p2')
+            ..pages['p2'] = CursorPage(items: [aCard(2)]);
+          final list = await app.openList();
+          final page = app.api.hold('nextPage');
+          final more = _failureOf(list.loadMore());
+          final reread = app.api.hold('list');
+          app.api.failures['list'] = _offline;
+          app.changes.add(EventReplaced(anEvent()));
+          for (final gate
+              in first == 'page' ? [page, reread] : [reread, page]) {
+            gate.complete();
+            await pumpEventQueue();
+          }
+          expect(await more, _offline);
+          expect(app.ids, ['d1']);
+          expect(app.list().isLoadingMore, isFalse);
+        },
+      );
+    }
+
+    test('a refresh caught by a sign-out ends', () async {
+      final app = _App();
+      app.api
+        ..listResult = CursorPage(items: [aCard(1)])
+        ..detailResult = anEvent(upcoming: [aDate(1)]);
+      final list = await app.openList();
+      final event = await app.openEvent();
+      final gates = [app.api.hold('list'), app.api.hold('detail')];
+      final caught = [list.refresh(), event.refresh(null), event.load('d90')];
+      app.signIn(null);
+      await pumpEventQueue();
+      final late = [list.refresh(), event.refresh(null), event.load('d91')];
+      for (final gate in gates) {
+        gate.complete();
+      }
+      await Future.wait([
+        ...caught,
+        ...late,
+      ]).timeout(const Duration(seconds: 1));
+    });
+
     test('a refresh asked for during another reads after it', () async {
       final app = _App();
       app.api.listResult = CursorPage(items: [aCard(1)]);
@@ -616,6 +721,82 @@ void main() {
       );
     });
 
+    for (final first in ['refresh', 'load']) {
+      test(
+        'a refresh fails with the load that overtakes it: $first ends first',
+        () async {
+          final app = _App();
+          app.api.detailResult = anEvent(upcoming: [aDate(1)]);
+          final event = await app.openEvent();
+          final old = app.api.hold('detail');
+          final refresh = _failureOf(event.refresh(null));
+          await pumpEventQueue();
+          final fresh = app.api.hold('detail');
+          final load = _failureOf(event.load('d90'));
+          await pumpEventQueue();
+          // The refresh is answered, and the load is not.
+          if (first == 'refresh') {
+            old.complete();
+            await pumpEventQueue();
+          }
+          app.api.failures['detail'] = _offline;
+          fresh.complete();
+          await pumpEventQueue();
+          if (first == 'load') {
+            app.api.failures.clear();
+            old.complete();
+          }
+          expect(await load, _offline);
+          expect(await refresh, _offline);
+          expect(app.page, isA<AsyncData<EventDetail>>());
+        },
+      );
+    }
+
+    test('a load that fails after a newer read has its date', () async {
+      final app = _App();
+      app.api.detailResult = anEvent(upcoming: [aDate(1)]);
+      final event = await app.openEvent();
+      final old = app.api.hold('detail');
+      final load = _failureOf(event.load('d90'));
+      await pumpEventQueue();
+      app.api
+        ..detailResult = anEvent(upcoming: [aDate(1), aDate(90)])
+        ..hold('detail').complete();
+      await event.reload();
+      app.api.failures['detail'] = _offline;
+      old.complete();
+      expect(await load, isNull);
+      expect(app.date('d90'), isNotNull);
+    });
+
+    test(
+      'dates loaded during a reload do not bring a deleted one back',
+      () async {
+        final app = _App();
+        app.api
+          ..detailResult = anEvent(upcoming: [aDate(1), aDate(2)], count: 3)
+          ..allDatesResult = [aDate(1), aDate(2), aDate(3)];
+        final event = await app.openEvent();
+        final gate = app.api.hold('allUpcomingDates');
+        final all = event.loadAllDates();
+        app.api.detailResult = anEvent(upcoming: [aDate(2)], count: 2);
+        await event.refresh(null);
+        // The held answer still has d1; the next one does not.
+        final again = app.api.hold('allUpcomingDates');
+        gate.complete();
+        await pumpEventQueue();
+        expect(app.date('d1'), isNull);
+        app.api.allDatesResult = [aDate(2), aDate(3)];
+        again.complete();
+        await all;
+        expect(
+          [for (final row in app.page.requireValue.upcomingDates) row.uuid],
+          ['d2', 'd3'],
+        );
+      },
+    );
+
     test('a failed refresh keeps the page and says so', () async {
       final app = _App();
       app.api.detailResult = anEvent(upcoming: [aDate(1)]);
@@ -790,6 +971,25 @@ void main() {
       expect(app.api.callsTo('detail').length, reads);
     });
 
+    test('options asked for again never come from a new viewer', () async {
+      final app = _App();
+      final provider = eventOptionsProvider('amy');
+      app.api.failures['options'] = _offline;
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.signIn('ben');
+      app.api
+        ..failures.clear()
+        ..optionsResult = const EventOptions(canCreate: true);
+      app.container.invalidate(provider);
+      await pumpEventQueue();
+      expect(app.container.read(provider).value, isNull);
+      expect(app.api.callsTo('options'), hasLength(1));
+      app.signIn('amy');
+      await pumpEventQueue();
+      expect(app.container.read(provider).requireValue.canCreate, isTrue);
+    });
+
     test('nothing is read for a viewer who is not signed in', () async {
       final app = _App();
       await app.openList(viewer: 'ben');
@@ -849,6 +1049,45 @@ void main() {
       expect(app.replies.failure!.isClosed, isTrue);
     });
 
+    for (final refusal in [_gone, _refused('date_cancelled')]) {
+      for (final fails in [false, true]) {
+        for (final first in ['load', 'refusal']) {
+          test(
+            'a date chosen is not lost to a refusal: '
+            '${refusal.kind.name}, $first asks first, fails: $fails',
+            () async {
+              final app = await open();
+              app.api
+                ..failures['reply'] = refusal
+                ..detailResult = anEvent(
+                  upcoming: [aDate(2), aDate(90)],
+                  count: 70,
+                );
+              final event = app.container.read(
+                eventDetailProvider('swap', 'amy').notifier,
+              );
+              final reply = app.api.hold('reply');
+              final sent = press(app, 'd1');
+              final gate = app.api.hold('detail');
+              late final Future<EventFailure?> load;
+              if (first == 'load') load = _failureOf(event.load('d90'));
+              reply.complete();
+              await pumpEventQueue();
+              if (first == 'refusal') load = _failureOf(event.load('d90'));
+              await pumpEventQueue();
+              if (fails) app.api.failures['detail'] = _offline;
+              gate.complete();
+              await sent;
+              expect(await load, fails ? _offline : isNull);
+              // The date chosen is in the newest request, whichever that is.
+              expect(app.api.callsTo('detail').last.args, ['swap', 'd90']);
+              expect(app.date('d90'), fails ? isNull : isNotNull);
+            },
+          );
+        }
+      }
+    }
+
     test('a cancelled event is read again, and so is the list', () async {
       final app = await open();
       app.api
@@ -872,7 +1111,8 @@ void main() {
           ..failures['reply'] = _gone
           ..detailResult = anEvent(upcoming: [aDate(2)]);
         await press(app, 'd1');
-        expect(app.api.callsTo('detail').last.args, ['swap', 'd1']);
+        // Read again for the date on screen: the refusal has said enough of d1.
+        expect(app.api.callsTo('detail').last.args, ['swap', null]);
         expect(app.date('d1'), isNull);
         expect(app.ids, ['d2']);
         // For whichever date shows now.
@@ -986,6 +1226,21 @@ void main() {
         await pumpEventQueue();
         expect(app.api.callsTo('attendees'), hasLength(3), reason: '$steps');
       }
+    });
+
+    test('catch up after a failure', () async {
+      final app = _App();
+      app.api.attendeesResult = const CursorPage(items: [ann]);
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.api.failures['attendees'] = _offline;
+      app.changes.add(_attending('d1'));
+      await pumpEventQueue();
+      app.api
+        ..failures.clear()
+        ..attendeesResult = const CursorPage(items: [amy, ann]);
+      await app.container.read(provider.notifier).catchUp();
+      expect(app.container.read(provider).requireValue.items, [amy, ann]);
     });
 
     test('asked for before a reply are asked for again', () async {

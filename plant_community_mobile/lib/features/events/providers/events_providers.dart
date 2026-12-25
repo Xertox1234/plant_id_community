@@ -34,7 +34,9 @@ Duration? eventsRetry(int retryCount, Object error) {
 /// The list's filters and the form's choices, for [viewer].
 @Riverpod(retry: eventsRetry)
 Future<EventOptions> eventOptions(Ref ref, String? viewer) =>
-    ref.watch(eventsApiProvider).options();
+    ref.watch(forumViewerProvider) == viewer
+    ? ref.watch(eventsApiProvider).options()
+    : Completer<EventOptions>().future;
 
 // ---------------------------------------------------------------------------
 // Changes
@@ -112,11 +114,10 @@ bool _covers(EventChange newer, EventChange older) {
 /// The changes the viewer has made or met, in order. Its state is the time of
 /// the last one.
 ///
-/// A provider that shows events listens to it. A paused provider may be told of
-/// the last change only, so listeners ask for all [since] the last they took in.
-/// An entry is dropped only once a newer one [_covers] it, which breaks no
-/// reader, however old its mark: what is left is a few entries at most for each
-/// date the viewer has touched.
+/// A provider that shows events listens to it, and is told of each change as it
+/// is made, also while no visible screen watches it. An entry is dropped only
+/// once a newer one [_covers] it, which breaks no reader, however old its mark:
+/// what is left is a few entries at most for each date the viewer has touched.
 @Riverpod(keepAlive: true)
 class EventChanges extends _$EventChanges {
   final List<({int at, EventChange change})> _log = [];
@@ -186,44 +187,42 @@ EventDetail? eventWithChanges(
 mixin _HearsChanges<T> on AnyNotifier<AsyncValue<T>, T> {
   String? get viewer;
 
-  /// The first read. It sets [_applied] as it returns: an async function hands
-  /// its answer on in the same step, so no change can come between.
+  /// The first read.
   Future<T> _open(int epoch);
 
   /// Makes [changes] to what is on screen.
-  void _take(T current, List<EventChange> changes);
-
-  /// The last change the state has in it.
-  int _applied = 0;
+  void _take(T current, Iterable<EventChange> changes);
 
   /// Bumped by every read that replaces the state: an answer to an older one is
   /// dropped.
   int _epoch = 0;
 
-  /// The first read, whatever comes of it.
-  Future<T>? _opening;
+  /// The newest of those reads, also once it has ended. Null while another
+  /// viewer is signed in.
+  Future<T>? _reading;
 
   EventChanges get _changes => ref.read(eventChangesProvider.notifier);
 
   bool _isLatest(int epoch) => ref.mounted && epoch == _epoch;
+
+  /// The read that overtook the one of [epoch], if any: how that ends is how
+  /// both end.
+  Future<T>? _overtaking(int epoch) => epoch == _epoch ? null : _reading;
 
   Future<T> _start() {
     _epoch++;
     // Watched, so that a list left behind by its viewer, whose changes are
     // cleared, reads again if they return.
     final isTheirs = ref.watch(forumViewerProvider) == viewer;
-    ref.listen(eventChangesProvider, (_, _) => _catchUp());
-    return _opening = isTheirs ? _open(_epoch) : Completer<T>().future;
-  }
-
-  void _catchUp() {
-    if (!ref.mounted) return;
-    final current = state;
-    // A read in flight takes in what came since its own mark.
-    if (current is! AsyncData<T>) return;
-    final changes = _changes.since(_applied).toList();
-    _applied = _changes.mark();
-    if (changes.isNotEmpty) _take(current.value, changes);
+    ref.listen(eventChangesProvider, (previous, _) {
+      final current = state;
+      // A read in flight takes in what came since its own mark.
+      if (previous == null || current is! AsyncData<T>) return;
+      final changes = _changes.since(previous);
+      if (changes.isNotEmpty) _take(current.value, changes);
+    });
+    _reading = isTheirs ? _open(_epoch) : null;
+    return _reading ?? Completer<T>().future;
   }
 
   /// Reads from the start, when there is nothing on screen to keep. The state
@@ -231,9 +230,9 @@ mixin _HearsChanges<T> on AnyNotifier<AsyncValue<T>, T> {
   Future<void> _reopen() async {
     ref.invalidateSelf();
     // Reading the state is what starts it.
-    if (state is AsyncData<T>) return;
+    state;
     try {
-      await _opening;
+      await _reading;
     } catch (_) {}
   }
 }
@@ -254,7 +253,7 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
 
   List<T> _withChanges(List<T> rows, Iterable<EventChange> changes) => rows;
 
-  Future<void>? _rereading;
+  bool _isRereading = false;
 
   /// Whether a refresh was asked for during another.
   bool _again = false;
@@ -264,8 +263,7 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
 
   @override
   Future<PagedList<T>> _open(int epoch) {
-    _rereading = null;
-    _again = _isStale = false;
+    _isRereading = _again = _isStale = false;
     return _read(epoch);
   }
 
@@ -273,10 +271,15 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
   /// fails the rows stay and it throws; with no rows yet, the state tells.
   Future<void> refresh() {
     if (state is! AsyncData<PagedList<T>>) return _reopen();
-    final running = _rereading;
-    if (running == null) return _reread();
+    if (!_isRereading) return _reread();
     _again = true;
-    return running;
+    return _reading!;
+  }
+
+  /// For a screen to call when it is returned to: [refresh], but only if the
+  /// last reread failed.
+  Future<void> catchUp() async {
+    if (_isStale && state is AsyncData<PagedList<T>>) await _makeUp();
   }
 
   /// Adds the next page. If that fails the rows stay and it throws, and it can
@@ -286,7 +289,7 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
     if (current == null || !current.hasMore || current.isLoadingMore) return;
     _setLoadingMore(true);
     // A reread goes on to the next page: this cursor may be out of date by then.
-    if (_rereading != null || _isStale) return _rereading ?? _reread();
+    if (_isRereading || _isStale) return _makeUp();
 
     final epoch = _epoch;
     final changes = _changes;
@@ -298,9 +301,11 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
     } catch (e) {
       failure = e;
     }
-    _catchUp();
-    // A reread that began meanwhile brings this page too.
-    if (!_isLatest(epoch)) return _rereading;
+    // A reread that began meanwhile brings this page too, or fails for both.
+    if (!_isLatest(epoch)) {
+      await _overtaking(epoch);
+      return;
+    }
     if (page == null) {
       // The server no longer takes this cursor, and never will.
       if (failure is EventFailure && failure.status == 404) return _reread();
@@ -318,7 +323,7 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
   }
 
   @override
-  void _take(PagedList<T> current, List<EventChange> changes) {
+  void _take(PagedList<T> current, Iterable<EventChange> changes) {
     state = AsyncData(
       PagedList(
         items: _withChanges(current.items, changes),
@@ -327,30 +332,38 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
       ),
     );
     // One that is running checks for itself.
-    if (_rereading == null && changes.any(_outdates)) _reread().ignore();
+    if (!_isRereading && changes.any(_outdates)) _reread().ignore();
   }
 
-  Future<void> _reread() => _rereading = _replace(++_epoch);
+  /// The reread under way, or else a new one.
+  Future<void> _makeUp() => _isRereading ? _reading! : _reread();
 
-  Future<void> _replace(int epoch) async {
+  Future<void> _reread() {
+    _isRereading = true;
+    return _reading = _replace(++_epoch);
+  }
+
+  Future<PagedList<T>> _replace(int epoch) async {
     try {
       final list = await _read(epoch, atLeast: state.requireValue.items.length);
-      if (!_isLatest(epoch)) return;
-      // Before the state changes: a change from then on needs a new one.
-      _rereading = null;
-      _isStale = false;
-      state = AsyncData(list);
+      if (_isLatest(epoch)) {
+        // Before the state changes: a change from then on needs a new one.
+        _isRereading = _isStale = false;
+        state = AsyncData(list);
+      }
+      return list;
     } catch (_) {
-      if (!_isLatest(epoch)) return;
-      _rereading = null;
-      _isStale = true;
-      _setLoadingMore(false);
+      if (_isLatest(epoch)) {
+        _isRereading = false;
+        _isStale = true;
+        _setLoadingMore(false);
+      }
       rethrow;
     }
   }
 
   /// The list with [atLeast] so many rows, and one page more if that is being
-  /// waited for. Sets [_applied].
+  /// waited for.
   Future<PagedList<T>> _read(int epoch, {int atLeast = 0}) async {
     final changes = _changes;
     while (true) {
@@ -371,7 +384,6 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
       if (!_isLatest(epoch)) return PagedList(items: rows);
       final since = changes.since(mark);
       if (_again || since.any(_outdates)) continue;
-      _applied = changes.mark();
       return PagedList(items: _withChanges(rows, since), nextUrl: page.next);
     }
   }
@@ -415,6 +427,14 @@ class EventsList extends _$EventsList
   @override
   String _idOf(DateCard row) => row.uuid;
 
+  /// Whether [row] is cancelled now. An event lists only some of its dates, but
+  /// cancelling it takes all that have not ended.
+  bool _isOff(DateCard row, EventDetail event) =>
+      findDate(event, row.uuid)?.cancelled ??
+      (row.cancelled ||
+          event.status == EventStatus.cancelled &&
+              row.endsAt.isAfter(DateTime.now()));
+
   /// An edit can have moved the rows.
   @override
   bool _outdates(EventChange change) => change is EventReplaced;
@@ -424,17 +444,17 @@ class EventsList extends _$EventsList
     List<DateCard> rows,
     Iterable<EventChange> changes,
   ) => changes.fold(rows, (rows, change) {
-    bool isGone(DateCard row) => switch (change) {
-      EventRemoved(:final slug) => row.event.slug == slug,
-      DateRemoved(:final date) => row.uuid == date,
-      _ => false,
-    };
     return [
       for (final row in rows)
-        if (change is DateChanged && row.uuid == change.date)
-          change._on(row) as DateCard
-        else if (!isGone(row))
-          row,
+        ?switch (change) {
+          DateChanged(:final date) when row.uuid == date =>
+            change._on(row) as DateCard,
+          DateRemoved(:final date) when row.uuid == date => null,
+          EventRemoved(:final slug) when row.event.slug == slug => null,
+          EventReplaced(:final event) when row.event.slug == event.slug =>
+            row.copyWith(event: event, cancelled: _isOff(row, event)),
+          _ => row,
+        },
     ];
   });
 }
@@ -472,7 +492,8 @@ const _eventGone = EventFailure(
   status: 404,
 );
 
-/// Reads an event, and says so if it is gone, whoever still waits for this.
+/// Reads an event, with the changes made meanwhile. Says so if it is gone,
+/// whoever still waits for this.
 Future<EventDetail> _readEvent(
   EventsApi api,
   EventChanges changes,
@@ -480,14 +501,18 @@ Future<EventDetail> _readEvent(
   String? viewer,
   String? date,
 ) async {
+  final mark = changes.mark();
+  final EventDetail fresh;
   try {
-    return await api.detail(slug, date: date);
+    fresh = await api.detail(slug, date: date);
   } on EventFailure catch (e) {
     if (e.kind == FailureKind.gone && changes.isFor(viewer)) {
       changes.add(EventRemoved(slug));
     }
     rethrow;
   }
+  if (!changes.isFor(viewer)) return fresh;
+  return eventWithChanges(fresh, changes.since(mark)) ?? (throw _eventGone);
 }
 
 /// One event, `eventDetailProvider(slug, viewer)`. Which of its dates is on
@@ -510,19 +535,30 @@ class EventDetailNotifier extends _$EventDetailNotifier
   Future<EventDetail> build(String slug, String? viewer) => _start();
 
   @override
-  Future<EventDetail> _open(int epoch) async {
+  Future<EventDetail> _open(int epoch) => _read(epoch, isFirst: true);
+
+  /// The event with the date last chosen, as it is to be shown. A read that is
+  /// overtaken ends as the newer one does, which asks for that date too.
+  Future<EventDetail> _read(int epoch, {bool isFirst = false}) async {
     final api = ref.read(eventsApiProvider);
     final changes = _changes;
     // For a date chosen as the page opens to go with this request.
-    await null;
+    if (isFirst) await null;
     final asked = _asked;
-    final mark = changes.mark();
-    final fresh = await _readEvent(api, changes, slug, viewer, asked);
-    if (!_isLatest(epoch)) return fresh;
-    final event = _settled(fresh, asked, changes.since(mark));
-    _applied = changes.mark();
+    final EventDetail fresh;
+    try {
+      fresh = await _readEvent(api, changes, slug, viewer, asked);
+    } catch (_) {
+      final newer = _overtaking(epoch);
+      if (newer == null) rethrow;
+      return newer;
+    }
+    if (!_isLatest(epoch)) return _overtaking(epoch) ?? fresh;
     _answered = asked;
-    return event;
+    final shown = state.asData?.value;
+    return _withReport(
+      shown == null ? fresh : withKeptDates(fresh, shown, asked),
+    );
   }
 
   /// Makes sure that [date] is there if the server knows it: an event lists only
@@ -534,7 +570,7 @@ class EventDetailNotifier extends _$EventDetailNotifier
     _asked = date;
     if (state is! AsyncData<EventDetail>) {
       try {
-        await _opening;
+        await _reading;
       } catch (_) {
         return;
       }
@@ -546,38 +582,38 @@ class EventDetailNotifier extends _$EventDetailNotifier
     if (findDate(event, date) == null) await refresh(date);
   }
 
-  /// Reads the event again, with [date], the one on screen. If that fails the
+  /// Reads the event again, with [date], the one chosen. If that fails the
   /// event stays and it throws. An event that is gone, or none yet, is for the
   /// state to tell.
   Future<void> refresh(String? date) async {
     _asked = date;
     if (state is! AsyncData<EventDetail>) return _reopen();
     try {
-      await reload(date);
+      await reload();
     } on EventFailure catch (e) {
       if (e.kind != FailureKind.gone) rethrow;
     }
   }
 
   /// The event as the server has it now, on screen too if there is one. Unlike
-  /// [refresh] it throws whatever went wrong. [date] is listed only if the
-  /// server still has it.
-  Future<EventDetail> reload(String? date) async {
-    final api = ref.read(eventsApiProvider);
-    final changes = _changes;
+  /// [refresh] it throws whatever went wrong. It asks for the date last chosen,
+  /// so that it can overtake a [load] of that.
+  Future<EventDetail> reload() {
     if (state is! AsyncData<EventDetail>) {
-      return _readEvent(api, changes, slug, viewer, date);
+      return _readEvent(
+        ref.read(eventsApiProvider),
+        _changes,
+        slug,
+        viewer,
+        _asked,
+      );
     }
-    final epoch = ++_epoch;
-    final mark = changes.mark();
-    final fresh = await _readEvent(api, changes, slug, viewer, date);
-    if (!_isLatest(epoch)) return fresh;
-    // The dates it keeps are to have every change too.
-    _catchUp();
-    final event = _settled(fresh, date, changes.since(mark));
-    _applied = changes.mark();
-    _answered = date;
-    state = AsyncData(event);
+    return _reading = _replace(++_epoch);
+  }
+
+  Future<EventDetail> _replace(int epoch) async {
+    final event = await _read(epoch);
+    if (_isLatest(epoch)) state = AsyncData(event);
     return event;
   }
 
@@ -586,16 +622,17 @@ class EventDetailNotifier extends _$EventDetailNotifier
       _loadingAll ??= _loadAllDates().whenComplete(() => _loadingAll = null);
 
   Future<void> _loadAllDates() async {
+    final epoch = _epoch;
     final changes = _changes;
     final mark = changes.mark();
     final all = await ref.read(eventsApiProvider).allUpcomingDates(slug);
     if (!ref.mounted) return;
-    _catchUp();
     final event = state.asData?.value;
     if (event == null) return;
     final since = changes.since(mark);
     // The dates may be other ones by now.
-    if (since.any((c) => c is EventReplaced && c.slug == slug)) {
+    if (epoch != _epoch ||
+        since.any((c) => c is EventReplaced && c.slug == slug)) {
       return _loadAllDates();
     }
     final now = eventWithChanges(addAllDates(event, all), since);
@@ -610,26 +647,11 @@ class EventDetailNotifier extends _$EventDetailNotifier
   }
 
   @override
-  void _take(EventDetail current, List<EventChange> changes) {
+  void _take(EventDetail current, Iterable<EventChange> changes) {
     final event = eventWithChanges(current, changes);
     state = event == null
         ? AsyncError(_eventGone, StackTrace.current)
         : AsyncData(_withReport(event));
-  }
-
-  /// An answer to a read with [asked], as it is to be shown.
-  EventDetail _settled(
-    EventDetail fresh,
-    String? asked,
-    Iterable<EventChange> since,
-  ) {
-    final shown = state.value;
-    final event = eventWithChanges(
-      shown == null ? fresh : withKeptDates(fresh, shown, asked),
-      since,
-    );
-    if (event == null) throw _eventGone;
-    return _withReport(event);
   }
 
   EventDetail _withReport(EventDetail event) =>
@@ -759,20 +781,12 @@ class EventReplies extends _$EventReplies {
           isDateGone: true,
         ),
       );
-      final EventDetail now;
+      // Said before the reread, which tells whether the event is gone too.
+      changes.add(DateRemoved(slug: slug, date: uuid));
       try {
-        now = await _reread(uuid, changes);
-      } on EventFailure catch (e) {
-        // The whole event is gone, and that has been said.
-        if (e.kind == FailureKind.gone) return;
+        await _reread(uuid, changes);
+      } on EventFailure {
         // With no answer, the refusal is all there is to go by.
-        if (changes.isFor(viewer)) {
-          changes.add(DateRemoved(slug: slug, date: uuid));
-        }
-        return;
-      }
-      if (findDate(now, uuid) == null && changes.isFor(viewer)) {
-        changes.add(DateRemoved(slug: slug, date: uuid));
       }
       return;
     }
@@ -806,12 +820,12 @@ class EventReplies extends _$EventReplies {
     }
   }
 
-  /// The event as it is now, with [date] if it still has it. On its page too, if
-  /// one is open.
+  /// The event as it is now: on its page if one is open, for the date chosen
+  /// there, or else with [date].
   Future<EventDetail> _reread(String date, EventChanges changes) {
     final page = eventDetailProvider(slug, viewer);
     return ref.read(page.exists)
-        ? ref.read(page.notifier).reload(date)
+        ? ref.read(page.notifier).reload()
         : _readEvent(ref.read(eventsApiProvider), changes, slug, viewer, date);
   }
 }
