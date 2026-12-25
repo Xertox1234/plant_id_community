@@ -867,7 +867,10 @@ describe('CreateEventPage: the forum thread', () => {
   });
 
   it('passes on why there is no thread, with the forum, for the event’s page', async () => {
-    const thread_error = { code: 'failed', message: 'The forum thread couldn’t be started.' };
+    const thread_error = {
+      code: 'failed' as const,
+      message: 'The forum thread couldn’t be started.',
+    };
     create.mockResolvedValue({ ...made, thread_error });
     await open('?when=past');
     await fill();

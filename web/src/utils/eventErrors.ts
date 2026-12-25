@@ -94,15 +94,13 @@ export function hostActionRefusal(error: unknown, act: 'cancel' | 'restore', wha
 }
 
 export const THREAD_FAILED = 'The forum thread wasn’t created';
-/** The API's own words: its code is the same as for any other failure. */
-const DESCRIPTION_TOO_LONG = 'This description is too long for a forum post.';
 
 /** Why a new event has no thread although one was asked for. */
-export function threadFailureText({ code, message }: ThreadError): string {
+export function threadFailureText({ code }: ThreadError): string {
   let why = 'Something went wrong with the thread, so try it again.';
   if (code === 'rate_limited') {
     why = 'You’ve started several threads in the last hour, so try this one later.';
-  } else if (message === DESCRIPTION_TOO_LONG) {
+  } else if (code === 'too_long') {
     why = 'Its description is too long for a forum post, so shorten it first.';
   }
   return `Your event is live. ${why}`;

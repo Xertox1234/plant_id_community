@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import EventDiscussion from './EventDiscussion';
+import type { ThreadError } from '../../types/events';
 
 const show = (props: Partial<ComponentProps<typeof EventDiscussion>>) =>
   render(
@@ -72,7 +73,7 @@ describe('EventDiscussion', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it.each([
+  it.each<[ThreadError['code'], string, string]>([
     [
       'rate_limited',
       'Too many.',
@@ -84,8 +85,8 @@ describe('EventDiscussion', () => {
       'Your event is live. Something went wrong with the thread, so try it again.',
     ],
     [
-      'failed',
-      'This description is too long for a forum post.',
+      'too_long',
+      'No.',
       'Your event is live. Its description is too long for a forum post, so shorten it first.',
     ],
   ])('says why it was not created with the event: %s, %s', async (code, message, text) => {

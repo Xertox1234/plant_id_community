@@ -165,7 +165,7 @@ Rules:
 
 `state` is `open`, or for the host only `available`, `pending` or `hidden`; those three carry just `state`. `open` needs the topic in `visible_topics(request=request)`. `available` needs a host, a live event and a date to come. `pending` is a topic never published (`first_published_at is None`), `hidden` one no longer live. A host who cannot see the live topic gets null.
 
-- `POST events/` takes optional `forum` (a forum slug). Order: `forum_to_post_in`, create the event, then the thread. The answer is the event page with a fresh `discussion` plus `thread_error`: null or `{"code", "message"}`. Codes: `rate_limited`, `not_live`, `event_over`, `failed` (anything else, logged with `[EVENTS]`). The status stays 201, or 200 for a repeated key.
+- `POST events/` takes optional `forum` (a forum slug). Order: `forum_to_post_in`, create the event, then the thread. The answer is the event page with a fresh `discussion` plus `thread_error`: null or `{"code", "message"}`. Codes: `rate_limited`, `not_live`, `event_over`, `too_long` (the description, for a forum post), `failed` (anything else, logged with `[EVENTS]`). The status stays 201, or 200 for a repeated key.
 - `POST events/<slug>/thread/` with `{"forum": slug}`: host only (403), 201 with the event page, 200 if the thread existed, 400 on `forum`, 409 for `ThreadRefused`, 429 when limited.
 - Both spend one budget: `ratelimit(group="forum:topic_create", key="user", method="POST")` with the rate from `FORUM_RATELIMITS`. The forum's `TopicListView` wrapper gets the same explicit group. Create without `forum`, or for an event that already has its thread, spends nothing.
 - `test_every_package_route_is_mounted` allows exactly one named extra: `event-thread`.
@@ -282,7 +282,7 @@ Then the whole-branch review, PR A, `/code-review medium`, and the owner's word 
 | `hidden` | "Thread hidden by a moderator" / "Only you see this. Your event is still live." |
 | failed on create | "The forum thread wasn’t created" and Try again, which opens the dialog with the same forum picked |
 
-Failure text by code: `rate_limited` "Your event is live. You’ve started several threads in the last hour, so try this one later."; anything else "Your event is live. Something went wrong with the thread, so try it again."
+Failure text by code: `rate_limited` "Your event is live. You’ve started several threads in the last hour, so try this one later."; `too_long` "Your event is live. Its description is too long for a forum post, so shorten it first."; anything else "Your event is live. Something went wrong with the thread, so try it again."
 
 Hero order: the CMS-featured topic as today; else the next event with its cover, date and place, "View event" and "Browse boards"; else "Ask the canopy". `useNextEvent` failing or returning nothing falls back silently.
 

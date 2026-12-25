@@ -70,7 +70,7 @@ export type Discussion =
 
 /** Why an event was published without the thread asked for. */
 export interface ThreadError {
-  code: string;
+  code: 'rate_limited' | 'not_live' | 'event_over' | 'too_long' | 'failed';
   message: string;
 }
 
