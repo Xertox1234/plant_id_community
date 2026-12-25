@@ -11,6 +11,7 @@ import EventCover from './EventCover';
 import EventFacts from './EventFacts';
 import EventPhotoNotice from './EventPhotoNotice';
 import ExternalLink from './ExternalLink';
+import HostActionDialog from './HostActionDialog';
 import HostBar from './HostBar';
 import MemberName from './MemberName';
 import OtherDates from './OtherDates';
@@ -18,6 +19,7 @@ import ReplyCard from './ReplyCard';
 import ReportDialog from './ReportDialog';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEventReplies } from '../../hooks/useEventReplies';
+import { useHostActions } from '../../hooks/useHostActions';
 import { useAttendees, type EventAnswer, type EventChange } from '../../hooks/useEvents';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { eventsService } from '../../services/eventsService';
@@ -72,6 +74,15 @@ export default function EventBody({
     onReload: reload,
     onStay: onDateChange,
   });
+  const host = useHostActions({
+    event,
+    shown,
+    dateUuid,
+    list,
+    onEventChange,
+    onReload: reload,
+    onStay: onDateChange,
+  });
   const attendees = useAttendees(
     event.slug,
     signedIn && !cancelled && uuid ? uuid : null,
@@ -101,6 +112,24 @@ export default function EventBody({
       closedRef.current?.focus({ preventScroll: true });
     }
   }, [closed, refusedHere]);
+
+  // The button pressed can go with what it did. A date that came back has focus
+  // then, and otherwise the news.
+  const newsRef = useRef<HTMLParagraphElement>(null);
+  const { ended } = host;
+  const endedRef = useRef(ended);
+  useEffect(() => {
+    if (endedRef.current === ended) return;
+    endedRef.current = ended;
+    if (!ended || document.activeElement !== document.body) return;
+    const { act, row } = ended;
+    let target: HTMLElement | null = null;
+    if (act === 'restore' && row) {
+      target =
+        row.uuid === uuid ? whenRef.current : document.getElementById(`other-date-${row.uuid}`);
+    }
+    (target ?? newsRef.current)?.focus({ preventScroll: true });
+  }, [ended, uuid]);
 
   const [reporting, setReporting] = useState(false);
   const [thanked, setThanked] = useState(false);
@@ -134,6 +163,7 @@ export default function EventBody({
   const notice = event.can_edit && (
     <EventPhotoNotice
       slug={event.slug}
+      hasPhoto={event.cover_url !== null}
       onSaved={(cover_url) => {
         onEventChange((e) => ({ ...e, cover_url }));
         list?.patchEvent(event.slug, { cover_url });
@@ -150,6 +180,8 @@ export default function EventBody({
       list={list}
       onEventChange={onEventChange}
       onReload={reload}
+      host={host}
+      newsRef={newsRef}
     />
   );
   const cover = (
@@ -187,6 +219,7 @@ export default function EventBody({
       failure={replies.failureText}
       onReply={reply}
       closedRef={closedRef}
+      onRestore={shown.can_restore ? () => host.ask({ act: 'restore', row: shown }) : undefined}
     />
   );
   const about = (paragraphs.length > 0 || website) && (
@@ -209,6 +242,7 @@ export default function EventBody({
       withReply={replies.withReply}
       onPick={pick}
       onEventChange={onEventChange}
+      onRestore={(row) => host.ask({ act: 'restore', row })}
       headingLevel={page ? 2 : 3}
     />
   );
@@ -227,21 +261,24 @@ export default function EventBody({
     </div>
   );
   // Outside the sticky column, which would keep it under the page header.
-  const dialog = (
-    <ReportDialog
-      open={reporting}
-      slug={event.slug}
-      onClose={() => setReporting(false)}
-      onSent={() => {
-        setReporting(false);
-        setThanked(true);
-        onEventChange((e) => ({ ...e, has_reported: true }));
-      }}
-      onGone={() => {
-        setReporting(false);
-        void reload();
-      }}
-    />
+  const dialogs = (
+    <>
+      <HostActionDialog event={event} isHost={isHost} host={host} />
+      <ReportDialog
+        open={reporting}
+        slug={event.slug}
+        onClose={() => setReporting(false)}
+        onSent={() => {
+          setReporting(false);
+          setThanked(true);
+          onEventChange((e) => ({ ...e, has_reported: true }));
+        }}
+        onGone={() => {
+          setReporting(false);
+          void reload();
+        }}
+      />
+    </>
   );
 
   if (!wide) {
@@ -259,7 +296,7 @@ export default function EventBody({
         {about}
         {dates}
         {actions}
-        {dialog}
+        {dialogs}
       </div>
     );
   }
@@ -293,7 +330,7 @@ export default function EventBody({
           </section>
         )}
       </aside>
-      {dialog}
+      {dialogs}
     </div>
   );
 }

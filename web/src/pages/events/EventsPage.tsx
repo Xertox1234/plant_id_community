@@ -245,7 +245,7 @@ function EventList({ search, view, slug, wide }: EventListProps) {
   const { options, loading: optionsLoading } = useEventOptions();
   const list = useEventList(filters);
   const { rows, loadedAt, error, firstAdded, reload } = list;
-  const { patchRow, removeRows, cancelRows, patchEvent } = list;
+  const { patchRow, removeRows, cancelRows, patchEvent, refresh } = list;
   const [retrying, setRetrying] = useState(false);
 
   const change = (changes: Partial<Filters>) => {
@@ -280,8 +280,8 @@ function EventList({ search, view, slug, wide }: EventListProps) {
     [rows, when, loadedAt]
   );
   const outletContext = useMemo<EventsOutletContext>(
-    () => ({ patchRow, removeRows, cancelRows, patchEvent }),
-    [patchRow, removeRows, cancelRows, patchEvent]
+    () => ({ patchRow, removeRows, cancelRows, patchEvent, refresh }),
+    [patchRow, removeRows, cancelRows, patchEvent, refresh]
   );
 
   // The rows as they are on screen, and the one the open event is at. A date

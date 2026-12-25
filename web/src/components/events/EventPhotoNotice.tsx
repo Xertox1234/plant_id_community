@@ -24,16 +24,19 @@ const ENDED = {
   added: 'Your photo is added.',
   removed: 'Your photo is removed.',
   skipped: 'No photo added.',
+  notNew: 'The new photo wasn’t added.',
   kept: 'The photo wasn’t changed.',
 };
 
 interface EventPhotoNoticeProps {
   slug: string;
+  /** The event has a photo, whatever becomes of the one being sent. */
+  hasPhoto: boolean;
   /** With the address of the photo the event has now, if any. */
   onSaved: (coverUrl: string | null) => void;
 }
 
-export default function EventPhotoNotice({ slug, onSaved }: EventPhotoNoticeProps) {
+export default function EventPhotoNotice({ slug, hasPhoto, onSaved }: EventPhotoNoticeProps) {
   const announce = useAnnounce();
   const navigate = useNavigate();
   const { pathname, search, state } = useLocation();
@@ -155,7 +158,7 @@ export default function EventPhotoNotice({ slug, onSaved }: EventPhotoNoticeProp
                 variant="ghost"
                 className="min-h-11"
                 onClick={() => {
-                  setEnded(removing ? 'kept' : 'skipped');
+                  setEnded(removing ? 'kept' : hasPhoto ? 'notNew' : 'skipped');
                   coverUploads.drop(slug);
                 }}
               >

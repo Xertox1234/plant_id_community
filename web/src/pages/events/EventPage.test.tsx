@@ -269,14 +269,14 @@ describe('EventPage: what it says', () => {
     );
   });
 
-  it('lets the host reply like anyone, and offers nothing it cannot do yet', async () => {
+  it('lets the host reply like anyone, and cancel, and offers no forum thread yet', async () => {
     signIn('riverside_market');
     service.get.mockResolvedValue(
       detail({ can_edit: true, cancel_scope: { dates: 2, people: 29 } })
     );
     await renderPage();
     await screen.findByText('Will you be there?');
-    expect(screen.queryByRole('button', { name: /^cancel event/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel event' })).toBeInTheDocument();
     expect(screen.queryByText(/forum thread/i)).not.toBeInTheDocument();
   });
 });
@@ -1195,6 +1195,22 @@ describe('EventPage: just published', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Skip the photo' }));
     expect(coverUploads.get(SLUG)).toBeUndefined();
     expect(screen.getByText('Your event is live.', shown)).toHaveFocus();
+  });
+
+  it('without a new one, does not deny the photo there is', async () => {
+    const skip = async (cover_url: string | null) => {
+      setCover.mockRejectedValue(offline);
+      await coverUploads.send(SLUG, photo);
+      service.get.mockResolvedValue(detail({ can_edit: true, cover_url }));
+      const { unmount } = render(tree([`/events/${SLUG}`]));
+      await userEvent.click(await screen.findByRole('button', { name: 'Skip the photo' }));
+      return unmount;
+    };
+    const unmount = await skip('https://media.example/a.webp');
+    expect(screen.getByText('The new photo wasn’t added.', shown)).toBeInTheDocument();
+    unmount();
+    await skip(null);
+    expect(screen.getByText('No photo added.', shown)).toBeInTheDocument();
   });
 
   it("does not show one member's photo to another", async () => {

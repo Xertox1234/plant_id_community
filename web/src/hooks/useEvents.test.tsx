@@ -159,6 +159,44 @@ describe('useEventList', () => {
     expect(result.current.rows.map((r) => r.event.cover_url)).toEqual(['x', null, 'x']);
   });
 
+  describe('refresh', () => {
+    const loaded = async () => {
+      list.mockResolvedValueOnce(page(['a', 'b'], 'p2')).mockResolvedValueOnce(page(['d'], 'p3'));
+      const { result } = renderList();
+      await waitFor(() => expect(uuids(result)).toEqual(['a', 'b']));
+      await act(() => result.current.loadMore());
+      expect(uuids(result)).toEqual(['a', 'b', 'd']);
+      return result;
+    };
+
+    it('brings a date back in its place, with the pages the reader had, all at once', async () => {
+      const result = await loaded();
+      const second = pending();
+      list.mockResolvedValueOnce(page(['a', 'b'], 'p2')).mockReturnValueOnce(second.promise);
+      let done!: Promise<void>;
+      await act(async () => {
+        done = result.current.refresh();
+      });
+      expect(uuids(result)).toEqual(['a', 'b', 'd']);
+      await act(async () => {
+        second.resolve(page(['b', 'c'], 'p3'));
+        await done;
+      });
+      expect(uuids(result)).toEqual(['a', 'b', 'c']);
+      expect(result.current.hasMore).toBe(true);
+      expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ when: 'upcoming' }), 'p2');
+    });
+
+    it('that fails leaves the list as it was, and says nothing', async () => {
+      const result = await loaded();
+      list.mockRejectedValueOnce(offline);
+      await act(() => result.current.refresh());
+      expect(uuids(result)).toEqual(['a', 'b', 'd']);
+      expect(result.current.error).toBeNull();
+      expect(result.current.hasMore).toBe(true);
+    });
+  });
+
   describe('rows changed after a refusal', () => {
     const NOW = new Date('2026-12-24T18:00:00Z');
     const of = (slug: string, uuid: string, ends_at = '2027-01-01T00:00:00Z') =>

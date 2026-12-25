@@ -81,6 +81,12 @@ type RowChange = (rows: DateCard[], mine: boolean) => DateCard[];
 const changed = (rows: DateCard[], changes: RowChange[], mine: boolean) =>
   changes.reduce((some, change) => change(some, mine), rows);
 
+/** The rows of a further page: a date moved between two requests can come round again. */
+function unlisted(page: DateCard[], rows: DateCard[]): DateCard[] {
+  const have = new Set(rows.map((row) => row.uuid));
+  return page.filter((row) => !have.has(row.uuid));
+}
+
 export function useEventList({ when, category, city, mine }: EventFilters) {
   const viewer = useViewerId();
   const key = JSON.stringify([viewer, when, category, city, mine]);
@@ -97,17 +103,25 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
   const firstPageRef = useRef<{ viewer: number | null; changes: RowChange[] } | null>(null);
   // The changes made since "Show more" was last asked for a page.
   const moreChangesRef = useRef<RowChange[]>([]);
-  const loadRef = useRef<(() => Promise<void>) | null>(null);
+  const loadRef = useRef<((refreshing?: boolean) => Promise<void>) | null>(null);
 
   useEffect(() => {
     if (viewer === undefined) return;
-    const load = async () => {
+    const load = async (refreshing = false) => {
       const id = ++latestRef.current;
       const changes: RowChange[] = [];
       firstPageRef.current = { viewer, changes };
+      const filters = { when, category, city, mine };
+      const shown = loadedRef.current?.key === key ? loadedRef.current.rows.length : 0;
       let list: Loaded;
       try {
-        const { results, next } = await eventsService.list({ when, category, city, mine });
+        let { results, next } = await eventsService.list(filters);
+        // The pages "Show more" added come with it, not to move the reader.
+        while (refreshing && next && results.length < shown && id === latestRef.current) {
+          const page = await eventsService.list(filters, next);
+          results = [...results, ...unlisted(page.results, results)];
+          next = page.next;
+        }
         const rows = changed(results, changes, !!mine);
         list = { ...EMPTY, key, viewer, mine: !!mine, rows, next, at: new Date() };
       } catch (e) {
@@ -115,7 +129,9 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
         const prev = loadedRef.current;
         const kept =
           prev?.key === key ? prev : { ...EMPTY, key, viewer, mine: !!mine, at: new Date() };
-        list = { ...kept, error: asError(e), loadingMore: false };
+        // Nobody asked for a refresh, so its failure is no news.
+        const quiet = refreshing && kept === prev;
+        list = { ...kept, error: quiet ? prev.error : asError(e), loadingMore: false };
       }
       if (id !== latestRef.current) return;
       firstPageRef.current = null;
@@ -135,6 +151,11 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     await loadRef.current?.();
   }, []);
 
+  /** The same, with as many rows as there are, all at once. */
+  const refresh = useCallback(async () => {
+    await loadRef.current?.(true);
+  }, []);
+
   const current = loaded?.key === key ? loaded : null;
   const next = current?.next ?? null;
 
@@ -151,10 +172,7 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     try {
       const page = await eventsService.list({ when, category, city, mine }, next);
       settle = (prev) => {
-        // A date moved between the two requests can come round again.
-        const have = new Set(prev.rows.map((row) => row.uuid));
-        const fresh = page.results.filter((row) => !have.has(row.uuid));
-        const added = changed(fresh, changes, prev.mine);
+        const added = changed(unlisted(page.results, prev.rows), changes, prev.mine);
         return {
           ...prev,
           rows: [...prev.rows, ...added],
@@ -236,6 +254,7 @@ export function useEventList({ when, category, city, mine }: EventFilters) {
     firstAdded: current?.firstAdded ?? null,
     loadMore,
     reload,
+    refresh,
     patchRow,
     removeRows,
     cancelRows,

@@ -192,6 +192,22 @@ describe('eventsService', () => {
       });
     });
 
+    it.each([
+      ['cancel', () => eventsService.cancel(SLUG), 'cancel/'],
+      ['cancelDate', () => eventsService.cancelDate(SLUG, 'd1'), 'dates/d1/cancel/'],
+      ['restore', () => eventsService.restore(SLUG), 'restore/'],
+      ['restoreDate', () => eventsService.restoreDate(SLUG, 'd1'), 'dates/d1/restore/'],
+    ])('%s POSTs, and gives the event as it then is', async (_name, call, path) => {
+      answer({ slug: SLUG });
+      expect(await call()).toEqual({ slug: SLUG });
+      expect(sent()).toMatchObject({
+        method: 'post',
+        url: `${BASE}${SLUG}/${path}`,
+        body: undefined,
+        csrf: 'csrf-123',
+      });
+    });
+
     it('removeCover DELETEs it', async () => {
       answer({ slug: SLUG });
       await eventsService.removeCover(SLUG);

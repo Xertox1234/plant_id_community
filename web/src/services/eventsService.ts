@@ -183,6 +183,25 @@ export const eventsService = {
     return call(apiClient.patch<EventDateRow>(dateUrl(slug, date, ''), changes));
   },
 
+  cancel(slug: string): Promise<EventDetail> {
+    return call(apiClient.post<EventDetail>(eventUrl(slug, 'cancel/')));
+  },
+
+  /** Of an event that does not repeat, its own date is the whole event. */
+  cancelDate(slug: string, date: string): Promise<EventDetail> {
+    return call(apiClient.post<EventDetail>(dateUrl(slug, date, 'cancel/')));
+  },
+
+  /** With the dates cancelled with it. One cancelled before that stays cancelled. */
+  restore(slug: string): Promise<EventDetail> {
+    return call(apiClient.post<EventDetail>(eventUrl(slug, 'restore/')));
+  },
+
+  /** At the times the event has by now, unless the date had its own. */
+  restoreDate(slug: string, date: string): Promise<EventDetail> {
+    return call(apiClient.post<EventDetail>(dateUrl(slug, date, 'restore/')));
+  },
+
   /** Replaces the photo there is. */
   setCover(slug: string, file: File): Promise<EventDetail> {
     const form = new FormData();

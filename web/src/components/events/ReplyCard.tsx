@@ -26,6 +26,8 @@ interface ReplyCardProps {
   onReply: (reply: Reply) => void;
   /** The heading that stands in for the buttons once a date takes no replies. */
   closedRef: Ref<HTMLParagraphElement>;
+  /** Asks about putting the date back on, if the viewer may. */
+  onRestore?: () => void;
 }
 
 /** The viewer's reply to one date, or why it takes none. */
@@ -39,6 +41,7 @@ export default function ReplyCard({
   failure,
   onReply,
   closedRef,
+  onRestore,
 }: ReplyCardProps) {
   const [open, setOpen] = useState(false);
   const peopleId = useId();
@@ -68,6 +71,16 @@ export default function ReplyCard({
             nextText && <p>{nextText}</p>
           )}
         </div>
+        {onRestore && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-3 min-h-11 sm:min-h-9 active:opacity-80"
+            onClick={onRestore}
+          >
+            Put it back on
+          </Button>
+        )}
       </div>
     );
   }
