@@ -17,6 +17,7 @@ export default function ForumField({ id, value, onChange, error }: ForumFieldPro
   const { forums, failed, retry } = usePostableForums(true);
   const [retried, setRetried] = useState(false);
   const selectRef = useRef<HTMLSelectElement>(null);
+  const noneRef = useRef<HTMLParagraphElement>(null);
   const none = forums?.length === 0;
   const loading = !forums && !failed;
 
@@ -25,8 +26,16 @@ export default function ForumField({ id, value, onChange, error }: ForumFieldPro
   useEffect(() => {
     if (!forums || !heldRef.current) return;
     heldRef.current = false;
-    selectRef.current?.focus();
+    // With nothing to pick, the select is disabled and cannot take it.
+    (noneRef.current ?? selectRef.current)?.focus();
   }, [forums, heldRef]);
+
+  // A forum kept in a draft may have closed since. One just refused stays, as its
+  // message would go with it.
+  const missing = !!value && !error && !!forums && !forums.some((f) => f.slug === value);
+  useEffect(() => {
+    if (missing) onChange('');
+  }, [missing, onChange]);
 
   const shared = new Set(
     forums?.map((f) => f.name).filter((name, i, names) => names.indexOf(name) !== i)
@@ -53,11 +62,19 @@ export default function ForumField({ id, value, onChange, error }: ForumFieldPro
           </option>
         ))}
       </select>
-      {none && (
-        <p id={`${id}-none`} className="mt-1.5 text-body-sm text-ink-3">
-          There’s no forum you can post in.
-        </p>
-      )}
+      {/* Always here, so that the text is heard when it comes. */}
+      <div role="status">
+        {none && (
+          <p
+            ref={noneRef}
+            id={`${id}-none`}
+            tabIndex={-1}
+            className="mt-1.5 text-body-sm text-ink-3 focus:outline-none"
+          >
+            There’s no forum you can post in.
+          </p>
+        )}
+      </div>
       {!forums && failed && (
         <p role="alert" className="mt-1.5 text-body-sm font-medium text-error">
           The forums didn’t load.

@@ -47,6 +47,7 @@ export function usePostableForums(enabled: boolean): {
     void load();
     return () => {
       ignore = true;
+      setFailed(false);
     };
   }, [enabled, attempt]);
 

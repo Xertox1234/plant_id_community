@@ -331,9 +331,9 @@ describe('eventsService', () => {
         status: 409,
         code: 'date_cancelled',
         field: null,
-        fields: {},
         message: 'This date is cancelled.',
       });
+      expect((error as EventRequestError).fields).toEqual({});
     });
 
     it('fields holds the first message of each input, nested ones by dotted name', async () => {
@@ -447,13 +447,9 @@ describe('eventsService', () => {
         ],
       ])('a 409 %s keeps its code and message', async (code, message, rest) => {
         fail(409, { error: true, message, code, status_code: 409, ...rest });
-        expect(await errorFrom(request())).toMatchObject({
-          kind: 'refused',
-          status: 409,
-          code,
-          message,
-          fields: {},
-        });
+        const error = await errorFrom(request());
+        expect(error).toMatchObject({ kind: 'refused', status: 409, code, message });
+        expect((error as EventRequestError).fields).toEqual({});
       });
 
       it('a 429 is rate_limited', async () => {

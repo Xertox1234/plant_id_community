@@ -209,6 +209,8 @@ export interface OpenedFromList {
 /** The history state of an event its host has just published. */
 export interface JustPublished {
   published: true;
+  /** Only when the thread asked for was not started: why, and the forum picked for it. */
+  thread?: { error: ThreadError; forum: string };
 }
 
 /**

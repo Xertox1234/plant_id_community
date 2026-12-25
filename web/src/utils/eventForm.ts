@@ -40,6 +40,10 @@ export interface EventFormState {
   online_url: string;
   description: string;
   external_url: string;
+  /** Start a forum thread with a new event. Sent beside the event, not as part of it. */
+  thread: boolean;
+  /** A forum's slug. Kept while `thread` is off. */
+  forum: string;
 }
 
 /** The message for each input that is wrong, by the API's name for it. */
@@ -86,6 +90,8 @@ export function emptyForm(now: Date, zone: string): EventFormState {
     online_url: '',
     description: '',
     external_url: '',
+    thread: false,
+    forum: '',
   };
 }
 
@@ -114,6 +120,8 @@ export function fromEvent(event: EventDetail): EventFormState {
     online_url: event.online_url,
     description: event.description,
     external_url: event.external_url,
+    thread: false,
+    forum: '',
   };
 }
 
@@ -123,7 +131,7 @@ function webAddress(typed: string): string {
   return !url || /^[a-z][a-z\d+.-]*:\/\//i.test(url) ? url : `https://${url}`;
 }
 
-/** Every input. What does not apply is sent empty, so an edit clears it. */
+/** Every input of the event itself. What does not apply is sent empty, so an edit clears it. */
 export function toBody(form: EventFormState): EventInput {
   const here = form.place === 'in_person';
   const placed = (value: string) => (here ? value.trim() : '');
@@ -264,6 +272,7 @@ export function check(form: EventFormState): FieldErrors {
   checkPlace(form, wrong);
   const website = linkProblem(toBody(form).external_url);
   if (website) wrong.external_url = website;
+  if (form.thread && !form.forum) wrong.forum = 'Pick a forum for the thread.';
   return wrong;
 }
 
@@ -285,6 +294,7 @@ export function shownFields(form: EventFormState): string[] {
     ...(!here || form.also_online ? ['online_url'] : []),
     'description',
     'external_url',
+    ...(form.thread ? ['forum'] : []),
   ];
 }
 

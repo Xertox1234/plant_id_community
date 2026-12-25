@@ -8,6 +8,8 @@ import { AnnouncerProvider } from '../../contexts/AnnouncerContext';
 import { EventRequestError, eventsService } from '../../services/eventsService';
 import { coverUploads } from '../../utils/eventCover';
 import { emptyForm } from '../../utils/eventForm';
+import { fetchCategories } from '../../services/forumService';
+import type { Category } from '../../types/forum';
 import type { EventDetail, EventInput, EventOptions } from '../../types/events';
 
 const auth = vi.hoisted(() => ({ user: { id: 7, username: 'fernkeeper' }, isLoading: false }));
@@ -16,6 +18,8 @@ vi.mock('../../services/eventsService', async (orig) => ({
   ...(await orig<typeof import('../../services/eventsService')>()),
   eventsService: { options: vi.fn(), create: vi.fn(), setCover: vi.fn() },
 }));
+vi.mock('../../services/forumService', () => ({ fetchCategories: vi.fn() }));
+const forums = vi.mocked(fetchCategories);
 const create = vi.mocked(eventsService.create);
 const setCover = vi.mocked(eventsService.setCover);
 const options = vi.mocked(eventsService.options);
@@ -45,6 +49,25 @@ const made = { slug: 'northside-market-a1b2c3', thread_error: null } as EventDet
 };
 const offline = new EventRequestError('offline', 'Check your connection and try again.');
 const photo = new File(['x'], 'market.jpg', { type: 'image/jpeg' });
+
+const LOCAL: Category = {
+  id: '1',
+  name: 'Local',
+  slug: 'local',
+  thread_count: 0,
+  post_count: 0,
+  last_post_at: null,
+  forums: [
+    ['local-meetups', 'Local meetups'],
+    ['plant-swaps', 'Plant swaps'],
+  ].map(([slug, name]) => ({
+    id: slug,
+    slug,
+    name,
+    created_at: '',
+    capabilities: { can_post: true, can_reply: true, can_poll: true, can_attach: true },
+  })),
+};
 
 function Location() {
   const { pathname, search, state } = useLocation();
@@ -110,6 +133,7 @@ beforeEach(() => {
     Object.assign(URL, { createObjectURL: () => 'blob:photo', revokeObjectURL: () => {} })
   );
   options.mockResolvedValue(OPTIONS);
+  forums.mockReset().mockResolvedValue([LOCAL]);
   create.mockResolvedValue(made);
   setCover.mockResolvedValue(made);
 });
@@ -672,5 +696,200 @@ describe('CreateEventPage: the draft', () => {
     );
     set('Name', 'Swap');
     expect(stored()).toEqual([]);
+  });
+});
+
+describe('CreateEventPage: the forum thread', () => {
+  const THREAD = 'Create forum thread';
+  const thread = () => screen.getByRole('switch', { name: THREAD });
+  const picker = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Forum' });
+  const pick = async (slug: string) => {
+    await waitFor(() => expect(picker()).toBeEnabled());
+    await userEvent.selectOptions(picker(), slug);
+  };
+  const sentForum = (call = 0) => create.mock.calls[call][2];
+  const refusal = "You can't post in that forum. Pick another.";
+  const refusedForum = new EventRequestError('refused', `forum: ${refusal}`, {
+    status: 400,
+    code: 'invalid',
+    fields: { forum: refusal },
+  });
+
+  it('is off at first: no forums are asked for and none is sent', async () => {
+    await open();
+    expect(screen.getByRole('heading', { name: 'Forum' })).toBeInTheDocument();
+    expect(thread()).not.toBeChecked();
+    expect(thread()).toHaveAccessibleDescription(
+      'A place to talk about the event. It shows the event with its reply buttons.'
+    );
+    expect(screen.queryByRole('combobox', { name: 'Forum' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/The thread opens with/)).not.toBeInTheDocument();
+    await fill();
+    await publish();
+    expect(forums).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(sentForum()).toBeUndefined();
+  });
+
+  it('on, it sends the forum picked, apart from the event', async () => {
+    await open();
+    await fill();
+    await switchOn(THREAD);
+    expect(
+      screen.getByText('The thread opens with your event’s name and description.')
+    ).toBeInTheDocument();
+    await pick('local-meetups');
+    await publish();
+    expect(sentForum()).toBe('local-meetups');
+    expect(body()).not.toHaveProperty('forum');
+    expect(body()).not.toHaveProperty('thread');
+    await waitFor(() => expect(url()).toBe(`/events/${made.slug}`));
+    expect(screen.getByTestId('state')).toHaveTextContent('{"published":true}');
+  });
+
+  it('on without a forum, it is one more thing to fix', async () => {
+    await open();
+    await switchOn(THREAD);
+    await waitFor(() => expect(picker()).toBeEnabled());
+    await publish();
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByText(/^Six things need fixing/, shown)).toBeInTheDocument();
+    await fill();
+    await publish();
+    expect(create).not.toHaveBeenCalled();
+    expect(picker()).toHaveFocus();
+    expect(picker()).toBeInvalid();
+    expect(picker()).toHaveAccessibleDescription('Pick a forum for the thread.');
+    await pick('plant-swaps');
+    expect(picker()).toBeValid();
+    expect(screen.queryByText(/fixing/, shown)).not.toBeInTheDocument();
+  });
+
+  it('goes to the count when the picker cannot take the focus', async () => {
+    forums.mockResolvedValue([]);
+    await open();
+    await fill();
+    await switchOn(THREAD);
+    await screen.findByText('There’s no forum you can post in.');
+    await publish();
+    expect(screen.getByText(/^One thing needs fixing/, shown).parentElement).toHaveFocus();
+  });
+
+  it('turned off, it takes its error with it, sends no forum and remembers the pick', async () => {
+    await open();
+    await fill();
+    await switchOn(THREAD);
+    await publish();
+    expect(picker()).toBeInvalid();
+    await userEvent.click(thread());
+    expect(screen.queryByText(/fixing/, shown)).not.toBeInTheDocument();
+    await userEvent.click(thread());
+    await waitFor(() => expect(picker()).toBeEnabled());
+    expect(picker()).toBeValid();
+    await pick('plant-swaps');
+    await userEvent.click(thread());
+    await userEvent.click(thread());
+    await waitFor(() => expect(picker()).toHaveValue('plant-swaps'));
+    await userEvent.click(thread());
+    await publish();
+    expect(sentForum()).toBeUndefined();
+  });
+
+  it('a refusal from the server lands on the picker, until another is picked', async () => {
+    create.mockRejectedValueOnce(refusedForum);
+    await open();
+    await fill();
+    await switchOn(THREAD);
+    await pick('local-meetups');
+    await publish();
+    await waitFor(() => expect(picker()).toHaveFocus());
+    expect(picker()).toHaveAccessibleDescription(refusal);
+    expect(screen.queryByText(/forum: /i, shown)).not.toBeInTheDocument();
+    await userEvent.click(thread());
+    expect(screen.queryByText(refusal)).not.toBeInTheDocument();
+    expect(screen.queryByText(/fixing/, shown)).not.toBeInTheDocument();
+  });
+
+  it('another forum, or none, after a lost answer keeps the key', async () => {
+    create.mockRejectedValue(offline);
+    await open();
+    await fill();
+    await publish();
+    await screen.findByText(/It may already be live/, shown);
+    await switchOn(THREAD);
+    await pick('local-meetups');
+    await publish();
+    await pick('plant-swaps');
+    await publish();
+    await userEvent.click(thread());
+    await publish();
+    expect(create.mock.calls.map(([, , forum]) => forum)).toEqual([
+      undefined,
+      'local-meetups',
+      'plant-swaps',
+      undefined,
+    ]);
+    expect(new Set(create.mock.calls.map(([, sent]) => sent)).size).toBe(1);
+  });
+
+  it('a forum refused after a lost answer does not settle it: the event may still be live', async () => {
+    create.mockRejectedValueOnce(offline).mockRejectedValueOnce(refusedForum);
+    const first = await open();
+    await fill();
+    await switchOn(THREAD);
+    await pick('local-meetups');
+    await publish();
+    await screen.findByText(/It may already be live/, shown);
+    await publish();
+    await screen.findByText(refusal);
+    first.unmount();
+    await open();
+    expect(screen.getByText(/It may already be live/)).toBeInTheDocument();
+    await pick('plant-swaps');
+    await publish();
+    expect(sentForum(2)).toBe('plant-swaps');
+    expect(key(2)).toBe(key(0));
+  });
+
+  it('passes on why there is no thread, with the forum, for the event’s page', async () => {
+    const thread_error = { code: 'failed', message: 'The forum thread couldn’t be started.' };
+    create.mockResolvedValue({ ...made, thread_error });
+    await open('?when=past');
+    await fill();
+    await switchOn(THREAD);
+    await pick('local-meetups');
+    await publish();
+    await waitFor(() => expect(url()).toBe(`/events/${made.slug}`));
+    expect(JSON.parse(screen.getByTestId('state').textContent!)).toEqual({
+      list: '?when=past',
+      published: true,
+      thread: { error: thread_error, forum: 'local-meetups' },
+    });
+  });
+
+  it('counts as unsaved work, and is in the draft', async () => {
+    const first = await open();
+    await switchOn(THREAD);
+    await pick('local-meetups');
+    await press('Sidebar');
+    expect(screen.getByRole('dialog', { name: 'Leave without publishing?' })).toBeInTheDocument();
+    first.unmount();
+    await open();
+    expect(thread()).toBeChecked();
+    await waitFor(() => expect(picker()).toHaveValue('local-meetups'));
+  });
+
+  it('a drafted forum that has closed since has to be picked again', async () => {
+    const first = await open();
+    await fill();
+    await switchOn(THREAD);
+    await pick('local-meetups');
+    first.unmount();
+    forums.mockResolvedValue([{ ...LOCAL, forums: LOCAL.forums.slice(1) }]);
+    await open();
+    await waitFor(() => expect(picker()).toBeEnabled());
+    await publish();
+    expect(create).not.toHaveBeenCalled();
+    expect(picker()).toHaveAccessibleDescription('Pick a forum for the thread.');
   });
 });

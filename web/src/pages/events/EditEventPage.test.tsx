@@ -591,3 +591,12 @@ describe('EditEventPage: the photo', () => {
     expect(within(document.body).getByText('Your changes are saved.', shown)).toBeInTheDocument();
   });
 });
+
+describe('EditEventPage: the forum', () => {
+  it('has no say in the event’s thread', async () => {
+    await open(weekly());
+    expect(screen.getByRole('heading', { name: 'Details' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Forum' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Create forum thread' })).not.toBeInTheDocument();
+  });
+});

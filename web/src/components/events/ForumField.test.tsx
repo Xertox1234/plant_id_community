@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import * as forumService from '../../services/forumService';
@@ -34,8 +34,14 @@ const ROWS = [
   category('Edmonton', [['meetups-north', 'Meetups']]),
 ];
 
-function Field({ error, onChange }: { error?: string; onChange?: (value: string) => void }) {
-  const [value, setValue] = useState('');
+interface HarnessProps {
+  initial?: string;
+  error?: string;
+  onChange?: (value: string) => void;
+}
+
+function Field({ initial = '', error, onChange }: HarnessProps) {
+  const [value, setValue] = useState(initial);
   return (
     <ForumField
       id="f"
@@ -128,5 +134,38 @@ describe('ForumField', () => {
     expect(select()).toHaveFocus();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says that there is no forum when a retry finds none, and keeps the focus', async () => {
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    fetch.mockResolvedValue([]);
+    render(<Field />);
+    // There before its text is, or the text is not read out.
+    const status = await screen.findByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    const none = await screen.findByText('There’s no forum you can post in.');
+    expect(status).toContainElement(none);
+    expect(none).toHaveFocus();
+  });
+
+  it('gives up a forum that the list does not have, once it has loaded', async () => {
+    let answer!: (rows: Category[]) => void;
+    fetch.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const onChange = vi.fn();
+    render(<Field initial="closed-since" onChange={onChange} />);
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => answer(ROWS));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('');
+    expect(select()).toHaveValue('');
+  });
+
+  it('keeps a forum that the list has', async () => {
+    fetch.mockResolvedValue(ROWS);
+    const onChange = vi.fn();
+    render(<Field initial="swaps" onChange={onChange} />);
+    await waitFor(() => expect(select()).toBeEnabled());
+    expect(select()).toHaveValue('swaps');
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

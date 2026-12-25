@@ -88,6 +88,19 @@ describe('usePostableForums', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('forgets a failure when it is turned off and on again', async () => {
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    fetch.mockReturnValue(new Promise(() => {}));
+    const { result, rerender } = renderHook(({ on }) => usePostableForums(on), {
+      initialProps: { on: true },
+    });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    rerender({ on: false });
+    expect(result.current.failed).toBe(false);
+    rerender({ on: true });
+    expect(result.current).toMatchObject({ forums: null, failed: false });
+  });
+
   it.each(['resolves', 'rejects'])(
     'ignores an earlier request that %s after a retry',
     async (how) => {

@@ -166,8 +166,9 @@ export const eventsService = {
 
   /**
    * The same `key` again answers with the event it first made. It must be a UUID.
-   * With `forum`, a forum's slug, its thread is started too; the event stands
-   * when that is refused, and `thread_error` says why.
+   * With `forum`, a forum's slug, its thread is started too. A forum the member
+   * may not post in is a 400, and nothing is published. When the thread fails
+   * after that, the event stands and `thread_error` says why.
    */
   create(
     body: EventInput,

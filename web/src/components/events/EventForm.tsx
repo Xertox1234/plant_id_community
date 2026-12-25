@@ -11,6 +11,7 @@ import EventDraftNotice from './EventDraftNotice';
 import { Field, FieldError, Section, Segments, Switch } from './EventFormFields';
 import { INPUT } from './fieldStyles';
 import EventPhotoField from './EventPhotoField';
+import ForumField from './ForumField';
 import Button from '../ui/Button';
 import DangerDialog from './DangerDialog';
 import Chip from '../ui/Chip';
@@ -59,12 +60,14 @@ interface EventFormProps {
   draftKey?: string;
   /**
    * Sends the event and answers where to go next. The photo is the caller's to
-   * send. `key` is the same for as long as what is sent is.
+   * send. `key` is the same for as long as what is sent of the event is, whatever
+   * becomes of `forum`: the slug of the forum to start its thread in, if any.
    */
   onSubmit: (
     body: EventInput,
     photo: CoverChange | null,
-    key: string
+    key: string,
+    forum?: string
   ) => Promise<{ to: string; state?: NavigateOptions['state'] }>;
   /** What a failure that is about no input says. */
   errorText: (error: unknown) => string;
@@ -75,9 +78,11 @@ const NUMBERS = 'One Two Three Four Five Six Seven Eight Nine Ten'.split(' ');
 
 const SCHEDULE = /^(all_day|start_|end_|timezone|repeat|interval|weekdays|until)/;
 const PLACE = /^(place|venue_name|address|city|region|country|online_url)/;
+const FORUM = /^(thread|forum)$/;
 /** Whether an answer about the input `name` still stands once `changed` is another. */
 const about = (name: string, changed: string) =>
-  name === changed || [SCHEDULE, PLACE].some((part) => part.test(name) && part.test(changed));
+  name === changed ||
+  [SCHEDULE, PLACE, FORUM].some((part) => part.test(name) && part.test(changed));
 
 const countText = (count: number, editing: boolean) => {
   const before = editing ? 'you can save' : 'this can go live';
@@ -255,7 +260,10 @@ export default function EventForm({
   useEffect(() => {
     if (!toFirst) return;
     const first = shownFields(form).find((name) => toFirst.includes(name));
-    const target = first && formRef.current?.querySelector<HTMLElement>(`[data-field="${first}"]`);
+    // The forum picker is disabled while it has nothing to pick from.
+    const target =
+      first &&
+      formRef.current?.querySelector<HTMLElement>(`[data-field="${first}"]:not(:disabled)`);
     (target || summaryRef.current)?.focus();
     announce(countText(toFirst.length, !!event), 'assertive');
     setToFirst(null);
@@ -273,6 +281,8 @@ export default function EventForm({
       return;
     }
     const body = toBody(form);
+    // Without the forum: with another one, the same event must keep its key, or a
+    // retry after a lost answer would publish it twice.
     const fingerprint = JSON.stringify(body);
     // One that may be live keeps its key, even after others were tried.
     const key = sent?.fingerprint === fingerprint ? sent.key : keys.keyFor(fingerprint);
@@ -281,7 +291,7 @@ export default function EventForm({
     // Kept before the answer: the session can end while it is awaited.
     if (draftKey) setSent({ fingerprint, key });
     try {
-      const { to, state } = await onSubmit(body, photo, key);
+      const { to, state } = await onSubmit(body, photo, key, form.thread ? form.forum : undefined);
       doneRef.current = true;
       if (draftKey) settleEventDraft(draftKey, key, { published: true });
       // Someone who chose to leave meanwhile is not brought back.
@@ -291,11 +301,13 @@ export default function EventForm({
     } catch (error) {
       if (draftKey && !isUnconfirmed(error)) {
         // Refused for what it says, it is not live. Any other refusal, such as
-        // too many requests, comes before the server looks for an earlier one.
+        // too many requests or of the forum, comes before the server looks for an
+        // earlier one.
         const settled =
           sent?.fingerprint === fingerprint &&
           error instanceof EventRequestError &&
-          error.status === 400;
+          error.status === 400 &&
+          !('forum' in error.fields);
         const unanswered = settled ? null : sent;
         setSent(unanswered);
         settleEventDraft(draftKey, key, { sent: unanswered });
@@ -386,6 +398,13 @@ export default function EventForm({
       if (back) lastStartRef.current = before.start_date;
       change({ repeats, ...(back ? pick(before, SPAN) : {}) });
     }
+  };
+
+  const setThread = (thread: boolean) => {
+    if (sending) return;
+    change({ thread });
+    // Turned back on, the picker is a new question.
+    setFlagged((now) => now.filter((name) => name !== 'forum'));
   };
 
   const unlisted = [...new Set([start.timezone, opened.timezone])].filter(
@@ -729,6 +748,31 @@ export default function EventForm({
           </Field>
           {link('Website or store page', 'external_url', 'Optional')}
         </Section>
+
+        {!event && (
+          <Section title="Forum">
+            <Switch
+              id="thread"
+              label="Create forum thread"
+              hint="A place to talk about the event. It shows the event with its reply buttons."
+              on={form.thread}
+              onChange={setThread}
+            />
+            {form.thread && (
+              <>
+                <ForumField
+                  id="event-forum"
+                  value={form.forum}
+                  onChange={(forum) => change({ forum })}
+                  error={errors.forum}
+                />
+                <p className="-mt-1.5 text-body-sm text-ink-3">
+                  The thread opens with your event’s name and description.
+                </p>
+              </>
+            )}
+          </Section>
+        )}
 
         <div className="border-t border-line pt-6">
           {failure && (
