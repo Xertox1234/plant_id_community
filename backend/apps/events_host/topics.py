@@ -30,7 +30,7 @@ class TopicEventCardSerializer(EventSummarySerializer):
         allow_null=True, help_text="The first date that is on and has not ended."
     )
     last_date = EventDateSerializer(
-        allow_null=True, help_text="The latest date that has ended, cancelled or not."
+        allow_null=True, help_text="The latest date that was on and has ended."
     )
 
     class Meta(EventSummarySerializer.Meta):
@@ -60,9 +60,8 @@ def load_card(event: Any, viewer) -> Any:
     )
     event.ended = to_come is None
     event.next_date = to_come if to_come and to_come.cancelled_at is None else None
-    event.last_date = (
-        rows.filter(ends_at__lte=now).order_by("-starts_at", "-id").first()
-    )
+    over = rows.filter(ends_at__lte=now, cancelled_at=None)
+    event.last_date = over.order_by("-starts_at", "-id").first()
     return event
 
 

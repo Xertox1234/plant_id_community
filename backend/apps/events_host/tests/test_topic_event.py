@@ -230,6 +230,28 @@ def test_every_remaining_date_cancelled(topic, host, client_for):
     assert card["last_date"]["uuid"] == uuid_of(first)
 
 
+def test_last_date_skips_a_cancelled_one(topic, host, client_for):
+    event = link(topic, make_event(host, rule=WEEKLY))
+    first, second, *_ = rows(event)
+    cancel_date(second, actor=host)
+
+    with freeze_time("2027-05-10"):
+        card = event_on(topic, client_for())
+
+    assert card["last_date"]["uuid"] == uuid_of(first)
+
+
+def test_cancelled_before_its_first_date_and_now_over(topic, host, client_for):
+    event = link(topic, make_event(host, rule=WEEKLY))
+    cancel_event(event, actor=host)
+
+    with freeze_time("2027-06-01"):
+        card = event_on(topic, client_for())
+
+    assert (card["status"], card["ended"]) == ("cancelled", True)
+    assert (card["next_date"], card["last_date"]) == (None, None)
+
+
 def test_removed_event_says_only_that(topic, host, client_for):
     event = link(topic, make_event(host))
     remove_event(event, actor=None)
@@ -318,6 +340,34 @@ def test_queries_for_an_event(
         add_cover(event)
         count()
         assert count() == without + extra
+
+
+# Signed in, the viewer's blocks.
+@pytest.mark.parametrize(
+    "why, signed_in", [("removed", False), ("removed", True), ("blocked", True)]
+)
+def test_queries_for_an_event_with_no_card(
+    why, signed_in, topic, host, make_user, client_for
+):
+    ForumProfile.for_user(host)
+    viewer = make_user("viewer")
+    client = client_for(viewer if signed_in else None)
+
+    def count():
+        with CaptureQueriesContext(connection) as captured:
+            card = event_on(topic, client)
+        return len(captured), card
+
+    count()  # A member's first request also records that they were here.
+    without, _ = count()
+    event = link(topic, make_event(host))
+    if why == "removed":
+        remove_event(event, actor=None)
+    else:
+        UserBlock.objects.create(blocker=viewer, blocked=host)
+
+    shown = {"status": "removed"} if why == "removed" else None
+    assert count() == (without + signed_in, shown)
 
 
 def test_response_is_private(topic, host, make_user, client_for):

@@ -15,6 +15,7 @@ from django.utils.decorators import method_decorator
 from django_ratelimit.exceptions import Ratelimited
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import serializers
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -29,8 +30,14 @@ from wagtail_events.form_mapping import MESSAGES
 from wagtail_events.models import Event
 from wagtail_events.services import EventError
 from wagtail_forum.models import Forum
+from wagtail_forum.services.topics import SlugUnavailable
 
-from .constants import DEFAULT_EVENT_RATELIMITS, THREAD_ERRORS
+from .constants import (
+    DEFAULT_EVENT_RATELIMITS,
+    THREAD_ERRORS,
+    THREAD_NO_SLUG,
+    THREAD_TOO_LONG,
+)
 from .models import EventThread
 from .threads import ThreadRefused, discussion, forum_to_post_in, start_thread
 
@@ -98,6 +105,12 @@ class EventCreatedSerializer(EventDetailSerializer):
         read_only_fields = fields
 
 
+class NoFreeSlug(APIException):
+    status_code = 409
+    default_detail = THREAD_NO_SLUG
+    default_code = "failed"
+
+
 class IsHost(BasePermission):
     """The host alone, who becomes the thread's author: not staff."""
 
@@ -115,8 +128,9 @@ def ensure_thread(event: Event, board: Forum, request: Request) -> bool:
     return True
 
 
-def failure(code: str) -> dict[str, str]:
-    return {"code": code, "message": str({**MESSAGES, **THREAD_ERRORS}[code])}
+def failure(code: str, message: str = "") -> dict[str, str]:
+    text = message or str({**MESSAGES, **THREAD_ERRORS}[code])
+    return {"code": code, "message": text}
 
 
 def thread_error(event: Event, board: Forum, request: Request) -> dict | None:
@@ -128,6 +142,8 @@ def thread_error(event: Event, board: Forum, request: Request) -> dict | None:
         return failure("rate_limited")
     except ThreadRefused as refusal:
         return failure(refusal.code)
+    except ValidationError:
+        return failure("failed", THREAD_TOO_LONG)
     except Exception:
         logger.exception("[EVENTS] No forum thread for new event %s", event.pk)
         return failure("failed")
@@ -247,7 +263,8 @@ class EventThreadView(event_views.EventRouteMixin, APIView):
         summary="Start the event's forum thread",
         description=(
             "The host only. Answers 200 if the event already has its thread, which "
-            "stays where it is. Spends the same rate limit as starting a forum topic."
+            "stays where it is. Spends the same rate limit as starting a forum topic. "
+            "A 409 with code failed means that another forum may take it."
         ),
         request=EventThreadInputSerializer,
         responses={
@@ -265,4 +282,6 @@ class EventThreadView(event_views.EventRouteMixin, APIView):
             started = ensure_thread(event, board, request)
         except ThreadRefused as refusal:
             raise EventError(refusal.code) from refusal
+        except SlugUnavailable as error:
+            raise NoFreeSlug from error
         return event_views.page_response(request, event, 201 if started else 200)

@@ -142,12 +142,29 @@ def test_thread_failure_keeps_the_event(client, board, monkeypatch, caplog):
     assert [r for r in caplog.records if "[EVENTS]" in r.getMessage() and r.exc_info]
 
 
-def test_a_description_too_big_for_the_forum_keeps_the_event(client, board):
-    response = create(client, forum="meetups", description="🌱" * 10_000)
+def test_a_description_too_big_for_the_forum_keeps_the_event(client, board, caplog):
+    with caplog.at_level(logging.INFO, logger="apps.events_host.api"):
+        response = create(client, forum="meetups", description="🌱" * 10_000)
+
+    assert response.status_code == 201, response.content
+    assert response.json()["thread_error"] == {
+        "code": "failed",
+        "message": "This description is too long for a forum post.",
+    }
+    assert Event.objects.get().status == Event.LIVE
+    assert not Topic.objects.exists()
+    # What a member typed is no fault of ours.
+    assert not [r for r in caplog.records if r.name == "apps.events_host.api"]
+
+
+def test_no_free_slug_on_create_keeps_the_event(client, board, monkeypatch):
+    monkeypatch.setattr("wagtail_forum.services.topics.MAX_SLUG_ATTEMPTS", 0)
+
+    response = create(client, forum="meetups")
 
     assert response.status_code == 201, response.content
     assert response.json()["thread_error"]["code"] == "failed"
-    assert not Topic.objects.exists()
+    assert Event.objects.get().status == Event.LIVE
 
 
 @pytest.mark.parametrize("first_fails", [False, True])
@@ -287,6 +304,26 @@ def test_a_description_too_big_for_the_forum_is_400(client, host, board):
     body = response.json()
     assert list(body["errors"]) == ["non_field_errors"]
     assert body["message"] == body["errors"]["non_field_errors"][0]
+
+
+def test_no_free_slug_is_409_and_another_forum_works(
+    client, host, board, make_user, monkeypatch
+):
+    monkeypatch.setattr("wagtail_forum.services.topics.MAX_SLUG_ATTEMPTS", 1)
+    make_forum(name="Trades", slug="trades")
+    event = make_event(host)
+    Topic.objects.create(
+        board=board, author=make_user("other"), title="Taken", slug=event.slug
+    )
+
+    response = start(client, event)
+
+    assert response.status_code == 409, response.content
+    body = response.json()
+    assert (body["error"], body["code"], body["status_code"]) == (True, "failed", 409)
+    assert "another forum" in body["message"]
+    assert not EventThread.objects.exists()
+    assert start(client, event, "trades").status_code == 201
 
 
 # --- One budget with the forum ----------------------------------------------
@@ -430,6 +467,28 @@ def test_a_thread_costs_other_viewers_no_more_queries(
 
     with django_assert_num_queries(DETAIL_QUERIES):
         assert discussion_of(client, event)["state"] == "open"
+
+
+# Nobody signed out has reported it. The host also has the two counts of what
+# cancelling would reach, and, without a thread to read, asks if one exists and if
+# one can be started.
+@pytest.mark.parametrize(
+    "state, who, queries",
+    [
+        ("open", "signed out", DETAIL_QUERIES - 1),
+        ("available", "signed out", DETAIL_QUERIES - 1),
+        ("open", "host", DETAIL_QUERIES + 2),
+        ("available", "host", DETAIL_QUERIES + 4),
+    ],
+)
+def test_queries_for_other_viewers(
+    state, who, queries, host, board, client_for, django_assert_num_queries
+):
+    event = put_in_state(state, host, board)
+    client = client_for(host if who == "host" else None)
+
+    with django_assert_num_queries(queries):
+        discussion_of(client, event)
 
 
 # --- The schema -------------------------------------------------------------
