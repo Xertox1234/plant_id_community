@@ -70,8 +70,8 @@ export default function CategoryListPage() {
   // recency-window coupling. undefined is "not known yet"; null covers "fetch
   // failed" and "nothing featured", and then the next event is the hero.
   const [eventHero, setEventHero] = useState<EventHeroTopic | null | undefined>(undefined);
-  const { next: nextEvent, loading: nextEventLoading } = useNextEvent(eventHero === null);
   const [loading, setLoading] = useState<boolean>(true);
+  const { next: nextEvent, loading: nextEventLoading } = useNextEvent(eventHero === null, !loading);
   const [error, setError] = useState<string | null>(null);
   // Bumping this re-runs the load effect — drives both the initial fetch and
   // the error-state Retry, each run getting its own `ignore` cleanup flag.

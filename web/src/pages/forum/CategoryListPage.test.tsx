@@ -623,6 +623,21 @@ describe('CategoryListPage', () => {
       expect(await hero('Riverside Farmers Market')).toBeInTheDocument();
     });
 
+    it('does not hold the page back for long, nor swap the hero for a late event', async () => {
+      let answer!: (page: EventPage<DateCard>) => void;
+      list.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      renderCategoryListPage();
+      expect(
+        await screen.findByRole('heading', { level: 2, name: 'Ask the canopy' }, { timeout: 3000 })
+      ).toBeInTheDocument();
+      const boards = () => screen.getByRole('heading', { level: 3, name: 'Plant Care' });
+      expect(boards()).toBeInTheDocument();
+      await act(async () => answer({ results: [row()], next: null }));
+      expect(screen.getByRole('heading', { level: 2, name: 'Ask the canopy' })).toBeInTheDocument();
+      expect(screen.queryByText('Riverside Farmers Market')).not.toBeInTheDocument();
+      expect(boards()).toBeInTheDocument();
+    });
+
     it('keeps the evergreen hero, and the page, when the events do not load', async () => {
       list.mockRejectedValue(new Error('offline'));
       renderCategoryListPage();
