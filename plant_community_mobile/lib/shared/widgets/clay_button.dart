@@ -35,6 +35,7 @@ class ClayButton extends StatelessWidget {
     this.variant = ClayButtonVariant.primary,
     this.loading = false,
     this.loadingLabel,
+    this.wrap = false,
   });
 
   final String label;
@@ -51,6 +52,10 @@ class ClayButton extends StatelessWidget {
   /// label swap is the most reliable "busy" signal for a screen reader; the
   /// button is also flagged busy either way.
   final String? loadingLabel;
+
+  /// Lets a long label take a second line, where it would otherwise end in an
+  /// ellipsis: a narrow phone with large text.
+  final bool wrap;
 
   @override
   Widget build(BuildContext context) {
@@ -139,7 +144,8 @@ class ClayButton extends StatelessWidget {
                   child: Text(
                     shownLabel,
                     style: textStyle.copyWith(color: foreground),
-                    overflow: TextOverflow.ellipsis,
+                    textAlign: wrap ? TextAlign.center : null,
+                    overflow: wrap ? null : TextOverflow.ellipsis,
                   ),
                 ),
                 if (icon != null && !loading) ...[
