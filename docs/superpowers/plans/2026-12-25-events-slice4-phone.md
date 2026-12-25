@@ -35,6 +35,12 @@
 
 **Checks, from `plant_community_mobile/`, outside the command sandbox:** `dart run build_runner build --delete-conflicting-outputs`, then `git diff --exit-code -- lib test` once committed, `flutter analyze`, `flutter test`. From the repository root: `python3 scripts/check_flutter_route_reachability.py`. A task runs its own tests while working and everything before its commit.
 
+**Looking at a screen** (the "Look" steps):
+
+1. Render the real screens over `FakeEventsApi` to pictures at 393 and 320 wide, light and dark, and compare them with `shots/`. The mock's `render_test.dart` shows how; the renderer stays git-ignored.
+2. Run the app on an iOS simulator against the local demo server (`seed_events_demo`, port 8010, `--dart-define=API_BASE_URL=http://localhost:8010/api/v1`). Phone sign-in goes through Firebase, so a signed-in look uses a git-ignored entry point that swaps in a fake sign-in with a token issued by that local server. Task 5 builds it and proves it works. If it cannot, simulator looks are signed out only, and the report says so.
+3. Real sign-in, a real push and a real phone are the owner's check after each PR.
+
 ## Review Focus
 
 1. **The answer to Publish is lost and the host presses again:** one event, and the words say it may already be live. (Task 11)
@@ -46,12 +52,12 @@
 ## Decisions this plan makes
 
 - **Sharing uses the phone's own share sheet,** which needs the new `share_plus` package. Copying a link by hand was the alternative.
-- **"Add to calendar" opens the server's calendar file in the phone's browser,** which hands it to the calendar app. No calendar permission is asked for.
+- **"Add to calendar" opens the server's calendar file in the phone's browser,** which works signed out and needs no calendar permission. An iPhone should offer to add it at once; Android may only download the file for the member to open. Task 7 tries both, and an Android result that is no use comes back to the owner before PR A.
 - **A shared link opens the website,** even on a phone with the app. Opening the app from a web link needs changes to both store setups and is not in this slice.
 - **Signing in returns to where you were.** A test on 2026-12-25 showed that today's sign-in drops anyone who came from an event page on the list, or on the forum's front page when they came from a thread. The sign-in screens get a return address, used by events and by the thread's own "Sign in to reply".
 - **The reply is not sent for them after signing in.** They press again, as on the web.
 - **Every signed-in or signed-out person sees the plant-check button on Events until the app knows they may create,** and if that question fails.
-- **A half-filled form is not kept** if the app is closed, as the approved "Leave without publishing?" sheet says. It does survive the session ending: the create and edit screens do not redirect to sign-in.
+- **A half-filled form is not kept** if the app is closed, as the approved "Leave without publishing?" sheet says. It does survive the session ending and signing in again.
 - **A photo is sent after its event is published.** If the app is closed before it finishes, the photo is lost and the event stays. The event page shows the progress and offers "Try again".
 - **One line is added to the approved settings:** while the account's email switch is off, "Event email is held back while Email notifications is off." The web says the same.
 - **The Next event card is the soonest event anywhere,** like the web's forum page. It never delays the forum and is left out if it fails to load.
@@ -76,7 +82,7 @@ lib/services/push_*                               event pushes
 lib/features/forum/{forum_screen,screens/forum_thread_screen,models/forum_topic}.dart
 ```
 
-Tests mirror these under `test/features/events/`, with one `support/fake_events_api.dart` that every task extends.
+Tests mirror these under `test/features/events/`, with one `support/fake_events_api.dart` that every task extends. Forty existing test files show app screens over `FakeForumApi`. Whatever shows the tabs or the forum also needs `eventsApiProvider` replaced: Task 5 for the routing tests, Task 15 for the forum's. The shared helper `test/features/forum/support/forum_test_support.dart` gets it once, not each file.
 
 ---
 
@@ -100,6 +106,11 @@ class EventFailure implements Exception {
   FailureKind kind; String message; int? status; String? code; Map<String, String> fields; // dotted names
   bool get isUnconfirmed; // offline or server: the write may have happened
 }
+
+enum ReportReason { spam, wrongInfo, unsafe, other }   // spam | wrong_info | unsafe | other
+class MemberCard { String username; String? avatarUrl; }   // display_name is not kept
+typedef ReplyResult = ({int attendingCount, Reply? myReply});
+class EventOptions { bool canCreate, hasHosted; List<EventCategory> categories; List<EventCountry> countries; List<EventCity> cities; }
 
 abstract interface class EventsApi {
   Future<EventOptions> options();
@@ -147,7 +158,9 @@ Rules:
 
 **Interfaces, produces:**
 
-- `eventOptionsProvider(viewer)`, `eventsListProvider(filters, viewer)` (`PagedList<DateCard>`, `loadMore()`, `refresh()`), `eventDetailProvider(slug, date, viewer)`, `eventAttendeesProvider(slug, date, viewer)`. `viewer` is `forumViewerProvider`'s value.
+- `eventOptionsProvider(viewer)`, `eventsListProvider(filters, viewer)` (`PagedList<DateCard>`, `loadMore()`, `refresh()`), `eventDetailProvider(slug, viewer)` (`load(String? date)`, `loadAllDates()`), `eventAttendeesProvider(slug, date, viewer)`. `viewer` is `forumViewerProvider`'s value.
+The date on screen belongs to the screen, not to the provider's key, so choosing another date never shows a loading page.
+
 - `eventChangesProvider`, kept alive, cleared when the viewer changes:
 
 ```dart
@@ -195,14 +208,15 @@ Reuse a forum widget where one already does the job (avatars, sheets) and say so
 
 - `AppRoutes.events = '/events'`; branch index 2, `LucideIcons.calendarDays`, label "Events". Forum becomes 3, Profile 4.
 - Nested under `/events`, in this order: `new` and `:slug/edit` on the root navigator (added in Task 11), `:slug` in the tab. No event's address can be `new`: each ends in a six-character suffix.
-- `String eventPath(String slug, {String? date})`. **Everything opens an event with `context.push(eventPath(...))`:** the list, a push, the thread card, the Next event card.
+- `String eventPath(String slug, {String? date})`. **Everything opens an event with `context.push(eventPath(...))`:** the list, a push, the thread card, the Next event card. **The two form screens open with `context.go`,** because signing in again keeps a page opened that way and rebuilds a pushed one empty (both tested 2026-12-25). Back from them leads to the list, or to the event for an edit.
 - `Future<void> pushSignIn(BuildContext context, {required String from})` opens `/login?from=<encoded>`. Register and the verify-email step carry `from` along.
-- `dismissAfterAuth`: goes to the location underneath as today, then, with a `from`, pushes it. `from` must start with a single `/` and not be a sign-in route, else it is ignored.
+- `dismissAfterAuth`: goes to the location underneath as today, then pushes `from` if it differs from that location. `from` must start with a single `/` and not be a sign-in route, else it is ignored.
 - `IdentifyFab({required Object heroTag})`, taken out of the shell. The shell hides its own on `/events` and `/events/<slug>`.
 
 - [ ] **Step 1: Write the failing tests:** `sign_in_from_an_event_returns_to_it_and_its_date`, run three times: opened from the list, from a pushed forum thread, and with register instead of login; after each, Back leads to the list or the forum's front page, not to sign-in; `sign_in_from_a_thread_returns_to_the_thread`; `a_from_that_is_not_a_path_is_ignored` (`https://x.test`, `//x.test`, `/login`); `five_tabs_fit_at_320_and_200_percent`: the real `MainShell`, no overflow, each at least 48 high; `each_tab_opens_its_own_screen`; `no_shell_button_on_events`. Existing tests change only where they count tabs.
 - [ ] **Step 2: Run, implement, run** those files and the reachability script. Expected: fail, then pass.
-- [ ] **Step 3: Commit** `feat(mobile): Events tab, and sign-in returns to where you were`
+- [ ] **Step 3: Build the signed-in demo entry point** and open the tab with it.
+- [ ] **Step 4: Commit** `feat(mobile): Events tab, and sign-in returns to where you were`
 
 ### Task 6: The list
 
@@ -230,7 +244,7 @@ Rules:
 
 **Shots:** `event, event-yes, event-out, event-plain, event-online, event-dateoff, event-over, event-report, event-gone`
 
-**Files:** `screens/event_screen.dart`, `widgets/reply_card.dart`, `attendees_list.dart`, `other_dates.dart`; `pubspec.yaml` (`share_plus`). Test `event_screen_test.dart`.
+**Files:** `screens/event_screen.dart`, `widgets/reply_card.dart`, `attendees_list.dart`, `other_dates.dart`; `pubspec.yaml`, `pubspec.lock` and `ios/Podfile.lock` (`share_plus`). Test `event_screen_test.dart`.
 
 **Produces:** `EventScreen({required String slug, String? date})`; `eventShareProvider` (`Future<void> Function(Uri, Rect? origin)`) and `eventBrowserProvider` (opens a `Uri` outside the app), both replaced in tests.
 
@@ -242,9 +256,9 @@ Rules:
 - A refused reply follows `useEventReplies.refuse`: a date cancelled meanwhile shows as cancelled, with the reason.
 - With an event on screen, a failed refresh keeps it and says so in a snack bar. Pull to refresh.
 
-- [ ] **Step 1: Write the failing tests:** one per shot; `attending_signed_out_asks_to_sign_in_with_this_event_and_date` (`from` is `/events/swap-ab12cd?date=<uuid>`); `pressing_attending_again_withdraws`; `a_date_cancelled_meanwhile_turns_the_card`; `an_event_removed_meanwhile_shows_not_found`; `a_javascript_link_is_not_a_link`; `description_shows_html_as_typed`; `a_reported_event_hides_report_and_says_thanks`; `share_has_an_origin_rect`; `fits_at_320_and_200_percent`.
+- [ ] **Step 1: Write the failing tests:** one per shot; `attending_signed_out_asks_to_sign_in_with_this_event_and_date` (`from` is `/events/swap-ab12cd?date=<uuid>`); `pressing_attending_again_withdraws`; `a_date_cancelled_meanwhile_turns_the_card`; `an_event_removed_meanwhile_shows_not_found`; `a_javascript_link_is_not_a_link`; `description_shows_html_as_typed`; `another_date_shows_at_once_without_loading`; `a_reported_event_hides_report_and_says_thanks`; `share_has_an_origin_rect`; `fits_at_320_and_200_percent`.
 - [ ] **Step 2: Run, implement, run.** Expected: fail, then pass.
-- [ ] **Step 3: Look** on the simulator, as in Task 6. Open the calendar file and the share sheet once each.
+- [ ] **Step 3: Look** on the simulator, as in Task 6. Open the calendar file and the share sheet once each, on iOS and on Android.
 - [ ] **Step 4: Commit** `feat(mobile): event page`
 
 ### Task 8: Pushes and the notice switches
@@ -288,7 +302,7 @@ Rules:
 
 **Interfaces, produces:** `EventsApi.setCover(slug, path)` (PUT, field `image`, 180 s receive timeout) and `removeCover(slug)`; `eventPhotosProvider`, kept alive, a port of `web/src/utils/eventCover.ts`: `send(slug, change)`, `drop(slug)`, state by slug. Signing out or changing account forgets everything, and a late answer is ignored.
 
-Pick and shrink with the forum's own picker and `downscaleForumPhoto` (10 MB; the longest side 5000 px, so at most 25 megapixels). `PhotoNotice` ports `EventPhotoNotice.tsx`: progress, "Try again", "Choose another", "Skip the photo", in the mock's words (shot `create-photo`). It copies the picked file first if the picker's copy could be cleared before a retry.
+Pick and shrink with the forum's own picker and `downscaleForumPhoto` (10 MB; the longest side 5000 px, so at most 25 megapixels). `PhotoNotice` ports `EventPhotoNotice.tsx`: progress, "Try again", "Choose another", "Skip the photo", in the mock's words (shot `create-photo`). The picked file is always copied into the app's own temporary folder first, since the picker's copy may be cleared before a retry, and deleted once saved or dropped.
 
 - [ ] **Step 1: Write the failing tests:** `the_photo_is_put_not_posted`; `a_failed_photo_can_be_sent_again`; `choosing_another_while_one_is_sending_sends_the_last`; `an_unusable_photo_offers_choose_another`; `sign_out_forgets_the_photo`; `post_uploads_are_unchanged`.
 - [ ] **Step 2: Run, implement, run.** Expected: fail, then pass.
@@ -300,7 +314,7 @@ Pick and shrink with the forum's own picker and `downscaleForumPhoto` (10 MB; th
 
 **Files:** Create `screens/event_form_screen.dart` and its field widgets. Modify `events_api.dart`, `app_router.dart` (`/events/new`, `/events/:slug/edit`), `events_screen.dart`. Test `event_form_screen_test.dart`.
 
-**Interfaces, produces:** `EventsApi.create(Map<String, Object?> body, {required String key})` and `update(slug, Map body)`; `EventFormScreen.create()` and `.edit(slug)`.
+**Interfaces, produces:** `class CreatedEvent { EventDetail event; ThreadError? threadError; }`, with `ThreadError { String code, message; }`; `Future<CreatedEvent> create(Map<String, Object?> body, {required String key})` and `update(slug, Map body)`; `EventFormScreen.create()` and `.edit(slug)`.
 
 Rules:
 
@@ -312,7 +326,7 @@ Rules:
 - Errors appear under their fields and as a count at the top; the first is scrolled to and focused. A server error for a field that is not on screen goes to the top.
 - Editing sends only what changed. `lockOf` closes the schedule of a cancelled or finished event. Edit starts from a fresh read.
 
-- [ ] **Step 1: Write the failing tests:** one per shot; `a_lost_answer_sends_the_same_key`, with the text checked; `changed_content_gets_a_new_key`; `two_quick_presses_publish_once`; `no_permission_shows_the_note`; `the_back_gesture_asks_before_leaving`; `an_unchanged_form_leaves_at_once`; `a_session_ending_keeps_what_was_typed`; `edit_sends_only_what_changed`; `the_keyboard_never_hides_the_focused_field`; `fits_at_320_and_200_percent`.
+- [ ] **Step 1: Write the failing tests:** one per shot; `a_lost_answer_sends_the_same_key`, with the text checked; `changed_content_gets_a_new_key`; `two_quick_presses_publish_once`; `no_permission_shows_the_note`; `the_back_gesture_asks_before_leaving`; `an_unchanged_form_leaves_at_once`; `a_session_ending_keeps_what_was_typed`; `signing_in_again_from_the_form_keeps_what_was_typed` (the real router, create and edit); `edit_sends_only_what_changed`; `the_keyboard_never_hides_the_focused_field`; `fits_at_320_and_200_percent`.
 - [ ] **Step 2: Run, implement, run.** Expected: fail, then pass.
 - [ ] **Step 3: Look** on the simulator: create a weekly market with a photo, then edit it.
 - [ ] **Step 4: Commit** `feat(mobile): create and edit events`
@@ -348,7 +362,7 @@ Rules:
 
 **Files:** Create `widgets/thread_row.dart`, `widgets/forum_field.dart`. Modify `events_api.dart`, `event_form_screen.dart`, `event_screen.dart`, `event_errors.dart`. Test `thread_row_test.dart`, `forum_field_test.dart`.
 
-**Interfaces, produces:** `EventsApi.startThread(slug, String forum)`; `create` answers `CreatedEvent({EventDetail event, ThreadError? threadError})`; `EventDiscussion.topicId` (`int?`), from `/forum/<board>/<id>-<slug>`; `postableForumsProvider(viewer)`: from `categoriesProvider`, the forums with `canPost`, not closed or locked, with their category's name.
+**Interfaces, produces:** `EventsApi.startThread(slug, String forum)`; `EventDiscussion.topicId` (`int?`), from `/forum/<board>/<id>-<slug>`; `postableForumsProvider(viewer)`: from `categoriesProvider`, the forums with `canPost`, not closed or locked, with their category's name.
 
 Rules:
 
@@ -395,7 +409,7 @@ Rules:
 
 - [ ] **Step 1: Write the failing tests:** `shows_the_soonest_event`; `no_event_leaves_no_gap`; `a_failure_is_silent`; `a_late_answer_does_not_move_a_scrolled_page`; `refresh_asks_again`; `the_forum_does_not_wait_for_it`.
 - [ ] **Step 2: Run, implement, run** everything. Expected: fail, then pass.
-- [ ] **Step 3: Walk the whole path** on the iOS simulator and an Android emulator, against the local demo server: create an event with a photo and a thread, reply as a second member from the thread, cancel a date, put it back on. Do the reply once with VoiceOver on. Write down what was not checked; a real push needs a real phone and is the owner's check.
+- [ ] **Step 3: Walk the whole path** on the iOS simulator, then the Android emulator (`10.0.2.2` in place of `localhost`): create an event with a photo and a thread, reply as a second member from the thread, cancel a date, put it back on. Do the reply once with VoiceOver on. Write down what was not checked.
 - [ ] **Step 4: Commit** `feat(mobile): next event in the forum`
 - [ ] **Step 5: Open PR C,** as for PR A.
 
