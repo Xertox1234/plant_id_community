@@ -110,7 +110,7 @@ jobs:
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: '⚠️ **Security vulnerabilities detected in Python dependencies (advisory only — not blocking this PR)**\n\nA dependency has a known vulnerability. This does not block merge, but will fail the weekly scheduled scan until it is resolved.\n\nThe pip-audit report in the workflow artifacts names it and lists the fixed versions, if there are any. If no release fixes it, see `.github/security-suppressions.yml`.\n\nRun locally: `cd backend && pip-audit -r requirements-dev.txt`'
+              body: '⚠️ **Security vulnerabilities detected in Python dependencies (advisory only — not blocking this PR)**\n\nA dependency has a known vulnerability. This does not block merge, but will fail the weekly scheduled scan until it is resolved.\n\nThe pip-audit report in the workflow artifacts names it and lists the fixed versions, if there are any. If no release fixes it, see `.github/security-suppressions.yml`.\n\nRun locally: `cd backend && pip-audit -r requirements-dev.txt` (this also lists the suppressed ones)'
             })
 
   frontend-security:
