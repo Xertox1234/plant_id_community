@@ -8,6 +8,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import Attendees from './Attendees';
 import EventActions from './EventActions';
 import EventCover from './EventCover';
+import EventDiscussion from './EventDiscussion';
 import EventFacts from './EventFacts';
 import EventPhotoNotice from './EventPhotoNotice';
 import ExternalLink from './ExternalLink';
@@ -17,6 +18,7 @@ import MemberName from './MemberName';
 import OtherDates from './OtherDates';
 import ReplyCard from './ReplyCard';
 import ReportDialog from './ReportDialog';
+import StartThreadDialog from './StartThreadDialog';
 import { useAnnounce } from '../../contexts/AnnouncerContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEventReplies } from '../../hooks/useEventReplies';
@@ -24,9 +26,10 @@ import { useHostActions } from '../../hooks/useHostActions';
 import { useAttendees, type EventAnswer, type EventChange } from '../../hooks/useEvents';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { eventsService } from '../../services/eventsService';
+import { THREAD_FAILED, threadFailureText } from '../../utils/eventErrors';
 import { patchDate, shownDate } from '../../utils/eventRows';
 import { safeExternalUrl } from '../../utils/externalUrl';
-import type { EventDetail, EventsOutletContext, Reply } from '../../types/events';
+import type { EventDetail, EventsOutletContext, JustPublished, Reply } from '../../types/events';
 
 interface EventBodyProps {
   event: EventDetail;
@@ -53,9 +56,10 @@ export default function EventBody({
   const { user } = useAuth();
   const announce = useAnnounce();
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
+  const { pathname, search, state } = useLocation();
   const wide = useMediaQuery('(min-width: 1024px)') && layout === 'page';
   const signedIn = user !== null;
+  const isHost = signedIn && user.username === event.host.username;
 
   const shown = shownDate(event, dateUuid);
   const uuid = shown?.uuid;
@@ -138,6 +142,40 @@ export default function EventBody({
     newsRef.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
   }, [ended, uuid, announce]);
 
+  // Kept here: the row is another one after a change of layout, and the history
+  // state is emptied at once.
+  const [threadFailure, setThreadFailure] = useState(
+    () => (state as Partial<JustPublished> | null)?.thread ?? null
+  );
+  /** The forum to begin with in the dialog that starts a thread; null while closed. */
+  const [startIn, setStartIn] = useState<string | null>(null);
+  const { discussion } = event;
+  // Only the host is told of a thread that is not up.
+  const thread = discussion && (discussion.state === 'open' || isHost) ? discussion : null;
+  const canStart = thread?.state === 'available';
+  if (thread && !canStart && threadFailure) setThreadFailure(null);
+  if (!canStart && startIn !== null) setStartIn(null);
+  const failureText = canStart && threadFailure ? threadFailureText(threadFailure.error) : '';
+  useEffect(() => {
+    if (failureText) announce(`${THREAD_FAILED}. ${failureText}`);
+  }, [failureText, announce]);
+
+  // What opened the dialog can go with what it did: focus goes to what is there
+  // instead, or to the news of why not, which comes a moment later.
+  const threadRef = useRef<HTMLElement>(null);
+  const choosing = startIn !== null;
+  const choseRef = useRef(false);
+  const { news } = host;
+  useEffect(() => {
+    if (choosing) choseRef.current = true;
+    if (choosing || !choseRef.current) return;
+    const lost = document.activeElement === document.body;
+    const target = threadRef.current ?? newsRef.current;
+    if (lost && !target) return;
+    choseRef.current = false;
+    if (lost) target?.focus();
+  }, [choosing, thread, news]);
+
   const [reporting, setReporting] = useState(false);
   const [thanked, setThanked] = useState(false);
   const thanksRef = useRef<HTMLParagraphElement>(null);
@@ -158,7 +196,6 @@ export default function EventBody({
   const Heading = page ? 'h2' : 'h3';
   const website = safeExternalUrl(event.external_url);
   const paragraphs = event.description.split(/\n\s*\n/).filter((text) => text.trim());
-  const isHost = signedIn && user.username === event.host.username;
   const path = `/events/${encodeURIComponent(event.slug)}`;
   // Only a date that was asked for: otherwise the link keeps opening the next one.
   const query = uuid && uuid === dateUuid ? `?date=${encodeURIComponent(uuid)}` : '';
@@ -240,6 +277,17 @@ export default function EventBody({
       onRestore={shown.can_restore ? () => host.ask({ act: 'restore', row: shown }) : undefined}
     />
   );
+  const talk = thread && (
+    <EventDiscussion
+      ref={threadRef}
+      discussion={thread}
+      failure={threadFailure?.error ?? null}
+      onStart={() => {
+        host.clearNews();
+        setStartIn(threadFailure?.forum ?? '');
+      }}
+    />
+  );
   const about = (paragraphs.length > 0 || website) && (
     <section>
       <Heading className="gt-h3 text-ink">About</Heading>
@@ -282,6 +330,23 @@ export default function EventBody({
   const dialogs = (
     <>
       <HostActionDialog event={event} isHost={isHost} host={host} />
+      {startIn !== null && (
+        <StartThreadDialog
+          slug={event.slug}
+          forum={startIn}
+          onClose={() => setStartIn(null)}
+          onStarted={(now) => {
+            setStartIn(null);
+            // Only this: the answer lists only some of the dates.
+            onEventChange((e) => ({ ...e, discussion: now.discussion }));
+          }}
+          onReload={reload}
+          onRefused={(text) => {
+            setStartIn(null);
+            host.say(text);
+          }}
+        />
+      )}
       <ReportDialog
         open={reporting}
         slug={event.slug}
@@ -310,6 +375,7 @@ export default function EventBody({
         <div className="flex flex-col gap-5">
           {facts}
           {card}
+          {talk}
         </div>
         {about}
         {dates}
@@ -338,6 +404,7 @@ export default function EventBody({
       >
         {facts}
         {card}
+        {talk}
         {actions}
         {names && (
           <section className="border-t border-line pt-5">

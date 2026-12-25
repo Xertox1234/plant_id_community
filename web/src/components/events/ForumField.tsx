@@ -37,6 +37,9 @@ export default function ForumField({ id, value, onChange, error }: ForumFieldPro
     if (missing) onChange('');
   }, [missing, onChange]);
 
+  // What is shown is what would be sent, also without a list that names it.
+  const unlisted = !!value && !forums?.some((f) => f.slug === value);
+
   const shared = new Set(
     forums?.map((f) => f.name).filter((name, i, names) => names.indexOf(name) !== i)
   );
@@ -56,6 +59,7 @@ export default function ForumField({ id, value, onChange, error }: ForumFieldPro
         className={`${INPUT} ${error ? 'border-error' : 'border-line-2'}`}
       >
         <option value="">{loading ? 'Loading...' : 'Pick a forum'}</option>
+        {unlisted && <option value={value}>The forum you picked</option>}
         {forums?.map((f) => (
           <option key={f.id} value={f.slug}>
             {shared.has(f.name) ? `${f.name} (${f.category_name})` : f.name}

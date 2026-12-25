@@ -805,6 +805,21 @@ describe('CreateEventPage: the forum thread', () => {
     await waitFor(() => expect(picker()).toHaveFocus());
     expect(picker()).toHaveAccessibleDescription(refusal);
     expect(screen.queryByText(/forum: /i, shown)).not.toBeInTheDocument();
+    await pick('plant-swaps');
+    expect(screen.queryByText(refusal)).not.toBeInTheDocument();
+    expect(screen.queryByText(/fixing/, shown)).not.toBeInTheDocument();
+    await publish();
+    expect(sentForum(1)).toBe('plant-swaps');
+  });
+
+  it('turning the thread off takes a refusal from the server with it', async () => {
+    create.mockRejectedValueOnce(refusedForum);
+    await open();
+    await fill();
+    await switchOn(THREAD);
+    await pick('local-meetups');
+    await publish();
+    await screen.findByText(refusal);
     await userEvent.click(thread());
     expect(screen.queryByText(refusal)).not.toBeInTheDocument();
     expect(screen.queryByText(/fixing/, shown)).not.toBeInTheDocument();
@@ -891,5 +906,19 @@ describe('CreateEventPage: the forum thread', () => {
     await publish();
     expect(create).not.toHaveBeenCalled();
     expect(picker()).toHaveAccessibleDescription('Pick a forum for the thread.');
+  });
+
+  it('a drafted forum is seen to be held, and is sent, when the list does not load', async () => {
+    const first = await open();
+    await fill();
+    await switchOn(THREAD);
+    await pick('local-meetups');
+    first.unmount();
+    forums.mockRejectedValue(new Error('offline'));
+    await open();
+    await screen.findByText('The forums didn’t load.');
+    expect(picker()).toHaveDisplayValue('The forum you picked');
+    await publish();
+    expect(sentForum()).toBe('local-meetups');
   });
 });

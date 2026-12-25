@@ -168,4 +168,30 @@ describe('ForumField', () => {
     expect(select()).toHaveValue('swaps');
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  // What the picker shows is what is sent.
+  it('shows that a forum is held when the list did not load', async () => {
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    fetch.mockResolvedValue(ROWS);
+    const onChange = vi.fn();
+    render(<Field initial="swaps" onChange={onChange} />);
+    expect(select()).toHaveDisplayValue('The forum you picked');
+    await screen.findByRole('alert');
+    expect(select()).toHaveDisplayValue('The forum you picked');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(select()).toBeEnabled());
+    expect(select()).toHaveDisplayValue('Plant swaps');
+    expect(options()).not.toContain('The forum you picked');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('shows a refused forum that the list does not have, until another is picked', async () => {
+    fetch.mockResolvedValue(ROWS);
+    render(<Field initial="closed-since" error="You can't post in that forum. Pick another." />);
+    await waitFor(() => expect(select()).toBeEnabled());
+    expect(select()).toHaveDisplayValue('The forum you picked');
+    await userEvent.selectOptions(select(), 'swaps');
+    expect(select()).toHaveDisplayValue('Plant swaps');
+    expect(options()).not.toContain('The forum you picked');
+  });
 });

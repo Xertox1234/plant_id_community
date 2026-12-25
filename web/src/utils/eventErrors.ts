@@ -1,4 +1,5 @@
 import { EventGone, EventRequestError } from '../services/eventsService';
+import type { ThreadError } from '../types/events';
 
 /** What a failed events request says to the member who made it. */
 export function eventErrorText(error: unknown): string {
@@ -90,4 +91,53 @@ export function hostActionRefusal(error: unknown, act: 'cancel' | 'restore', wha
     default:
       return eventErrorText(error);
   }
+}
+
+export const THREAD_FAILED = 'The forum thread wasn’t created';
+/** The API's own words: its code is the same as for any other failure. */
+const DESCRIPTION_TOO_LONG = 'This description is too long for a forum post.';
+
+/** Why a new event has no thread although one was asked for. */
+export function threadFailureText({ code, message }: ThreadError): string {
+  let why = 'Something went wrong with the thread, so try it again.';
+  if (code === 'rate_limited') {
+    why = 'You’ve started several threads in the last hour, so try this one later.';
+  } else if (message === DESCRIPTION_TOO_LONG) {
+    why = 'Its description is too long for a forum post, so shorten it first.';
+  }
+  return `Your event is live. ${why}`;
+}
+
+/** Why the forum picked for a thread cannot take it, if that is what went wrong. */
+export function threadForumError(error: unknown): string | undefined {
+  if (!(error instanceof EventRequestError)) return undefined;
+  return error.fields.forum ?? (error.code === 'failed' ? error.message : undefined);
+}
+
+/**
+ * What a failure to start a thread says when it can be tried again. Null when
+ * the page is out of date, as for `hostActionErrorText`.
+ */
+export function threadErrorText(error: unknown): string | null {
+  if (error instanceof EventRequestError) {
+    if (isUnconfirmed(error)) {
+      const again = error.kind === 'offline' ? 'Check your connection, then try' : 'Try';
+      return `We couldn’t confirm that the thread was created. ${again} again.`;
+    }
+    if (error.kind === 'rate_limited') {
+      return 'You’ve started several threads in the last hour, so try this one later.';
+    }
+    // The only thing the forum refuses a description for is its size.
+    if (error.fields.non_field_errors) {
+      return 'Your event’s description is too long for a forum post, so shorten it first.';
+    }
+  }
+  return hostActionErrorText(error);
+}
+
+/** Why the event can have no thread, for an error without a `threadErrorText`. */
+export function threadRefusal(error: unknown): string {
+  if (isForbidden(error)) return 'You can’t manage this event any more.';
+  const over = error instanceof EventRequestError && error.code === 'event_over';
+  return `This event is ${over ? 'over' : 'cancelled'}, so it can’t get a forum thread.`;
 }

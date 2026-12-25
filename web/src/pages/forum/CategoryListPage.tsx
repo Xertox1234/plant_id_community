@@ -13,6 +13,7 @@ import { createSafeMarkup, SANITIZE_PRESETS } from '../../utils/sanitize';
 import ForumCard, { ForumLinkCard } from '../../components/forum/ForumCard';
 import { forumAccent } from '../../utils/forumDisplay';
 import SeasonStatsGrid from '../../components/forum/SeasonStatsGrid';
+import NextEventHero from '../../components/forum/NextEventHero';
 import ForumErrorState from '../../components/forum/ForumErrorState';
 import { CategoryListSkeleton } from '../../components/forum/ForumSkeleton';
 import HeroCard from '../../components/ui/HeroCard';
@@ -27,6 +28,7 @@ import ActiveNowModule from '../../components/forum/rail/ActiveNowModule';
 import FromTheBlogModule from '../../components/forum/rail/FromTheBlogModule';
 import PageMeta from '../../components/PageMeta';
 import { useScrollToTop } from '../../hooks/useScrollToTop';
+import { useNextEvent } from '../../hooks/useNextEvent';
 import { useCollapsedCategories } from '../../hooks/useCollapsedCategories';
 import { useAuth } from '../../contexts/AuthContext';
 import { logger } from '../../utils/logger';
@@ -65,9 +67,10 @@ export default function CategoryListPage() {
   // The landing rail's recent-activity feed (ActiveNowModule).
   const [recentTopics, setRecentTopics] = useState<RecentTopic[]>([]);
   // The CMS-featured "Community event" hero (todo 304) — backend-owned, no
-  // recency-window coupling. null covers "not fetched yet", "fetch failed",
-  // and "no event currently featured"; all three render the evergreen hero.
-  const [eventHero, setEventHero] = useState<EventHeroTopic | null>(null);
+  // recency-window coupling. undefined is "not known yet"; null covers "fetch
+  // failed" and "nothing featured", and then the next event is the hero.
+  const [eventHero, setEventHero] = useState<EventHeroTopic | null | undefined>(undefined);
+  const { next: nextEvent, loading: nextEventLoading } = useNextEvent(eventHero === null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   // Bumping this re-runs the load effect — drives both the initial fetch and
@@ -98,8 +101,9 @@ export default function CategoryListPage() {
       try {
         setLoading(true);
         setError(null);
+        setEventHero(undefined);
 
-        const [{ forums: boards, intro: welcome }, grouped, recent, event] = await Promise.all([
+        const [{ forums: boards, intro: welcome }, grouped, recent] = await Promise.all([
           fetchForumIndex(),
           // The category headers. A failure degrades to the flat list rather
           // than failing the page: every forum is still in `boards`. Wrapped
@@ -124,22 +128,25 @@ export default function CategoryListPage() {
             return [];
           }),
           // The event hero (todo 304) — same "nice-to-have, never fails the
-          // page" treatment. A fetch failure or {topic: null} both fall
-          // through to the evergreen hero.
-          fetchEventHero().catch((err) => {
-            logger.error('Error loading event hero', {
-              component: 'CategoryListPage',
-              error: err,
-            });
-            return { topic: null };
-          }),
+          // page" treatment. Set as soon as it is known, so that the next
+          // event is asked for beside the rest and not after it.
+          fetchEventHero()
+            .catch((err) => {
+              logger.error('Error loading event hero', {
+                component: 'CategoryListPage',
+                error: err,
+              });
+              return { topic: null };
+            })
+            .then(({ topic }) => {
+              if (!ignore) setEventHero(topic);
+            }),
         ]);
         if (ignore) return;
         setCategories(boards);
         setSections(Array.isArray(grouped) && grouped.length > 0 ? grouped : null);
         setIntro(welcome);
         setRecentTopics(recent);
-        setEventHero(event.topic);
       } catch (err) {
         if (ignore) return;
         logger.error('Error loading forum categories', {
@@ -247,7 +254,9 @@ export default function CategoryListPage() {
   // Sanitize once so the render can gate on the result rather than the input.
   const introMarkup = useMemo(() => createSafeMarkup(intro, SANITIZE_PRESETS.STANDARD), [intro]);
 
-  if (loading) {
+  // The hero is part of the first paint: shown later, it would replace another
+  // one under the reader's eyes.
+  if (loading || (!error && nextEventLoading)) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <CategoryListSkeleton />
@@ -318,6 +327,8 @@ export default function CategoryListPage() {
           }
           art={heroArt}
         />
+      ) : nextEvent ? (
+        <NextEventHero row={nextEvent} onBrowse={scrollToBoards} />
       ) : (
         <HeroCard
           eyebrow="Houseplant MD · Community"

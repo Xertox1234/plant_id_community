@@ -254,6 +254,8 @@ function linkProblem(link: string): string | null {
     : null;
 }
 
+export const NO_FORUM = 'Pick a forum for the thread.';
+
 export function check(form: EventFormState): FieldErrors {
   const wrong: FieldErrors = {};
   if (!form.title.trim()) wrong.title = 'Give your event a name.';
@@ -272,7 +274,7 @@ export function check(form: EventFormState): FieldErrors {
   checkPlace(form, wrong);
   const website = linkProblem(toBody(form).external_url);
   if (website) wrong.external_url = website;
-  if (form.thread && !form.forum) wrong.forum = 'Pick a forum for the thread.';
+  if (form.thread && !form.forum) wrong.forum = NO_FORUM;
   return wrong;
 }
 
