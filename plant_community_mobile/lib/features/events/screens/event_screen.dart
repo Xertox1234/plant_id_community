@@ -297,6 +297,11 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     );
   }
 
+  /// At once: an edit comes back to a page that may be scrolled down.
+  void _toTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   void _reply(EventDateRow row, Reply pressed) {
     final viewer = _viewer;
     if (viewer == null) {
@@ -544,6 +549,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
             key: ValueKey(viewer),
             slug: event.slug,
             hasPhoto: event.coverUrl != null,
+            onNews: _toTop,
           ),
         EventCover(
           url: event.coverUrl,

@@ -419,4 +419,46 @@ void main() {
     expect(fake.callsTo('reply').single.args, ['s', 'd1', null]);
     expect(fake.calls.map((c) => c.method), ['list', 'reply']);
   });
+
+  test('create_sends_the_key_and_reads_the_thread_error', () async {
+    server.body = {
+      'slug': 'swap',
+      'title': 'Swap',
+      'thread_error': {'code': 'locked', 'message': 'That forum is closed.'},
+    };
+    final created = await api.create({'title': 'Swap'}, key: 'k1');
+    expect(server.asked, 'POST $_root/events/');
+    expect(server.requests.last.data, {'title': 'Swap'});
+    expect(server.requests.last.headers['Idempotency-Key'], 'k1');
+    expect(created.event.slug, 'swap');
+    expect(created.threadError?.code, 'locked');
+    expect(created.threadError?.message, 'That forum is closed.');
+
+    server.body = {'slug': 'swap', 'thread_error': null};
+    expect((await api.create({}, key: 'k2')).threadError, isNull);
+  });
+
+  test('create_names_the_inputs_that_were_refused', () async {
+    server
+      ..status = 400
+      ..body = {
+        'message': 'Pick a later date.',
+        'code': 'invalid',
+        'field': 'start_date',
+        'errors': {
+          'start_date': ['Pick a later date.'],
+        },
+      };
+    final failure = await failureOf(api.create({}, key: 'k1'));
+    expect(failure.fields, {'start_date': 'Pick a later date.'});
+    expect(failure.isUnconfirmed, isFalse);
+  });
+
+  test('update_sends_only_the_body', () async {
+    server.body = {'slug': 'swap', 'title': 'New'};
+    final event = await api.update('swap', {'title': 'New'});
+    expect(server.asked, 'PATCH $_root/events/swap/');
+    expect(server.requests.last.data, {'title': 'New'});
+    expect(event.title, 'New');
+  });
 }

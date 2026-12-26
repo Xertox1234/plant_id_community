@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../forum/models/cursor_page.dart';
@@ -578,6 +579,35 @@ Future<EventDetail> _readEvent(
   return eventWithChanges(fresh, changes.since(mark)) ?? (throw _eventGone);
 }
 
+/// The event as it is now. A page of it that is open shows it too, at the date
+/// chosen there.
+Future<EventDetail> _freshEvent(
+  Ref ref,
+  EventChanges changes,
+  String slug,
+  String? viewer,
+  String? date,
+) {
+  final page = eventDetailProvider(slug, viewer);
+  return ref.read(page.exists)
+      ? ref.read(page.notifier).reload()
+      : _readEvent(ref.read(eventsApiProvider), changes, slug, viewer, date);
+}
+
+/// Reads the event `slug` for `viewer`, for the form that edits it: what a page
+/// has can be old.
+final freshEventProvider =
+    Provider<Future<EventDetail> Function(String slug, String viewer)>(
+      (ref) =>
+          (slug, viewer) => _freshEvent(
+            ref,
+            ref.read(eventChangesProvider.notifier),
+            slug,
+            viewer,
+            null,
+          ),
+    );
+
 /// One event, `eventDetailProvider(slug, viewer)`. Which of its dates is on
 /// screen is the screen's to know, so that another one shows without loading.
 ///
@@ -906,10 +936,6 @@ class EventReplies extends _$EventReplies {
 
   /// The event as it is now: on its page if one is open, for the date chosen
   /// there, or else with [date].
-  Future<EventDetail> _reread(String date, EventChanges changes) {
-    final page = eventDetailProvider(slug, viewer);
-    return ref.read(page.exists)
-        ? ref.read(page.notifier).reload()
-        : _readEvent(ref.read(eventsApiProvider), changes, slug, viewer, date);
-  }
+  Future<EventDetail> _reread(String date, EventChanges changes) =>
+      _freshEvent(ref, changes, slug, viewer, date);
 }

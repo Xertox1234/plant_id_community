@@ -1,4 +1,4 @@
-import 'package:dio/dio.dart' show Response;
+import 'package:dio/dio.dart' show Options, Response;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../services/api_service.dart';
@@ -77,6 +77,35 @@ Map<String, String> _firstMessages(Object? errors, [String prefix = '']) {
   return found;
 }
 
+/// Why a new event has no forum thread, though one was asked for.
+class ThreadError {
+  const ThreadError({required this.code, required this.message});
+
+  final String code;
+  final String message;
+}
+
+/// A published event. With a [threadError] it is live all the same.
+class CreatedEvent {
+  const CreatedEvent(this.event, {this.threadError});
+
+  factory CreatedEvent.fromJson(Map<String, dynamic> json) {
+    final error = json['thread_error'];
+    return CreatedEvent(
+      EventDetail.fromJson(json),
+      threadError: error is Map
+          ? ThreadError(
+              code: '${error['code'] ?? ''}',
+              message: '${error['message'] ?? ''}',
+            )
+          : null,
+    );
+  }
+
+  final EventDetail event;
+  final ThreadError? threadError;
+}
+
 /// The events API (`/api/v1/events/`). Failures are [EventFailure]s. An
 /// interface so tests can inject a fake, like `ForumApi`.
 abstract interface class EventsApi {
@@ -105,6 +134,13 @@ abstract interface class EventsApi {
   });
 
   Future<void> report(String slug, ReportReason reason, String detail);
+
+  /// Publishes an event. Sent again with the same [key], a UUID, it answers with
+  /// the event it has already made.
+  Future<CreatedEvent> create(Map<String, Object?> body, {required String key});
+
+  /// Changes what [body] has, and leaves the rest of the event as it is.
+  Future<EventDetail> update(String slug, Map<String, Object?> body);
 
   /// Gives the event the photo in the file at [path]. It answers with the event,
   /// as [removeCover] does.
@@ -215,6 +251,27 @@ class HttpEventsApi implements EventsApi {
       data: {'reason': reason.apiValue, 'detail': detail},
     ),
   );
+
+  @override
+  Future<CreatedEvent> create(
+    Map<String, Object?> body, {
+    required String key,
+  }) async => CreatedEvent.fromJson(
+    await _send(
+      () => _api.post(
+        _events,
+        data: body,
+        options: Options(headers: {'Idempotency-Key': key}),
+      ),
+      underEvent: false,
+    ),
+  );
+
+  @override
+  Future<EventDetail> update(String slug, Map<String, Object?> body) async =>
+      EventDetail.fromJson(
+        await _send(() => _api.patch(_eventPath(slug), data: body)),
+      );
 
   @override
   Future<EventDetail> setCover(String slug, String path) async =>

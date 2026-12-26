@@ -22,6 +22,12 @@ class FakeEventsApi implements EventsApi {
   ReplyResult replyResult = (attendingCount: 1, myReply: Reply.attending);
   CursorPage<MemberCard> attendeesResult = const CursorPage(items: []);
 
+  /// The new event. Unset, [create] publishes [detailResult].
+  CreatedEvent? createResult;
+
+  /// The event as [update] leaves it. Unset, that is [detailResult].
+  EventDetail? updateResult;
+
   /// The event as [setCover] and [removeCover] leave it. Unset, they find none.
   EventDetail? coverResult;
 
@@ -103,6 +109,23 @@ class FakeEventsApi implements EventsApi {
   @override
   Future<void> report(String slug, ReportReason reason, String detail) =>
       _answer('report', [slug, reason, detail], () {});
+
+  /// Its args are the body and the key.
+  @override
+  Future<CreatedEvent> create(
+    Map<String, Object?> body, {
+    required String key,
+  }) => _answer('create', [
+    body,
+    key,
+  ], () => createResult ?? CreatedEvent(_found(detailResult)));
+
+  @override
+  Future<EventDetail> update(String slug, Map<String, Object?> body) => _answer(
+    'update',
+    [slug, body],
+    () => _found(updateResult ?? detailResult),
+  );
 
   @override
   Future<EventDetail> setCover(String slug, String path) =>

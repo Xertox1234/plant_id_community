@@ -37,12 +37,20 @@ enum _Ended {
 
 /// Nothing while there is nothing to say; otherwise with the gap below it.
 class PhotoNotice extends ConsumerStatefulWidget {
-  const PhotoNotice({super.key, required this.slug, required this.hasPhoto});
+  const PhotoNotice({
+    super.key,
+    required this.slug,
+    required this.hasPhoto,
+    this.onNews,
+  });
 
   final String slug;
 
   /// The event has a photo, whatever becomes of the one being sent.
   final bool hasPhoto;
+
+  /// Called when there is news, for the page to bring this into view.
+  final VoidCallback? onNews;
 
   @override
   ConsumerState<PhotoNotice> createState() => _PhotoNoticeState();
@@ -115,7 +123,10 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
     final (slug, photos) = (widget.slug, _photos);
     final pending = ref.read(pendingHostNewsProvider.notifier);
     scheduleMicrotask(() {
-      if (news != null) pending.take(slug);
+      if (news != null) {
+        pending.take(slug);
+        if (mounted) widget.onNews?.call();
+      }
       if (isSaved) photos.shown(slug);
     });
   }

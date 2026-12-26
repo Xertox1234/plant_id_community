@@ -356,9 +356,11 @@ void main() {
       expect(inCard('aroid', 'Hosting'), findsOneWidget);
       expect(inCard('swap', 'Hosting'), findsNothing);
 
-      // Until events can be created here, the corner has the plant check.
-      expect(find.byTooltip('Check a plant'), findsOneWidget);
-      expect(find.text('Create event'), findsNothing);
+      // One button in the corner.
+      expect(find.byTooltip('Check a plant'), findsNothing);
+      expect(find.textContaining('premium'), findsNothing);
+      await _tap(tester, find.text('Create event'));
+      expect(find.text('Page: /events/new'), findsOneWidget);
     });
 
     testWidgets('list-member', (tester) async {
@@ -368,7 +370,31 @@ void main() {
       expect(_pill('Attending'), findsOneWidget);
       expect(_pill('Hosting'), findsNothing);
       expect(find.byTooltip('Check a plant'), findsOneWidget);
+      expect(find.text('Create event'), findsNothing);
+      final note = find.text(
+        'Want to list a market or a sale? Hosting events comes with a premium '
+        'account.',
+      );
+      expect(
+        tester.getTopLeft(note).dy,
+        lessThan(tester.getTopLeft(find.byType(EventDay).first).dy),
+      );
+    });
+
+    testWidgets('the plant check stays until who may host is known', (
+      tester,
+    ) async {
+      final app = _App(options: _optionsFor(canCreate: true));
+      app.rows(_mockRows());
+      final options = app.api.hold('options');
+      await _pump(tester, app);
+      expect(find.byTooltip('Check a plant'), findsOneWidget);
       expect(find.textContaining('premium'), findsNothing);
+      options.complete();
+      await tester.pump();
+      await tester.pump(_settle);
+      expect(find.byTooltip('Check a plant'), findsNothing);
+      expect(find.text('Create event'), findsOneWidget);
     });
 
     testWidgets('list-member who has hosted keeps Hosting', (tester) async {
@@ -386,6 +412,7 @@ void main() {
       expect(_pill('Hosting'), findsNothing);
       expect(find.text('Until Jan 3'), findsOneWidget);
       expect(find.byTooltip('Check a plant'), findsOneWidget);
+      expect(find.textContaining('premium'), findsNothing);
     });
 
     testWidgets('list-city', (tester) async {

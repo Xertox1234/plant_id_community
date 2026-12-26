@@ -108,8 +108,8 @@ String formatDay(String pattern, DateTime day) =>
 String _monthDay(String day) => formatDay('MMM d', utcDay(day));
 
 /// "15:00" → "3:00 PM"
-String _clockText(String local) {
-  final parts = clockOf(local).split(':');
+String clockText(String clock) {
+  final parts = clock.split(':');
   final h = int.tryParse(parts.first) ?? 0;
   final minutes = parts.length > 1 ? parts[1] : '00';
   final hour = h % 12 == 0 ? 12 : h % 12;
@@ -183,7 +183,7 @@ String timeText(
   if (event.allDay) return 'All day';
   final (:start, :end) = _wall(row, event, viewerZone);
   final endDay = _spansDays(start, end) ? '${_monthDay(dayOf(end))}, ' : '';
-  return '${_clockText(start)} to $endDay${_clockText(end)}';
+  return '${clockText(clockOf(start))} to $endDay${clockText(clockOf(end))}';
 }
 
 /// "9:00 AM", "7:00 PM your time", "All day", or "Until Jan 3" while happening
@@ -206,7 +206,7 @@ String cardTime(
     return 'Until ${_monthDay(last)}';
   }
   if (event.allDay) return 'All day';
-  final start = _clockText(wall.start);
+  final start = clockText(clockOf(wall.start));
   if (!event.isOnline) return start;
   // With no known zone, `_wall` gave the event's own time.
   final yours = _location(viewerZone) != null;
