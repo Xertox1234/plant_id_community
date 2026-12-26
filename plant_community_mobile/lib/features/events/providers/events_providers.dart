@@ -217,6 +217,38 @@ EventDetail? eventWithChanges(
   return now;
 }
 
+/// The event as [answer], what a write gave back, and the [changes] made since
+/// [mark], from before that was sent, have it. Null once it is removed.
+///
+/// If another write of the whole event was answered meanwhile, nothing tells
+/// which of the two the server did last, so it is read again with [read]. If
+/// that fails, [answer] stands: it is what the viewer is told of.
+Future<EventDetail?> eventAfterWrite(
+  EventDetail answer,
+  EventChanges changes,
+  int mark,
+  Future<EventDetail?> Function() read,
+) async {
+  bool isWhole(EventChange change) =>
+      change is EventReplaced && change.slug == answer.slug;
+  var event = answer;
+  var since = mark;
+  while (changes.since(since).any(isWhole)) {
+    final now = changes.mark();
+    EventDetail? fresh;
+    try {
+      fresh = await read();
+    } catch (_) {}
+    if (fresh == null) break;
+    event = fresh;
+    since = now;
+  }
+  return eventWithChanges(
+    event,
+    changes.since(since).where((change) => !isWhole(change)),
+  );
+}
+
 /// What a provider that shows events does with [EventChanges]: its `build` is
 /// [_start].
 mixin _HearsChanges<T> on AnyNotifier<AsyncValue<T>, T> {
@@ -579,8 +611,26 @@ const _eventGone = EventFailure(
   status: 404,
 );
 
-/// Reads an event, with the changes made meanwhile. Says so if it is gone,
-/// whoever still waits for this.
+/// Reads an event straight from the server. Says so if it is gone, whoever still
+/// waits for this.
+Future<EventDetail> fetchEvent(
+  EventsApi api,
+  EventChanges changes,
+  String slug,
+  String? viewer, {
+  String? date,
+}) async {
+  try {
+    return await api.detail(slug, date: date);
+  } on EventFailure catch (e) {
+    if (e.kind == FailureKind.gone && changes.isFor(viewer)) {
+      changes.add(EventRemoved(slug));
+    }
+    rethrow;
+  }
+}
+
+/// [fetchEvent], with the changes made meanwhile.
 Future<EventDetail> _readEvent(
   EventsApi api,
   EventChanges changes,
@@ -589,15 +639,7 @@ Future<EventDetail> _readEvent(
   String? date,
 ) async {
   final mark = changes.mark();
-  final EventDetail fresh;
-  try {
-    fresh = await api.detail(slug, date: date);
-  } on EventFailure catch (e) {
-    if (e.kind == FailureKind.gone && changes.isFor(viewer)) {
-      changes.add(EventRemoved(slug));
-    }
-    rethrow;
-  }
+  final fresh = await fetchEvent(api, changes, slug, viewer, date: date);
   if (!changes.isFor(viewer)) return fresh;
   return eventWithChanges(fresh, changes.since(mark)) ?? (throw _eventGone);
 }
@@ -617,8 +659,8 @@ Future<EventDetail> _freshEvent(
       : _readEvent(ref.read(eventsApiProvider), changes, slug, viewer, date);
 }
 
-/// Reads the event `slug` for `viewer`, for the form that edits it and after an
-/// action that may have gone through: what a page has can be old.
+/// Reads the event `slug` for `viewer`, for the form that edits it: what a page
+/// has can be old.
 final freshEventProvider =
     Provider<Future<EventDetail> Function(String slug, String? viewer)>(
       (ref) =>

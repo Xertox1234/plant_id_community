@@ -351,6 +351,7 @@ class Trouble extends StatelessWidget {
     required this.title,
     this.lines = const [],
     this.action,
+    this.actionName,
     this.onAction,
     this.other,
     this.onOther,
@@ -361,6 +362,9 @@ class Trouble extends StatelessWidget {
   final String title;
   final List<String> lines;
   final String? action;
+
+  /// What a screen reader calls [action], where the words need more.
+  final String? actionName;
   final VoidCallback? onAction;
 
   /// A second, quieter thing to do, beside [action].
@@ -374,8 +378,9 @@ class Trouble extends StatelessWidget {
     final glyph = icon;
     final buttons = [
       if (action case final label?)
-        (label, onAction, ClayButtonVariant.outline),
-      if (other case final label?) (label, onOther, ClayButtonVariant.ghost),
+        (label, actionName, onAction, ClayButtonVariant.outline),
+      if (other case final label?)
+        (label, null, onOther, ClayButtonVariant.ghost),
     ];
     return Container(
       width: double.infinity,
@@ -438,15 +443,22 @@ class Trouble extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final (label, onPressed, variant) in buttons)
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: ClayButton(
-                        label: label,
-                        onPressed: onPressed,
-                        variant: variant,
-                        size: ClayButtonSize.medium,
-                        wrap: true,
+                  for (final (label, name, onPressed, variant) in buttons)
+                    Semantics(
+                      container: name != null,
+                      button: name == null ? null : true,
+                      label: name,
+                      onTap: name == null ? null : onPressed,
+                      excludeSemantics: name != null,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: ClayButton(
+                          label: label,
+                          onPressed: onPressed,
+                          variant: variant,
+                          size: ClayButtonSize.medium,
+                          wrap: true,
+                        ),
                       ),
                     ),
                 ],

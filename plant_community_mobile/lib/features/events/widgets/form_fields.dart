@@ -42,6 +42,27 @@ class FormAnchors {
   }
 }
 
+/// Asks for a time, from [time] on. Both are HH:MM; null if none was picked.
+Future<String?> pickTime(
+  BuildContext context, {
+  required String title,
+  required String time,
+}) async {
+  final [hour, minute, ...] = time.split(':').map(int.parse).toList();
+  final picked = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay(hour: hour, minute: minute),
+    helpText: title,
+    // For typing it is wider than a small phone, and its OK is cut off.
+    initialEntryMode: MediaQuery.sizeOf(context).width < 360
+        ? TimePickerEntryMode.dialOnly
+        : TimePickerEntryMode.dial,
+  );
+  if (picked == null) return null;
+  String two(int n) => '$n'.padLeft(2, '0');
+  return '${two(picked.hour)}:${two(picked.minute)}';
+}
+
 /// At most [max] characters as the server counts them. Flutter's own limit takes
 /// a whole emoji for one, which can be several.
 class RuneLimit extends TextInputFormatter {

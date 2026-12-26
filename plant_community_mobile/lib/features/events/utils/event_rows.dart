@@ -40,6 +40,13 @@ bool isOver(EventDetail event, EventDateRow row, DateTime now) =>
     event.pastDates.any((past) => past.uuid == row.uuid) ||
     !row.endsAt.isAfter(now);
 
+/// Whether the times of this date alone can be changed; if not, its note can.
+bool canRetime(EventDetail event, EventDateRow row, DateTime now) =>
+    !event.allDay &&
+    event.status == EventStatus.live &&
+    !row.cancelled &&
+    row.startsAt.isAfter(now);
+
 /// `event` with every copy of the date `uuid` passed through `patch`.
 EventDetail patchDate(
   EventDetail event,

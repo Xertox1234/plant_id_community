@@ -444,10 +444,11 @@ class EventFormModel extends ChangeNotifier {
     if (changed.isEmpty) {
       return (event.slug, _photo == null ? HostNews.unchanged : HostNews.photo);
     }
+    final api = _ref.read(eventsApiProvider);
     final mark = changes.mark();
     final EventDetail saved;
     try {
-      saved = await _ref.read(eventsApiProvider).update(event.slug, changed);
+      saved = await api.update(event.slug, changed);
     } catch (error) {
       if (error is EventFailure) {
         if (error.isUnconfirmed) {
@@ -461,8 +462,13 @@ class EventFormModel extends ChangeNotifier {
       rethrow;
     }
     if (changes.isFor(viewer)) {
-      final now = eventWithChanges(saved, changes.since(mark));
-      if (now != null) changes.add(EventReplaced(now));
+      final now = await eventAfterWrite(
+        saved,
+        changes,
+        mark,
+        () => fetchEvent(api, changes, saved.slug, viewer),
+      );
+      if (now != null && changes.isFor(viewer)) changes.add(EventReplaced(now));
     }
     return (saved.slug, HostNews.saved);
   }

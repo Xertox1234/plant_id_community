@@ -16,6 +16,7 @@ import '../providers/host_actions.dart';
 import '../services/events_api.dart';
 import '../utils/event_dates.dart';
 import '../utils/event_errors.dart';
+import '../utils/event_rows.dart';
 import '../utils/event_zones.dart';
 import '../utils/events_clock.dart';
 import '../utils/viewer_zone.dart';
@@ -79,11 +80,11 @@ class _EditDateSheetState extends ConsumerState<_EditDateSheet> {
     ..._saved,
     ...widget.actions.unansweredOf(widget.row.uuid).cast(),
   };
-  late bool _hasTimes =
-      !widget.event.allDay &&
-      widget.event.status == EventStatus.live &&
-      !widget.row.cancelled &&
-      widget.row.startsAt.isAfter(ref.read(eventsClockProvider)());
+  late bool _hasTimes = canRetime(
+    widget.event,
+    widget.row,
+    ref.read(eventsClockProvider)(),
+  );
 
   ({String name, String text})? _wrong;
   String? _failure;
@@ -171,22 +172,12 @@ class _EditDateSheetState extends ConsumerState<_EditDateSheet> {
   }
 
   Future<void> _pickTime(String name) async {
-    final [hour, minute, ...] = _values[name]!
-        .split(':')
-        .map(int.parse)
-        .toList();
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: hour, minute: minute),
-      helpText: name == _start ? 'Start time' : 'End time',
-      // For typing it is wider than a small phone, and its OK is cut off.
-      initialEntryMode: MediaQuery.sizeOf(context).width < 360
-          ? TimePickerEntryMode.dialOnly
-          : TimePickerEntryMode.dial,
+    final picked = await pickTime(
+      context,
+      title: name == _start ? 'Start time' : 'End time',
+      time: _values[name]!,
     );
-    if (picked == null || !mounted) return;
-    String two(int n) => '$n'.padLeft(2, '0');
-    _change(name, '${two(picked.hour)}:${two(picked.minute)}');
+    if (picked != null && mounted) _change(name, picked);
   }
 
   /// The phone's own back closes the sheet as its button does; an outside tap

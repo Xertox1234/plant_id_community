@@ -16,6 +16,7 @@ import '../models/event.dart';
 import '../providers/host_actions.dart';
 import '../utils/event_dates.dart';
 import '../utils/event_errors.dart' show HostAct;
+import '../utils/event_rows.dart';
 import '../utils/events_clock.dart';
 import '../utils/host_text.dart';
 import '../utils/viewer_zone.dart';
@@ -88,7 +89,7 @@ class HostBar extends ConsumerWidget {
     if (row != null) {
       _actions(ref).clear();
       final isOff = event.status == EventStatus.cancelled;
-      final isTimed = !isOff && !row.cancelled && !event.allDay;
+      final isTimed = canRetime(event, row, ref.read(eventsClockProvider)());
       final picked = await showPartSheet(
         context,
         title: 'What do you want to change?',

@@ -207,7 +207,7 @@ class _ActionSheetState extends ConsumerState<_ActionSheet> {
     }
     final about =
         row ?? (event.repeat == null ? event.upcomingDates.firstOrNull : null);
-    final note = about?.note ?? '';
+    final note = act == HostAct.restore ? about?.note ?? '' : '';
     final style = AppTypography.bodyLg.copyWith(color: context.canopy.ink2);
     return EventSheet(
       title: title,

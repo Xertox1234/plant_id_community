@@ -280,20 +280,12 @@ class FormSchedule extends ConsumerWidget {
   }
 
   Future<void> _pickTime(BuildContext context, {required bool isStart}) async {
-    final time = isStart ? model.form.startTime : model.form.endTime;
-    final [hour, minute, ...] = time.split(':').map(int.parse).toList();
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: hour, minute: minute),
-      helpText: isStart ? 'Start time' : 'End time',
-      // For typing it is wider than a small phone, and its OK is cut off.
-      initialEntryMode: MediaQuery.sizeOf(context).width < 360
-          ? TimePickerEntryMode.dialOnly
-          : TimePickerEntryMode.dial,
+    final text = await pickTime(
+      context,
+      title: isStart ? 'Start time' : 'End time',
+      time: isStart ? model.form.startTime : model.form.endTime,
     );
-    if (picked == null) return;
-    String two(int n) => '$n'.padLeft(2, '0');
-    final text = '${two(picked.hour)}:${two(picked.minute)}';
+    if (text == null) return;
     model.change(
       isStart ? 'start_time' : 'end_time',
       isStart

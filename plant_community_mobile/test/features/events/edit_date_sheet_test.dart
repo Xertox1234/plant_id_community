@@ -6,6 +6,7 @@ import 'package:plant_community_mobile/features/events/services/events_api.dart'
 import 'package:plant_community_mobile/features/events/widgets/event_card.dart';
 import 'package:plant_community_mobile/features/events/widgets/event_facts.dart';
 import 'package:plant_community_mobile/features/events/widgets/form_fields.dart';
+import 'package:plant_community_mobile/features/events/widgets/host_bar.dart';
 
 import 'support/form_app.dart';
 import 'support/host_market.dart';
@@ -51,6 +52,15 @@ List<Object?> _bodies(FormApp app) => [
   for (final call in app.api.callsTo('updateDate')) call.args.last,
 ];
 
+/// The first date's, on the list behind the page.
+Future<DateCard> _cardOnList(WidgetTester tester) async {
+  await backToList(tester);
+  final card = find.byWidgetPredicate(
+    (w) => w is EventCard && w.card.uuid == dec26,
+  );
+  return tester.widget<EventCard>(card).card;
+}
+
 /// Outside the sheet.
 Future<void> _tapOutside(WidgetTester tester) async {
   await tester.tapAt(const Offset(200, 20));
@@ -90,12 +100,9 @@ void main() {
     expect(find.text('From the host: Bring a coat'), findsOneWidget);
     // The answer has no count of its own to take over.
     expect(find.text('18 attending'), findsOneWidget);
-    await backToList(tester);
-    final card = tester.widget<EventCard>(
-      find.byWidgetPredicate((w) => w is EventCard && w.card.uuid == dec26),
-    );
-    expect(card.card.localStart, '${dec26}T10:00');
-    expect(card.card.note, 'Bring a coat');
+    final card = await _cardOnList(tester);
+    expect(card.localStart, '${dec26}T10:00');
+    expect(card.note, 'Bring a coat');
   });
 
   testWidgets('unchanged closes and claims nothing', (tester) async {
@@ -188,7 +195,10 @@ void main() {
     testWidgets('a date $name has only its note', (tester) async {
       final app = hostApp(event: event)..api.dateResult = saturday(dec26);
       await openHosted(tester, app, date: dec26);
-      await _open(tester);
+      await press(tester, inBar('Edit'));
+      expect(inSheet('A short note'), findsOneWidget);
+      expect(find.textContaining('Its time'), findsNothing);
+      await press(tester, inSheet('Continue'));
       expect(find.byType(FormPick), findsNothing);
       expect(find.textContaining('If you change the time'), findsNothing);
       await type(tester, _noteLabel, 'Closed for snow');
@@ -292,12 +302,88 @@ void main() {
     expect(textOf(tester, _noteLabel), 'New');
     app.api
       ..failures.clear()
+      ..failures['list'] = conflict('down')
       ..detailResult = market(first: saturday(dec26, note: 'New'));
+    tester.takeAnnouncements();
     await press(tester, inSheet('Back'));
     expect(find.text('From the host: New'), findsOneWidget);
+    // It went through after all.
+    const said = 'Your changes to Sat, Dec 26 are saved.';
+    expect(inBar(said), findsOneWidget);
+    expect(tester.takeAnnouncements().map((a) => a.message), [said]);
     await _open(tester);
     await _save(tester);
     expect(_bodies(app), hasLength(1));
+    expect((await _cardOnList(tester)).note, 'New');
+  });
+
+  testWidgets('left without an answer, a new time is on the list too', (
+    tester,
+  ) async {
+    final app = hostApp()..api.failures['updateDate'] = lost;
+    await openHosted(tester, app);
+    await _open(tester);
+    await _pick(tester, 'Start time', '10', 'AM');
+    await _save(tester);
+    app.api
+      ..failures['list'] = conflict('down')
+      ..detailResult = market(first: saturday(dec26, start: '10:00'));
+    await press(tester, inSheet('Back'));
+    expect(inBar('Your changes to Sat, Dec 26 are saved.'), findsOneWidget);
+    expect((await _cardOnList(tester)).localStart, '${dec26}T10:00');
+  });
+
+  testWidgets('one that did not go through is not said to be saved', (
+    tester,
+  ) async {
+    final app = hostApp()..api.failures['updateDate'] = lost;
+    await openHosted(tester, app);
+    await _open(tester);
+    await _pick(tester, 'Start time', '10', 'AM');
+    await type(tester, _noteLabel, 'New');
+    await _save(tester);
+    // Someone else changed the note to the same.
+    app.api.detailResult = market(first: saturday(dec26, note: 'New'));
+    tester.takeAnnouncements();
+    await press(tester, inSheet('Back'));
+    expect(find.text('From the host: New'), findsOneWidget);
+    expect(find.textContaining('are saved'), findsNothing);
+    expect(tester.takeAnnouncements(), isEmpty);
+  });
+
+  testWidgets('left without an answer, a date taken off goes', (tester) async {
+    final app = hostApp()..api.failures['updateDate'] = lost;
+    await openHosted(tester, app);
+    await _open(tester);
+    await type(tester, _noteLabel, 'New');
+    await _save(tester);
+    app.api
+      ..failures['list'] = conflict('down')
+      ..detailResult = aHostedEvent(slug: slug, dates: [saturday(jan9)]);
+    await press(tester, inSheet('Back'));
+    expect(
+      tester.widget<EventDateFact>(find.byType(EventDateFact)).title,
+      'Saturday, January 9, 2027',
+    );
+    expect(find.textContaining('are saved'), findsNothing);
+    await backToList(tester);
+    expect(
+      find.byWidgetPredicate((w) => w is EventCard && w.card.uuid == dec26),
+      findsNothing,
+    );
+  });
+
+  testWidgets('without the right to manage, the bar goes', (tester) async {
+    final app = hostApp()..api.failures['updateDate'] = forbidden;
+    await openHosted(tester, app);
+    await _open(tester);
+    await type(tester, _noteLabel, 'New');
+    app.api.detailResult = market(canEdit: false);
+    await _save(tester);
+    expect(inSheet('You can’t edit this event any more.'), findsOneWidget);
+    await press(tester, inSheet('Back'));
+    expect(sheet, findsNothing);
+    expect(find.byType(HostBar), findsNothing);
   });
 
   testWidgets('left by a new sign-in without an answer, all is quiet', (
@@ -346,16 +432,37 @@ void main() {
     await openHosted(tester, app);
     await _open(tester);
     await type(tester, _noteLabel, 'New');
-    app.api.detailResult = market(offToo: {dec26});
+    app.api
+      ..failures['list'] = conflict('down')
+      ..detailResult = market(first: saturday(dec26, note: 'Snow', off: true));
     await _save(tester);
     expect(inSheet('This date is cancelled.'), findsOneWidget);
     expect(find.byType(FormPick), findsNothing);
     expect(textOf(tester, _noteLabel), 'New');
-    app.api.failures.clear();
+    app.api.failures.remove('updateDate');
     app.api.dateResult = saturday(dec26, note: 'New', off: true);
     await _save(tester);
     expect(_bodies(app).last, {'note': 'New'});
     expect(find.text('This date is cancelled'), findsOneWidget);
+    expect((await _cardOnList(tester)).cancelled, isTrue);
+  });
+
+  testWidgets('a date found off is off on the list, saved or not', (
+    tester,
+  ) async {
+    final app = hostApp()
+      ..api.failures['updateDate'] = conflict('date_cancelled');
+    await openHosted(tester, app);
+    await _open(tester);
+    await type(tester, _noteLabel, 'New');
+    app.api
+      ..failures['list'] = conflict('down')
+      ..detailResult = market(first: saturday(dec26, note: 'Snow', off: true));
+    await _save(tester);
+    await press(tester, inSheet('Back'));
+    final card = await _cardOnList(tester);
+    expect(card.cancelled, isTrue);
+    expect(card.note, 'Snow');
   });
 
   testWidgets('a date taken off meanwhile is said, on the next one', (

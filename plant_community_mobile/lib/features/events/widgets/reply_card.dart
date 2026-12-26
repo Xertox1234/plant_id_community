@@ -21,6 +21,7 @@ class ReplyCard extends ConsumerStatefulWidget {
     super.key,
     required this.event,
     required this.row,
+    required this.day,
     required this.over,
     required this.attendees,
     required this.busy,
@@ -34,6 +35,9 @@ class ReplyCard extends ConsumerStatefulWidget {
 
   /// The date shown, with the reply now being sent.
   final EventDateRow row;
+
+  /// "Saturday, December 26", the date shown.
+  final String day;
   final bool over;
 
   /// Null for a viewer who is signed out: names are for members.
@@ -81,6 +85,7 @@ class _ReplyCardState extends ConsumerState<ReplyCard> {
         action: isEventOff || widget.onRestore == null
             ? null
             : 'Put it back on',
+        actionName: 'Put it back on: ${widget.day}',
         onAction: isEventOff ? null : widget.onRestore,
       );
     }

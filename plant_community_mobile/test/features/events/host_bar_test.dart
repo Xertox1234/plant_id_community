@@ -247,10 +247,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(
-      inSheet('Your note “Indoors today” stays on the page.'),
-      findsOneWidget,
-    );
+    // Only for what comes back on.
+    expect(find.textContaining('stays on the page'), findsNothing);
     expect(inSheet('Keep date'), findsOneWidget);
     tester.takeAnnouncements();
     await press(tester, inSheet('Cancel date'));
@@ -270,6 +268,16 @@ void main() {
       findsOneWidget,
     );
     expect(_inCard('Put it back on'), findsOneWidget);
+    // By its date to a screen reader, as in the list of dates.
+    expect(
+      find.descendant(
+        of: find.byType(ReplyCard),
+        matching: find.bySemanticsLabel(
+          'Put it back on: Saturday, December 26',
+        ),
+      ),
+      findsOneWidget,
+    );
     await backToList(tester);
     final card = find.byWidgetPredicate(
       (w) => w is EventCard && w.card.uuid == dec26,
@@ -330,10 +338,26 @@ void main() {
       findsOneWidget,
     );
     await press(tester, inSheet('Continue'));
+    expect(find.textContaining('stays on the page'), findsNothing);
+  });
+
+  testWidgets('a host’s answer that makes no sense leaves the sheet usable', (
+    tester,
+  ) async {
+    final app = hostApp()..api.failures['cancel'] = lost;
+    await openHosted(tester, app);
+    app.api.failures['detail'] = const FormatException();
+    await _askWhole(tester);
+    await press(tester, inSheet('Cancel event'));
     expect(
-      inSheet('The note “Indoors today” stays on the page.'),
+      inSheet(
+        'We couldn’t confirm that it’s cancelled. Check your connection, then '
+        'try again.',
+      ),
       findsOneWidget,
     );
+    await press(tester, inSheet('Keep event'));
+    expect(sheet, findsNothing);
   });
 
   testWidgets('a member sees none of it', (tester) async {

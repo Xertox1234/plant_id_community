@@ -58,7 +58,8 @@ class HostActions extends _$HostActions {
     // The answer is for the list too, after the page has closed.
     final link = ref.keepAlive();
     final changes = ref.read(eventChangesProvider.notifier);
-    final mark = changes.mark();
+    final asked = row?.uuid ?? shown?.uuid;
+    var mark = changes.mark();
     try {
       EventDetail? now;
       Object? error;
@@ -69,52 +70,80 @@ class HostActions extends _$HostActions {
         if (text != null) return text;
         // It may have happened, or someone else was first: the event knows.
         error = e;
-        now = await _read(row?.uuid ?? shown?.uuid, changes);
+        mark = changes.mark();
+        now = await _read(asked, changes);
       }
       if (!changes.isFor(viewer)) return null;
       if (error != null && isForbidden(error)) {
         final latest = now == null
             ? null
-            : eventWithChanges(now, changes.since(mark));
+            : await eventAfterWrite(
+                now,
+                changes,
+                mark,
+                () => _read(asked, changes),
+              );
+        if (!changes.isFor(viewer)) return null;
         if (latest != null) changes.add(EventReplaced(latest));
         _say(hostActionRefusal(error, act, ''));
         return null;
       }
 
-      final (:event, :unchecked) = now == null
-          ? (event: null, unchecked: null)
-          : await _withDates(
-              now,
-              action,
-              shown,
-              changes,
-              hasFailed: error != null,
-            );
+      EventDateRow? unchecked;
+      Future<EventDetail?> withDates(
+        EventDetail? now, {
+        required bool hasFailed,
+      }) async {
+        if (now == null) return null;
+        final known = await _withDates(
+          now,
+          action,
+          shown,
+          changes,
+          hasFailed: hasFailed,
+        );
+        if (known.event != null) unchecked = known.unchecked;
+        return known.event;
+      }
+
+      final answer = await withDates(now, hasFailed: error != null);
       if (!changes.isFor(viewer)) return null;
-      final latest = event == null
-          ? null
-          : eventWithChanges(event, changes.since(mark));
-      if (event == null || latest == null) {
+      if (answer == null) {
         final state = act == HostAct.cancel ? 'cancelled' : 'back on';
         return 'We couldn’t confirm that it’s $state. Check your connection, '
             'then try again.';
       }
+      // A reread has to tell of the date by itself, as after a failure.
+      final event = await eventAfterWrite(
+        answer,
+        changes,
+        mark,
+        () async => withDates(await _read(asked, changes), hasFailed: true),
+      );
+      // Without an event it is gone, as its page says.
+      if (event == null || !changes.isFor(viewer)) return null;
       for (final uuid in {?row?.uuid, ?shown?.uuid}) {
         if (findDate(event, uuid) == null) {
           changes.add(DateRemoved(slug: slug, date: uuid));
         }
       }
-      changes.add(EventReplaced(latest));
+      changes.add(EventReplaced(event));
 
       final isOff = row == null
           ? event.status == EventStatus.cancelled
           : findDate(event, row.uuid)?.cancelled;
-      // Whoever did it.
-      if (isOff == (act == HostAct.cancel)) {
+      final what = row == null ? 'This event' : _day(row, event);
+      if (isOff == null) {
+        _say('$what was taken off.');
+        return null;
+      }
+      final became = isOff ? HostAct.cancel : HostAct.restore;
+      // Whoever did it. One that was done and then undone is told as it is now.
+      if (became == act || error == null) {
         _say(
           outcomeText(
             event,
-            act,
+            became,
             row,
             unchecked: unchecked,
             dayOf: (row) => _day(row, event),
@@ -122,20 +151,17 @@ class HostActions extends _$HostActions {
         );
         return null;
       }
-      final what = row == null ? 'This event' : _day(row, event);
-      if (isOff == null) {
-        _say('$what was taken off.');
-        return null;
-      }
       if (error is EventFailure && error.isUnconfirmed) {
         final still = act == HostAct.cancel ? 'still on' : 'still cancelled';
         return 'That didn’t go through, so it’s $still. Try again.';
       }
-      _say(hostActionRefusal(error ?? '', act, what));
+      _say(hostActionRefusal(error, act, what));
       return null;
     } on EventFailure {
       // The event is gone, as its page says.
       return null;
+    } catch (error) {
+      return eventErrorText(error);
     } finally {
       link.close();
     }
@@ -156,22 +182,43 @@ class HostActions extends _$HostActions {
   /// the event is gone, once its page has been told.
   Future<EventDetail?> _read(String? date, EventChanges changes) async {
     try {
-      return await ref.read(eventsApiProvider).detail(slug, date: date);
-    } on EventFailure catch (e) {
-      if (e.kind != FailureKind.gone) return null;
-      if (changes.isFor(viewer)) changes.add(EventRemoved(slug));
-      rethrow;
+      final api = ref.read(eventsApiProvider);
+      return await fetchEvent(api, changes, slug, viewer, date: date);
+    } catch (e) {
+      if (e is EventFailure && e.kind == FailureKind.gone) rethrow;
+      return null;
     }
   }
 
-  /// The event as it is now, on its page too. Null if that cannot be told; it
-  /// throws if the event is gone.
-  Future<EventDetail?> _reload() async {
+  /// Reads the event again, with [date], and has its pages and the lists show
+  /// it. Null if that cannot be told, or is for another viewer by now; it throws
+  /// if the event is gone.
+  Future<EventDetail?> _reload(String date) async {
+    final link = ref.keepAlive();
+    final changes = ref.read(eventChangesProvider.notifier);
     try {
-      return await ref.read(freshEventProvider)(slug, viewer);
-    } on EventFailure catch (e) {
-      if (e.kind == FailureKind.gone) rethrow;
-      return null;
+      final mark = changes.mark();
+      final fresh = await _read(date, changes);
+      if (fresh == null) return null;
+      final event = await eventAfterWrite(
+        fresh,
+        changes,
+        mark,
+        () => _read(date, changes),
+      );
+      if (event == null || !changes.isFor(viewer)) return null;
+      final row = findDate(event, date);
+      changes
+        // The lists take no times and no note from a whole event.
+        ..add(
+          row == null
+              ? DateRemoved(slug: slug, date: date)
+              : DateSaved(slug: slug, row: row),
+        )
+        ..add(EventReplaced(event));
+      return event;
+    } finally {
+      link.close();
     }
   }
 
@@ -244,20 +291,18 @@ class HostActions extends _$HostActions {
       _unanswered.remove(uuid);
       if (!changes.isFor(viewer)) return;
       changes.add(DateSaved(slug: slug, row: saved));
-      final event = _event;
-      final day = event == null ? 'this date' : _day(saved, event);
-      _say('Your changes to $day are saved.');
+      _saySaved(saved, ref.read(eventDetailProvider(slug, viewer)).value);
     } on EventFailure catch (e) {
       if (!changes.isFor(viewer)) return;
       if (e.isUnconfirmed) {
         _unanswered[uuid] = {...unansweredOf(uuid), ...body};
       }
-      // The date is not as the page shows it.
-      if (e.status == 409) _reload().ignore();
+      // The date, or what the viewer may do, is not as the page shows it.
+      if (e.status == 409 || isForbidden(e)) _reload(uuid).ignore();
       if (e.kind != FailureKind.gone) rethrow;
       _unanswered.remove(uuid);
       try {
-        await _reload();
+        await _reload(uuid);
       } on EventFailure {
         // The event is gone too, as its page says.
         return;
@@ -271,20 +316,37 @@ class HostActions extends _$HostActions {
   }
 
   /// For when the sheet of [saveDate] closes. If something went unanswered the
-  /// page is read again to show which it was. Without that answer either, it
-  /// goes again next time.
+  /// event is read again, and the page told if it was saved after all. Without
+  /// that answer either, it goes again next time.
   Future<void> leaveDate(String date) async {
     final left = _unanswered[date];
     if (left == null || !ref.mounted) return;
+    final EventDetail? event;
     try {
-      if (await _reload() == null) return;
+      event = await _reload(date);
     } on EventFailure {
       return;
     }
-    if (identical(_unanswered[date], left)) _unanswered.remove(date);
+    // Or it was sent again meanwhile, which has its own answer.
+    if (event == null || !identical(_unanswered[date], left)) return;
+    _unanswered.remove(date);
+    final row = findDate(event, date);
+    if (row == null) return;
+    final saved = {
+      'start_time': clockOf(row.localStart),
+      'end_time': clockOf(row.localEnd),
+      'note': row.note,
+    };
+    if (left.entries.every((sent) => saved[sent.key] == sent.value)) {
+      _saySaved(row, event);
+    }
   }
 
-  EventDetail? get _event => ref.read(eventDetailProvider(slug, viewer)).value;
+  void _saySaved(EventDateRow row, EventDetail? event) {
+    if (!ref.mounted) return;
+    final day = event == null ? 'this date' : _day(row, event);
+    _say('Your changes to $day are saved.');
+  }
 
   String _day(EventDateRow row, EventDetail event) => dayText(
     row,

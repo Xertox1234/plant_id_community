@@ -615,6 +615,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
           ReplyCard(
             event: event,
             row: replies.withReply(row),
+            day: _day(row, event),
             over: over,
             attendees: viewer == null
                 ? null
