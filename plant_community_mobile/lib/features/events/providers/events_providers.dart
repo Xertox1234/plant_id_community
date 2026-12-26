@@ -608,6 +608,9 @@ class EventDetailNotifier extends _$EventDetailNotifier
     }
   }
 
+  /// [refresh] with the date last chosen, for a caller that does not know it.
+  Future<void> refreshAsAsked() => refresh(_asked);
+
   /// The event as the server has it now, on screen too if there is one. Unlike
   /// [refresh] it throws whatever went wrong. It asks for the date last chosen,
   /// so that it can overtake a [load] of that.

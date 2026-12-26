@@ -577,6 +577,13 @@ class _SettingsSection extends ConsumerWidget {
 
           const Divider(),
 
+          _EventNoticeSwitches(
+            profile: profile,
+            save: (update) => _applyPreference(context, ref, update),
+          ),
+
+          const Divider(),
+
           // Digest + per-event matrix, the same fields web Settings edits.
           ForumNotificationSettingsCard(
             emailOn: profile.emailNotifications,
@@ -595,6 +602,98 @@ class _SettingsSection extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Push and email about the events the member is attending
+/// (docs/notifications-policy.md). One is saved at a time.
+class _EventNoticeSwitches extends ConsumerStatefulWidget {
+  const _EventNoticeSwitches({required this.profile, required this.save});
+
+  final UserProfile profile;
+
+  /// Runs an update, and says so if it fails.
+  final Future<void> Function(Future<void> Function() update) save;
+
+  @override
+  ConsumerState<_EventNoticeSwitches> createState() =>
+      _EventNoticeSwitchesState();
+}
+
+class _EventNoticeSwitchesState extends ConsumerState<_EventNoticeSwitches> {
+  bool _isSaving = false;
+
+  Future<void> _save({bool? push, bool? email}) async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    final notifier = ref.read(userProfileServiceProvider.notifier);
+    await widget.save(
+      () => notifier.updateProfile(
+        eventPushNotifications: push,
+        eventEmailNotifications: email,
+      ),
+    );
+    if (mounted) setState(() => _isSaving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final profile = widget.profile;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Text(
+            'Events you’re attending',
+            style: theme.textTheme.titleSmall,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Text(
+            'When a date is cancelled, moved or back on.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('Push', semanticsLabel: 'Event push notifications'),
+          value: profile.eventPushNotifications,
+          onChanged: _isSaving ? null : (on) => _save(push: on),
+        ),
+        // One for screen readers: the line is read with the switch.
+        MergeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile(
+                title: const Text(
+                  'Email',
+                  semanticsLabel: 'Event email notifications',
+                ),
+                value: profile.eventEmailNotifications,
+                onChanged: _isSaving ? null : (on) => _save(email: on),
+              ),
+              if (!profile.emailNotifications)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Semantics(
+                    // Its own node, or it is read before the switch.
+                    container: true,
+                    liveRegion: true,
+                    child: Text(
+                      'Event email is held back while Email notifications is '
+                      'off.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

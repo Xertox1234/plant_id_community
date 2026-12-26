@@ -522,7 +522,7 @@ final class EventDetailNotifierProvider
 }
 
 String _$eventDetailNotifierHash() =>
-    r'bae69a7bcf2449460292bc51b1fd40017f854a0f';
+    r'611598476f7222f2d1d16ce2e934ddf7734c7bd4';
 
 /// One event, `eventDetailProvider(slug, viewer)`. Which of its dates is on
 /// screen is the screen's to know, so that another one shows without loading.

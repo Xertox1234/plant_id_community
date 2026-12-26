@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/routing/app_router.dart';
+import '../features/events/providers/shown_event.dart';
 import '../features/my_plants/reminders/care_reminder_scheduler.dart';
 import 'auth_service.dart';
 
@@ -34,8 +36,9 @@ Future<void> pushBackgroundMessageHandler(RemoteMessage message) async {
 /// highlights the post, when the payload carries one) — todo 311; a care
 /// reminder (`event: care_task_due`, sent by `garden_calendar`'s reminder
 /// sweep, todo 410) to the plant it names, or to the Care list when it
-/// covers several (My Plants slice 3); and a tapped local care reminder
-/// (payload `my-plants/{uuid}`) to its plant.
+/// covers several (My Plants slice 3); a tapped local care reminder
+/// (payload `my-plants/{uuid}`) to its plant; and an event notice
+/// (`type: event_notice`, sent by `events_host`) to its event.
 ///
 /// A sibling to `PushRegistrationService`, not an extension of it: token
 /// registration is scoped to login/logout, tap-routing is scoped to the
@@ -79,6 +82,7 @@ class PushMessageRouterService {
   PushMessageRouterService(
     this.routerAccessor, {
     this.awaitAuthRestore,
+    this.shownEvent,
     Stream<String?>? localTaps,
     String? localLaunchPayload,
   }) {
@@ -107,6 +111,9 @@ class PushMessageRouterService {
   /// signed-in user to `/login` (then on to `/profile`) instead of the
   /// page. Null — no wait — for callers with no auth to restore.
   final Future<void> Function()? awaitAuthRestore;
+
+  /// The event page in view, if any. Null for callers without one.
+  final EventOnScreen? Function()? shownEvent;
 
   /// Test seam, mirroring `PushRegistrationService.messaging`: a lazy
   /// getter so constructing this service in a unit test never touches
@@ -167,6 +174,14 @@ class PushMessageRouterService {
           isColdStart: isColdStart,
         ),
       );
+      return;
+    }
+
+    if (message.data['type'] == eventNoticeType) {
+      final event = eventOfNotice(message.data);
+      if (event != null) {
+        unawaited(_routeEvent(event, isColdStart: isColdStart));
+      }
       return;
     }
 
@@ -269,6 +284,90 @@ class PushMessageRouterService {
     router.push(path);
   }
 
+  /// The events being opened, until their pages are in view.
+  final Set<EventOnScreen> _opening = {};
+
+  /// Opens [event] once, however often it is asked for: the message that
+  /// launched the app can come as an opened one too, before or after.
+  Future<void> _routeEvent(
+    EventOnScreen event, {
+    required bool isColdStart,
+  }) async {
+    if (!_opening.add(event)) return;
+    try {
+      // Still on the splash page, an opened message is the one that launched
+      // the app.
+      final isLaunch =
+          isColdStart || _shows(routerAccessor(), AppRoutes.splash);
+      final wait = awaitAuthRestore;
+      if (isLaunch && wait != null) {
+        final epoch = _epoch;
+        try {
+          await wait();
+        } catch (e) {
+          if (kDebugMode) {
+            debugPrint('[PUSH] Waiting for auth restore failed: $e');
+          }
+        }
+        if (epoch != _epoch) return;
+      }
+      if (_isInView(event)) return;
+      final router = routerAccessor();
+      if (isLaunch) {
+        router.go(AppRoutes.home);
+      } else if (!await _uncoverTabs(router) || _isInView(event)) {
+        return;
+      }
+      unawaited(router.push(eventPath(event.slug, date: event.date)));
+      // The page says that it is in view a frame or two later.
+      for (var frame = 0; frame < 5 && !_isInView(event); frame++) {
+        await WidgetsBinding.instance.endOfFrame;
+      }
+    } finally {
+      _opening.remove(event);
+    }
+  }
+
+  /// Goes back from the pages that cover the tabs, such as Settings or a plant.
+  /// The event opens inside the tabs, and the router cannot show those a second
+  /// time above such a page: the two would have the same key.
+  ///
+  /// False when a page does not let itself be closed, as with unsaved work.
+  Future<bool> _uncoverTabs(GoRouter router) async {
+    final delegate = router.routerDelegate;
+    bool isCovered() {
+      final pages = delegate.currentConfiguration.matches;
+      return pages.isNotEmpty && pages.last is! ShellRouteMatch;
+    }
+
+    if (!isCovered()) return true;
+    do {
+      final navigator = delegate.navigatorKey.currentState;
+      if (navigator == null || !navigator.canPop()) {
+        router.go(AppRoutes.home);
+        return true;
+      }
+      late final Route<dynamic> top;
+      navigator.popUntil((route) {
+        top = route;
+        return true;
+      });
+      await navigator.maybePop();
+      if (top.isActive) return false;
+    } while (isCovered());
+    // For the page underneath to say that it is in view.
+    await WidgetsBinding.instance.endOfFrame;
+    return true;
+  }
+
+  /// A notice without a date is about the event, whichever date it shows.
+  bool _isInView(EventOnScreen event) {
+    final shown = shownEvent?.call();
+    return shown != null &&
+        shown.slug == event.slug &&
+        (event.date == null || shown.date == event.date);
+  }
+
   /// Whether the top-most route is [path].
   static bool _shows(GoRouter router, String path) {
     final current = router.routerDelegate.currentConfiguration;
@@ -293,6 +392,30 @@ const String careTaskDueEvent = 'care_task_due';
 /// The `event` of a finished scan job push (`SCAN_JOB_FINISHED_EVENT` in the
 /// backend scans app); its data also carries `job_id` and `status`.
 const String scanJobFinishedEvent = 'scan_job_finished';
+
+/// The `type` of an event notice (`backend/apps/events_host/tasks.py`). It has
+/// no `event`; its data also carries `event_slug`, `kind` and, when it is about
+/// one date, `event_date`.
+const String eventNoticeType = 'event_notice';
+
+/// The event, and the date if there is a usable one, that an event notice is
+/// about. Null when its address is not one: it becomes a route and an API path.
+EventOnScreen? eventOfNotice(Map<String, dynamic> data) {
+  final slug = data['event_slug'];
+  if (slug is! String || !_eventSlugPattern.hasMatch(slug)) return null;
+  final date = data['event_date'];
+  return (
+    slug: slug,
+    date: date is String && _uuidPattern.hasMatch(date)
+        ? date.toLowerCase()
+        : null,
+  );
+}
+
+final RegExp _eventSlugPattern = RegExp(
+  r'^[a-z0-9_-]{1,120}$',
+  caseSensitive: false,
+);
 
 /// Where a care-reminder push opens (its data keys are documented at the
 /// payload in `backend/apps/garden_calendar/tasks.py`): the Garden when its
@@ -348,6 +471,7 @@ final pushMessageRouterServiceProvider = Provider<PushMessageRouterService>((
   final service = PushMessageRouterService(
     () => ref.read(appRouterProvider),
     awaitAuthRestore: ref.read(authRestoreWaiterProvider),
+    shownEvent: () => ref.read(shownEventProvider),
     localTaps: ref.read(localNotificationTapsProvider),
     localLaunchPayload: ref.read(localNotificationLaunchPayloadProvider),
   );

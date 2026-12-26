@@ -52,6 +52,14 @@ class UserProfile {
   /// they read (todo 701). Off stops both
   final bool usageRecords;
 
+  /// Push about the events this person is attending. No other switch holds it
+  /// back
+  final bool eventPushNotifications;
+
+  /// Email about the events this person is attending. Held back while
+  /// [emailNotifications] is off
+  final bool eventEmailNotifications;
+
   /// Number of followers (read-only)
   final int followerCount;
 
@@ -93,6 +101,8 @@ class UserProfile {
     this.plantIdNotifications = true,
     this.forumNotifications = true,
     this.usageRecords = true,
+    this.eventPushNotifications = true,
+    this.eventEmailNotifications = true,
     this.followerCount = 0,
     this.followingCount = 0,
     this.plantsIdentified = 0,
@@ -121,6 +131,8 @@ class UserProfile {
     bool? plantIdNotifications,
     bool? forumNotifications,
     bool? usageRecords,
+    bool? eventPushNotifications,
+    bool? eventEmailNotifications,
     int? followerCount,
     int? followingCount,
     int? plantsIdentified,
@@ -147,6 +159,10 @@ class UserProfile {
       plantIdNotifications: plantIdNotifications ?? this.plantIdNotifications,
       forumNotifications: forumNotifications ?? this.forumNotifications,
       usageRecords: usageRecords ?? this.usageRecords,
+      eventPushNotifications:
+          eventPushNotifications ?? this.eventPushNotifications,
+      eventEmailNotifications:
+          eventEmailNotifications ?? this.eventEmailNotifications,
       followerCount: followerCount ?? this.followerCount,
       followingCount: followingCount ?? this.followingCount,
       plantsIdentified: plantsIdentified ?? this.plantsIdentified,
@@ -181,6 +197,9 @@ class UserProfile {
       plantIdNotifications: json['plant_id_notifications'] as bool? ?? true,
       forumNotifications: json['forum_notifications'] as bool? ?? true,
       usageRecords: json['usage_records'] as bool? ?? true,
+      eventPushNotifications: json['event_push_notifications'] as bool? ?? true,
+      eventEmailNotifications:
+          json['event_email_notifications'] as bool? ?? true,
       followerCount: json['follower_count'] as int? ?? 0,
       followingCount: json['following_count'] as int? ?? 0,
       plantsIdentified: json['plants_identified'] as int? ?? 0,
@@ -210,6 +229,8 @@ class UserProfile {
       'plant_id_notifications': plantIdNotifications,
       'forum_notifications': forumNotifications,
       'usage_records': usageRecords,
+      'event_push_notifications': eventPushNotifications,
+      'event_email_notifications': eventEmailNotifications,
     };
   }
 
@@ -262,6 +283,8 @@ class UserProfile {
         other.plantIdNotifications == plantIdNotifications &&
         other.forumNotifications == forumNotifications &&
         other.usageRecords == usageRecords &&
+        other.eventPushNotifications == eventPushNotifications &&
+        other.eventEmailNotifications == eventEmailNotifications &&
         other.followerCount == followerCount &&
         other.followingCount == followingCount &&
         other.plantsIdentified == plantsIdentified &&
@@ -290,6 +313,8 @@ class UserProfile {
     plantIdNotifications,
     forumNotifications,
     usageRecords,
+    eventPushNotifications,
+    eventEmailNotifications,
     followerCount,
     followingCount,
     plantsIdentified,

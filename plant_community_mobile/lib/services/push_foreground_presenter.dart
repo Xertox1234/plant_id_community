@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/events/providers/events_providers.dart';
+import '../features/events/providers/shown_event.dart';
 import '../features/forum/providers/forum_providers.dart';
 import '../features/scan/scan_job_api.dart';
 import '../features/scan/scan_job_tracker.dart';
@@ -37,9 +39,9 @@ class ForegroundBanner {
 /// does not ([configureForegroundPresentation]); Android never draws one
 /// for a foreground FCM message. So the banner here is the only alert.
 ///
-/// - Every message refreshes its data (the bell count, the scan job), even
-///   a silent one. A care reminder refreshes nothing: My Plants reads the
-///   Firestore mirror, which updates itself.
+/// - Every message refreshes its data (the bell count, the scan job, the
+///   event), even a silent one. A care reminder refreshes nothing: My Plants
+///   reads the Firestore mirror, which updates itself.
 /// - A routine event ([silentEvents], e.g. a moderation decision on the
 ///   user's own trust-autopublished post) and a data-only message never show
 ///   a banner.
@@ -218,7 +220,8 @@ final pushForegroundPresenterProvider = Provider<PushForegroundPresenter>((
 
 /// Refreshes what a push is about: the scan tracker and allowance for a
 /// finished scan job, nothing for a care reminder (the My Plants mirror
-/// updates itself), the notification bell and feed for a forum event.
+/// updates itself), the event and the events list for an event notice, the
+/// notification bell and feed for a forum event.
 void refreshForPush(Ref ref, String? event, Map<String, dynamic> data) {
   if (event == scanJobFinishedEvent) {
     final jobId = data['job_id'];
@@ -229,6 +232,30 @@ void refreshForPush(Ref ref, String? event, Map<String, dynamic> data) {
     return;
   }
   if (event == careTaskDueEvent) return;
+  if (data['type'] == eventNoticeType) {
+    final notice = eventOfNotice(data);
+    if (notice != null) _refreshEvents(ref, notice.slug);
+    return;
+  }
   ref.invalidate(unreadNotificationCountProvider);
   ref.invalidate(notificationsFeedProvider);
+}
+
+/// Reads the event [slug] and the list again, where a page has them. What is on
+/// screen stays meanwhile, and also if that fails.
+void _refreshEvents(Ref ref, String slug) {
+  final viewer = ref.read(forumViewerProvider);
+  final detail = eventDetailProvider(slug, viewer);
+  if (ref.read(detail.exists)) {
+    final notifier = ref.read(detail.notifier);
+    final shown = ref.read(shownEventProvider);
+    // The date on the page, not the notice's: the page would not follow.
+    (shown?.slug == slug
+            ? notifier.refresh(shown!.date)
+            : notifier.refreshAsAsked())
+        .ignore();
+  }
+  if (!ref.read(eventsFilterProvider.exists)) return;
+  final list = eventsListProvider(ref.read(eventsFilterProvider), viewer);
+  if (ref.read(list.exists)) ref.read(list.notifier).refresh().ignore();
 }

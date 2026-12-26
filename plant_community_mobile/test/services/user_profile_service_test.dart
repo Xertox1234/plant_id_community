@@ -29,6 +29,36 @@ void main() {
     });
   });
 
+  group('event notice switches', () {
+    const base = <String, dynamic>{
+      'id': 1,
+      'username': 'u',
+      'email': 'u@example.com',
+      'date_joined': '2026-01-01T00:00:00Z',
+    };
+
+    test('are on when an older server does not send them', () {
+      final profile = UserProfile.fromJson(base);
+      expect(profile.eventPushNotifications, isTrue);
+      expect(profile.eventEmailNotifications, isTrue);
+    });
+
+    test('are read and written apart', () {
+      final profile = UserProfile.fromJson({
+        ...base,
+        'event_push_notifications': false,
+      });
+      expect(profile.eventPushNotifications, isFalse);
+      expect(profile.eventEmailNotifications, isTrue);
+      expect(profile.toJson()['event_push_notifications'], isFalse);
+      expect(profile.toJson()['event_email_notifications'], isTrue);
+      final other = profile.copyWith(eventEmailNotifications: false);
+      expect(other.eventPushNotifications, isFalse);
+      expect(other.eventEmailNotifications, isFalse);
+      expect(other, isNot(profile));
+    });
+  });
+
   group('UserProfile Model', () {
     test('fromJson creates UserProfile correctly', () {
       // Create test JSON data matching Django backend response

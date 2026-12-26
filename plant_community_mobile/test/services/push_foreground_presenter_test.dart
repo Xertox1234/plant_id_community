@@ -8,6 +8,13 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/providers/events_providers.dart';
+import 'package:plant_community_mobile/features/events/providers/shown_event.dart';
+import 'package:plant_community_mobile/features/events/services/events_api.dart';
+import 'package:plant_community_mobile/features/forum/models/cursor_page.dart';
+import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
+import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_api.dart';
 import 'package:plant_community_mobile/features/scan/scan_job_tracker.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
@@ -15,6 +22,9 @@ import 'package:plant_community_mobile/shared/root_scaffold_messenger.dart';
 import 'package:plant_community_mobile/services/push_foreground_presenter.dart';
 import 'package:plant_community_mobile/services/push_message_router_service.dart';
 
+import '../features/events/support/event_builders.dart';
+import '../features/events/support/fake_events_api.dart';
+import '../features/forum/support/forum_test_support.dart';
 import '../features/scan/fake_scan_job_tracker.dart';
 
 RemoteMessage _reply({String? id = 'm-1', String? title = 'New reply'}) =>
@@ -262,6 +272,7 @@ void main() {
   });
 
   _scanPushTest();
+  _eventPushTests();
 }
 
 class _CountingTracker extends FakeScanJobTracker {
@@ -338,4 +349,209 @@ void _scanPushTest() {
 class _SignedIn extends AuthService {
   @override
   AuthState build() => const AuthState(jwtToken: 'jwt');
+}
+
+const _saturday = '6f1c2d3e-0000-4000-8000-00000000000a';
+const _nextSaturday = '6f1c2d3e-0000-4000-8000-00000000000b';
+
+RemoteMessage _eventPush({
+  Object? slug = 'swap',
+  String? date = _nextSaturday,
+  String id = 'event-1',
+}) => RemoteMessage(
+  messageId: id,
+  data: {
+    'type': 'event_notice',
+    'event_slug': ?slug,
+    'kind': 'cancelled',
+    'event_date': ?date,
+  },
+  notification: const RemoteNotification(
+    title: 'Cancelled: Riverside Farmers Market',
+    body: 'Sat, Jan 2, 9:00 AM is cancelled.',
+  ),
+);
+
+/// A signed-in app whose foreground messages come from [send].
+class _EventApp {
+  _EventApp() {
+    api
+      ..detailResult = anEvent(upcoming: [aDate(1)])
+      ..listResult = CursorPage(items: [aCard(1)]);
+    container = ProviderContainer(
+      overrides: [
+        foregroundMessagesProvider.overrideWithValue(messages.stream),
+        authServiceProvider.overrideWith(_SignedIn.new),
+        eventsApiProvider.overrideWithValue(api),
+        forumApiProvider.overrideWithValue(bell),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(messages.close);
+    container.read(pushForegroundPresenterProvider);
+  }
+
+  final messages = StreamController<RemoteMessage>.broadcast();
+  final api = FakeEventsApi();
+  final bell = _BellApi();
+  late final ProviderContainer container;
+
+  EventDetailNotifierProvider get detail => eventDetailProvider('swap', '');
+  EventsListProvider get list => eventsListProvider(const EventFilters(), '');
+
+  /// As the pages do.
+  Future<void> openEvent({String? date}) async {
+    container.listen(detail, (_, _) {});
+    await container.read(detail.notifier).load(date);
+  }
+
+  Future<void> openList() async {
+    container
+      ..listen(eventsFilterProvider, (_, _) {})
+      ..listen(list, (_, _) {});
+    await container.read(list.future);
+  }
+
+  Future<void> send(RemoteMessage message) async {
+    messages.add(message);
+    await pumpEventQueue();
+  }
+}
+
+/// Counts what the forum's bell asks for.
+class _BellApi extends FakeForumApi {
+  int counts = 0;
+  int get feeds => fetchNotificationsCalls.length;
+
+  @override
+  Future<int> fetchUnreadNotificationCount() {
+    counts++;
+    return super.fetchUnreadNotificationCount();
+  }
+}
+
+void _eventPushTests() {
+  group('event notices', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+
+    test('an_event_push_does_not_touch_the_forum_bell', () async {
+      final app = _EventApp();
+      app.container
+        ..listen(unreadNotificationCountProvider(''), (_, _) {})
+        ..listen(notificationsFeedProvider(''), (_, _) {});
+      await pumpEventQueue();
+      expect((app.bell.counts, app.bell.feeds), (1, 1));
+
+      await app.send(_eventPush());
+      await app.send(_eventPush(slug: '../x', id: 'event-2'));
+      expect((app.bell.counts, app.bell.feeds), (1, 1));
+
+      await app.send(_reply());
+      expect((app.bell.counts, app.bell.feeds), (2, 2));
+    });
+
+    test('the event is read again at the date on its page', () async {
+      final app = _EventApp();
+      await app.openEvent(date: _saturday);
+      app.container.read(shownEventProvider.notifier).show(app, (
+        slug: 'swap',
+        date: _saturday,
+      ));
+
+      app.api.detailResult = anEvent(upcoming: [aDate(1, attending: 7)]);
+      await app.send(_eventPush());
+
+      expect(app.api.callsTo('detail').map((call) => call.args), [
+        ['swap', _saturday],
+        ['swap', _saturday],
+      ]);
+      expect(app.container.read(app.detail).value?.nextDate?.attendingCount, 7);
+    });
+
+    test('an event behind another page is read at its own last date', () async {
+      final app = _EventApp();
+      await app.openEvent(date: _saturday);
+
+      await app.send(_eventPush());
+
+      expect(app.api.callsTo('detail').last.args, ['swap', _saturday]);
+      expect(app.api.callsTo('detail'), hasLength(2));
+    });
+
+    test('an event that was gone is looked for again', () async {
+      final app = _EventApp()..api.detailResult = null;
+      await app.openEvent();
+      expect(app.container.read(app.detail).hasError, isTrue);
+
+      app.api.detailResult = anEvent(upcoming: [aDate(1)]);
+      await app.send(_eventPush());
+
+      expect(app.container.read(app.detail).hasError, isFalse);
+    });
+
+    test('the list is read again with its rows on screen', () async {
+      final app = _EventApp();
+      await app.openList();
+      final gate = app.api.hold('list');
+
+      await app.send(_eventPush());
+      expect(app.api.callsTo('list'), hasLength(2));
+      final during = app.container.read(app.list);
+      expect(during, isA<AsyncData<PagedList<DateCard>>>());
+      expect(during.requireValue.items, hasLength(1));
+
+      app.api.listResult = CursorPage(items: [aCard(1), aCard(2)]);
+      gate.complete();
+      await pumpEventQueue();
+      expect(app.container.read(app.list).requireValue.items, hasLength(2));
+    });
+
+    test('nothing is asked for when no page has events', () async {
+      final app = _EventApp();
+      await app.send(_eventPush());
+      expect(app.api.calls, isEmpty);
+      expect(app.container.read(eventsFilterProvider.exists), isFalse);
+      expect(app.container.read(app.detail.exists), isFalse);
+    });
+
+    test('another event on its page is left alone', () async {
+      final app = _EventApp();
+      await app.openEvent();
+      await app.send(_eventPush(slug: 'other'));
+      expect(app.api.callsTo('detail'), hasLength(1));
+    });
+
+    test('a failed reload is quiet and keeps what is there', () async {
+      final app = _EventApp();
+      await app.openEvent();
+      await app.openList();
+      const down = EventFailure(FailureKind.server, 'Down.', status: 500);
+      app.api.failures.addAll({'detail': down, 'list': down});
+
+      // An unhandled error would fail this test.
+      await app.send(_eventPush());
+
+      expect(app.api.callsTo('detail'), hasLength(2));
+      expect(app.api.callsTo('list'), hasLength(2));
+      expect(app.container.read(app.detail).hasError, isFalse);
+      expect(app.container.read(app.list).hasError, isFalse);
+    });
+
+    test('a bad address reloads nothing', () async {
+      final app = _EventApp();
+      await app.openEvent();
+      await app.openList();
+      app.api.calls.clear();
+      await app.send(_eventPush(slug: '../x'));
+      await app.send(_eventPush(slug: null, id: 'event-2'));
+      expect(app.api.calls, isEmpty);
+    });
+  });
+
+  test('an event notice shows its banner', () async {
+    final h = _Harness();
+    addTearDown(h.close);
+    await h.send(_eventPush());
+    expect(h.banners.single.title, 'Cancelled: Riverside Farmers Market');
+  });
 }
