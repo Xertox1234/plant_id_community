@@ -10,10 +10,13 @@ import 'package:plant_community_mobile/features/auth/login_screen.dart';
 import 'package:plant_community_mobile/features/auth/register_screen.dart';
 import 'package:plant_community_mobile/features/auth/return_address.dart';
 import 'package:plant_community_mobile/features/auth/verify_email_screen.dart';
+import 'package:plant_community_mobile/features/events/models/event.dart';
 import 'package:plant_community_mobile/features/events/screens/event_screen.dart';
 import 'package:plant_community_mobile/features/events/screens/events_screen.dart';
 import 'package:plant_community_mobile/features/events/utils/viewer_zone.dart';
+import 'package:plant_community_mobile/features/events/widgets/event_card.dart';
 import 'package:plant_community_mobile/features/events/widgets/other_dates.dart';
+import 'package:plant_community_mobile/features/forum/models/cursor_page.dart';
 import 'package:plant_community_mobile/features/forum/forum_screen.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_thread_screen.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_unlock_screen.dart';
@@ -60,6 +63,7 @@ void main() {
     FakeAuthService? auth,
     FakeForumApi? forum,
     bool inApp = false,
+    FakeEventsApi? events,
   }) async {
     final fake = auth ?? FakeAuthService(loggedIn: false);
     final container = ProviderContainer(
@@ -67,11 +71,12 @@ void main() {
         authServiceProvider.overrideWith(() => fake),
         forumApiProvider.overrideWithValue(forum ?? FakeForumApi()),
         eventsTestOverride(
-          FakeEventsApi()
-            ..detailResult = anEvent(
-              slug: 'plant-swap-ab12cd',
-              upcoming: [aDate(1), aDate(2), aDate(3)],
-            ),
+          events ??
+              (FakeEventsApi()
+                ..detailResult = anEvent(
+                  slug: 'plant-swap-ab12cd',
+                  upcoming: [aDate(1), aDate(2), aDate(3)],
+                )),
         ),
         // The plugin never answers in a test.
         viewerZoneProvider.overrideWith((ref) async => 'America/Edmonton'),
@@ -454,6 +459,50 @@ void main() {
         );
         await expectBackLeadsTo(tester, EventsScreen);
       });
+    });
+
+    testWidgets('and the reply then given shows on the list, until sign-out', (
+      tester,
+    ) async {
+      final events = FakeEventsApi()
+        ..listResult = CursorPage(items: [aCard(2, slug: slug)])
+        ..detailResult = anEvent(slug: slug, upcoming: [aDate(2), aDate(3)])
+        ..replyResult = (attendingCount: 1, myReply: Reply.attending);
+      final (_, auth) = await pumpTo(
+        tester,
+        AppRoutes.events,
+        viaPushFromProfile: false,
+        events: events,
+      );
+      final onCard = find.descendant(
+        of: find.byType(EventCard),
+        matching: find.text('Attending'),
+      );
+      await press(tester, find.byType(EventCard));
+      await openSignIn(tester);
+      await signInWithGoogle(tester);
+      expectTheEventAndItsDate(tester);
+      // It was not sent for them.
+      expect(events.callsTo('reply'), isEmpty);
+
+      await press(tester, find.text('Attending'));
+      expect(events.callsTo('reply').single.args, [
+        slug,
+        'd2',
+        Reply.attending,
+      ]);
+      expect(find.text('You’re attending'), findsOneWidget);
+      await back(tester);
+      expect(find.byType(EventsScreen), findsOneWidget);
+      expect(onCard, findsOneWidget);
+      expect(find.text('1 attending'), findsOneWidget);
+
+      auth.setAuth(const AuthState());
+      await settle(tester);
+      expect(find.byType(EventCard), findsOneWidget);
+      expect(onCard, findsNothing);
+      expect(find.text('1 attending'), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
     });
 
     testWidgets('leaving sign-in goes back to the event', (tester) async {

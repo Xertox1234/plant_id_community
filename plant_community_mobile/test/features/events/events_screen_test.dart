@@ -795,6 +795,71 @@ void main() {
       expect(app.asked.last, const EventFilters());
     });
 
+    group('of a new viewer', () {
+      const chosen = EventFilters(
+        when: EventsWhen.past,
+        category: 'market',
+        city: 'CA|AB|calgary',
+      );
+
+      Future<_App> choose(
+        WidgetTester tester,
+        EventFilters filters, {
+        required String? viewer,
+      }) async {
+        final app = _App(viewer: viewer);
+        await _pump(tester, app);
+        app.container.read(eventsFilterProvider.notifier).set(filters);
+        await tester.pump();
+        await tester.pump(_settle);
+        expect(app.asked.last, filters);
+        return app;
+      }
+
+      Future<void> signIn(WidgetTester tester, _App app, String? viewer) async {
+        app.signIn(viewer);
+        await tester.pump();
+        await tester.pump(_settle);
+      }
+
+      testWidgets('stay on signing in', (tester) async {
+        final app = await choose(tester, chosen, viewer: null);
+        await signIn(tester, app, 'amy');
+        expect(app.container.read(eventsFilterProvider), chosen);
+        expect(app.asked, [const EventFilters(), chosen, chosen]);
+        // And go with the account.
+        await signIn(tester, app, null);
+        expect(app.asked.last, const EventFilters());
+      });
+
+      testWidgets('are cleared on signing out', (tester) async {
+        final app = await choose(tester, chosen, viewer: 'amy');
+        await signIn(tester, app, null);
+        expect(app.asked.last, const EventFilters());
+        await signIn(tester, app, 'amy');
+        expect(app.asked.last, const EventFilters());
+      });
+
+      testWidgets('are cleared for another account', (tester) async {
+        final app = await choose(tester, chosen, viewer: 'amy');
+        await signIn(tester, app, 'bob');
+        expect(app.asked.last, const EventFilters());
+      });
+
+      testWidgets('are never the personal ones', (tester) async {
+        for (final mine in MineFilter.values) {
+          final app = await choose(
+            tester,
+            EventFilters(city: 'CA|AB|calgary', mine: mine),
+            viewer: null,
+          );
+          await signIn(tester, app, 'amy');
+          expect(app.asked.last, const EventFilters(city: 'CA|AB|calgary'));
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+    });
+
     testWidgets('a city picked as the session ends brings nothing back', (
       tester,
     ) async {
@@ -1090,6 +1155,31 @@ void main() {
         findsOneWidget,
       );
       expect(app.api.callsTo('list'), hasLength(1));
+    });
+
+    testWidgets('a reply Attending to another date is under Attending', (
+      tester,
+    ) async {
+      final app = _App();
+      app.rows([_river('2026-12-26', myReply: Reply.attending)]);
+      await _pump(tester, app);
+      await _tapPill(tester, 'Attending');
+      await _tap(tester, find.text('Riverside Farmers Market'));
+
+      app.api.replyResult = (attendingCount: 12, myReply: Reply.attending);
+      app.rows([
+        _river('2026-12-26', myReply: Reply.attending),
+        _river('2027-01-09', myReply: Reply.attending, attending: 12),
+      ]);
+      final replies = eventRepliesProvider('riverside', 'amy');
+      app.container.listen(replies, (_, _) {});
+      await app.container
+          .read(replies.notifier)
+          .send(_river('2027-01-09'), Reply.attending);
+      app.router.pop();
+      await tester.pump();
+      await tester.pump(_settle);
+      expect(_days(tester), ['Dec 26 Saturday', 'Jan 9, 2027 Saturday']);
     });
 
     /// Leaves the list by [away] and comes back.

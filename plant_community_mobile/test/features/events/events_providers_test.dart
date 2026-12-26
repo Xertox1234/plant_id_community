@@ -545,6 +545,83 @@ void main() {
       expect(app.list(filters: mine).items, isEmpty);
     });
 
+    group('a reply Attending to a date not listed under Attending', () {
+      const mine = EventFilters(mine: MineFilter.attending);
+
+      Future<EventsList> open(_App app, {EventFilters filters = mine}) {
+        app.api.listResult = CursorPage(
+          items: [aCard(1, myReply: Reply.attending)],
+        );
+        return app.openList(filters: filters);
+      }
+
+      void answerBoth(_App app) => app.api.listResult = CursorPage(
+        items: [
+          aCard(1, myReply: Reply.attending),
+          aCard(2, myReply: Reply.attending),
+        ],
+      );
+
+      test('is there once the list catches up', () async {
+        final app = _App();
+        final list = await open(app);
+        answerBoth(app);
+        app.changes.add(_attending('d2'));
+        await pumpEventQueue();
+        expect(app.api.callsTo('list'), hasLength(1), reason: 'not at once');
+
+        await list.catchUp();
+        await list.catchUp();
+        expect(
+          [for (final row in app.list(filters: mine).items) row.uuid],
+          ['d1', 'd2'],
+        );
+        expect(app.api.callsTo('list'), hasLength(2));
+      });
+
+      test('also when it comes while the list is being read', () async {
+        final app = _App();
+        final list = await open(app);
+        final gate = app.api.hold('list');
+        final reading = list.refresh();
+        await pumpEventQueue();
+        app.changes.add(_attending('d2'));
+        gate.complete();
+        await reading;
+
+        answerBoth(app);
+        await list.catchUp();
+        expect(app.list(filters: mine).items, hasLength(2));
+      });
+
+      test('but nothing else needs that', () async {
+        for (final (filters, change) in [
+          (mine, _attending('d1')),
+          (_all, _attending('d2')),
+          (const EventFilters(mine: MineFilter.hosting), _attending('d2')),
+          (
+            mine,
+            const DateChanged(
+              slug: 'swap',
+              date: 'd2',
+              myReply: Reply.notAttending,
+              replyKnown: true,
+            ),
+          ),
+          (
+            mine,
+            const DateChanged(slug: 'swap', date: 'd2', attendingCount: 3),
+          ),
+        ]) {
+          final app = _App();
+          final list = await open(app, filters: filters);
+          app.changes.add(change);
+          await list.catchUp();
+          expect(app.api.callsTo('list'), hasLength(1));
+        }
+      });
+    });
+
     testWidgets('a change made while the list is hidden is there on return', (
       tester,
     ) async {
@@ -752,6 +829,49 @@ void main() {
         },
       );
     }
+
+    test('a date being read already is not asked for again', () async {
+      final app = _App()..api.detailResult = anEvent(upcoming: [aDate(1)]);
+      final event = await app.openEvent();
+      app.api.detailResult = anEvent(upcoming: [aDate(1), aDate(90)]);
+      final gate = app.api.hold('detail');
+      final refresh = event.refresh('d90');
+      final load = event.load('d90');
+      await pumpEventQueue();
+      expect(app.api.callsTo('detail'), hasLength(2));
+      gate.complete();
+      await Future.wait([refresh, load]);
+      expect(app.date('d90'), isNotNull);
+
+      // One of another date is no help.
+      final other = event.refresh('d1');
+      await Future.wait([other, event.load('d80')]);
+      expect(app.api.callsTo('detail').map((call) => call.args.last), [
+        null,
+        'd90',
+        'd1',
+        'd80',
+      ]);
+
+      // Nor is one that has ended.
+      await event.load('d70');
+      await event.load('d80');
+      expect(app.api.callsTo('detail'), hasLength(6));
+    });
+
+    test('a load says so when the read it waits for fails', () async {
+      final app = _App()..api.detailResult = anEvent(upcoming: [aDate(1)]);
+      final event = await app.openEvent();
+      app.api.failures['detail'] = _offline;
+      final refresh = _failureOf(event.refresh('d90'));
+      final load = _failureOf(event.load('d90'));
+      expect(await refresh, _offline);
+      expect(await load, _offline);
+      expect(app.api.callsTo('detail'), hasLength(2));
+      app.api.failures.clear();
+      await event.load('d90');
+      expect(app.api.callsTo('detail'), hasLength(3));
+    });
 
     test('a load that fails after a newer read has its date', () async {
       final app = _App();

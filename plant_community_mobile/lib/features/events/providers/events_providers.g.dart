@@ -174,17 +174,20 @@ abstract class _$EventChanges extends $Notifier<int> {
 }
 
 /// What the list is filtered by. Kept while the app runs, so that it is there
-/// again after leaving the tab. A new viewer starts with none.
+/// again after leaving the tab. Signing in keeps them, but for the personal one;
+/// signing out, or another account, starts with none.
 
 @ProviderFor(EventsFilter)
 final eventsFilterProvider = EventsFilterProvider._();
 
 /// What the list is filtered by. Kept while the app runs, so that it is there
-/// again after leaving the tab. A new viewer starts with none.
+/// again after leaving the tab. Signing in keeps them, but for the personal one;
+/// signing out, or another account, starts with none.
 final class EventsFilterProvider
     extends $NotifierProvider<EventsFilter, EventFilters> {
   /// What the list is filtered by. Kept while the app runs, so that it is there
-  /// again after leaving the tab. A new viewer starts with none.
+  /// again after leaving the tab. Signing in keeps them, but for the personal one;
+  /// signing out, or another account, starts with none.
   EventsFilterProvider._()
     : super(
         from: null,
@@ -212,10 +215,11 @@ final class EventsFilterProvider
   }
 }
 
-String _$eventsFilterHash() => r'84e6a360bc079753b8c0f9ee5b6e0389e6466af6';
+String _$eventsFilterHash() => r'f568de50f1d0f0bedf94db631cd7e7d5651e12b7';
 
 /// What the list is filtered by. Kept while the app runs, so that it is there
-/// again after leaving the tab. A new viewer starts with none.
+/// again after leaving the tab. Signing in keeps them, but for the personal one;
+/// signing out, or another account, starts with none.
 
 abstract class _$EventsFilter extends $Notifier<EventFilters> {
   EventFilters build();
@@ -236,17 +240,20 @@ abstract class _$EventsFilter extends $Notifier<EventFilters> {
 }
 
 /// The dates that match [filters]. A reply changes its row in place, also where
-/// the row no longer matches: it goes with the next refresh.
+/// the row no longer matches: it goes with the next refresh. A date that a reply
+/// brings under Attending comes when the list [catchUp]s.
 
 @ProviderFor(EventsList)
 final eventsListProvider = EventsListFamily._();
 
 /// The dates that match [filters]. A reply changes its row in place, also where
-/// the row no longer matches: it goes with the next refresh.
+/// the row no longer matches: it goes with the next refresh. A date that a reply
+/// brings under Attending comes when the list [catchUp]s.
 final class EventsListProvider
     extends $AsyncNotifierProvider<EventsList, PagedList<DateCard>> {
   /// The dates that match [filters]. A reply changes its row in place, also where
-  /// the row no longer matches: it goes with the next refresh.
+  /// the row no longer matches: it goes with the next refresh. A date that a reply
+  /// brings under Attending comes when the list [catchUp]s.
   EventsListProvider._({
     required EventsListFamily super.from,
     required (EventFilters, String?) super.argument,
@@ -283,10 +290,11 @@ final class EventsListProvider
   }
 }
 
-String _$eventsListHash() => r'98f753cc36cd690fe0a602a8915decdfc4785484';
+String _$eventsListHash() => r'fdbfb51d58d44692ba550caa75aac1e97329d1f2';
 
 /// The dates that match [filters]. A reply changes its row in place, also where
-/// the row no longer matches: it goes with the next refresh.
+/// the row no longer matches: it goes with the next refresh. A date that a reply
+/// brings under Attending comes when the list [catchUp]s.
 
 final class EventsListFamily extends $Family
     with
@@ -307,7 +315,8 @@ final class EventsListFamily extends $Family
       );
 
   /// The dates that match [filters]. A reply changes its row in place, also where
-  /// the row no longer matches: it goes with the next refresh.
+  /// the row no longer matches: it goes with the next refresh. A date that a reply
+  /// brings under Attending comes when the list [catchUp]s.
 
   EventsListProvider call(EventFilters filters, String? viewer) =>
       EventsListProvider._(argument: (filters, viewer), from: this);
@@ -317,7 +326,8 @@ final class EventsListFamily extends $Family
 }
 
 /// The dates that match [filters]. A reply changes its row in place, also where
-/// the row no longer matches: it goes with the next refresh.
+/// the row no longer matches: it goes with the next refresh. A date that a reply
+/// brings under Attending comes when the list [catchUp]s.
 
 abstract class _$EventsList extends $AsyncNotifier<PagedList<DateCard>> {
   late final _$args = ref.$arg as (EventFilters, String?);
@@ -522,7 +532,7 @@ final class EventDetailNotifierProvider
 }
 
 String _$eventDetailNotifierHash() =>
-    r'611598476f7222f2d1d16ce2e934ddf7734c7bd4';
+    r'a0d05f74da353a5befac23a16bb0f0cde38fbe78';
 
 /// One event, `eventDetailProvider(slug, viewer)`. Which of its dates is on
 /// screen is the screen's to know, so that another one shows without loading.

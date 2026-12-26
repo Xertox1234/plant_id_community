@@ -21,10 +21,15 @@ import 'package:plant_community_mobile/services/firestore_service.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/features/auth/consent_sheet.dart';
 import 'package:plant_community_mobile/features/auth/login_screen.dart';
+import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/providers/events_providers.dart';
+import 'package:plant_community_mobile/features/events/providers/refresh_event.dart';
 import 'package:plant_community_mobile/features/events/providers/shown_event.dart';
 import 'package:plant_community_mobile/features/events/screens/event_screen.dart';
+import 'package:plant_community_mobile/features/events/screens/events_screen.dart';
 import 'package:plant_community_mobile/features/events/services/events_api.dart';
 import 'package:plant_community_mobile/features/events/utils/viewer_zone.dart';
+import 'package:plant_community_mobile/features/forum/models/cursor_page.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_thread_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
@@ -1201,6 +1206,7 @@ class _TestablePushMessageRouterService extends PushMessageRouterService {
     this._messaging, {
     super.awaitAuthRestore,
     super.isEventInView,
+    super.refreshEvent,
     super.isConsentRequired,
     super.tell,
     super.localTaps,
@@ -1256,7 +1262,9 @@ RemoteMessage _eventPush({
   Object? slug = _slug,
   String? date = _saturday,
   String kind = 'cancelled',
+  String? id,
 }) => RemoteMessage(
+  messageId: id,
   data: {
     'type': 'event_notice',
     'event_slug': ?slug,
@@ -1265,21 +1273,26 @@ RemoteMessage _eventPush({
   },
 );
 
+/// The event on two Saturdays, the first of them [cancelled] or not.
+EventDetail _market({bool cancelled = false}) => aMockEvent(
+  slug: _slug,
+  upcoming: [
+    for (final (uuid, day) in [
+      (_saturday, '2027-01-02'),
+      (_nextSaturday, '2027-01-09'),
+    ])
+      aMockDate(
+        uuid,
+        start: '${day}T09:00',
+        end: '${day}T15:00',
+        cancelled: cancelled && uuid == _saturday,
+        attending: 3,
+      ),
+  ],
+);
+
 List<Override> _eventOverrides([FakeEventsApi? api]) => [
-  eventsTestOverride(
-    api ??
-        (FakeEventsApi()
-          ..detailResult = aMockEvent(
-            slug: _slug,
-            upcoming: [
-              for (final (uuid, day) in [
-                (_saturday, '2027-01-02'),
-                (_nextSaturday, '2027-01-09'),
-              ])
-                aMockDate(uuid, start: '${day}T09:00', end: '${day}T15:00'),
-            ],
-          )),
-  ),
+  eventsTestOverride(api ?? (FakeEventsApi()..detailResult = _market())),
   viewerZoneProvider.overrideWith((ref) async => 'America/Edmonton'),
 ];
 
@@ -1313,6 +1326,7 @@ Future<_EventApp> _startEvents(
     _FakeMessaging(initialMessage: initial),
     awaitAuthRestore: container.read(authRestoreWaiterProvider),
     isEventInView: container.read(shownEventProvider.notifier).isShowing,
+    refreshEvent: container.read(refreshEventProvider),
     isConsentRequired: () =>
         container.read(authServiceProvider).consentRequired,
     tell: told.add,
@@ -1847,6 +1861,266 @@ void _eventPushTests() {
           .finishRestore();
       await _drainSplashTimer(tester);
       expect(find.byType(EventScreen), findsNothing);
+    });
+  });
+
+  group('a tapped event notice shows the change', () {
+    const down = EventFailure(FailureKind.refused, 'Down.');
+
+    CursorPage<DateCard> listOf({required bool cancelled}) => CursorPage(
+      items: [
+        aMockCard(
+          _saturday,
+          slug: _slug,
+          title: 'Riverside Farmers Market',
+          start: '2027-01-02T09:00',
+          end: '2027-01-02T15:00',
+          cancelled: cancelled,
+        ),
+      ],
+    );
+
+    late FakeEventsApi api;
+    setUp(() {
+      api = FakeEventsApi()
+        ..detailResult = _market()
+        ..listResult = listOf(cancelled: false);
+    });
+
+    void cancel() => api
+      ..detailResult = _market(cancelled: true)
+      ..listResult = listOf(cancelled: true);
+
+    List<Object?> datesAsked() => [
+      for (final call in api.callsTo('detail')) call.args.last,
+    ];
+
+    testWidgets('on the page left open in the background', (tester) async {
+      final app = await _openApp(tester, events: api);
+      await _tapPush(tester, _eventPush());
+      expect(find.text('Will you be there?'), findsOneWidget);
+      expect(api.callsTo('attendees'), hasLength(1));
+
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      cancel();
+      final gate = api.hold('detail');
+      await _tapPush(tester, _eventPush());
+      // What was there stays until the answer.
+      expect(find.text('Will you be there?'), findsOneWidget);
+      gate.complete();
+      await _settleTap(tester);
+
+      expect(find.text('This date is cancelled'), findsOneWidget);
+      expect(datesAsked(), [_saturday, _saturday]);
+      expect(api.callsTo('attendees').map((call) => call.args), [
+        [_slug, _saturday, null],
+        [_slug, _saturday, null],
+      ]);
+      expect(_eventPages(tester), hasLength(1));
+      expect(_address(app.router), '/events/$_slug?date=$_saturday');
+    });
+
+    testWidgets('at the date on the page, when it names none', (tester) async {
+      final app = await _openApp(tester, events: api);
+      await _tapPush(tester, _eventPush(date: _nextSaturday));
+      cancel();
+      await _tapPush(tester, _eventPush(date: null));
+      expect(datesAsked(), [_nextSaturday, _nextSaturday]);
+      expect(app.container.read(shownEventProvider)?.date, _nextSaturday);
+    });
+
+    testWidgets('on a page opened over one of the same event', (tester) async {
+      final app = await _openApp(tester, events: api);
+      await _tapPush(tester, _eventPush());
+      await _tapPush(tester, _samplePayload);
+      expect(find.byType(ForumThreadScreen), findsOneWidget);
+      cancel();
+
+      await _tapPush(tester, _eventPush());
+      expect(find.text('This date is cancelled'), findsOneWidget);
+      expect(datesAsked(), [_saturday, _saturday]);
+      expect(api.callsTo('attendees'), hasLength(2));
+
+      app.router.pop();
+      await _settleTap(tester);
+      app.router.pop();
+      await _settleTap(tester);
+      expect(find.text('This date is cancelled'), findsOneWidget);
+      expect(datesAsked(), hasLength(2));
+      await _close(tester, app);
+    });
+
+    testWidgets('asking once for a date that the event does not list', (
+      tester,
+    ) async {
+      const later = '6f1c2d3e-0000-4000-8000-0000000000cc';
+      final app = await _openApp(tester, events: api);
+      await _tapPush(tester, _eventPush());
+      api.detailResult = aMockEvent(
+        slug: _slug,
+        upcoming: [
+          ..._market().upcomingDates,
+          aMockDate(
+            later,
+            start: '2028-01-08T09:00',
+            end: '2028-01-08T15:00',
+            cancelled: true,
+          ),
+        ],
+      );
+      final gate = api.hold('detail');
+      await _tapPush(tester, _eventPush(date: later));
+      gate.complete();
+      await _settleTap(tester);
+
+      expect(datesAsked(), [_saturday, later]);
+      expect(app.container.read(shownEventProvider)?.date, later);
+      expect(find.text('This date is cancelled'), findsOneWidget);
+
+      app.router.pop();
+      await _settleTap(tester);
+      expect(app.container.read(shownEventProvider)?.date, _saturday);
+    });
+
+    testWidgets('on the list after Back', (tester) async {
+      final app = await _openApp(tester, events: api);
+      app.router.go(AppRoutes.events);
+      await _settleTap(tester);
+      expect(find.byType(EventsScreen), findsOneWidget);
+      expect(find.text('Cancelled'), findsNothing);
+      cancel();
+
+      await _tapPush(tester, _eventPush());
+      app.router.pop();
+      await _settleTap(tester);
+      expect(find.byType(EventsScreen), findsOneWidget);
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(api.callsTo('list'), hasLength(2));
+      expect(api.callsTo('detail'), hasLength(1));
+    });
+
+    testWidgets('and if it cannot be read, the page stays without a word', (
+      tester,
+    ) async {
+      final app = await _openApp(tester, events: api);
+      app.router.go(AppRoutes.events);
+      await _settleTap(tester);
+      await _tapPush(tester, _eventPush());
+      for (final method in ['detail', 'attendees', 'list']) {
+        api.failures[method] = down;
+      }
+      await _tapPush(tester, _eventPush());
+
+      for (final method in ['detail', 'attendees', 'list']) {
+        expect(api.callsTo(method).length, greaterThan(1), reason: method);
+      }
+      expect(find.text('Will you be there?'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(app.told, isEmpty);
+    });
+
+    testWidgets('later, when unsaved work keeps it from opening', (
+      tester,
+    ) async {
+      final app = await _openApp(
+        tester,
+        events: api,
+        extra: [
+          userProfileServiceProvider.overrideWith(
+            () => FakeUserProfileService(username: 'amy'),
+          ),
+        ],
+      );
+      await _tapPush(tester, _eventPush());
+      unawaited(app.router.push(AppRoutes.editProfile));
+      await _settleTap(tester);
+      cancel();
+      await _tapPush(tester, _eventPush());
+      expect(app.told, [_finishFirst]);
+      expect(datesAsked(), [_saturday, _saturday]);
+
+      app.router.pop();
+      await _settleTap(tester);
+      expect(find.text('This date is cancelled'), findsOneWidget);
+      expect(datesAsked(), hasLength(2));
+    });
+
+    testWidgets('right under Settings, with one request', (tester) async {
+      final app = await _openApp(tester, events: api);
+      await _tapPush(tester, _eventPush());
+      unawaited(app.router.push(AppRoutes.settings));
+      await _settleTap(tester);
+      cancel();
+      await _tapPush(tester, _eventPush());
+      await _settleTap(tester);
+      expect(find.text('This date is cancelled'), findsOneWidget);
+      expect(datesAsked(), [_saturday, _saturday]);
+    });
+
+    testWidgets('a launch reads it once, after the session is back', (
+      tester,
+    ) async {
+      final app = await _startEvents(
+        tester,
+        initial: _eventPush(id: 'tap-1'),
+        events: api,
+        isRestoring: true,
+      );
+      await _settleTap(tester);
+      expect(api.calls, isEmpty);
+      for (final user in ['user-1', null]) {
+        expect(
+          app.container.read(eventDetailProvider(_slug, user).exists),
+          isFalse,
+        );
+      }
+      (app.container.read(authServiceProvider.notifier)
+              as _RestoringAuthService)
+          .finishRestore();
+      await _settleTap(tester);
+      await _drainSplashTimer(tester);
+      expect(find.byType(EventScreen), findsOneWidget);
+      // The message that launched the app comes as an opened one too.
+      await _tapPush(tester, _eventPush(id: 'tap-1'));
+      expect(api.callsTo('detail'), hasLength(1));
+      expect(api.callsTo('attendees'), hasLength(1));
+
+      await _tapPush(tester, _eventPush(id: 'tap-2'));
+      expect(api.callsTo('detail'), hasLength(2));
+    });
+
+    testWidgets('nothing is read or made where no page has events', (
+      tester,
+    ) async {
+      final app = await _openApp(tester, events: api);
+      app.container.read(refreshEventProvider)((slug: _slug, date: _saturday));
+      await _settleTap(tester);
+      expect(api.calls, isEmpty);
+      expect(app.container.read(eventsFilterProvider.exists), isFalse);
+      expect(
+        app.container.read(eventDetailProvider(_slug, '').exists),
+        isFalse,
+      );
+    });
+
+    testWidgets('a bad address reads nothing', (tester) async {
+      final app = await _openApp(tester, events: api);
+      app.router.go(AppRoutes.events);
+      await _settleTap(tester);
+      await _tapPush(tester, _eventPush());
+      api.calls.clear();
+      await _tapPush(tester, _eventPush(slug: '../x'));
+      await _tapPush(tester, _eventPush(slug: null));
+      expect(api.calls, isEmpty);
     });
   });
 }

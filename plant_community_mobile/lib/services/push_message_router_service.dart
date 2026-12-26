@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/routing/app_router.dart';
 import '../core/routing/root_routes.dart';
+import '../features/events/providers/refresh_event.dart';
 import '../features/events/providers/shown_event.dart';
 import '../features/my_plants/reminders/care_reminder_scheduler.dart';
 import '../shared/root_scaffold_messenger.dart';
@@ -85,6 +86,7 @@ class PushMessageRouterService {
     this.routerAccessor, {
     this.awaitAuthRestore,
     this.isEventInView,
+    this.refreshEvent,
     this.isConsentRequired,
     this.tell,
     Stream<String?>? localTaps,
@@ -118,6 +120,10 @@ class PushMessageRouterService {
 
   /// Whether an event's page is the one in view. Null for callers without one.
   final bool Function(EventOnScreen event)? isEventInView;
+
+  /// Reads the event again where a page has it, and the list. Null for callers
+  /// without them.
+  final RefreshEvent? refreshEvent;
 
   /// Whether the sign-up consent is being asked for (`showConsentSheet`).
   final bool Function()? isConsentRequired;
@@ -190,7 +196,9 @@ class PushMessageRouterService {
     if (message.data['type'] == eventNoticeType) {
       final event = eventOfNotice(message.data);
       if (event != null) {
-        unawaited(_routeEvent(event, isColdStart: isColdStart));
+        unawaited(
+          _routeEvent(event, message.messageId, isColdStart: isColdStart),
+        );
       }
       return;
     }
@@ -297,10 +305,17 @@ class PushMessageRouterService {
   /// The events being opened, until their pages are in view.
   final Set<EventOnScreen> _opening = {};
 
+  /// The last event push that was tapped.
+  String? _tapped;
+
   /// Opens [event] once, however often it is asked for: the message that
   /// launched the app can come as an opened one too, before or after.
+  ///
+  /// Whether or not it opens, what the app has of it is read again: once for a
+  /// message, with the push's page waiting for the same answer.
   Future<void> _routeEvent(
-    EventOnScreen event, {
+    EventOnScreen event,
+    String? messageId, {
     required bool isColdStart,
   }) async {
     if (!_opening.add(event)) return;
@@ -324,16 +339,25 @@ class PushMessageRouterService {
       // Its sheet takes any attempt to close it for a refusal, and that can
       // delete the account.
       if (isConsentRequired?.call() ?? false) return;
-      if (_isInView(event)) return;
+      final isRepeat = messageId != null && messageId == _tapped;
+      _tapped = messageId;
+      void refresh({bool isOpening = false}) {
+        if (!isRepeat) refreshEvent?.call(event, isOpening: isOpening);
+      }
+
+      if (_isInView(event)) return refresh();
       final router = routerAccessor();
       if (isLaunch) {
         router.go(AppRoutes.home);
       } else if (!await _uncoverTabs(router)) {
+        refresh();
         tell?.call('Finish here first, then find it under Events.');
         return;
       } else if (_isInView(event)) {
-        return;
+        return refresh();
       }
+      // Before the page is there: one that finds nothing to refresh reads it.
+      refresh(isOpening: true);
       unawaited(router.push(eventPath(event.slug, date: event.date)));
       // The page says that it is in view a frame or two later.
       for (var frame = 0; frame < 5 && !_isInView(event); frame++) {
@@ -529,6 +553,7 @@ final pushMessageRouterServiceProvider = Provider<PushMessageRouterService>((
     awaitAuthRestore: ref.read(authRestoreWaiterProvider),
     isEventInView: (event) =>
         ref.read(shownEventProvider.notifier).isShowing(event),
+    refreshEvent: ref.read(refreshEventProvider),
     isConsentRequired: () => ref.read(authServiceProvider).consentRequired,
     tell: (text) => rootScaffoldMessengerKey.currentState?.showSnackBar(
       SnackBar(behavior: SnackBarBehavior.floating, content: Text(text)),
