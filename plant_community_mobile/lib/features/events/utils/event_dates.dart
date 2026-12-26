@@ -25,7 +25,7 @@ tz.Location? _location(String? zone) {
 }
 
 /// An instant as wall time in `zone`, in the form the API uses; null if unknown.
-String? _wallIn(String? zone, DateTime instant) {
+String? wallIn(String? zone, DateTime instant) {
   final location = _location(zone);
   if (location == null) return null;
   final t = tz.TZDateTime.from(instant, location);
@@ -46,8 +46,8 @@ String? _wallIn(String? zone, DateTime instant) {
   if (!event.isOnline || event.allDay || event.timezone == viewerZone) {
     return asSent;
   }
-  final start = _wallIn(viewerZone, row.startsAt);
-  final end = _wallIn(viewerZone, row.endsAt);
+  final start = wallIn(viewerZone, row.startsAt);
+  final end = wallIn(viewerZone, row.endsAt);
   return start != null && end != null ? (start: start, end: end) : asSent;
 }
 
@@ -84,28 +84,32 @@ const _zoneNames = {
 String _zoneTime(EventSummary event) =>
     _zoneNames[event.timezone] ?? _placeTime(event);
 
-String _dayOf(String local) =>
+/// "2026-12-26" of a wall time.
+String dayOf(String local) =>
     local.length < 10 ? local : local.substring(0, 10);
 
-String _clockOf(String local) =>
+/// "09:00" of a wall time; empty if it has none.
+String clockOf(String local) =>
     local.length < 16 ? '' : local.substring(11, 16);
 
 /// The day at midnight UTC, only for counting and naming days in UTC.
-DateTime _utcDay(String day) =>
+DateTime utcDay(String day) =>
     DateTime.tryParse('${day}T00:00:00Z') ??
     DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
-String _addDays(String day, int count) =>
-    _utcDay(day).add(Duration(days: count)).toIso8601String().substring(0, 10);
+/// [day] moved by [count] days on the calendar.
+String addDays(String day, int count) =>
+    utcDay(day).add(Duration(days: count)).toIso8601String().substring(0, 10);
 
-String _format(String pattern, DateTime day) =>
+/// A day of [utcDay] in words, by an `intl` pattern.
+String formatDay(String pattern, DateTime day) =>
     DateFormat(pattern, 'en_US').format(day);
 
-String _monthDay(String day) => _format('MMM d', _utcDay(day));
+String _monthDay(String day) => formatDay('MMM d', utcDay(day));
 
 /// "15:00" → "3:00 PM"
 String _clockText(String local) {
-  final parts = _clockOf(local).split(':');
+  final parts = clockOf(local).split(':');
   final h = int.tryParse(parts.first) ?? 0;
   final minutes = parts.length > 1 ? parts[1] : '00';
   final hour = h % 12 == 0 ? 12 : h % 12;
@@ -114,33 +118,32 @@ String _clockText(String local) {
 
 /// Longer than 24 hours by the clock, so more than one day or one night.
 bool _spansDays(String start, String end) {
-  final nextDay = _addDays(_dayOf(start), 1);
-  final last = _dayOf(end).compareTo(nextDay);
-  return last > 0 ||
-      (last == 0 && _clockOf(end).compareTo(_clockOf(start)) > 0);
+  final nextDay = addDays(dayOf(start), 1);
+  final last = dayOf(end).compareTo(nextDay);
+  return last > 0 || (last == 0 && clockOf(end).compareTo(clockOf(start)) > 0);
 }
 
 /// The YYYY-MM-DD the row is listed under.
 String dayKey(DateCard row, {required String? viewerZone}) =>
-    _dayOf(_wall(row, row.event, viewerZone).start);
+    dayOf(_wall(row, row.event, viewerZone).start);
 
 /// "Dec 26" and "Saturday"; "Jan 2, 2027" when that is not this year.
 ({String date, String weekday}) dayHeading(
   String key, {
   required DateTime now,
 }) {
-  final day = _utcDay(key);
+  final day = utcDay(key);
   final pattern = day.year == now.toLocal().year ? 'MMM d' : 'MMM d, y';
-  return (date: _format(pattern, day), weekday: _format('EEEE', day));
+  return (date: formatDay(pattern, day), weekday: formatDay('EEEE', day));
 }
 
 /// "Saturday, December 26", or short "Sat, Dec 26", with the year when it is
 /// not this one.
 String dayName(String key, DayStyle style, {required DateTime now}) {
-  final day = _utcDay(key);
+  final day = utcDay(key);
   final pattern = style == DayStyle.long ? 'EEEE, MMMM d' : 'EEE, MMM d';
   final year = day.year == now.toLocal().year ? '' : ', y';
-  return _format('$pattern$year', day);
+  return formatDay('$pattern$year', day);
 }
 
 /// [dayName] of the date. An all-day event of several days gives its first and
@@ -154,8 +157,8 @@ String dayText(
 }) {
   String name(String key) => dayName(key, style, now: now);
   final wall = _wall(row, event, viewerZone);
-  final first = _dayOf(wall.start);
-  final last = event.allDay ? _addDays(_dayOf(wall.end), -1) : first;
+  final first = dayOf(wall.start);
+  final last = event.allDay ? addDays(dayOf(wall.end), -1) : first;
   return last.compareTo(first) > 0
       ? '${name(first)} to ${name(last)}'
       : name(first);
@@ -167,8 +170,8 @@ String dayText(
   EventSummary event, {
   required String? viewerZone,
 }) {
-  final day = _utcDay(_dayOf(_wall(row, event, viewerZone).start));
-  return (month: _format('MMM', day), day: _format('d', day));
+  final day = utcDay(dayOf(_wall(row, event, viewerZone).start));
+  return (month: formatDay('MMM', day), day: formatDay('d', day));
 }
 
 /// "9:00 AM to 3:00 PM" or "All day". [zoneNote] says whose time it is.
@@ -179,7 +182,7 @@ String timeText(
 }) {
   if (event.allDay) return 'All day';
   final (:start, :end) = _wall(row, event, viewerZone);
-  final endDay = _spansDays(start, end) ? '${_monthDay(_dayOf(end))}, ' : '';
+  final endDay = _spansDays(start, end) ? '${_monthDay(dayOf(end))}, ' : '';
   return '${_clockText(start)} to $endDay${_clockText(end)}';
 }
 
@@ -196,9 +199,9 @@ String cardTime(
     // Midnight ends the day before. Where a clock change skips midnight it reads
     // 01:00, which the API's strings do not tell from a date that kept its
     // hours.
-    final last = _clockOf(wall.end) == '00:00'
-        ? _addDays(_dayOf(wall.end), -1)
-        : _dayOf(wall.end);
+    final last = clockOf(wall.end) == '00:00'
+        ? addDays(dayOf(wall.end), -1)
+        : dayOf(wall.end);
     // No year: an event lasts at most 60 days.
     return 'Until ${_monthDay(last)}';
   }
@@ -228,7 +231,7 @@ String zoneNote(
   required String? viewerZone,
 }) {
   if (event.allDay || viewerZone == event.timezone) return '';
-  final viewerStart = _wallIn(viewerZone, row.startsAt);
+  final viewerStart = wallIn(viewerZone, row.startsAt);
   if (viewerStart == row.localStart) return '';
   if (!event.isOnline) return _placeTime(event);
   return viewerStart != null ? 'your time' : _zoneTime(event);
