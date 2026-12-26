@@ -12,6 +12,8 @@ import 'package:plant_community_mobile/features/auth/return_address.dart';
 import 'package:plant_community_mobile/features/auth/verify_email_screen.dart';
 import 'package:plant_community_mobile/features/events/screens/event_screen.dart';
 import 'package:plant_community_mobile/features/events/screens/events_screen.dart';
+import 'package:plant_community_mobile/features/events/utils/viewer_zone.dart';
+import 'package:plant_community_mobile/features/events/widgets/other_dates.dart';
 import 'package:plant_community_mobile/features/forum/forum_screen.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_thread_screen.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_unlock_screen.dart';
@@ -24,6 +26,8 @@ import 'package:plant_community_mobile/services/user_profile_service.dart';
 import 'package:plant_community_mobile/shared/widgets/clay_button.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../features/events/support/event_builders.dart';
+import '../features/events/support/fake_events_api.dart';
 import '../features/forum/support/forum_test_support.dart';
 
 const _settle = Duration(milliseconds: 400);
@@ -62,7 +66,15 @@ void main() {
       overrides: [
         authServiceProvider.overrideWith(() => fake),
         forumApiProvider.overrideWithValue(forum ?? FakeForumApi()),
-        eventsTestOverride(),
+        eventsTestOverride(
+          FakeEventsApi()
+            ..detailResult = anEvent(
+              slug: 'plant-swap-ab12cd',
+              upcoming: [aDate(1), aDate(2), aDate(3)],
+            ),
+        ),
+        // The plugin never answers in a test.
+        viewerZoneProvider.overrideWith((ref) async => 'America/Edmonton'),
         forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
         userProfileServiceProvider.overrideWith(
           () => FakeUserProfileService(username: 'tester'),
@@ -214,17 +226,18 @@ void main() {
       return opened;
     }
 
-    Future<void> openSignIn(WidgetTester tester) async {
-      await press(tester, find.widgetWithText(ClayButton, 'Sign in'));
+    /// By pressing [button], the event page's unless given.
+    Future<void> openSignIn(WidgetTester tester, {Finder? button}) async {
+      await press(tester, button ?? find.text('Attending'));
       expect(find.byType(LoginScreen), findsOneWidget);
     }
 
-    void expectTheEventAndItsDate(WidgetTester tester) {
+    void expectTheEventAndItsDate(WidgetTester tester, {String date = 'd2'}) {
       expect(find.byType(LoginScreen), findsNothing);
       expect(find.byType(RegisterScreen), findsNothing);
       final shown = tester.widget<EventScreen>(find.byType(EventScreen));
       expect(shown.slug, slug);
-      expect(shown.date, 'd2');
+      expect(shown.date, date);
     }
 
     Future<void> expectBackLeadsTo(
@@ -390,6 +403,40 @@ void main() {
         });
       }
 
+      for (final (name, start) in [
+        ('opened from the list', AppRoutes.events),
+        ('opened from the forum', AppRoutes.forum),
+        // Not pushed: the event is the location itself.
+        ('being the location', null),
+      ]) {
+        testWidgets('after another date was chosen, $name', (tester) async {
+          if (start == null) {
+            await pumpTo(tester, event, viaPushFromProfile: false);
+          } else {
+            await openEvent(tester, start: start);
+          }
+          final page = tester.state(find.byType(EventScreen));
+          await press(
+            tester,
+            find.descendant(
+              of: find.byType(OtherDates),
+              matching: find.text('0 attending').last,
+            ),
+          );
+          expectTheEventAndItsDate(tester, date: 'd3');
+          expect(tester.state(find.byType(EventScreen)), same(page));
+
+          await openSignIn(tester);
+          await signInWithGoogle(tester);
+          expectTheEventAndItsDate(tester, date: 'd3');
+          await expectBackLeadsTo(
+            tester,
+            start == AppRoutes.forum ? ForumScreen : EventsScreen,
+            systemBack: start == AppRoutes.forum,
+          );
+        });
+      }
+
       testWidgets('and is not stacked on itself', (tester) async {
         // The event is the location itself here, not a page pushed on one.
         final (router, _) = await pumpTo(
@@ -451,7 +498,10 @@ void main() {
       );
       unawaited(router.push('/forum/boards/rare-aroids/unlock'));
       await settle(tester);
-      await openSignIn(tester);
+      await openSignIn(
+        tester,
+        button: find.widgetWithText(ClayButton, 'Sign in'),
+      );
       await signInWithGoogle(tester);
 
       expect(find.byType(LoginScreen), findsNothing);

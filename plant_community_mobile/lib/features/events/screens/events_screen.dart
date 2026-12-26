@@ -20,21 +20,12 @@ import '../services/events_api.dart';
 import '../utils/event_dates.dart';
 import '../utils/event_errors.dart';
 import '../utils/events_clock.dart';
+import '../utils/load_failure.dart';
 import '../utils/viewer_zone.dart';
 import '../widgets/event_card.dart';
 import '../widgets/event_day.dart';
 import '../widgets/event_parts.dart';
 import '../widgets/event_sheets.dart';
-
-/// Whether [value] failed and has nothing to show. While Riverpod waits to retry
-/// by itself, it has failed too, and it says so even after the reader has asked
-/// again. So [asked] is the trace of the failure they pressed "Try again" on:
-/// every failure has its own.
-bool _hasFailed(AsyncValue<Object?> value, {required StackTrace? asked}) =>
-    value.hasError &&
-    !value.hasValue &&
-    (value.retrying || !value.isLoading) &&
-    !identical(value.stackTrace, asked);
 
 /// The Events tab: every date as a timeline by day.
 class EventsScreen extends ConsumerStatefulWidget {
@@ -59,7 +50,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
   /// The next page failed, and is asked for again only when told to.
   bool _moreFailed = false;
 
-  /// See [_hasFailed].
+  /// See [hasFailed].
   StackTrace? _asked;
 
   @override
@@ -236,7 +227,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     EventFilters filters,
     String? viewer,
   ) {
-    if (_hasFailed(list, asked: _asked)) {
+    if (hasFailed(list, asked: _asked)) {
       final error = list.error;
       final isChosen = filters.category != null || filters.city != null;
       // The server refuses a value it could never match, such as a category
@@ -459,7 +450,7 @@ class _CitySheet extends ConsumerStatefulWidget {
 }
 
 class _CitySheetState extends ConsumerState<_CitySheet> {
-  /// See [_hasFailed].
+  /// See [hasFailed].
   StackTrace? _asked;
 
   @override
@@ -490,7 +481,7 @@ class _CitySheetState extends ConsumerState<_CitySheet> {
         choice('All cities', null),
         if (cities != null)
           for (final c in cities) choice(c.label, c.key)
-        else if (_hasFailed(options, asked: _asked))
+        else if (hasFailed(options, asked: _asked))
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Trouble(

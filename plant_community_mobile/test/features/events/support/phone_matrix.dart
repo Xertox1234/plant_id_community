@@ -73,12 +73,17 @@ Future<void> pumpOnPhone(
   );
 }
 
-/// Tap targets, their labels and text contrast.
-Future<void> expectAccessible(WidgetTester tester) async {
+/// Tap targets, their labels and, unless [contrast] is false, text contrast.
+Future<void> expectAccessible(
+  WidgetTester tester, {
+  bool contrast = true,
+}) async {
   final handle = tester.ensureSemantics();
   await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
   await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
   await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-  await expectLater(tester, meetsGuideline(textContrastGuideline));
+  if (contrast) {
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+  }
   handle.dispose();
 }

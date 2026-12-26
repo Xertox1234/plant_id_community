@@ -467,3 +467,49 @@ class Face extends StatelessWidget {
     ),
   );
 }
+
+/// Words to press, underlined.
+class UnderlinedButton extends StatelessWidget {
+  const UnderlinedButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.isLink = false,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+
+  /// Whether it leaves the app.
+  final bool isLink;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    button: !isLink,
+    link: isLink,
+    enabled: onTap != null,
+    label: label,
+    onTap: onTap,
+    excludeSemantics: true,
+    child: InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(
+            label,
+            style: AppTypography.body.copyWith(
+              color: Theme.of(context).colorScheme.onSurface,
+              fontWeight: FontWeight.w600,
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

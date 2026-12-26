@@ -117,3 +117,78 @@ EventDetail anEvent({
   upcomingDatesCount: count ?? upcoming.length,
   pastDates: past,
 );
+
+/// One date with real times, for what is on an event's page. See [aMockCard].
+EventDateRow aMockDate(
+  String uuid, {
+  required String start,
+  required String end,
+  String note = '',
+  bool cancelled = false,
+  Reply? myReply,
+  int attending = 0,
+}) => EventDateRow(
+  uuid: uuid,
+  startsAt: DateTime.parse('$start:00-06:00'),
+  endsAt: DateTime.parse('$end:00-06:00'),
+  localStart: start,
+  localEnd: end,
+  localDate: start.substring(0, 10),
+  note: note,
+  cancelled: cancelled,
+  myReply: myReply,
+  attendingCount: attending,
+);
+
+/// An event's page with everything on it that a member can see.
+EventDetail aMockEvent({
+  String slug = 'swap-ab12cd',
+  String title = 'Riverside Farmers Market',
+  String category = 'farmers-market',
+  String categoryName = 'Farmers market',
+  String? coverUrl,
+  bool online = false,
+  String venue = 'Riverside Community Hall',
+  String address = '1180 Bow Trail',
+  String host = 'riverside_market',
+  String repeatText = 'Every Saturday until Apr 24, 2027',
+  String description =
+      'Thirty local growers and makers, every Saturday through the winter.\n\n'
+      'Free parking behind the hall. Dogs on leads are welcome.',
+  String onlineUrl = '',
+  String externalUrl = '',
+  EventStatus status = EventStatus.live,
+  bool hasReported = false,
+  EventDateRow? next,
+  List<EventDateRow> upcoming = const [],
+  int? count,
+  List<EventDateRow> past = const [],
+}) => EventDetail(
+  slug: slug,
+  title: title,
+  coverUrl: coverUrl,
+  category: EventCategory(slug: category, name: categoryName),
+  venueName: online ? '' : venue,
+  address: online ? '' : address,
+  city: online ? '' : 'Calgary',
+  region: online ? '' : 'AB',
+  isOnline: online,
+  timezone: 'America/Edmonton',
+  repeatText: repeatText,
+  host: MemberCard(username: host),
+  description: description,
+  onlineUrl: onlineUrl,
+  externalUrl: externalUrl,
+  status: status,
+  hasReported: hasReported,
+  startDate: '2026-12-26',
+  endDate: '2026-12-26',
+  nextDate:
+      next ??
+      (status == EventStatus.live
+          ? upcoming.where((row) => !row.cancelled).firstOrNull
+          : null),
+  upcomingDates: upcoming,
+  upcomingDatesCount: count ?? upcoming.length,
+  pastDates: past,
+);
