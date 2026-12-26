@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart' show immutable, setEquals;
 
 import '../models/event.dart';
 import 'event_dates.dart';
+import 'event_links.dart';
 import 'event_zones.dart';
 
 enum EventPlace { inPerson, online }
@@ -170,7 +171,6 @@ class EventFormState {
 
 const _maxDays = 60;
 const _dayMinutes = 24 * 60;
-const _maxLink = 500;
 
 final _day = RegExp(r'^[2-9]\d{3}-\d\d-\d\d$');
 final _time = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
@@ -250,18 +250,10 @@ EventFormState fromEvent(EventDetail event) {
   );
 }
 
-final _scheme = RegExp(r'^[a-z][a-z\d+.-]*://', caseSensitive: false);
-
-/// A web address as typed, "example.com" too, in the form the server takes.
-String _webAddress(String typed) {
-  final url = typed.trim();
-  return url.isEmpty || _scheme.hasMatch(url) ? url : 'https://$url';
-}
-
 /// The join link as it is sent, empty where it does not apply.
 String _joinLink(EventFormState form) =>
     form.place == EventPlace.online || form.alsoOnline
-    ? _webAddress(form.onlineUrl)
+    ? webAddress(form.onlineUrl)
     : '';
 
 /// Every input of the event itself. What does not apply is sent empty, so an
@@ -279,7 +271,7 @@ Map<String, Object?> toBody(EventFormState form) {
     'region': placed(form.region),
     'country': placed(form.country),
     'online_url': _joinLink(form),
-    'external_url': _webAddress(form.externalUrl),
+    'external_url': webAddress(form.externalUrl),
     'timezone': form.timezone,
     'all_day': form.allDay,
     'start_date': form.startDate,
@@ -383,33 +375,8 @@ void _checkPlace(EventFormState form, Map<String, String> wrong) {
   } else if (link.isEmpty) {
     wrong['online_url'] = 'Add the link people join with.';
   }
-  final problem = _linkProblem(link);
+  final problem = linkProblem(link);
   if (problem != null) wrong['online_url'] = problem;
-}
-
-/// An http(s) address with a host, no sign-in details and no spaces. Written
-/// out, since [Uri] escapes what a browser and the server refuse.
-final _link = RegExp(
-  r'^https?://'
-  r'(?:[^\s/\\?#@:%<>\[\]^|]+|\[[\da-f:.]+\])'
-  r'(?::(\d{1,5}))?'
-  r'(?:[/?#]\S*)?$',
-  caseSensitive: false,
-);
-
-/// What is wrong with a link as it is sent, https:// included.
-String? _linkProblem(String link) {
-  if (link.isEmpty) return null;
-  final match = _link.firstMatch(link);
-  if (match == null ||
-      int.parse(match[1] ?? '0') > 65535 ||
-      Uri.tryParse(link) == null) {
-    return 'Check this link. It should look like https://example.com.';
-  }
-  // As the server counts: an emoji is one character, not two.
-  return link.runes.length > _maxLink
-      ? 'This link is too long. Use one of up to $_maxLink characters.'
-      : null;
 }
 
 /// The message for each input that is wrong, by the API's name for it.
@@ -431,7 +398,7 @@ Map<String, String> check(EventFormState form) {
   if (form.repeats) _checkRepeat(form, wrong);
 
   _checkPlace(form, wrong);
-  final website = _linkProblem(_webAddress(form.externalUrl));
+  final website = linkProblem(webAddress(form.externalUrl));
   if (website != null) wrong['external_url'] = website;
   return wrong;
 }
