@@ -290,7 +290,7 @@ final class EventsListProvider
   }
 }
 
-String _$eventsListHash() => r'fdbfb51d58d44692ba550caa75aac1e97329d1f2';
+String _$eventsListHash() => r'93e47663b8ed68d09623b0223ba944d1036b6e3b';
 
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply
@@ -661,7 +661,7 @@ final class EventRepliesProvider
   }
 }
 
-String _$eventRepliesHash() => r'a95c7f882c4fcb35150f3c9ff3452c11bea90ae8';
+String _$eventRepliesHash() => r'859e728aeb5b7931c3599e7d17658a53984a63f3';
 
 /// [viewer]'s replies to an event's dates, for its page and for its card in a
 /// thread. A reply shows at once, for its own date only, and goes back with a

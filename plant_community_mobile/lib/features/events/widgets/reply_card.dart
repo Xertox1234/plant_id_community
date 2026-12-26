@@ -21,18 +21,23 @@ class ReplyCard extends ConsumerStatefulWidget {
     super.key,
     required this.event,
     required this.row,
+    required this.day,
     required this.over,
     required this.attendees,
     required this.busy,
     required this.failure,
     required this.nextDay,
     required this.onReply,
+    this.onRestore,
   });
 
   final EventDetail event;
 
   /// The date shown, with the reply now being sent.
   final EventDateRow row;
+
+  /// "Saturday, December 26", the date shown.
+  final String day;
   final bool over;
 
   /// Null for a viewer who is signed out: names are for members.
@@ -45,6 +50,9 @@ class ReplyCard extends ConsumerStatefulWidget {
   /// "Saturday, January 9", the next date that is on, if it is another one.
   final String? nextDay;
   final ValueChanged<Reply> onReply;
+
+  /// Puts a cancelled date back on. Null for whoever may not.
+  final VoidCallback? onRestore;
 
   @override
   ConsumerState<ReplyCard> createState() => _ReplyCardState();
@@ -67,8 +75,18 @@ class _ReplyCardState extends ConsumerState<ReplyCard> {
             : 'This date is cancelled',
         lines: [
           if (row.cancelled && row.note.isNotEmpty) row.note,
-          if (isEventOff) 'Anyone who was attending has been told.' else ?next,
+          if (isEventOff) ...[
+            'Anyone who was attending has been told.',
+            if (event.canEdit)
+              'You can still edit the page, for example to say why.',
+          ] else
+            ?next,
         ],
+        action: isEventOff || widget.onRestore == null
+            ? null
+            : 'Put it back on',
+        actionName: 'Put it back on: ${widget.day}',
+        onAction: isEventOff ? null : widget.onRestore,
       );
     }
 

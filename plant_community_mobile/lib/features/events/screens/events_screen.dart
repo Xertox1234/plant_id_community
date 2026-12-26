@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/routing/main_shell.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
 import '../../../services/user_profile_service.dart';
 import '../../../shared/widgets/canopy_surfaces.dart';
@@ -110,7 +111,8 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     // For the time, which `build` reads.
     setState(() {});
     final options = eventOptionsProvider(_viewer);
-    if (ref.read(options).hasError) ref.invalidate(options);
+    // One already on its way will do.
+    if (!ref.read(options).isLoading) ref.invalidate(options);
     _reread().ignore();
   }
 
@@ -148,7 +150,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     } catch (e) {
       // Of no interest once another list is on screen.
       if (!mounted || provider != _provider) return;
-      // Above the plant check. The bar is the shell's and the button this
+      // Above the corner button. The bar is the shell's and the button this
       // page's, so nothing keeps them apart.
       _say(
         e,
@@ -170,7 +172,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     } catch (e) {
       if (!mounted || provider != _provider) return;
       setState(() => _moreFailed = true);
-      // Not above the plant check: "Try again" is there.
+      // Not above the corner button: "Try again" is there.
       _say(e);
     }
   }
@@ -189,6 +191,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     final viewer = ref.watch(forumViewerProvider);
     final filters = ref.watch(eventsFilterProvider);
     final list = ref.watch(eventsListProvider(filters, viewer));
+    final options = ref.watch(eventOptionsProvider(viewer)).value;
     return Scaffold(
       appBar: AppBar(title: const Text('Events')),
       body: SafeArea(
@@ -205,6 +208,24 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
                   onChanged: _filter,
                 ),
               ),
+              if (viewer != null && options != null && !options.canCreate)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      0,
+                      AppSpacing.md,
+                      AppSpacing.md,
+                    ),
+                    child: Text(
+                      'Want to list a market or a sale? Hosting events comes '
+                      'with a premium account.',
+                      style: AppTypography.body.copyWith(
+                        color: context.canopy.ink2,
+                      ),
+                    ),
+                  ),
+                ),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.md,
@@ -218,7 +239,16 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
           ),
         ),
       ),
-      floatingActionButton: const IdentifyFab(heroTag: 'eventsIdentifyFab'),
+      // One button in the corner: for whoever cannot host, or while that is not
+      // known, the app's own.
+      floatingActionButton: options?.canCreate ?? false
+          ? FloatingActionButton.extended(
+              heroTag: 'createEventFab',
+              onPressed: () => context.push(newEventPath),
+              icon: const Icon(LucideIcons.plus, size: 15),
+              label: const Text('Create event'),
+            )
+          : const IdentifyFab(heroTag: 'eventsIdentifyFab'),
     );
   }
 

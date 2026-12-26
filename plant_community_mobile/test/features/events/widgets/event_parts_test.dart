@@ -76,6 +76,17 @@ final _parts = <String, Widget Function()>{
     action: 'Put it back on',
     onAction: () {},
   ),
+  'Trouble with two actions': () => Trouble(
+    icon: null,
+    title: 'Your event is live',
+    lines: const [
+      'The photo wasn’t added. The server couldn’t use that photo.',
+    ],
+    action: 'Choose another',
+    onAction: () {},
+    other: 'Skip the photo',
+    onOther: () {},
+  ),
   'Face': () => const Row(
     children: [
       Face(username: 'riverside_market'),
@@ -532,7 +543,12 @@ void main() {
   testWidgets('long_button_labels_stay_whole_at_320_and_200_percent', (
     tester,
   ) async {
-    for (final label in ['Put it back on', 'Choose another', 'Clear filters']) {
+    for (final label in [
+      'Put it back on',
+      'Choose another',
+      'Clear filters',
+      'Skip the photo',
+    ]) {
       await pumpOnPhone(
         tester,
         smallLargeText,
@@ -872,6 +888,25 @@ void main() {
       );
       expect(find.byType(InkWell), findsNothing);
     });
+  });
+
+  testWidgets('trouble_can_have_a_second_action', (tester) async {
+    final pressed = <String>[];
+    await pumpOnPhone(
+      tester,
+      usualPhone,
+      Trouble(
+        icon: null,
+        title: 'Your event is live',
+        action: 'Try again',
+        onAction: () => pressed.add('again'),
+        other: 'Skip the photo',
+        onOther: () => pressed.add('skip'),
+      ),
+    );
+    await tester.tap(find.text('Skip the photo'));
+    await tester.tap(find.text('Try again'));
+    expect(pressed, ['skip', 'again']);
   });
 
   testWidgets('trouble_is_announced_and_its_action_works', (tester) async {

@@ -351,6 +351,29 @@ void main() {
       expect(latin1.decode(resent.body), contains('brown spots on the leaves'));
     });
 
+    test('an upload that is put is put again, in full', () async {
+      refreshTo('fresh');
+      final dir = await Directory.systemTemp.createTemp('put');
+      addTearDown(() => dir.delete(recursive: true));
+      final photo = File('${dir.path}/photo.jpg');
+      await photo.writeAsBytes(List<int>.generate(4096, (i) => i % 251));
+
+      final response = await api.uploadFile(
+        '/events/swap/cover/',
+        filePath: photo.path,
+        method: 'PUT',
+      );
+
+      expect(response.statusCode, 200);
+      expect(server.requests.map((r) => r.method), ['PUT', 'PUT']);
+      expect(server.requests.map((r) => r.auth), [
+        'Bearer stale',
+        'Bearer fresh',
+      ]);
+      expect(server.requests[1].body, server.requests[0].body);
+      expect(server.requests[1].body.length, greaterThan(4096));
+    });
+
     test(
       'concurrent 401s share one refresh and every request succeeds',
       () async {

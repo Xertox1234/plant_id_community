@@ -47,6 +47,7 @@ class EventSheet extends StatelessWidget {
     this.onBack,
     this.danger = false,
     this.busy = false,
+    this.held = false,
     this.error,
   }) : assert(
          !busy || confirm != null,
@@ -71,6 +72,10 @@ class EventSheet extends StatelessWidget {
   /// For what cannot be undone.
   final bool danger;
   final bool busy;
+
+  /// Something is filled in: an outside tap or a drag would lose it. The sheet
+  /// then closes only by what the caller does, so it gives [onBack].
+  final bool held;
   final String? error;
 
   @override
@@ -82,7 +87,7 @@ class EventSheet extends StatelessWidget {
     final no = back;
     final trouble = error;
     // Held in place: a tree that changed shape would lose what was typed.
-    final holdDrag = busy ? (Object _) {} : null;
+    final holdDrag = busy || held ? (Object _) {} : null;
     final largeText = textScaleOf(context) > 1.3;
     final heading = Semantics(
       header: true,
@@ -94,7 +99,7 @@ class EventSheet extends StatelessWidget {
       ),
     );
     return PopScope(
-      canPop: !busy,
+      canPop: !busy && !held,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,

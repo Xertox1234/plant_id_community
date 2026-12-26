@@ -74,7 +74,12 @@ Future<String> downscaleForumPhoto(
   // idempotency key is per path. [discardForumPhotoCopy] removes it.
   final dir = await Directory.systemTemp.createTemp(_copyDirPrefix);
   final out = File(p.join(dir.path, '${p.basenameWithoutExtension(path)}.jpg'));
-  await out.writeAsBytes(jpeg, flush: true);
+  try {
+    await out.writeAsBytes(jpeg, flush: true);
+  } catch (_) {
+    await discardForumPhotoCopy(out.path);
+    rethrow;
+  }
   return out.path;
 }
 

@@ -1,4 +1,4 @@
-import 'package:dio/dio.dart' show Response;
+import 'package:dio/dio.dart' show Options, Response;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../services/api_service.dart';
@@ -77,6 +77,35 @@ Map<String, String> _firstMessages(Object? errors, [String prefix = '']) {
   return found;
 }
 
+/// Why a new event has no forum thread, though one was asked for.
+class ThreadError {
+  const ThreadError({required this.code, required this.message});
+
+  final String code;
+  final String message;
+}
+
+/// A published event. With a [threadError] it is live all the same.
+class CreatedEvent {
+  const CreatedEvent(this.event, {this.threadError});
+
+  factory CreatedEvent.fromJson(Map<String, dynamic> json) {
+    final error = json['thread_error'];
+    return CreatedEvent(
+      EventDetail.fromJson(json),
+      threadError: error is Map
+          ? ThreadError(
+              code: '${error['code'] ?? ''}',
+              message: '${error['message'] ?? ''}',
+            )
+          : null,
+    );
+  }
+
+  final EventDetail event;
+  final ThreadError? threadError;
+}
+
 /// The events API (`/api/v1/events/`). Failures are [EventFailure]s. An
 /// interface so tests can inject a fake, like `ForumApi`.
 abstract interface class EventsApi {
@@ -105,6 +134,37 @@ abstract interface class EventsApi {
   });
 
   Future<void> report(String slug, ReportReason reason, String detail);
+
+  /// Publishes an event. Sent again with the same [key], a UUID, it answers with
+  /// the event it has already made.
+  Future<CreatedEvent> create(Map<String, Object?> body, {required String key});
+
+  /// Changes what [body] has, and leaves the rest of the event as it is.
+  Future<EventDetail> update(String slug, Map<String, Object?> body);
+
+  /// Gives the event the photo in the file at [path]. It answers with the event,
+  /// as [removeCover] does.
+  Future<EventDetail> setCover(String slug, String path);
+
+  Future<EventDetail> removeCover(String slug);
+
+  /// Calls the whole event off. It answers with the event, as the three below
+  /// do, which may not list the date acted on.
+  Future<EventDetail> cancel(String slug);
+
+  Future<EventDetail> restore(String slug);
+
+  Future<EventDetail> cancelDate(String slug, String date);
+
+  Future<EventDetail> restoreDate(String slug, String date);
+
+  /// Changes what [body] has of one date: `start_time` and `end_time`, "09:00"
+  /// in the event's zone, and `note`.
+  Future<EventDateRow> updateDate(
+    String slug,
+    String date,
+    Map<String, Object?> body,
+  );
 }
 
 /// An event's page on the website, for sharing.
@@ -121,6 +181,10 @@ class HttpEventsApi implements EventsApi {
   final ApiService _api;
 
   static const _events = '/events/';
+
+  /// For a photo of up to 10 MB on a slow connection, and for the server's work
+  /// on it.
+  static const _coverTimeout = Duration(seconds: 180);
 
   @override
   Future<EventOptions> options() async => EventOptions.fromJson(
@@ -206,10 +270,78 @@ class HttpEventsApi implements EventsApi {
     ),
   );
 
+  @override
+  Future<CreatedEvent> create(
+    Map<String, Object?> body, {
+    required String key,
+  }) async => CreatedEvent.fromJson(
+    await _send(
+      () => _api.post(
+        _events,
+        data: body,
+        options: Options(headers: {'Idempotency-Key': key}),
+      ),
+      underEvent: false,
+    ),
+  );
+
+  @override
+  Future<EventDetail> update(String slug, Map<String, Object?> body) async =>
+      EventDetail.fromJson(
+        await _send(() => _api.patch(_eventPath(slug), data: body)),
+      );
+
+  @override
+  Future<EventDetail> setCover(String slug, String path) async =>
+      EventDetail.fromJson(
+        await _send(
+          () => _api.uploadFile(
+            _coverPath(slug),
+            filePath: path,
+            method: 'PUT',
+            sendTimeout: _coverTimeout,
+            receiveTimeout: _coverTimeout,
+          ),
+        ),
+      );
+
+  @override
+  Future<EventDetail> removeCover(String slug) async =>
+      EventDetail.fromJson(await _send(() => _api.delete(_coverPath(slug))));
+
+  @override
+  Future<EventDetail> cancel(String slug) => _act('${_eventPath(slug)}cancel/');
+
+  @override
+  Future<EventDetail> restore(String slug) =>
+      _act('${_eventPath(slug)}restore/');
+
+  @override
+  Future<EventDetail> cancelDate(String slug, String date) =>
+      _act(_datePath(slug, date, 'cancel/'));
+
+  @override
+  Future<EventDetail> restoreDate(String slug, String date) =>
+      _act(_datePath(slug, date, 'restore/'));
+
+  @override
+  Future<EventDateRow> updateDate(
+    String slug,
+    String date,
+    Map<String, Object?> body,
+  ) async => EventDateRow.fromJson(
+    await _send(() => _api.patch(_datePath(slug, date, ''), data: body)),
+  );
+
+  Future<EventDetail> _act(String path) async =>
+      EventDetail.fromJson(await _send(() => _api.post(path)));
+
   /// The API's address without a trailing slash.
   String get _base => _api.baseUrl.replaceFirst(RegExp(r'/+$'), '');
 
   String _eventPath(String slug) => '$_events${Uri.encodeComponent(slug)}/';
+
+  String _coverPath(String slug) => '${_eventPath(slug)}cover/';
 
   String _datePath(String slug, String date, String action) =>
       '${_eventPath(slug)}dates/${Uri.encodeComponent(date)}/$action';

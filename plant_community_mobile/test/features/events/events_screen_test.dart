@@ -356,9 +356,11 @@ void main() {
       expect(inCard('aroid', 'Hosting'), findsOneWidget);
       expect(inCard('swap', 'Hosting'), findsNothing);
 
-      // Until events can be created here, the corner has the plant check.
-      expect(find.byTooltip('Check a plant'), findsOneWidget);
-      expect(find.text('Create event'), findsNothing);
+      // One button in the corner.
+      expect(find.byTooltip('Check a plant'), findsNothing);
+      expect(find.textContaining('premium'), findsNothing);
+      await _tap(tester, find.text('Create event'));
+      expect(find.text('Page: /events/new'), findsOneWidget);
     });
 
     testWidgets('list-member', (tester) async {
@@ -368,7 +370,31 @@ void main() {
       expect(_pill('Attending'), findsOneWidget);
       expect(_pill('Hosting'), findsNothing);
       expect(find.byTooltip('Check a plant'), findsOneWidget);
+      expect(find.text('Create event'), findsNothing);
+      final note = find.text(
+        'Want to list a market or a sale? Hosting events comes with a premium '
+        'account.',
+      );
+      expect(
+        tester.getTopLeft(note).dy,
+        lessThan(tester.getTopLeft(find.byType(EventDay).first).dy),
+      );
+    });
+
+    testWidgets('the plant check stays until who may host is known', (
+      tester,
+    ) async {
+      final app = _App(options: _optionsFor(canCreate: true));
+      app.rows(_mockRows());
+      final options = app.api.hold('options');
+      await _pump(tester, app);
+      expect(find.byTooltip('Check a plant'), findsOneWidget);
       expect(find.textContaining('premium'), findsNothing);
+      options.complete();
+      await tester.pump();
+      await tester.pump(_settle);
+      expect(find.byTooltip('Check a plant'), findsNothing);
+      expect(find.text('Create event'), findsOneWidget);
     });
 
     testWidgets('list-member who has hosted keeps Hosting', (tester) async {
@@ -386,6 +412,7 @@ void main() {
       expect(_pill('Hosting'), findsNothing);
       expect(find.text('Until Jan 3'), findsOneWidget);
       expect(find.byTooltip('Check a plant'), findsOneWidget);
+      expect(find.textContaining('premium'), findsNothing);
     });
 
     testWidgets('list-city', (tester) async {
@@ -1247,6 +1274,73 @@ void main() {
         expect(app.api.callsTo('list'), hasLength(1));
       });
     }
+
+    final create = find.text('Create event');
+
+    for (final byTab in [true, false]) {
+      testWidgets(
+        'asks once who may host, from ${byTab ? 'a tab' : 'a page'}',
+        (tester) async {
+          final app = _App(options: _optionsFor(canCreate: true));
+          app.rows([_swap]);
+          await _pump(tester, app);
+          expect(create, findsOneWidget);
+
+          // Premium is gone, and there is an event in a new city.
+          final asked = app.api.hold('options');
+          app.api.optionsResult = const EventOptions(
+            cities: [EventCity(key: 'banff', label: 'Banff, AB')],
+          );
+          await leaveAndReturn(tester, app, byTab: byTab, meanwhile: () {});
+          // As it was, until the answer is here.
+          expect(create, findsOneWidget);
+          expect(app.api.callsTo('options'), hasLength(2));
+          asked.complete();
+          await tester.pump();
+          await tester.pump(_settle);
+          expect(create, findsNothing);
+          expect(find.textContaining('with a premium account'), findsOneWidget);
+          expect(app.api.callsTo('options'), hasLength(2));
+          await _tap(tester, _pill('All cities'));
+          expect(find.text('Banff, AB'), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets('keeps the last answer when asking who may host fails', (
+      tester,
+    ) async {
+      final app = _App(options: _optionsFor(canCreate: true));
+      app.rows([_swap]);
+      await _pump(tester, app);
+      app.api.failures['options'] = _down;
+      await leaveAndReturn(tester, app, byTab: true, meanwhile: () {});
+      expect(app.api.callsTo('options').length, greaterThan(1));
+      expect(create, findsOneWidget);
+      expect(_pill('Farmers market'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('to the app asks once who may host', (tester) async {
+      final app = _App();
+      app.rows([_swap]);
+      await _pump(tester, app);
+      app.api.optionsResult = _optionsFor(canCreate: true);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      await tester.pump(_settle);
+      expect(create, findsOneWidget);
+      expect(app.api.callsTo('options'), hasLength(2));
+    });
 
     testWidgets('to the app sees what has started since', (tester) async {
       final app = _App()..now = DateTime.utc(2026, 12, 20, 5);

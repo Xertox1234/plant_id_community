@@ -98,6 +98,7 @@ DateCard aMockCard(
 
 EventDetail anEvent({
   String slug = 'swap',
+  String? title,
   EventStatus status = EventStatus.live,
   EventDateRow? next,
   List<EventDateRow> upcoming = const [],
@@ -105,7 +106,7 @@ EventDetail anEvent({
   List<EventDateRow> past = const [],
 }) => EventDetail(
   slug: slug,
-  title: slug,
+  title: title ?? slug,
   category: testCategory,
   timezone: 'America/Edmonton',
   host: testHost,
@@ -127,6 +128,7 @@ EventDateRow aMockDate(
   bool cancelled = false,
   Reply? myReply,
   int attending = 0,
+  bool? canRestore,
 }) => EventDateRow(
   uuid: uuid,
   startsAt: DateTime.parse('$start:00-06:00'),
@@ -138,6 +140,7 @@ EventDateRow aMockDate(
   cancelled: cancelled,
   myReply: myReply,
   attendingCount: attending,
+  canRestore: canRestore,
 );
 
 /// An event's page with everything on it that a member can see.
@@ -160,6 +163,10 @@ EventDetail aMockEvent({
   String externalUrl = '',
   EventStatus status = EventStatus.live,
   bool hasReported = false,
+  EventRepeat? repeat,
+  bool canEdit = false,
+  bool canRestore = false,
+  CancelScope? cancelScope,
   EventDateRow? next,
   List<EventDateRow> upcoming = const [],
   int? count,
@@ -183,6 +190,10 @@ EventDetail aMockEvent({
   externalUrl: externalUrl,
   status: status,
   hasReported: hasReported,
+  repeat: repeat,
+  canEdit: canEdit,
+  canRestore: canRestore,
+  cancelScope: cancelScope,
   startDate: '2026-12-26',
   endDate: '2026-12-26',
   nextDate:

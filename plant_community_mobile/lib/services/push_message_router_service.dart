@@ -41,7 +41,9 @@ Future<void> pushBackgroundMessageHandler(RemoteMessage message) async {
 /// sweep, todo 410) to the plant it names, or to the Care list when it
 /// covers several (My Plants slice 3); a tapped local care reminder
 /// (payload `my-plants/{uuid}`) to its plant; and an event notice
-/// (`type: event_notice`, sent by `events_host`) to its event.
+/// (`type: event_notice`, sent by `events_host`) to its event. A topic and an
+/// event open inside the tabs: a page over those is closed first, or, if it may
+/// hold unsaved work, stays, and nothing opens ([_uncoverTabs]).
 ///
 /// A sibling to `PushRegistrationService`, not an extension of it: token
 /// registration is scoped to login/logout, tap-routing is scoped to the
@@ -211,14 +213,27 @@ class PushMessageRouterService {
     }
     final postId = _parseId(message.data['post_id']);
 
+    unawaited(_routeTopic(topicId, postId, isColdStart: isColdStart));
+  }
+
+  Future<void> _routeTopic(
+    int topicId,
+    int? postId, {
+    required bool isColdStart,
+  }) async {
     final router = routerAccessor();
     if (isColdStart) {
       router.go(AppRoutes.home);
+    } else if (_areTabsCovered(router) && !await _uncoverTabs(router)) {
+      tell?.call('Finish here first, then find it under Forum.');
+      return;
     }
-    router.pushNamed(
-      'forumTopic',
-      pathParameters: {'id': '$topicId'},
-      queryParameters: postId == null ? {} : {'postId': '$postId'},
+    unawaited(
+      router.pushNamed(
+        'forumTopic',
+        pathParameters: {'id': '$topicId'},
+        queryParameters: postId == null ? {} : {'postId': '$postId'},
+      ),
     );
   }
 
@@ -368,7 +383,7 @@ class PushMessageRouterService {
     }
   }
 
-  /// The pages that an event push may close: they have nothing to lose. Any
+  /// The pages that a push may close: they have nothing to lose. Any
   /// other stays, a new one too.
   ///
   /// A plant sends a changed schedule as it closes. Not here: scan results,
@@ -380,8 +395,17 @@ class PushMessageRouterService {
     AppRoutes.myPlant,
   };
 
+  /// Whether a page is over the tabs. Not where there are none under it, nor for
+  /// a dialog or a sheet: the tabs can be shown with those above.
+  static bool _areTabsCovered(GoRouter router) {
+    final pages = router.routerDelegate.currentConfiguration.matches;
+    return pages.isNotEmpty &&
+        pages.last is! ShellRouteMatch &&
+        pages.any((page) => page is ShellRouteMatch);
+  }
+
   /// Closes the pages that cover the tabs, all of them or, if there is anything
-  /// else among them, none. The event opens inside the tabs, and the router
+  /// else among them, none. What is to open is inside the tabs, and the router
   /// cannot show those a second time above such a page: the two would have the
   /// same key.
   ///

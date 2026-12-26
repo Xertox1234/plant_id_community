@@ -419,4 +419,76 @@ void main() {
     expect(fake.callsTo('reply').single.args, ['s', 'd1', null]);
     expect(fake.calls.map((c) => c.method), ['list', 'reply']);
   });
+
+  test('create_sends_the_key_and_reads_the_thread_error', () async {
+    server.body = {
+      'slug': 'swap',
+      'title': 'Swap',
+      'thread_error': {'code': 'locked', 'message': 'That forum is closed.'},
+    };
+    final created = await api.create({'title': 'Swap'}, key: 'k1');
+    expect(server.asked, 'POST $_root/events/');
+    expect(server.requests.last.data, {'title': 'Swap'});
+    expect(server.requests.last.headers['Idempotency-Key'], 'k1');
+    expect(created.event.slug, 'swap');
+    expect(created.threadError?.code, 'locked');
+    expect(created.threadError?.message, 'That forum is closed.');
+
+    server.body = {'slug': 'swap', 'thread_error': null};
+    expect((await api.create({}, key: 'k2')).threadError, isNull);
+  });
+
+  test('create_names_the_inputs_that_were_refused', () async {
+    server
+      ..status = 400
+      ..body = {
+        'message': 'Pick a later date.',
+        'code': 'invalid',
+        'field': 'start_date',
+        'errors': {
+          'start_date': ['Pick a later date.'],
+        },
+      };
+    final failure = await failureOf(api.create({}, key: 'k1'));
+    expect(failure.fields, {'start_date': 'Pick a later date.'});
+    expect(failure.isUnconfirmed, isFalse);
+  });
+
+  test('update_sends_only_the_body', () async {
+    server.body = {'slug': 'swap', 'title': 'New'};
+    final event = await api.update('swap', {'title': 'New'});
+    expect(server.asked, 'PATCH $_root/events/swap/');
+    expect(server.requests.last.data, {'title': 'New'});
+    expect(event.title, 'New');
+  });
+
+  test('hosts_cancel_and_restore_by_post', () async {
+    server.body = {'slug': 'swap', 'status': 'cancelled', 'can_restore': true};
+    for (final (call, path) in [
+      (() => api.cancel('swap'), 'swap/cancel/'),
+      (() => api.restore('swap'), 'swap/restore/'),
+      (() => api.cancelDate('swap', 'd1'), 'swap/dates/d1/cancel/'),
+      (() => api.restoreDate('swap', 'd1'), 'swap/dates/d1/restore/'),
+    ]) {
+      final event = await call();
+      expect(server.asked, 'POST $_root/events/$path');
+      expect(event.status, EventStatus.cancelled);
+      expect(event.canRestore, isTrue);
+    }
+  });
+
+  test('update_date_answers_with_that_date', () async {
+    server.body = {
+      'uuid': 'd1',
+      'starts_at': '2026-12-26T17:00:00Z',
+      'ends_at': '2026-12-26T21:00:00Z',
+      'local_start': '2026-12-26T10:00',
+      'note': 'Indoors',
+    };
+    final row = await api.updateDate('swap', 'd1', {'start_time': '10:00'});
+    expect(server.asked, 'PATCH $_root/events/swap/dates/d1/');
+    expect(server.requests.last.data, {'start_time': '10:00'});
+    expect((row.uuid, row.note), ('d1', 'Indoors'));
+    expect(row.localStart, '2026-12-26T10:00');
+  });
 }

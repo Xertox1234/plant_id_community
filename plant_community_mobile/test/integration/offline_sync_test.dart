@@ -187,6 +187,8 @@ class OfflineApiService extends ApiService {
     String? filename,
     Map<String, dynamic>? data,
     void Function(int sent, int total)? onSendProgress,
+    String method = 'POST',
+    Duration? sendTimeout,
     Duration? receiveTimeout,
   }) async {
     await Future.delayed(const Duration(milliseconds: 100));
@@ -270,6 +272,8 @@ class OnlineApiService extends ApiService {
     String? filename,
     Map<String, dynamic>? data,
     void Function(int sent, int total)? onSendProgress,
+    String method = 'POST',
+    Duration? sendTimeout,
     Duration? receiveTimeout,
   }) async {
     await Future.delayed(const Duration(milliseconds: 500));

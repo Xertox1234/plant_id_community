@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
 import '../../../shared/widgets/canopy_accents.dart';
+import '../../../shared/widgets/clay_button.dart';
 import '../../forum/widgets/forum_style.dart';
 import '../models/event.dart';
 import '../providers/events_providers.dart';
@@ -24,6 +25,7 @@ class OtherDates extends ConsumerStatefulWidget {
     required this.now,
     required this.withReply,
     required this.onPick,
+    required this.onRestore,
   });
 
   final EventDetail event;
@@ -37,6 +39,9 @@ class OtherDates extends ConsumerStatefulWidget {
   /// Adds the reply being sent to a row.
   final EventDateRow Function(EventDateRow row) withReply;
   final ValueChanged<String> onPick;
+
+  /// Puts a cancelled date back on.
+  final ValueChanged<EventDateRow> onRestore;
 
   @override
   ConsumerState<OtherDates> createState() => _OtherDatesState();
@@ -102,6 +107,9 @@ class _OtherDatesState extends ConsumerState<OtherDates> {
                 ),
                 time: timeWithZone(row, event, viewerZone: widget.viewerZone),
                 onTap: () => widget.onPick(row.uuid),
+                onRestore: row.canRestore ?? false
+                    ? () => widget.onRestore(row)
+                    : null,
               ),
             if (error != null)
               Padding(
@@ -148,12 +156,16 @@ class _DateRow extends StatelessWidget {
     required this.day,
     required this.time,
     required this.onTap,
+    required this.onRestore,
   });
 
   final EventDateRow row;
   final String day;
   final String time;
   final VoidCallback onTap;
+
+  /// Null for whoever may not, and for a date that is on.
+  final VoidCallback? onRestore;
 
   @override
   Widget build(BuildContext context) {
@@ -191,7 +203,8 @@ class _DateRow extends StatelessWidget {
             icon: LucideIcons.check,
           )
         : Text(count, style: small);
-    return CanopyPressable(
+    final restore = onRestore;
+    final date = CanopyPressable(
       onTap: onTap,
       semanticLabel: [
         day,
@@ -200,7 +213,7 @@ class _DateRow extends StatelessWidget {
       ].join(', '),
       child: ExcludeSemantics(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          padding: EdgeInsets.fromLTRB(16, 13, 16, restore == null ? 13 : 8),
           // Beside words this large there is no room.
           child: textScaleOf(context) > 1.4
               ? Column(
@@ -217,6 +230,34 @@ class _DateRow extends StatelessWidget {
                 ),
         ),
       ),
+    );
+    if (restore == null) return date;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        date,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 13),
+          child: Semantics(
+            container: true,
+            button: true,
+            label: 'Put it back on: $day',
+            onTap: restore,
+            excludeSemantics: true,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: ClayButton(
+                label: 'Put it back on',
+                variant: ClayButtonVariant.outline,
+                size: ClayButtonSize.medium,
+                fullWidth: true,
+                wrap: true,
+                onPressed: restore,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

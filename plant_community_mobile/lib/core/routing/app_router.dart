@@ -19,6 +19,7 @@ import '../../features/settings/settings_screen.dart';
 import '../../features/care/care_screen.dart';
 import '../../features/blog/screens/blog_list_screen.dart';
 import '../../features/blog/screens/blog_post_screen.dart';
+import '../../features/events/screens/event_form_screen.dart';
 import '../../features/events/screens/event_screen.dart';
 import '../../features/events/screens/events_screen.dart';
 import '../../features/forum/forum_screen.dart';
@@ -60,6 +61,14 @@ String eventPath(String slug, {String? date}) => Uri(
   path: '${AppRoutes.events}/${Uri.encodeComponent(slug)}',
   queryParameters: date == null ? null : {'date': date},
 ).toString();
+
+/// The form for a new event. Not protected, like [editEventPath]: the form says
+/// who can use it, and it stays, with what was typed, when the session ends
+/// under it.
+const newEventPath = '${AppRoutes.events}/new';
+
+/// The form that edits the event [slug]. It comes back to the event's page.
+String editEventPath(String slug) => '${eventPath(slug)}/edit';
 
 /// App route paths
 abstract class AppRoutes {
@@ -303,6 +312,30 @@ GoRouter appRouter(Ref ref) {
                   child: const EventsScreen(),
                 ),
                 routes: [
+                  // Before `:slug`, which would take it for an event. Forms
+                  // cover the bar: a tab must not be a way out of one.
+                  GoRoute(
+                    path: 'new',
+                    name: 'newEvent',
+                    parentNavigatorKey: rootNavigatorKey,
+                    pageBuilder: (context, state) => _buildPageWithTransition(
+                      context: context,
+                      state: state,
+                      child: const EventFormScreen.create(),
+                    ),
+                  ),
+                  GoRoute(
+                    path: ':slug/edit',
+                    name: 'editEvent',
+                    parentNavigatorKey: rootNavigatorKey,
+                    pageBuilder: (context, state) => _buildPageWithTransition(
+                      context: context,
+                      state: state,
+                      child: EventFormScreen.edit(
+                        state.pathParameters['slug']!,
+                      ),
+                    ),
+                  ),
                   GoRoute(
                     path: ':slug',
                     name: 'event',

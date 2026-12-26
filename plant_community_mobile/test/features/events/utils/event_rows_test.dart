@@ -153,6 +153,76 @@ void main() {
       );
     });
 
+    test('keeps none from before the schedule changed', () {
+      EventDetail at({
+        bool allDay = false,
+        String startDate = '2027-01-01',
+        String startTime = '09:00',
+        String endDate = '2027-01-01',
+        String endTime = '15:00',
+        String timezone = 'America/Edmonton',
+        EventRepeat? repeat = const EventRepeat(
+          interval: 1,
+          weekdays: [0, 5],
+          until: '2028-01-01',
+        ),
+        String title = 'Market',
+        List<EventDateRow>? upcoming,
+      }) => EventDetail(
+        slug: 'market',
+        title: title,
+        category: const EventCategory(slug: 'market', name: 'Market'),
+        timezone: timezone,
+        host: const MemberCard(username: 'amy'),
+        allDay: allDay,
+        startDate: startDate,
+        startTime: startTime,
+        endDate: endDate,
+        endTime: endTime,
+        repeat: repeat,
+        upcomingDates: upcoming ?? [row(3)],
+        upcomingDatesCount: 90,
+      );
+      final loaded = at(upcoming: [row(3), row(9)]);
+      // Not `const`: the server's repeat is never the same object.
+      final again = EventRepeat(
+        interval: 1,
+        weekdays: [0, 5],
+        until: '2028-01-01',
+      );
+      expect(
+        ids(
+          withLaterDates(
+            at(title: 'New', repeat: again),
+            loaded,
+            null,
+          ).upcomingDates,
+        ),
+        ['d3', 'd9'],
+      );
+      EventRepeat every({
+        int interval = 1,
+        List<int> weekdays = const [0, 5],
+        String until = '2028-01-01',
+      }) => EventRepeat(interval: interval, weekdays: weekdays, until: until);
+      for (final (what, fresh) in [
+        ('all day', at(allDay: true)),
+        ('start date', at(startDate: '2027-01-02')),
+        ('start time', at(startTime: '10:00')),
+        ('end date', at(endDate: '2027-01-02')),
+        ('end time', at(endTime: '16:00')),
+        ('zone', at(timezone: 'America/Vancouver')),
+        ('no repeat', at(repeat: null)),
+        ('interval', at(repeat: every(interval: 2))),
+        ('weekdays', at(repeat: every(weekdays: [5]))),
+        ('until', at(repeat: every(until: '2028-02-01'))),
+      ]) {
+        final merged = withLaterDates(fresh, loaded, null);
+        expect(merged, same(fresh), reason: what);
+        expect(merged.upcomingDatesCount, 90);
+      }
+    });
+
     test('leaves an event that lists all its dates alone', () {
       final fresh = event(upcoming: [row(3)]);
       expect(withLaterDates(fresh, prev, null), same(fresh));
@@ -223,6 +293,26 @@ void main() {
       expect(ids(kept.pastDates), ['d3']);
       expect(kept.upcomingDates, isEmpty);
     });
+  });
+
+  test('withLaterDates keeps none from before the event went off or on', () {
+    final rows = [row(1), row(2)];
+    final prev = event(upcoming: [...rows, row(9)], count: 3);
+    final live = event(upcoming: rows, count: 3);
+    final off = event(status: EventStatus.cancelled, upcoming: rows, count: 3);
+    expect(ids(withLaterDates(live, prev, null).upcomingDates), [
+      'd1',
+      'd2',
+      'd9',
+    ]);
+    expect(ids(withLaterDates(off, prev, null).upcomingDates), ['d1', 'd2']);
+  });
+
+  test('isOver goes by the clock too', () {
+    final open = event(upcoming: [row(3)]);
+    expect(isOver(open, row(3), DateTime.utc(2027, 1, 3)), isFalse);
+    expect(isOver(open, row(3), DateTime.utc(2027, 1, 3, 1)), isTrue);
+    expect(isOver(event(past: past), row(2), DateTime.utc(2026)), isTrue);
   });
 
   group('withoutDate', () {

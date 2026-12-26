@@ -20,6 +20,7 @@ import '../../forum/services/forum_link_launcher.dart' show openableForumLink;
 import '../../forum/widgets/forum_style.dart';
 import '../models/event.dart';
 import '../providers/events_providers.dart';
+import '../providers/host_actions.dart';
 import '../providers/shown_event.dart';
 import '../services/event_openers.dart';
 import '../services/events_api.dart';
@@ -32,7 +33,10 @@ import '../utils/viewer_zone.dart';
 import '../widgets/event_cover.dart';
 import '../widgets/event_facts.dart';
 import '../widgets/event_parts.dart';
+import '../widgets/host_bar.dart';
+import '../widgets/host_sheets.dart';
 import '../widgets/other_dates.dart';
+import '../widgets/photo_notice.dart';
 import '../widgets/reply_card.dart';
 import '../widgets/report_sheet.dart';
 
@@ -216,10 +220,8 @@ class _EventScreenState extends ConsumerState<EventScreen> {
       .pastDates
       .any((past) => past.uuid == row.uuid);
 
-  /// Also a date that has ended since the event was read.
   bool _isOver(EventDetail event, EventDateRow row) =>
-      event.pastDates.any((past) => past.uuid == row.uuid) ||
-      !row.endsAt.isAfter(ref.read(eventsClockProvider)());
+      isOver(event, row, ref.read(eventsClockProvider)());
 
   void _say(String text) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
@@ -296,6 +298,11 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     );
   }
 
+  /// At once: an edit comes back to a page that may be scrolled down.
+  void _toTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   void _reply(EventDateRow row, Reply pressed) {
     final viewer = _viewer;
     if (viewer == null) {
@@ -319,6 +326,12 @@ class _EventScreenState extends ConsumerState<EventScreen> {
         ? ''
         : '${_day(row, event)}: ';
     _announce('$day${failure.text}');
+  }
+
+  /// What the host did is said at the top, wherever they did it from.
+  void _onHostSaid(String text) {
+    _toTop();
+    _announce(text);
   }
 
   String _day(EventDateRow row, EventDetail event) => dayText(
@@ -420,6 +433,10 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     ref.listen(replies.select((state) => state.failure), (_, failure) {
       if (failure != null) _onReplyFailure(failure);
     });
+    final hostActions = hostActionsProvider(widget.slug, viewer, this);
+    ref.listen(hostActions, (_, said) {
+      if (said != null) _onHostSaid(said.text);
+    });
     if (viewer != _loadedFor) {
       _loadedFor = viewer;
       // Once this build has begun to watch the new viewer's event.
@@ -494,6 +511,9 @@ class _EventScreenState extends ConsumerState<EventScreen> {
         viewer: viewer,
         viewerZone: zone.value,
         replies: ref.watch(replies),
+        actions: hostActions,
+        isHost: username != null && username == event.host.username,
+        said: ref.watch(hostActions)?.text,
       ),
     );
   }
@@ -531,12 +551,47 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     required String? viewer,
     required String? viewerZone,
     required EventRepliesState replies,
+    required HostActionsProvider actions,
+    required bool isHost,
+    required String? said,
   }) {
+    void restore(EventDateRow date) => askHostAction(
+      context,
+      ref,
+      actions: actions,
+      event: event,
+      action: (act: HostAct.restore, row: date),
+      shown: row,
+      isHost: isHost,
+    );
     final now = ref.watch(eventsClockProvider)();
     final next = event.nextDate;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (event.canEdit)
+          PhotoNotice(
+            actions: actions,
+            // What it has said was for one account.
+            key: ValueKey(viewer),
+            slug: event.slug,
+            hasPhoto: event.coverUrl != null,
+            onNews: _toTop,
+          ),
+        // Whoever may not change it any more is still told so.
+        if (event.canEdit || said != null) ...[
+          event.canEdit
+              ? HostBar(
+                  event: event,
+                  actions: actions,
+                  row: row,
+                  over: over,
+                  isHost: isHost,
+                  said: said,
+                )
+              : HostBox(said: said),
+          const SizedBox(height: AppSpacing.md),
+        ],
         EventCover(
           url: event.coverUrl,
           categorySlug: event.category.slug,
@@ -560,6 +615,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
           ReplyCard(
             event: event,
             row: replies.withReply(row),
+            day: _day(row, event),
             over: over,
             attendees: viewer == null
                 ? null
@@ -570,6 +626,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
                 ? null
                 : _day(next, event),
             onReply: (pressed) => _reply(row, pressed),
+            onRestore: row.canRestore ?? false ? () => restore(row) : null,
           ),
           const SizedBox(height: 14),
         ],
@@ -583,6 +640,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
             now: now,
             withReply: replies.withReply,
             onPick: _pick,
+            onRestore: restore,
           ),
       ],
     );

@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../forum/models/cursor_page.dart';
@@ -82,12 +83,38 @@ class DateRemoved extends EventChange {
   final String date;
 }
 
+/// The host changed the times or the note of one date. Nothing else is said of
+/// it, so that a reply made meanwhile stays.
+class DateSaved extends EventChange {
+  const DateSaved({required String slug, required this.row}) : super(slug);
+
+  final EventDateRow row;
+
+  EventDateRow _on(EventDateRow old) => old.copyWith(
+    startsAt: row.startsAt,
+    endsAt: row.endsAt,
+    localStart: row.localStart,
+    localEnd: row.localEnd,
+    note: row.note,
+  );
+}
+
 /// The event was edited, cancelled or put back on. Apply [eventWithChanges] to
-/// an answer first, like any other read, if a reply can have come meanwhile.
+/// an answer first, like any other read: a reply or a photo can have come
+/// meanwhile.
 class EventReplaced extends EventChange {
   EventReplaced(this.event) : super(event.slug);
 
   final EventDetail event;
+}
+
+/// The event's photo was saved or taken off. Nothing else is said of the event,
+/// so an edit and a photo that cross keep each other.
+class PhotoSaved extends EventChange {
+  const PhotoSaved({required String slug, required this.url}) : super(slug);
+
+  /// Null for no photo.
+  final String? url;
 }
 
 /// The event is gone, or gone for this viewer.
@@ -99,9 +126,13 @@ class EventRemoved extends EventChange {
 bool _covers(EventChange newer, EventChange older) {
   if (newer.slug != older.slug) return false;
   return switch ((newer, older)) {
-    (EventRemoved(), _) || (EventReplaced(), EventReplaced()) => true,
+    (EventRemoved(), _) ||
+    (EventReplaced(), EventReplaced()) ||
+    (PhotoSaved(), PhotoSaved()) => true,
     (DateRemoved(:final date), DateRemoved(date: final other)) ||
     (DateRemoved(:final date), DateChanged(date: final other)) => date == other,
+    (DateRemoved(:final date), DateSaved(:final row)) => date == row.uuid,
+    (DateSaved(row: final a), DateSaved(row: final b)) => a.uuid == b.uuid,
     (final DateChanged a, final DateChanged b) =>
       a.date == b.date &&
           (a.attendingCount != null || b.attendingCount == null) &&
@@ -171,15 +202,51 @@ EventDetail? eventWithChanges(
     switch (change) {
       case DateChanged():
         now = patchDate(now, change.date, change._on);
+      case DateSaved(:final row):
+        now = patchDate(now, row.uuid, change._on);
       case DateRemoved():
         now = withoutDate(now, change.date);
       case EventReplaced():
         now = withKeptDates(change.event, now, null);
+      case PhotoSaved(:final url):
+        now = now.copyWith(coverUrl: url, clearCoverUrl: url == null);
       case EventRemoved():
         return null;
     }
   }
   return now;
+}
+
+/// The event as [answer], what a write gave back, and the [changes] made since
+/// [mark], from before that was sent, have it. Null once it is removed.
+///
+/// If another write of the whole event was answered meanwhile, nothing tells
+/// which of the two the server did last, so it is read again with [read]. If
+/// that fails, [answer] stands: it is what the viewer is told of.
+Future<EventDetail?> eventAfterWrite(
+  EventDetail answer,
+  EventChanges changes,
+  int mark,
+  Future<EventDetail?> Function() read,
+) async {
+  bool isWhole(EventChange change) =>
+      change is EventReplaced && change.slug == answer.slug;
+  var event = answer;
+  var since = mark;
+  while (changes.since(since).any(isWhole)) {
+    final now = changes.mark();
+    EventDetail? fresh;
+    try {
+      fresh = await read();
+    } catch (_) {}
+    if (fresh == null) break;
+    event = fresh;
+    since = now;
+  }
+  return eventWithChanges(
+    event,
+    changes.since(since).where((change) => !isWhole(change)),
+  );
 }
 
 /// What a provider that shows events does with [EventChanges]: its `build` is
@@ -471,7 +538,8 @@ class EventsList extends _$EventsList
 
   /// An edit can have moved the rows.
   @override
-  bool _outdates(EventChange change) => change is EventReplaced;
+  bool _outdates(EventChange change) =>
+      change is EventReplaced || change is DateSaved;
 
   @override
   bool _lacks(List<DateCard> rows, EventChange change) =>
@@ -491,10 +559,19 @@ class EventsList extends _$EventsList
         ?switch (change) {
           DateChanged(:final date) when row.uuid == date =>
             change._on(row) as DateCard,
+          DateSaved(row: final saved) when row.uuid == saved.uuid =>
+            change._on(row) as DateCard,
           DateRemoved(:final date) when row.uuid == date => null,
           EventRemoved(:final slug) when row.event.slug == slug => null,
           EventReplaced(:final event) when row.event.slug == event.slug =>
             row.copyWith(event: event, cancelled: _isOff(row, event)),
+          PhotoSaved(:final slug, :final url) when row.event.slug == slug =>
+            row.copyWith(
+              event: row.event.copyWith(
+                coverUrl: url,
+                clearCoverUrl: url == null,
+              ),
+            ),
           _ => row,
         },
     ];
@@ -534,8 +611,26 @@ const _eventGone = EventFailure(
   status: 404,
 );
 
-/// Reads an event, with the changes made meanwhile. Says so if it is gone,
-/// whoever still waits for this.
+/// Reads an event straight from the server. Says so if it is gone, whoever still
+/// waits for this.
+Future<EventDetail> fetchEvent(
+  EventsApi api,
+  EventChanges changes,
+  String slug,
+  String? viewer, {
+  String? date,
+}) async {
+  try {
+    return await api.detail(slug, date: date);
+  } on EventFailure catch (e) {
+    if (e.kind == FailureKind.gone && changes.isFor(viewer)) {
+      changes.add(EventRemoved(slug));
+    }
+    rethrow;
+  }
+}
+
+/// [fetchEvent], with the changes made meanwhile.
 Future<EventDetail> _readEvent(
   EventsApi api,
   EventChanges changes,
@@ -544,18 +639,39 @@ Future<EventDetail> _readEvent(
   String? date,
 ) async {
   final mark = changes.mark();
-  final EventDetail fresh;
-  try {
-    fresh = await api.detail(slug, date: date);
-  } on EventFailure catch (e) {
-    if (e.kind == FailureKind.gone && changes.isFor(viewer)) {
-      changes.add(EventRemoved(slug));
-    }
-    rethrow;
-  }
+  final fresh = await fetchEvent(api, changes, slug, viewer, date: date);
   if (!changes.isFor(viewer)) return fresh;
   return eventWithChanges(fresh, changes.since(mark)) ?? (throw _eventGone);
 }
+
+/// The event as it is now. A page of it that is open shows it too, at the date
+/// chosen there.
+Future<EventDetail> _freshEvent(
+  Ref ref,
+  EventChanges changes,
+  String slug,
+  String? viewer,
+  String? date,
+) {
+  final page = eventDetailProvider(slug, viewer);
+  return ref.read(page.exists)
+      ? ref.read(page.notifier).reload()
+      : _readEvent(ref.read(eventsApiProvider), changes, slug, viewer, date);
+}
+
+/// Reads the event `slug` for `viewer`, for the form that edits it: what a page
+/// has can be old.
+final freshEventProvider =
+    Provider<Future<EventDetail> Function(String slug, String? viewer)>(
+      (ref) =>
+          (slug, viewer) => _freshEvent(
+            ref,
+            ref.read(eventChangesProvider.notifier),
+            slug,
+            viewer,
+            null,
+          ),
+    );
 
 /// One event, `eventDetailProvider(slug, viewer)`. Which of its dates is on
 /// screen is the screen's to know, so that another one shows without loading.
@@ -885,10 +1001,6 @@ class EventReplies extends _$EventReplies {
 
   /// The event as it is now: on its page if one is open, for the date chosen
   /// there, or else with [date].
-  Future<EventDetail> _reread(String date, EventChanges changes) {
-    final page = eventDetailProvider(slug, viewer);
-    return ref.read(page.exists)
-        ? ref.read(page.notifier).reload()
-        : _readEvent(ref.read(eventsApiProvider), changes, slug, viewer, date);
-  }
+  Future<EventDetail> _reread(String date, EventChanges changes) =>
+      _freshEvent(ref, changes, slug, viewer, date);
 }
