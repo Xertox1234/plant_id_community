@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,8 @@ import '../../../core/routing/app_router.dart';
 import '../../../services/api_service.dart';
 import '../../../services/auth_service.dart';
 import '../../auth/return_address.dart';
+import '../../events/models/thread_event.dart';
+import '../../events/widgets/thread_event_card.dart';
 import '../forum_errors.dart';
 import '../forum_format.dart';
 import '../live/live_updates_settings.dart';
@@ -132,6 +135,13 @@ class ForumThreadScreen extends ConsumerWidget {
                   data: (paged) => _ThreadBody(
                     topicId: topicId,
                     title: heading,
+                    event: topic?.event,
+                    viewer: viewer,
+                    onEventOutdated: () => unawaited(
+                      ref
+                          .read(topicDetailProvider(topicId, viewer).notifier)
+                          .rereadEvent(),
+                    ),
                     paged: paged,
                     canReact: isAuthenticated,
                     onReact: isAuthenticated
@@ -235,12 +245,13 @@ class ForumThreadScreen extends ConsumerWidget {
   Future<void> _refresh(BuildContext context, WidgetRef ref) async {
     await ref.read(topicLiveProvider(topicId).notifier).takePending();
     if (!context.mounted) return;
+    final read = TopicRead(ref.read);
     try {
       final fresh = await ref
           .read(forumApiProvider)
           .fetchTopicDetail(topicId, peek: true);
       if (!context.mounted) return;
-      ref.read(_detailOf(ref).notifier).applyPeek(fresh);
+      ref.read(_detailOf(ref).notifier).applyPeek(fresh, read);
     } catch (_) {
       // The thread already refreshed; the topic header keeps what it had.
     }
@@ -603,6 +614,9 @@ class _ThreadBody extends StatefulWidget {
   const _ThreadBody({
     required this.topicId,
     this.title,
+    this.event,
+    this.viewer,
+    required this.onEventOutdated,
     required this.paged,
     required this.canReact,
     required this.onReact,
@@ -635,6 +649,11 @@ class _ThreadBody extends StatefulWidget {
   /// The topic's title, shown whole above the first post (audit F303): the
   /// app bar keeps it on one line. `null` until it is known.
   final String? title;
+
+  /// The event the thread was started for. Its card takes the title's place.
+  final ThreadEvent? event;
+  final String? viewer;
+  final VoidCallback onEventOutdated;
   final PagedList<ForumPost> paged;
   final bool canReact;
   final void Function(int postId, String type)? onReact;
@@ -909,7 +928,6 @@ class _ThreadBodyState extends State<_ThreadBody> {
       if (mounted) _reportAtBottom();
     });
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final title = widget.title;
     if (widget.paged.items.isEmpty) {
       return _refreshable(
         ListView(
@@ -917,7 +935,7 @@ class _ThreadBodyState extends State<_ThreadBody> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
-            if (title != null) _ThreadTitle(title),
+            ?_heading,
             const SizedBox(
               height: 200,
               child: Center(child: Text('No posts yet.')),
@@ -1042,7 +1060,25 @@ class _ThreadBodyState extends State<_ThreadBody> {
 }
 
 extension on _ThreadBodyState {
-  /// The topic title, then [card] plus the identification snapshot and poll
+  /// What the thread is about: its event, or else its title.
+  Widget? get _heading {
+    final title = switch (widget.title) {
+      final title? => _ThreadTitle(title),
+      null => null,
+    };
+    final event = widget.event;
+    if (event == null) return title;
+    return ThreadEventCard(
+      // A reply being sent belongs to one member.
+      key: ValueKey(widget.viewer),
+      event: event,
+      viewer: widget.viewer,
+      title: title,
+      onOutdated: widget.onEventOutdated,
+    );
+  }
+
+  /// The [_heading], then [card] plus the identification snapshot and poll
   /// cards (todo 341 wave 3).
   Widget _withHeaderCards(Widget card, {required bool leading}) {
     final identification = widget.identification;
@@ -1057,9 +1093,8 @@ extension on _ThreadBodyState {
       if (poll != null)
         PollCard(poll: poll, canVote: widget.canVote, onVote: widget.onVote),
     ];
-    final title = widget.title;
     final ordered = [
-      if (title != null) _ThreadTitle(title),
+      ?_heading,
       if (leading) ...[...cards, card] else ...[card, ...cards],
     ];
     return Column(

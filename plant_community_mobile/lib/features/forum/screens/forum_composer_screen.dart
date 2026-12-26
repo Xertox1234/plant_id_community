@@ -257,11 +257,12 @@ class _ForumComposerScreenState extends ConsumerState<ForumComposerScreen> {
   /// server's sentence). A failed read counts as not locked.
   Future<bool> _topicNowLocked() async {
     final topicId = widget.args.topicId!;
+    final read = TopicRead(ref.read);
     try {
       final fresh = await _api.fetchTopicDetail(topicId, peek: true);
       final topic = topicDetailProvider(topicId, ref.read(forumViewerProvider));
       if (mounted && ref.read(topic.exists)) {
-        ref.read(topic.notifier).applyPeek(fresh);
+        ref.read(topic.notifier).applyPeek(fresh, read);
       }
       return fresh.isLocked;
     } catch (_) {

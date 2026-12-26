@@ -1,4 +1,5 @@
 import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/models/thread_event.dart';
 import 'package:plant_community_mobile/features/forum/models/forum_board.dart';
 import 'package:plant_community_mobile/features/forum/models/forum_category.dart';
 
@@ -223,6 +224,44 @@ EventDiscussion aThread(
         replies: replies,
       )
     : EventDiscussion(state: state);
+
+/// A Saturday of the weekly market.
+EventDateRow aMarketDay(
+  String day, {
+  Reply? myReply,
+  int attending = 18,
+  bool cancelled = false,
+}) => aMockDate(
+  day,
+  start: '${day}T09:00',
+  end: '${day}T15:00',
+  myReply: myReply,
+  attending: attending,
+  cancelled: cancelled,
+);
+
+/// The weekly market as its forum thread has it. With no [next] none is to come.
+LiveThreadEvent aThreadEvent({
+  EventDateRow? next,
+  EventDateRow? last,
+  bool ended = false,
+  EventStatus status = EventStatus.live,
+  String title = 'Riverside Farmers Market',
+  String repeatText = 'Every Saturday until Apr 24, 2027',
+  String? coverUrl,
+  bool online = false,
+}) => LiveThreadEvent(
+  summary: aMockEvent(
+    title: title,
+    status: status,
+    repeatText: repeatText,
+    coverUrl: coverUrl,
+    online: online,
+  ),
+  ended: ended,
+  nextDate: next,
+  lastDate: last,
+);
 
 /// Forums to post in, each `(slug, name)`, in the category [title].
 ForumCategory aForumCategory(

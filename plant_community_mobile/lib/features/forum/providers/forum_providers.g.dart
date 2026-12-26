@@ -750,7 +750,7 @@ final class TopicDetailProvider
   }
 }
 
-String _$topicDetailHash() => r'9afe980503042fe56605ec468b084120d3cab6e0';
+String _$topicDetailHash() => r'78b51ca59c465375c4ebc94bca4c23fad8e63bde';
 
 /// A single topic's detail, plus subscribe/unsubscribe (todo 293), the
 /// bookmark toggle and the accepted-answer mark/clear (todo 341).

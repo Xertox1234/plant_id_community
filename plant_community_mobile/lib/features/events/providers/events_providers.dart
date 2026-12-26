@@ -15,6 +15,7 @@ import '../../forum/models/cursor_page.dart';
 import '../../forum/providers/forum_providers.dart'
     show PagedList, forumViewerProvider;
 import '../models/event.dart';
+import '../models/thread_event.dart';
 import '../services/events_api.dart';
 import '../utils/event_errors.dart';
 import '../utils/event_rows.dart';
@@ -230,6 +231,63 @@ EventDetail? eventWithChanges(
     }
   }
   return now;
+}
+
+/// [event] with [changes] made to it. What they do not tell stays as it was: see
+/// [outdatesThread].
+ThreadEvent? threadEventWithChanges(
+  ThreadEvent? event,
+  Iterable<EventChange> changes,
+) {
+  if (event is! LiveThreadEvent) return event;
+  var LiveThreadEvent(:summary, :ended, :nextDate, :lastDate) = event;
+  final (first, next, last) = (summary, nextDate, lastDate);
+  for (final change in changes) {
+    if (change.slug != summary.slug) continue;
+    switch (change) {
+      case DateChanged(:final date):
+        if (nextDate?.uuid == date) nextDate = change._on(nextDate!);
+      case DateSaved(:final row):
+        if (nextDate?.uuid == row.uuid) nextDate = change._on(nextDate!);
+        if (lastDate?.uuid == row.uuid) lastDate = change._on(lastDate!);
+      case EventReplaced(:final event):
+        summary = event;
+        ended = event.upcomingDates.isEmpty;
+        nextDate = event.nextDate;
+        lastDate = event.pastDates.where((row) => !row.cancelled).firstOrNull;
+      case PhotoSaved(:final url):
+        summary = summary.copyWith(coverUrl: url, clearCoverUrl: url == null);
+      case DateRemoved() || ThreadStarted() || EventRemoved():
+        break;
+    }
+  }
+  return identical(summary, first) &&
+          identical(nextDate, next) &&
+          identical(lastDate, last)
+      ? event
+      : LiveThreadEvent(
+          summary: summary,
+          ended: ended,
+          nextDate: nextDate,
+          lastDate: lastDate,
+        );
+}
+
+/// Whether the topic has to be read again for its [event] after [change]: which
+/// date is next now, or whether the event was removed or is only hidden from
+/// this viewer.
+bool outdatesThread(ThreadEvent? event, EventChange change) {
+  if (event is! LiveThreadEvent || change.slug != event.summary.slug) {
+    return false;
+  }
+  final next = event.nextDate?.uuid;
+  return switch (change) {
+    DateChanged(:final date, :final cancelled) =>
+      date == next && (cancelled ?? false),
+    DateRemoved(:final date) => date == next,
+    DateSaved() || EventRemoved() => true,
+    EventReplaced() || PhotoSaved() || ThreadStarted() => false,
+  };
 }
 
 /// The event as [answer], what a write gave back, and the [changes] made since

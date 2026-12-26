@@ -417,6 +417,7 @@ class TopicLive extends _$TopicLive {
   /// thread and applies missed deletes, edits and replies by id.
   Future<bool> _catchUp(ForumLiveClient client, {bool byId = true}) async {
     final ForumTopicDetail fresh;
+    final read = TopicRead(ref.read);
     try {
       fresh = await ref
           .read(forumApiProvider)
@@ -429,7 +430,9 @@ class TopicLive extends _$TopicLive {
         state.status != LiveStatus.live) {
       return false;
     }
-    ref.read(topicDetailProvider(topicId, _viewer).notifier).applyPeek(fresh);
+    ref
+        .read(topicDetailProvider(topicId, _viewer).notifier)
+        .applyPeek(fresh, read);
     final posts = _posts;
     if (posts == null || posts.hasMore) return false;
     if (_ownReplies > 0) {
@@ -623,6 +626,7 @@ class TopicLive extends _$TopicLive {
 
   Future<void> _refetchTopic() async {
     final ForumTopicDetail fresh;
+    final read = TopicRead(ref.read);
     try {
       fresh = await ref
           .read(forumApiProvider)
@@ -631,7 +635,9 @@ class TopicLive extends _$TopicLive {
       return;
     }
     if (!ref.mounted || state.gone) return;
-    ref.read(topicDetailProvider(topicId, _viewer).notifier).applyPeek(fresh);
+    ref
+        .read(topicDetailProvider(topicId, _viewer).notifier)
+        .applyPeek(fresh, read);
   }
 
   void _goGone() {

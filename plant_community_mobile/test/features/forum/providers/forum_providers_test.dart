@@ -439,15 +439,13 @@ void main() {
 
     test('TopicDetail.applyPeek replaces the topic', () async {
       final api = FakeForumApi()..topicDetail = topicDetail();
-      final container = ProviderContainer(
-        overrides: [forumApiProvider.overrideWithValue(api)],
-      );
+      final container = ProviderContainer(overrides: signedOutForum(api));
       addTearDown(container.dispose);
       await container.read(topicDetailProvider(10, null).future);
 
       container
           .read(topicDetailProvider(10, null).notifier)
-          .applyPeek(topicDetail(locked: true));
+          .applyPeek(topicDetail(locked: true), TopicRead(container.read));
 
       expect(
         container.read(topicDetailProvider(10, null)).asData!.value.locked,
@@ -567,9 +565,7 @@ void main() {
   group('TopicDetail.toggleSubscription', () {
     test('subscribes when currently unsubscribed', () async {
       final api = FakeForumApi()..topicDetail = topicDetail(id: 10);
-      final container = ProviderContainer(
-        overrides: [forumApiProvider.overrideWithValue(api)],
-      );
+      final container = ProviderContainer(overrides: signedOutForum(api));
       addTearDown(container.dispose);
 
       await container.read(topicDetailProvider(10, null).future);
@@ -592,9 +588,7 @@ void main() {
     test('unsubscribes when currently subscribed', () async {
       final subscribed = topicDetail(id: 10).withSubscribed(true);
       final api = FakeForumApi()..topicDetail = subscribed;
-      final container = ProviderContainer(
-        overrides: [forumApiProvider.overrideWithValue(api)],
-      );
+      final container = ProviderContainer(overrides: signedOutForum(api));
       addTearDown(container.dispose);
 
       await container.read(topicDetailProvider(10, null).future);
@@ -618,9 +612,7 @@ void main() {
       final api = FakeForumApi()
         ..topicDetail = topicDetail(id: 10)
         ..failSubscriptionWith = ApiException('boom', statusCode: 500);
-      final container = ProviderContainer(
-        overrides: [forumApiProvider.overrideWithValue(api)],
-      );
+      final container = ProviderContainer(overrides: signedOutForum(api));
       addTearDown(container.dispose);
 
       await container.read(topicDetailProvider(10, null).future);

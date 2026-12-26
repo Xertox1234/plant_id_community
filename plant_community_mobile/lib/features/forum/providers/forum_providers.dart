@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
+import 'package:flutter_riverpod/misc.dart'
+    show KeepAliveLink, ProviderListenable;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../services/api_service.dart';
 import '../../../services/auth_service.dart';
+import '../../events/models/thread_event.dart';
+import '../../events/providers/events_providers.dart';
 import '../models/models.dart';
 import '../services/forum_api.dart';
 import '../services/forum_sync_service.dart';
@@ -310,6 +313,24 @@ class BoardTopics extends _$BoardTopics {
   }
 }
 
+/// When, and for whom, a topic is read: make one before the read is sent. A
+/// topic is read for many reasons and at any time, so an answer can be older
+/// than a reply given meanwhile, than a newer answer, or than the member now
+/// signed in. Ported from web/src/hooks/useThreadEvent.ts.
+class TopicRead {
+  /// [read] is `ref.read`.
+  TopicRead(T Function<T>(ProviderListenable<T>) read)
+    : _viewer = read(forumViewerProvider),
+      _mark = read(eventChangesProvider.notifier).mark(),
+      _order = ++_sent;
+
+  static int _sent = 0;
+
+  final String? _viewer;
+  final int _mark;
+  final int _order;
+}
+
 /// A single topic's detail, plus subscribe/unsubscribe (todo 293), the
 /// bookmark toggle and the accepted-answer mark/clear (todo 341).
 @riverpod
@@ -325,14 +346,100 @@ class TopicDetail extends _$TopicDetail {
   @override
   Future<ForumTopicDetail> build(int topicId, String? viewer) async {
     final api = ref.watch(forumApiProvider);
+    ref.listen(eventChangesProvider, (previous, _) {
+      if (previous != null) _hear(_changes.since(previous));
+    });
     await _awaitUnlocks(ref, viewer);
-    return api.fetchTopicDetail(topicId);
+    var isFirst = true;
+    while (true) {
+      final read = TopicRead(ref.read);
+      final fresh = await api.fetchTopicDetail(topicId, peek: !isFirst);
+      if (!ref.mounted) return fresh;
+      final since = _changes.since(read._mark);
+      if (!since.any((change) => outdatesThread(fresh.event, change))) {
+        return _withEvent(fresh, fresh.event, read);
+      }
+      isFirst = false;
+    }
+  }
+
+  /// The newest read whose event is shown.
+  int _shownRead = 0;
+  Future<void>? _rereading;
+  int? _rereadingSince;
+
+  EventChanges get _changes => ref.read(eventChangesProvider.notifier);
+
+  /// [topic] with [event], the one [read] brought, as it is by now. An event
+  /// from a newer read stays.
+  ForumTopicDetail _withEvent(
+    ForumTopicDetail topic,
+    ThreadEvent? event,
+    TopicRead read,
+  ) {
+    final ThreadEvent? now;
+    if (read._order < _shownRead) {
+      now = state.value?.event;
+    } else {
+      _shownRead = read._order;
+      now = threadEventWithChanges(event, _changes.since(read._mark));
+    }
+    return topic.copyWith(event: now, clearEvent: now == null);
+  }
+
+  /// Makes [changes] to the event on screen. A first read in flight takes in
+  /// what came since its own mark.
+  void _hear(Iterable<EventChange> changes) {
+    final topic = state.asData?.value;
+    if (topic == null) return;
+    final event = threadEventWithChanges(topic.event, changes);
+    if (!identical(event, topic.event)) {
+      state = AsyncData(topic.copyWith(event: event));
+    }
+    if (changes.any((change) => outdatesThread(topic.event, change))) {
+      unawaited(rereadEvent());
+    }
+  }
+
+  /// Reads the topic again for its event alone, without counting a view. If
+  /// that fails the event stays. Never throws.
+  Future<void> rereadEvent() {
+    final mark = _changes.mark();
+    // One on its way that has missed nothing will do.
+    if (_rereading case final reread? when _rereadingSince == mark) {
+      return reread;
+    }
+    _rereadingSince = mark;
+    late final Future<void> reread;
+    reread = _rereadEvent().whenComplete(() {
+      if (identical(_rereading, reread)) _rereading = null;
+    });
+    return _rereading = reread;
+  }
+
+  Future<void> _rereadEvent() async {
+    final read = TopicRead(ref.read);
+    final ForumTopicDetail fresh;
+    try {
+      fresh = await ref
+          .read(forumApiProvider)
+          .fetchTopicDetail(topicId, peek: true);
+    } catch (_) {
+      return;
+    }
+    if (!ref.mounted || read._viewer != viewer) return;
+    final topic = state.asData?.value;
+    if (topic != null) state = AsyncData(_withEvent(topic, fresh.event, read));
   }
 
   /// Replace the topic with a fresh peek read (live replies: the catch-up on
   /// open and the refetch after `topic.updated`). A local write, so the
-  /// thread doesn't reload and no view is counted.
-  void applyPeek(ForumTopicDetail fresh) => state = AsyncData(fresh);
+  /// thread doesn't reload and no view is counted. Dropped if [read] was for
+  /// another viewer.
+  void applyPeek(ForumTopicDetail fresh, TopicRead read) {
+    if (read._viewer != viewer) return;
+    state = AsyncData(_withEvent(fresh, fresh.event, read));
+  }
 
   /// Bookmark if not bookmarked, else remove the bookmark. OPTIMISTIC
   /// (unlike [toggleSubscription]): a bookmark is the viewer's own private

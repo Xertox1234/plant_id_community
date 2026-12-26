@@ -19,6 +19,7 @@ import 'package:plant_community_mobile/features/events/widgets/form_fields.dart'
 import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
+import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/services/user_profile_service.dart';
 
@@ -130,6 +131,14 @@ class FormApp {
         ),
         eventPhotoPickerProvider.overrideWithValue(picker),
         forumApiProvider.overrideWithValue(forum),
+        ...liveTestOverrides(live),
+        // The live connection is made only with a session.
+        apiServiceProvider.overrideWithValue(
+          ApiService(
+            baseUrl: 'http://localhost:8000/api/v1',
+            authToken: viewer == null ? null : 'test-jwt',
+          ),
+        ),
         forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
         userProfileServiceProvider.overrideWith(
           () => FakeUserProfileService(username: username),
@@ -147,6 +156,7 @@ class FormApp {
 
   final api = FakeEventsApi();
   final forum = FakeForumApi();
+  final live = FakeLiveConnector();
   final picker = FakeForumImagePicker();
   late final ProviderContainer container;
   late final GoRouter router;

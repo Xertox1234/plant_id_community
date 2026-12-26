@@ -50,7 +50,7 @@ void main() {
 
     container
         .read(topicDetailProvider(10, '').notifier)
-        .applyPeek(topicDetail(locked: true));
+        .applyPeek(topicDetail(locked: true), TopicRead(container.read));
     await tester.pump();
 
     expect(find.text(_locked), findsOneWidget);

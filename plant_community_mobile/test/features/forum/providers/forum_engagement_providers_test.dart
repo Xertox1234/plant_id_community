@@ -13,9 +13,7 @@ import '../support/forum_test_support.dart';
 /// autoDispose, so callers hold a `listen` on what they exercise (see
 /// forum_parity_providers_test.dart).
 ProviderContainer _container(FakeForumApi api) {
-  final container = ProviderContainer(
-    overrides: [forumApiProvider.overrideWithValue(api)],
-  );
+  final container = ProviderContainer(overrides: signedOutForum(api));
   addTearDown(container.dispose);
   return container;
 }
