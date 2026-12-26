@@ -129,8 +129,7 @@ class ForumThreadScreen extends ConsumerWidget {
                       const Center(child: CircularProgressIndicator()),
                   error: (error, _) => _ErrorRetry(
                     message: 'Could not load this thread.',
-                    onRetry: () =>
-                        ref.invalidate(topicPostsProvider(topicId, viewer)),
+                    onRetry: () => _retry(ref),
                   ),
                   data: (paged) => _ThreadBody(
                     topicId: topicId,
@@ -237,6 +236,14 @@ class ForumThreadScreen extends ConsumerWidget {
             : null,
       ),
     );
+  }
+
+  /// Reads the posts again, and the topic if that failed too. One that loaded,
+  /// or is on its way for the first time, is left: each read counts a view.
+  void _retry(WidgetRef ref) {
+    final topic = ref.read(_detailOf(ref));
+    if (topic.hasError && !topic.hasValue) ref.invalidate(_detailOf(ref));
+    ref.invalidate(_postsOf(ref));
   }
 
   /// Pull to refresh, whatever the setting: walk every page (which also
