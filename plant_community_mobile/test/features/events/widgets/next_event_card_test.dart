@@ -590,6 +590,28 @@ void main() {
     });
   }
 
+  testWidgets('an app opened again on a page of the forum asks on the way '
+      'back', (tester) async {
+    final app = _app();
+    await _open(tester, app);
+    await _scrollTo(tester, 300);
+    await _push(tester, app, '/forum/boards/f10');
+    app.api.listResult = CursorPage(items: [_row(title: _swap)]);
+    await _resume(tester);
+    expect(app.api.callsTo('list'), hasLength(1));
+
+    await _back(tester, app);
+    expect(app.api.callsTo('list'), hasLength(2));
+    expect(_shown(tester), _market, reason: 'the page is not moved');
+    await _scrollTo(tester, 0);
+    expect(_shown(tester), _swap);
+
+    // Once is enough.
+    await _push(tester, app, '/forum/boards/f10');
+    await _back(tester, app);
+    expect(app.api.callsTo('list'), hasLength(2));
+  });
+
   testWidgets('a_new_viewer_starts_fresh', (tester) async {
     final app = _app();
     await _open(tester, app);

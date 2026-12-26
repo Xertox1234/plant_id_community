@@ -873,6 +873,41 @@ void main() {
       expect(reads(app), 3);
     });
 
+    test('refreshed during the first read is read again', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)]);
+      final hold = app.api.hold('list');
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      final fresh = app.container.read(provider.notifier).refresh();
+      hold.complete();
+      await fresh;
+      await pumpEventQueue();
+      expect(reads(app), 2);
+      expect(next(app)?.uuid, 'd1');
+    });
+
+    testWidgets('refreshed between two tries is asked for at once', (
+      tester,
+    ) async {
+      final app = _App();
+      app.api
+        ..failures['list'] = _offline
+        ..listResult = CursorPage(items: [aCard(1)]);
+      app.container.listen(provider, (_, _) {});
+      await tester.pump();
+      expect(reads(app), 1);
+      expect(app.container.read(provider).isLoading, isTrue);
+      app.api.failures.clear();
+      await app.container.read(provider.notifier).refresh();
+      await tester.pump();
+      expect(reads(app), 2);
+      expect(next(app)?.uuid, 'd1');
+      // The try that was waiting does not come on top.
+      await tester.pump(const Duration(seconds: 10));
+      expect(reads(app), 2);
+    });
+
     test('is read from the start after a first failure', () async {
       final app = _App();
       app.api

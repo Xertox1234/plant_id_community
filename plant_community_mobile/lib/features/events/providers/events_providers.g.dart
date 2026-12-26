@@ -409,7 +409,7 @@ final class NextEventProvider
   }
 }
 
-String _$nextEventHash() => r'c1c186c07e3b0b05b0075fd336c1d536c06ba79e';
+String _$nextEventHash() => r'a52e383fca4c763ea4d5a2f960693ca61d47f7f1';
 
 /// The soonest event anywhere, for the forum: the first row of the upcoming
 /// list. Null when nothing is coming up. A change that can make it another one

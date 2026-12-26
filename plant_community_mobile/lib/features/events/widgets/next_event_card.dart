@@ -60,6 +60,10 @@ class _NextEventSectionState extends ConsumerState<NextEventSection> {
   /// nor been shown what was asked for then.
   bool _isNewVisit = false;
 
+  /// The app was opened again with another page in view, so this one has to ask
+  /// when it is returned to.
+  bool _isAskDue = false;
+
   bool _wasScrolled = false;
   DateCard? _shown;
 
@@ -134,6 +138,8 @@ class _NextEventSectionState extends ConsumerState<NextEventSection> {
       _isNewVisit = false;
       return;
     }
+    final isAskDue = _isAskDue;
+    _isAskDue = false;
     // Back from a topic the member is still reading the same page.
     if (_wasAway || !_isInForum(before)) {
       _wasAway = false;
@@ -141,7 +147,9 @@ class _NextEventSectionState extends ConsumerState<NextEventSection> {
     } else {
       final next = ref.read(_provider);
       final card = next.value;
-      if (next.hasError || card != null && _hasEnded(card)) _askAgain();
+      if (isAskDue || next.hasError || card != null && _hasEnded(card)) {
+        _askAgain();
+      }
     }
   }
 
@@ -169,8 +177,11 @@ class _NextEventSectionState extends ConsumerState<NextEventSection> {
     ref.invalidate(viewerZoneProvider);
     // For the time, which `build` reads.
     setState(() {});
-    // On another tab the next visit asks.
-    if (_isInForum(_at)) _askAgain();
+    if (_at == AppRoutes.forum) {
+      _askAgain();
+    } else {
+      _isAskDue = true;
+    }
   }
 
   bool _hasEnded(DateCard card) =>
