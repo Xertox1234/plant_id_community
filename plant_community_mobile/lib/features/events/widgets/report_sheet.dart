@@ -51,12 +51,13 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
     super.dispose();
   }
 
-  /// Only while the sheet is open: once it is closing, a pop would take the page
-  /// under it.
+  /// Once the sheet is closing this does nothing: a pop would take the page
+  /// under it. A page can have opened above it, and stays.
   void _close([ReportEnd? end]) {
-    if (ModalRoute.of(context)?.isCurrent ?? false) {
-      Navigator.of(context).pop(end);
-    }
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    final navigator = Navigator.of(context);
+    route.isCurrent ? navigator.pop(end) : navigator.removeRoute(route, end);
   }
 
   Future<void> _send() async {

@@ -1158,6 +1158,68 @@ void main() {
       });
     }
 
+    for (final (end, isSending, failure) in [
+      ('a report sent', true, null),
+      (
+        'an event gone',
+        true,
+        const EventFailure(FailureKind.gone, 'Gone.', status: 404),
+      ),
+      ('signing out while sending', true, null),
+      ('signing out', false, null),
+    ]) {
+      testWidgets('$end closes its sheet under another page', (tester) async {
+        const thanks = 'Thanks for the report. We’ll take a look.';
+        final signsOut = end.startsWith('signing out');
+        final app = _App(event: _market());
+        if (failure != null) app.api.failures['report'] = failure;
+        await _pump(tester, app);
+        await _openReport(tester);
+        await _tap(tester, find.text('Spam'));
+        final held = app.api.hold('report');
+        if (isSending) await _tap(tester, find.text('Send report'));
+        unawaited(app.router.push('/login'));
+        await _wait(tester);
+
+        if (failure != null) app.api.detailResult = null;
+        if (signsOut) app.signIn(null);
+        await _wait(tester);
+        // A sign-out ends it without the answer, which then comes too late.
+        if (signsOut) {
+          expect(
+            find.text('Report this event', skipOffstage: false),
+            findsNothing,
+          );
+        }
+        held.complete();
+        await _wait(tester);
+        expect(tester.takeException(), isNull);
+        expect(app.address, '/login');
+        expect(find.textContaining('From: '), findsOneWidget);
+        expect(
+          find.text(thanks),
+          end == 'a report sent' ? findsOneWidget : findsNothing,
+        );
+
+        // Past the message's own time.
+        for (var i = 0; i < 15; i++) {
+          await _wait(tester);
+        }
+        app.router.pop();
+        await _wait(tester);
+        expect(find.text('Report this event'), findsNothing);
+        expect(find.text(thanks), findsNothing);
+        expect(app.address, '/events/$_slug');
+        expect(find.byTooltip('More'), findsNothing);
+        expect(
+          find.text(
+            failure == null ? 'Riverside Farmers Market' : 'Event not found',
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
     testWidgets('does not open once the session has ended', (tester) async {
       final app = _App(event: _market());
       await _pump(tester, app);
