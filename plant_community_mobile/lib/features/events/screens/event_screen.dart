@@ -575,6 +575,10 @@ class _EventScreenState extends ConsumerState<EventScreen> {
             key: ValueKey(viewer),
             slug: event.slug,
             hasPhoto: event.coverUrl != null,
+            hasThread: switch (event.discussion?.state) {
+              null || DiscussionState.available => false,
+              _ => true,
+            },
             onNews: _toTop,
           ),
         // Whoever may not change it any more is still told so.

@@ -13,6 +13,7 @@ import 'package:plant_community_mobile/features/events/widgets/event_sheets.dart
 import 'package:plant_community_mobile/features/events/widgets/event_words.dart';
 import 'package:plant_community_mobile/features/events/widgets/form_fields.dart';
 import 'package:plant_community_mobile/features/events/widgets/other_dates.dart';
+import 'package:plant_community_mobile/features/events/widgets/photo_notice.dart';
 import 'package:plant_community_mobile/features/events/widgets/reply_card.dart';
 import 'package:plant_community_mobile/features/events/widgets/thread_row.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
@@ -44,6 +45,19 @@ FormApp _app([DiscussionState? state = DiscussionState.available]) =>
 /// [text] on the page, not in a sheet over it.
 Finder _inRow(String text) =>
     find.descendant(of: find.byType(ThreadRow), matching: find.text(text));
+
+const _liveWithoutThread =
+    'Your event is live. The forum thread wasn’t created.';
+
+/// What the notice at the top of the page says.
+String _top(WidgetTester tester) => tester
+    .widget<CanopyNotice>(
+      find.descendant(
+        of: find.byType(PhotoNotice),
+        matching: find.byType(CanopyNotice),
+      ),
+    )
+    .message;
 
 RowBox _row(WidgetTester tester) => tester.widget(find.byType(RowBox));
 
@@ -235,9 +249,9 @@ void main() {
 
   testWidgets('a_failed_thread_says_the_event_is_live', (tester) async {
     final app = await _publishFailing(tester);
-    // The box says it, so the top does not.
-    expect(find.textContaining('Your event is live'), findsOneWidget);
-    expect(find.byType(CanopyNotice), findsNothing);
+    // The box can be below the first screen, so the top says it too.
+    expect(_top(tester), _liveWithoutThread);
+    expect(_inRow(_failed), findsOneWidget);
     app.api.threadResult = _with(DiscussionState.pending);
 
     await press(tester, _inRow('Try again'));
@@ -249,6 +263,7 @@ void main() {
     ]);
     expect(_inRow(_failed), findsNothing);
     expect(_inRow(_wait), findsOneWidget);
+    expect(_top(tester), 'Your event is live.');
   });
 
   testWidgets('a photo that fails too is still told at the top', (
@@ -261,9 +276,21 @@ void main() {
       const PhotoChange.to('/photos/one.jpg'),
     );
     await settle(tester);
-    expect(find.text('The photo wasn’t added'), findsOneWidget);
-    expect(find.textContaining('Your event is live'), findsOneWidget);
+    // Its "Try again" is for the photo, so it leaves the thread to its own box.
+    final photo = tester.widget<Trouble>(
+      find.descendant(
+        of: find.byType(PhotoNotice),
+        matching: find.byType(Trouble),
+      ),
+    );
+    expect(photo.title, 'Your event is live');
+    expect(photo.lines, [
+      'The photo wasn’t added. Check your connection and try again.',
+    ]);
     expect(_inRow(_failed), findsOneWidget);
+
+    await press(tester, find.text('Skip the photo'));
+    expect(_top(tester), _liveWithoutThread);
   });
 
   testWidgets('the failure is gone after leaving the page', (tester) async {
@@ -273,6 +300,7 @@ void main() {
     app.router.push(eventPath(slug)).ignore();
     await settle(tester);
     expect(_inRow(_failed), findsNothing);
+    expect(find.byType(CanopyNotice), findsNothing);
     expect(_inRow(_start), findsOneWidget);
     await _open(tester);
     expect(_forum(tester).value, '');
@@ -286,6 +314,7 @@ void main() {
     await settle(tester);
     expect(_inRow(_failed), findsNothing);
     expect(_inRow(_talk), findsOneWidget);
+    expect(_top(tester), 'Your event is live.');
   });
 
   testWidgets('starting one changes nothing else on the page', (tester) async {

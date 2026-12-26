@@ -7,6 +7,9 @@ part 'host_news.g.dart';
 /// What the host has just done to an event, for its page to say.
 enum HostNews {
   published,
+
+  /// Published, but the thread asked for with it was not started.
+  publishedWithoutThread,
   saved,
 
   /// Only the photo is new or taken off: how that goes is all there is to say.
