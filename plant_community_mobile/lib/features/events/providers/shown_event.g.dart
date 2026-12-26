@@ -47,7 +47,7 @@ final class ShownEventProvider
   }
 }
 
-String _$shownEventHash() => r'02bff2e8ad64679a16e169e30e88fc327812de54';
+String _$shownEventHash() => r'18b0250b48c97570b9e20f64cd6329f018b7e4f9';
 
 /// The event and the date on screen, or null. Set by an event's page while it is
 /// the one in view, so not while another page or another tab covers it.

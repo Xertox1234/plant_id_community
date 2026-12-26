@@ -57,9 +57,18 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   late final ShownEvent _shownEvent;
   GoRouter? _router;
 
-  /// The date asked for, which the event may not have. The page's address
-  /// follows it.
+  /// The date asked for, which the event may not have, and once the event is
+  /// there the one on screen: see [_keepDate]. The page's address follows it.
   late String? _date = widget.date;
+
+  /// The date that was chosen, here or by whoever opened the page.
+  String? _chosen;
+
+  /// Whether the event has been asked for [_date].
+  bool _isLookedUp = false;
+
+  /// The dates asked for that are gone.
+  Set<String> _gone = const {};
 
   /// The viewer whose event was last asked for. Behind another page or tab it
   /// stays the old one: the new one's event, read from there, would have no
@@ -72,6 +81,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   @override
   void initState() {
     super.initState();
+    _chosen = widget.date;
     _shownEvent = ref.read(shownEventProvider.notifier);
     _lifecycle = AppLifecycleListener(onResume: _onResume);
     unawaited(_load());
@@ -91,7 +101,8 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   void didUpdateWidget(EventScreen old) {
     super.didUpdateWidget(old);
     if (widget.date == old.date || widget.date == _date) return;
-    _date = widget.date;
+    _date = _chosen = widget.date;
+    _gone = const {};
     unawaited(_load());
   }
 
@@ -138,10 +149,39 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   /// Tells [shownEventProvider] what is in view.
   void _tellShown() {
     if (!mounted) return;
+    _keepDate();
     if (!_isOnTop) return _shownEvent.hide(this);
     if (_viewer != _loadedFor) return;
     if (_isGone(ref.read(_provider).error)) return _shownEvent.hide(this);
-    _shownEvent.show(this, (slug: widget.slug, date: _row?.uuid ?? _date));
+    _shownEvent.show(this, (
+      slug: widget.slug,
+      date: _row?.uuid ?? _date,
+    ), insteadOf: _gone);
+  }
+
+  /// Holds on to the date on screen, whether or not it was asked for: with a
+  /// new next date, a reply would be to another day than the one just read.
+  void _keepDate() {
+    if (!_isLookedUp || _viewer != _loadedFor) return;
+    final detail = ref.read(_provider);
+    final row = _row;
+    if (row == null || _isGone(detail.error)) return;
+    if (row.uuid != _date) {
+      _gone = {..._gone, ?_date};
+      _date = row.uuid;
+      // It is there: this only says which one to ask for from now on.
+      ref.read(_provider.notifier).load(_date).ignore();
+    }
+    _showAddress();
+  }
+
+  /// Puts [_date] in the page's address. The same page to the router, so that
+  /// coming back from sign-in finds it.
+  void _showAddress() {
+    final router = _router;
+    if (router == null || !_isOnTop) return;
+    if (router.state.uri.queryParameters['date'] == _date) return;
+    router.replace<void>(eventPath(widget.slug, date: _date));
   }
 
   static bool _isGone(Object? error) =>
@@ -188,24 +228,33 @@ class _EventScreenState extends ConsumerState<EventScreen> {
 
   /// Makes sure the event has the date asked for.
   Future<void> _load() async {
-    final provider = _provider;
+    final (provider, date) = (_provider, _date);
+    _isLookedUp = false;
     try {
-      await ref.read(provider.notifier).load(_date);
+      await ref.read(provider.notifier).load(date);
+      _onLookedUp(provider, date);
     } catch (e) {
       if (mounted && provider == _provider) _say(eventErrorText(e));
     }
   }
 
+  void _onLookedUp(EventDetailNotifierProvider provider, String? date) {
+    if (!mounted || provider != _provider || date != _date) return;
+    _isLookedUp = true;
+    _tellShown();
+  }
+
   Future<void> _refresh() async {
-    final provider = _provider;
+    final (provider, date) = (_provider, _date);
     final attendees = _attendees;
     setState(() => _asked = ref.read(provider).stackTrace);
     try {
       await Future.wait<void>([
-        ref.read(provider.notifier).refresh(_date),
+        ref.read(provider.notifier).refresh(date),
         if (attendees != null && ref.read(attendees.exists))
           ref.read(attendees.notifier).refresh(),
       ]);
+      _onLookedUp(provider, date);
     } catch (e) {
       if (!mounted || provider != _provider) return;
       if (!_isGone(ref.read(provider).error)) _say(eventErrorText(e));
@@ -214,12 +263,10 @@ class _EventScreenState extends ConsumerState<EventScreen> {
 
   /// Shows [uuid] here, and at this page's address.
   void _setDate(String uuid) {
-    setState(() => _date = uuid);
+    setState(() => _date = _chosen = uuid);
+    _gone = const {};
     unawaited(_load());
-    // The same page to the router, so that coming back from sign-in finds it.
-    if (_isOnTop) {
-      _router?.replace<void>(eventPath(widget.slug, date: uuid));
-    }
+    _showAddress();
   }
 
   void _pick(String uuid) {
@@ -288,10 +335,12 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   Future<void> _share(BuildContext button) async {
     final box = button.findRenderObject()! as RenderBox;
     final uuid = _row?.uuid;
+    final next = ref.read(_provider).value?.nextDate;
+    // Without a date the link opens the next one.
+    final isNamed = uuid == _chosen || next != null && next.uuid != uuid;
     try {
       await ref.read(eventShareProvider)(
-        // Without a date the link goes on opening the next one.
-        eventWebUri(widget.slug, date: uuid == _date ? uuid : null),
+        eventWebUri(widget.slug, date: isNamed ? uuid : null),
         box.localToGlobal(Offset.zero) & box.size,
       );
     } catch (e) {

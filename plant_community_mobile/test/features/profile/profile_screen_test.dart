@@ -373,10 +373,24 @@ void main() {
       api.failure = ApiException('Not now.', statusCode: 400);
       await tap(tester, push);
 
-      await tester.pumpWidget(const SizedBox());
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ProfileScreen)),
+      );
+      final account = container.listen(userProfileServiceProvider, (_, _) {});
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .pushReplacement(
+              MaterialPageRoute<void>(builder: (_) => const Text('Elsewhere')),
+            ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen, skipOffstage: false), findsNothing);
       gate.complete();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(find.text('Elsewhere'), findsOneWidget);
+      expect(account.read().value?.eventPushNotifications, isTrue);
     });
 
     testWidgets('held_back_line_shows_with_account_email_off', (tester) async {

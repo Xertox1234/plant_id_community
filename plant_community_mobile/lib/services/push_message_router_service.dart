@@ -2,13 +2,15 @@ import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/routing/app_router.dart';
+import '../core/routing/root_routes.dart';
 import '../features/events/providers/shown_event.dart';
 import '../features/my_plants/reminders/care_reminder_scheduler.dart';
+import '../shared/root_scaffold_messenger.dart';
 import 'auth_service.dart';
 
 /// Registered via `FirebaseMessaging.onBackgroundMessage` in `main.dart`,
@@ -82,7 +84,9 @@ class PushMessageRouterService {
   PushMessageRouterService(
     this.routerAccessor, {
     this.awaitAuthRestore,
-    this.shownEvent,
+    this.isEventInView,
+    this.isConsentRequired,
+    this.tell,
     Stream<String?>? localTaps,
     String? localLaunchPayload,
   }) {
@@ -112,8 +116,14 @@ class PushMessageRouterService {
   /// page. Null — no wait — for callers with no auth to restore.
   final Future<void> Function()? awaitAuthRestore;
 
-  /// The event page in view, if any. Null for callers without one.
-  final EventOnScreen? Function()? shownEvent;
+  /// Whether an event's page is the one in view. Null for callers without one.
+  final bool Function(EventOnScreen event)? isEventInView;
+
+  /// Whether the sign-up consent is being asked for (`showConsentSheet`).
+  final bool Function()? isConsentRequired;
+
+  /// Tells the person something, on the app's root messenger.
+  final void Function(String text)? tell;
 
   /// Test seam, mirroring `PushRegistrationService.messaging`: a lazy
   /// getter so constructing this service in a unit test never touches
@@ -311,11 +321,17 @@ class PushMessageRouterService {
         }
         if (epoch != _epoch) return;
       }
+      // Its sheet takes any attempt to close it for a refusal, and that can
+      // delete the account.
+      if (isConsentRequired?.call() ?? false) return;
       if (_isInView(event)) return;
       final router = routerAccessor();
       if (isLaunch) {
         router.go(AppRoutes.home);
-      } else if (!await _uncoverTabs(router) || _isInView(event)) {
+      } else if (!await _uncoverTabs(router)) {
+        tell?.call('Finish here first, then find it under Events.');
+        return;
+      } else if (_isInView(event)) {
         return;
       }
       unawaited(router.push(eventPath(event.slug, date: event.date)));
@@ -328,45 +344,85 @@ class PushMessageRouterService {
     }
   }
 
-  /// Goes back from the pages that cover the tabs, such as Settings or a plant.
-  /// The event opens inside the tabs, and the router cannot show those a second
-  /// time above such a page: the two would have the same key.
+  /// The pages that an event push may close: they have nothing to lose. Any
+  /// other stays, a new one too.
   ///
-  /// False when a page does not let itself be closed, as with unsaved work.
+  /// A plant sends a changed schedule as it closes. Not here: scan results,
+  /// whose Dismiss moves on to My Plants when it is done, and the forum photos,
+  /// where a failed deletion would go untold.
+  static const Set<String> _closable = {
+    AppRoutes.settings,
+    AppRoutes.careList,
+    AppRoutes.myPlant,
+  };
+
+  /// Closes the pages that cover the tabs, all of them or, if there is anything
+  /// else among them, none. The event opens inside the tabs, and the router
+  /// cannot show those a second time above such a page: the two would have the
+  /// same key.
+  ///
+  /// False if they stay.
   Future<bool> _uncoverTabs(GoRouter router) async {
     final delegate = router.routerDelegate;
-    bool isCovered() {
-      final pages = delegate.currentConfiguration.matches;
-      return pages.isNotEmpty && pages.last is! ShellRouteMatch;
+    final pages = delegate.currentConfiguration.matches;
+    if (pages.isEmpty || pages.last is ShellRouteMatch) return true;
+    final tabs = pages.lastIndexWhere((page) => page is ShellRouteMatch);
+    final closable = {
+      for (final page in pages.skip(tabs + 1))
+        if (page case RouteMatch(
+          :final route,
+        ) when _closable.contains(route.path))
+          page.pageKey,
+    };
+
+    final navigator = delegate.navigatorKey.currentState;
+    final routes = navigator == null ? null : RootRoutes.of(navigator);
+    if (navigator == null || routes == null) return false;
+    final above = tabs < 0
+        ? routes
+        : routes
+              .skipWhile((route) => _keyOf(route) != pages[tabs].pageKey)
+              .skip(1)
+              .toList();
+    // A dialog or a sheet has no key, and a page not yet built is missing.
+    if (above.length != pages.length - tabs - 1 ||
+        !above.every(
+          (route) =>
+              closable.contains(_keyOf(route)) &&
+              !route.willHandlePopInternally &&
+              route.popDisposition != RoutePopDisposition.doNotPop,
+        )) {
+      return false;
     }
 
-    if (!isCovered()) return true;
-    do {
-      final navigator = delegate.navigatorKey.currentState;
-      if (navigator == null || !navigator.canPop()) {
-        router.go(AppRoutes.home);
-        return true;
+    if (tabs < 0) {
+      router.go(AppRoutes.home);
+    } else {
+      // At once, so that nothing can come in between.
+      for (var i = 0; i < above.length; i++) {
+        navigator.pop();
       }
-      late final Route<dynamic> top;
-      navigator.popUntil((route) {
-        top = route;
-        return true;
-      });
-      await navigator.maybePop();
-      if (top.isActive) return false;
-    } while (isCovered());
+    }
     // For the page underneath to say that it is in view.
     await WidgetsBinding.instance.endOfFrame;
     return true;
   }
 
-  /// A notice without a date is about the event, whichever date it shows.
-  bool _isInView(EventOnScreen event) {
-    final shown = shownEvent?.call();
-    return shown != null &&
-        shown.slug == event.slug &&
-        (event.date == null || shown.date == event.date);
-  }
+  static LocalKey? _keyOf(Route<dynamic> route) => switch (route.settings) {
+    Page(:final key) => key,
+    _ => null,
+  };
+
+  /// Also by its address: a page still loading, or of an event that is gone,
+  /// does not say what it shows.
+  bool _isInView(EventOnScreen event) =>
+      (isEventInView?.call(event) ?? false) ||
+      _addressOf(routerAccessor()) == eventPath(event.slug, date: event.date);
+
+  static String? _addressOf(GoRouter router) =>
+      router.routerDelegate.currentConfiguration.isEmpty
+      ? null
+      : router.state.uri.toString();
 
   /// Whether the top-most route is [path].
   static bool _shows(GoRouter router, String path) {
@@ -471,7 +527,12 @@ final pushMessageRouterServiceProvider = Provider<PushMessageRouterService>((
   final service = PushMessageRouterService(
     () => ref.read(appRouterProvider),
     awaitAuthRestore: ref.read(authRestoreWaiterProvider),
-    shownEvent: () => ref.read(shownEventProvider),
+    isEventInView: (event) =>
+        ref.read(shownEventProvider.notifier).isShowing(event),
+    isConsentRequired: () => ref.read(authServiceProvider).consentRequired,
+    tell: (text) => rootScaffoldMessengerKey.currentState?.showSnackBar(
+      SnackBar(behavior: SnackBarBehavior.floating, content: Text(text)),
+    ),
     localTaps: ref.read(localNotificationTapsProvider),
     localLaunchPayload: ref.read(localNotificationLaunchPayloadProvider),
   );

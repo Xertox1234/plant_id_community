@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
 import 'package:plant_community_mobile/core/theme/green_thumb_extension.dart';
 import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/providers/events_providers.dart';
 import 'package:plant_community_mobile/features/events/providers/shown_event.dart';
 import 'package:plant_community_mobile/features/events/screens/event_screen.dart';
 import 'package:plant_community_mobile/features/events/services/event_openers.dart';
@@ -1154,7 +1155,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('Report this event'), findsNothing);
         expect(find.text('Riverside Farmers Market'), findsOneWidget);
-        expect(app.address, '/events/$_slug');
+        expect(app.address, '/events/$_slug?date=2026-12-26');
       });
     }
 
@@ -1209,7 +1210,7 @@ void main() {
         await _wait(tester);
         expect(find.text('Report this event'), findsNothing);
         expect(find.text(thanks), findsNothing);
-        expect(app.address, '/events/$_slug');
+        expect(app.address, '/events/$_slug?date=2026-12-26');
         expect(find.byTooltip('More'), findsNothing);
         expect(
           find.text(
@@ -1314,6 +1315,94 @@ void main() {
       app.router.go('/forum');
       await _wait(tester);
       expect(app.shown, isNull);
+    });
+
+    for (final (how, at) in [
+      ('without a date', '/events/$_slug'),
+      ('for a date that is gone', '/events/$_slug?date=nope'),
+    ]) {
+      testWidgets('opened $how, it keeps the date it shows', (tester) async {
+        final app = _App(event: _market(), at: at);
+        await _pump(tester, app, height: 852);
+        const kept = (slug: _slug, date: '2026-12-26');
+        void expectKept() {
+          expect(_date(tester).title, 'Saturday, December 26');
+          expect(app.shown, kept);
+          expect(app.address, '/events/$_slug?date=2026-12-26');
+        }
+
+        expectKept();
+        expect(app.api.callsTo('detail'), hasLength(1));
+
+        // The next one is January 9 now.
+        app.api.detailResult = _market(
+          first: _saturday('2026-12-26', cancelled: true),
+        );
+        final event = app.container.read(
+          eventDetailProvider(_slug, 'amy').notifier,
+        );
+        await event.refreshAsAsked();
+        await _wait(tester);
+        expectKept();
+        expect(find.text('This date is cancelled'), findsOneWidget);
+        expect(app.api.callsTo('detail').last.args, [_slug, '2026-12-26']);
+
+        await _pull(tester);
+        expectKept();
+        // A link without a date would open another one.
+        await _tap(tester, find.byTooltip('Share'));
+        expect(app.shared.single.uri, eventWebUri(_slug, date: '2026-12-26'));
+
+        // Taken off entirely, it gives way, and that one is kept.
+        app.api.detailResult = aMockEvent(upcoming: _later);
+        await event.refresh('2026-12-26');
+        await _wait(tester);
+        expect(_date(tester).title, 'Saturday, January 9, 2027');
+        expect(app.shown, (slug: _slug, date: '2027-01-09'));
+        expect(app.address, '/events/$_slug?date=2027-01-09');
+      });
+    }
+
+    for (final isPushed in [false, true]) {
+      testWidgets('keeping its date leaves the page as it is, '
+          '${isPushed ? 'pushed' : 'gone to'}', (tester) async {
+        final app = _App(event: _market(), at: '/events');
+        await _pump(tester, app, height: 852);
+        final answer = app.api.hold('detail');
+        if (isPushed) {
+          unawaited(app.router.push('/events/$_slug'));
+        } else {
+          app.router.go('/events/$_slug');
+        }
+        await _wait(tester);
+        final page = tester.state(find.byType(EventScreen));
+        answer.complete();
+        await _wait(tester);
+        await _wait(tester);
+        expect(app.address, '/events/$_slug?date=2026-12-26');
+        expect(tester.state(find.byType(EventScreen)), same(page));
+        app.router.pop();
+        await _wait(tester);
+        expect(find.byType(EventScreen), findsNothing);
+        expect(find.text('Tab /events'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a date it did not know is gone from the address once '
+        'back in view', (tester) async {
+      final app = _App(event: _market());
+      final answer = app.api.hold('detail');
+      await _pump(tester, app);
+      unawaited(app.router.push('/login'));
+      await _wait(tester);
+      answer.complete();
+      await _wait(tester);
+      expect(app.address, startsWith('/login'));
+      app.router.pop();
+      await _wait(tester);
+      await _wait(tester);
+      expect(app.shown, (slug: _slug, date: '2026-12-26'));
+      expect(app.address, '/events/$_slug?date=2026-12-26');
     });
 
     testWidgets('is the top one of two', (tester) async {

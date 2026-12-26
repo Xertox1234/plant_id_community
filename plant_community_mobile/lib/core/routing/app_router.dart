@@ -43,6 +43,7 @@ import '../../features/garden/garden_screen.dart';
 import '../../services/auth_service.dart';
 import 'error_screen.dart';
 import 'main_shell.dart';
+import 'root_routes.dart';
 
 part 'app_router.g.dart';
 
@@ -174,6 +175,7 @@ GoRouter appRouter(Ref ref) {
 
   return GoRouter(
     navigatorKey: rootNavigatorKey,
+    observers: [RootRoutes()],
     initialLocation: AppRoutes.splash,
     debugLogDiagnostics: kDebugMode,
     refreshListenable: authChanged,
