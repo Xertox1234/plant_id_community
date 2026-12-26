@@ -74,10 +74,16 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
     ref.invalidate(communityStatsProvider);
     ref.invalidate(expertsProvider);
     ref.invalidate(recentTopicsProvider);
-    ref.invalidate(nextEventProvider);
+    _refreshNextEvent();
     // Auth-only: never refetch the stats for a signed-out viewer.
     if (isAuthenticated) ref.invalidate(meStatsProvider);
   }
+
+  /// Quietly: the card stays meanwhile, and if it fails.
+  void _refreshNextEvent() => ref
+      .read(nextEventProvider(ref.read(forumViewerProvider)).notifier)
+      .refresh()
+      .ignore();
 
   /// A block or a new viewer (sign-in, sign-out, account switch) changes
   /// what the home may show: who is online, unread dots, the open peek
@@ -86,8 +92,8 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
   /// keyed on the viewer as well, and every end of a session clears it on
   /// disk (audit F24).
   ///
-  /// The forum feed, recent activity and the next event are keyed on the viewer
-  /// ([forumViewerProvider]): a [newViewer] reads fresh elements of them, so
+  /// The forum feed and recent activity are keyed on the viewer
+  /// ([forumViewerProvider]): a [newViewer] reads fresh elements of both, so
   /// they are only invalidated for a block. Invalidating them for a new
   /// viewer would fetch once more for the viewer who just left.
   void _resetForViewer({bool newViewer = false}) {
@@ -95,7 +101,6 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
     if (!newViewer) {
       ref.invalidate(categoriesProvider);
       ref.invalidate(homeRecentTopicsProvider);
-      ref.invalidate(nextEventProvider);
     }
     ref.invalidate(latestRepliesProvider);
     ref.invalidate(communityStatsProvider);
@@ -114,7 +119,11 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
     ref.listen(recentTopicsProvider(viewer), (_, _) {});
     // The open peeks live as long as this screen (spec §6.4).
     ref.watch(forumHomeScopeProvider);
-    ref.listen(authorBlockChangesProvider, (_, _) => _resetForViewer());
+    ref.listen(authorBlockChangesProvider, (_, _) {
+      _resetForViewer();
+      // It can be the blocked member's. A mute hides no events.
+      _refreshNextEvent();
+    });
     ref.listen(authorMuteChangesProvider, (_, _) => _resetForViewer());
     // The signed-in member, by uid: a token refresh is not a new viewer, and
     // a Firebase user still waiting on its JWT is not signed in yet.
@@ -193,7 +202,16 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
                     0,
                     NextEventSection(key: ValueKey(viewer), viewer: viewer),
                   ),
-                  if (isAuthenticated) slot(0, const _YourSeasonSection()),
+                  // Its own node: merged into the list's it would be read
+                  // before what is above it.
+                  if (isAuthenticated)
+                    slot(
+                      0,
+                      Semantics(
+                        container: true,
+                        child: const _YourSeasonSection(),
+                      ),
+                    ),
                   slot(1, const _ExpertsSection()),
                   slot(
                     2,

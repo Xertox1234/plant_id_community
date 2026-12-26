@@ -795,12 +795,42 @@ void main() {
       expect(next(app)?.uuid, 'd1');
     });
 
-    test('stays when asking again fails', () async {
+    test('stays when asking again fails, and still takes changes', () async {
       final app = await open();
       app.api.failures['list'] = _gone;
-      app.container.invalidate(provider);
+      final notifier = app.container.read(provider.notifier);
+      expect(await _failureOf(notifier.refresh()), _gone);
+      expect(reads(app), 2);
+      app.changes.add(_attending('d1'));
+      expect(next(app)?.uuid, 'd1');
+      expect(next(app)?.attendingCount, 5);
+    });
+
+    test('is asked for once for two at a time, unless refreshed', () async {
+      final app = await open();
+      final hold = app.api.hold('list');
+      final notifier = app.container.read(provider.notifier);
+      final both = [notifier.catchUp(), notifier.catchUp()];
       await pumpEventQueue();
-      expect(app.container.read(provider).value?.uuid, 'd1');
+      expect(reads(app), 2);
+      // The one under way may be from before what asks for this.
+      final fresh = notifier.refresh();
+      hold.complete();
+      await Future.wait([...both, fresh]);
+      expect(reads(app), 3);
+    });
+
+    test('is read from the start after a first failure', () async {
+      final app = _App();
+      app.api
+        ..failures['list'] = _gone
+        ..listResult = CursorPage(items: [aCard(1)]);
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      expect(app.container.read(provider).hasError, isTrue);
+      app.api.failures.clear();
+      await app.container.read(provider.notifier).catchUp();
+      expect(next(app)?.uuid, 'd1');
     });
   });
 

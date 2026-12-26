@@ -354,19 +354,19 @@ abstract class _$EventsList extends $AsyncNotifier<PagedList<DateCard>> {
 
 /// The soonest event anywhere, for the forum: the first row of the upcoming
 /// list. Null when nothing is coming up. A change that can make it another one
-/// has it asked for again.
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
 
 @ProviderFor(NextEvent)
 final nextEventProvider = NextEventFamily._();
 
 /// The soonest event anywhere, for the forum: the first row of the upcoming
 /// list. Null when nothing is coming up. A change that can make it another one
-/// has it asked for again.
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
 final class NextEventProvider
     extends $AsyncNotifierProvider<NextEvent, DateCard?> {
   /// The soonest event anywhere, for the forum: the first row of the upcoming
   /// list. Null when nothing is coming up. A change that can make it another one
-  /// has it asked for again.
+  /// has it asked for again; what is on screen stays meanwhile, and if that fails.
   NextEventProvider._({
     required NextEventFamily super.from,
     required String? super.argument,
@@ -403,11 +403,11 @@ final class NextEventProvider
   }
 }
 
-String _$nextEventHash() => r'c74b8c022bd713c68b09a48a03275e61a44e9b89';
+String _$nextEventHash() => r'c1c186c07e3b0b05b0075fd336c1d536c06ba79e';
 
 /// The soonest event anywhere, for the forum: the first row of the upcoming
 /// list. Null when nothing is coming up. A change that can make it another one
-/// has it asked for again.
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
 
 final class NextEventFamily extends $Family
     with
@@ -429,7 +429,7 @@ final class NextEventFamily extends $Family
 
   /// The soonest event anywhere, for the forum: the first row of the upcoming
   /// list. Null when nothing is coming up. A change that can make it another one
-  /// has it asked for again.
+  /// has it asked for again; what is on screen stays meanwhile, and if that fails.
 
   NextEventProvider call(String? viewer) =>
       NextEventProvider._(argument: viewer, from: this);
@@ -440,7 +440,7 @@ final class NextEventFamily extends $Family
 
 /// The soonest event anywhere, for the forum: the first row of the upcoming
 /// list. Null when nothing is coming up. A change that can make it another one
-/// has it asked for again.
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
 
 abstract class _$NextEvent extends $AsyncNotifier<DateCard?> {
   late final _$args = ref.$arg as String?;

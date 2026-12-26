@@ -658,11 +658,45 @@ class EventsList extends _$EventsList
 
 /// The soonest event anywhere, for the forum: the first row of the upcoming
 /// list. Null when nothing is coming up. A change that can make it another one
-/// has it asked for again.
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
 @Riverpod(retry: eventsRetry)
 class NextEvent extends _$NextEvent with _HearsChanges<DateCard?> {
+  bool _isRereading = false;
+
+  /// Whether a refresh was asked for during another.
+  bool _again = false;
+
   @override
   Future<DateCard?> build(String? viewer) => _start();
+
+  @override
+  Future<DateCard?> _open(int epoch) {
+    _isRereading = _again = false;
+    return _read(epoch);
+  }
+
+  /// Asks again, for what an answer already on its way may not know. It throws
+  /// if that fails.
+  Future<void> refresh() {
+    if (_isRereading) _again = true;
+    return catchUp();
+  }
+
+  /// Asks again, unless an answer is on its way: that will do. It throws if that
+  /// fails.
+  Future<void> catchUp() async {
+    final current = state;
+    if (current is AsyncData<DateCard?>) {
+      await (_isRereading ? _reading! : _reread());
+      return;
+    }
+    if (!current.isLoading) {
+      ref.invalidateSelf();
+      // Reading the state is what starts it.
+      state;
+    }
+    await _reading;
+  }
 
   /// Whether [change] can have made another date the soonest, other than by
   /// taking this one off.
@@ -678,17 +712,38 @@ class NextEvent extends _$NextEvent with _HearsChanges<DateCard?> {
         changes,
       ).where((row) => !row.cancelled).firstOrNull;
 
-  @override
-  Future<DateCard?> _open(int epoch) async {
+  Future<DateCard?> _reread() {
+    _isRereading = true;
+    return _reading = _replace(++_epoch);
+  }
+
+  Future<DateCard?> _replace(int epoch) async {
+    try {
+      final next = await _read(epoch);
+      if (_isLatest(epoch)) {
+        // Before the state changes: a change from then on needs a new one.
+        _isRereading = false;
+        state = AsyncData(next);
+      }
+      return next;
+    } catch (_) {
+      if (_isLatest(epoch)) _isRereading = false;
+      rethrow;
+    }
+  }
+
+  Future<DateCard?> _read(int epoch) async {
     final api = ref.read(eventsApiProvider);
     final changes = _changes;
     while (true) {
+      _again = false;
       final mark = changes.mark();
       final page = await api.list(const EventFilters());
       // Nobody waits for it any more.
       if (!_isLatest(epoch)) return null;
       final since = changes.since(mark);
-      if (!since.any(_mayPrecede)) return _first(page.items, since);
+      if (_again || since.any(_mayPrecede)) continue;
+      return _first(page.items, since);
     }
   }
 
@@ -696,8 +751,10 @@ class NextEvent extends _$NextEvent with _HearsChanges<DateCard?> {
   void _take(DateCard? current, Iterable<EventChange> changes) {
     final now = _first([?current], changes);
     state = AsyncData(now);
+    // One that is running checks for itself.
+    if (_isRereading) return;
     if (current != null && now == null || changes.any(_mayPrecede)) {
-      ref.invalidateSelf();
+      _reread().ignore();
     }
   }
 }

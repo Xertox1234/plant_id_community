@@ -173,6 +173,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(_counts(api).topics, before.topics + 1);
       expect(_counts(api).experts, before.experts + 1);
+      // A mute hides no events.
+      final events = container.read(eventsApiProvider) as FakeEventsApi;
+      expect(events.callsTo('list'), hasLength(1));
     });
 
     testWidgets('a sign-in refetches the home and shows the season', (

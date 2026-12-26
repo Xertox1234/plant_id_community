@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -27,9 +28,10 @@ import 'event_parts.dart';
 /// "Next event" and its card, with the gap below; nothing while there is none to
 /// show, whatever the reason.
 ///
-/// It is above everything else in the forum, so it comes, goes or changes only
-/// where that moves nothing being read: with the page at its top, or while the
-/// member is elsewhere in the app.
+/// It is above everything else in the forum, so another event, the first or none
+/// at all waits while the page is scrolled: until the page is at its top, or for
+/// the next visit from elsewhere in the app. What becomes of the event on the
+/// card shows at once.
 class NextEventSection extends ConsumerStatefulWidget {
   /// Give it a key of [viewer], so that a new one starts fresh.
   const NextEventSection({super.key, required this.viewer});
@@ -44,15 +46,21 @@ class NextEventSection extends ConsumerStatefulWidget {
 class _NextEventSectionState extends ConsumerState<NextEventSection> {
   late final AppLifecycleListener _lifecycle;
   GoRouter? _router;
+  ScrollPosition? _page;
 
   /// The path of the page in view: the forum stays mounted under its own pages
   /// and behind the other tabs.
   String _at = AppRoutes.forum;
 
-  /// The member has come back from elsewhere in the app, and no frame has shown
-  /// the forum since.
+  /// The member has been on another tab since the forum was last in view, maybe
+  /// from one of its own pages.
+  bool _wasAway = false;
+
+  /// The member has come back from elsewhere in the app, and has neither scrolled
+  /// nor been shown what was asked for then.
   bool _isNewVisit = false;
 
+  bool _wasScrolled = false;
   DateCard? _shown;
 
   @override
@@ -64,6 +72,12 @@ class _NextEventSectionState extends ConsumerState<NextEventSection> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final page = Scrollable.of(context).position;
+    if (!identical(page, _page)) {
+      _page?.removeListener(_onScroll);
+      _page = page..addListener(_onScroll);
+      _wasScrolled = _isScrolled;
+    }
     final router = GoRouter.maybeOf(context);
     if (identical(router, _router)) return;
     _router?.routerDelegate.removeListener(_onRouteChanged);
@@ -74,12 +88,28 @@ class _NextEventSectionState extends ConsumerState<NextEventSection> {
 
   @override
   void dispose() {
+    _page?.removeListener(_onScroll);
     _router?.routerDelegate.removeListener(_onRouteChanged);
     _lifecycle.dispose();
     super.dispose();
   }
 
   NextEventProvider get _provider => nextEventProvider(widget.viewer);
+
+  bool get _isScrolled {
+    final page = _page;
+    return page != null && page.hasPixels && page.pixels > 0;
+  }
+
+  void _onScroll() {
+    // By the reader, not by the page growing or shrinking.
+    if (_page!.userScrollDirection != ScrollDirection.idle) _isNewVisit = false;
+    final isScrolled = _isScrolled;
+    if (isScrolled == _wasScrolled) return;
+    _wasScrolled = isScrolled;
+    // What has waited for this can show.
+    if (!isScrolled) setState(() {});
+  }
 
   /// Null when there is no route to tell by.
   String? _readPath() {
@@ -89,51 +119,79 @@ class _NextEventSectionState extends ConsumerState<NextEventSection> {
     return delegate.state.uri.path;
   }
 
+  static bool _isInForum(String path) =>
+      path == AppRoutes.forum || path.startsWith('${AppRoutes.forum}/');
+
   void _onRouteChanged() {
     final now = mounted ? _readPath() : null;
     if (now == null || now == _at) return;
     final before = _at;
     _at = now;
-    if (now != AppRoutes.forum) return;
-    // Back from a topic the member is still reading the same page.
-    if (!before.startsWith('${AppRoutes.forum}/')) {
-      setState(() => _isNewVisit = true);
+    // The page underneath, which stays the forum's under one pushed over it.
+    final tab = _router!.routerDelegate.currentConfiguration.uri.path;
+    if (!_isInForum(tab)) _wasAway = true;
+    if (now != AppRoutes.forum) {
+      _isNewVisit = false;
+      return;
     }
-    _catchUp();
+    // Back from a topic the member is still reading the same page.
+    if (_wasAway || !_isInForum(before)) {
+      _wasAway = false;
+      unawaited(_visit());
+    } else {
+      final next = ref.read(_provider);
+      final card = next.value;
+      if (next.hasError || card != null && _hasEnded(card)) _askAgain();
+    }
   }
+
+  /// Something may have changed elsewhere, so it is asked for again. The card
+  /// stays meanwhile, and if that fails.
+  Future<void> _visit() async {
+    setState(() => _isNewVisit = true);
+    try {
+      await ref.read(_provider.notifier).catchUp();
+    } catch (_) {
+      return;
+    }
+    if (!mounted || !_isNewVisit) return;
+    setState(() {
+      _shown = _next;
+      _isNewVisit = false;
+    });
+  }
+
+  void _askAgain() => ref.read(_provider.notifier).catchUp().ignore();
 
   void _onResume() {
     if (!mounted) return;
     // The phone may have travelled.
     ref.invalidate(viewerZoneProvider);
-    if (_at == AppRoutes.forum) _catchUp();
+    // For the time, which `build` reads.
+    setState(() {});
+    // On another tab the next visit asks.
+    if (_isInForum(_at)) _askAgain();
   }
 
   bool _hasEnded(DateCard card) =>
       !card.endsAt.isAfter(ref.read(eventsClockProvider)());
 
-  /// Asks again if the last answer will not do any more.
-  void _catchUp() {
-    final next = ref.read(_provider);
-    if (next.isLoading) return;
-    final card = next.value;
-    if (next.hasError || card != null && _hasEnded(card)) {
-      ref.invalidate(_provider);
-    }
+  /// What there is to show, as far as is known.
+  DateCard? get _next {
+    // `.value`: it stays through a first read that is tried again.
+    final next = ref.read(_provider).value;
+    final hasZone = ref.read(viewerZoneProvider).hasValue;
+    return !hasZone || next == null || _hasEnded(next) ? null : next;
   }
 
   @override
   Widget build(BuildContext context) {
-    // `.value`: it stays through a refresh, and through one that fails.
-    final next = ref.watch(_provider).value;
+    ref.watch(_provider);
     final zone = ref.watch(viewerZoneProvider);
     final now = ref.watch(eventsClockProvider)();
-    final page = Scrollable.of(context).position;
-    final isScrolled = page.hasPixels && page.pixels > 0;
-    if (!isScrolled || _isNewVisit) {
-      _shown = !zone.hasValue || next == null || _hasEnded(next) ? null : next;
-    }
-    _isNewVisit = false;
+    final next = _next;
+    final isSame = next != null && next.uuid == _shown?.uuid;
+    if (isSame || !_isScrolled || _isNewVisit) _shown = next;
     final card = _shown;
     if (card == null) return const SizedBox.shrink();
     return Padding(

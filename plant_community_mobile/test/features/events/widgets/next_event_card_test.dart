@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/features/events/models/event.dart';
 import 'package:plant_community_mobile/features/events/providers/events_providers.dart';
@@ -11,11 +12,14 @@ import 'package:plant_community_mobile/features/events/widgets/event_cover.dart'
 import 'package:plant_community_mobile/features/events/widgets/next_event_card.dart';
 import 'package:plant_community_mobile/features/forum/forum_screen.dart';
 import 'package:plant_community_mobile/features/forum/models/models.dart';
+import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
 import 'package:plant_community_mobile/features/forum/widgets/home/forum_season_card.dart';
 
+import '../../forum/support/forum_test_support.dart';
 import '../support/event_builders.dart';
 import '../support/form_app.dart';
 import '../support/phone_matrix.dart';
+import '../support/thread_app.dart' show testThread, threadPath;
 
 const _refused = EventFailure(FailureKind.refused, 'No.', status: 403);
 const _market = 'Riverside Farmers Market';
@@ -86,6 +90,36 @@ Future<void> _goTo(WidgetTester tester, FormApp app, String path) async {
   await settle(tester);
 }
 
+/// Opens a page over the one in view.
+Future<void> _push(WidgetTester tester, FormApp app, String path) async {
+  unawaited(app.router.push(path));
+  await settle(tester);
+}
+
+Future<void> _back(WidgetTester tester, FormApp app) async {
+  app.router.pop();
+  await settle(tester);
+}
+
+void _change(FormApp app, EventChange change) =>
+    app.container.read(eventChangesProvider.notifier).add(change);
+
+const _cancelled = DateChanged(slug: 'market', date: 'd1', cancelled: true);
+
+Future<void> _resume(WidgetTester tester) async {
+  for (final state in [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
+  await settle(tester);
+}
+
 final _title = find.text('Next event');
 
 /// Off-screen counts: it is there, above what is in view.
@@ -117,6 +151,19 @@ Future<void> _pullToRefresh(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 1));
   await settle(tester);
 }
+
+/// Drags as a finger does.
+Future<void> _dragDown(WidgetTester tester, double by) async {
+  await tester.drag(find.byType(ForumScreen), Offset(0, -by));
+  await tester.pump();
+}
+
+/// What of [wanted] a screen reader comes to, in its order.
+List<String> _readOut(WidgetTester tester, List<String> wanted) => [
+  for (final node in tester.semantics.simulatedAccessibilityTraversal())
+    for (final one in wanted)
+      if (node.label.toLowerCase().contains(one.toLowerCase())) one,
+];
 
 double _topOf(WidgetTester tester, Finder finder) =>
     tester.getTopLeft(finder).dy;
@@ -219,6 +266,14 @@ void main() {
       expect(_shown(tester), _market);
     });
 
+    testWidgets('and shows once the page is at its top', (tester) async {
+      await openLate(tester);
+      await _scrollTo(tester, 100);
+      expect(_shown(tester), isNull);
+      await _scrollTo(tester, 0);
+      expect(_shown(tester), _market);
+    });
+
     testWidgets('nor on coming back from a page of the forum', (tester) async {
       final app = await openLate(tester);
       final before = _topOf(tester, find.text('Forum 10'));
@@ -246,9 +301,171 @@ void main() {
     await settle(tester);
     expect(_topOf(tester, find.text('Forum 10')), before);
 
-    await _goTo(tester, app, AppRoutes.profile);
-    await _goTo(tester, app, AppRoutes.forum);
+    await _scrollTo(tester, 0);
     expect(_shown(tester), isNull);
+  });
+
+  group('with the forum scrolled', () {
+    testThread('a reply made in a topic shows its count on return', (
+      tester,
+    ) async {
+      const slug = 'swap-ab12cd';
+      const date = '2026-12-26';
+      final app = _app(
+        rows: [
+          aMockCard(
+            date,
+            slug: slug,
+            title: _market,
+            start: '${date}T09:00',
+            end: '${date}T15:00',
+            attending: 18,
+          ),
+        ],
+      );
+      app.api.replyResult = (attendingCount: 19, myReply: Reply.attending);
+      app.forum
+        ..topicDetail = topicDetail(
+          title: _market,
+          event: aThreadEvent(next: aMarketDay(date, attending: 18)),
+        )
+        ..posts = CursorPage(items: [post(id: 1)]);
+      await _open(tester, app);
+      await _scrollTo(tester, 300);
+      // The server's own answer is not in yet.
+      app.api.hold('list');
+      await _push(tester, app, threadPath);
+      await press(tester, find.text('Attending'));
+      await _back(tester, app);
+      expect(_scroll(tester).pixels, 300);
+      expect(find.text('19 attending', skipOffstage: false), findsOneWidget);
+    });
+
+    testThread('one cancelled by way of a topic is gone at the top', (
+      tester,
+    ) async {
+      final app = _app();
+      await _open(tester, app);
+      await _scrollTo(tester, 400);
+      final before = _topOf(tester, find.text('Forum 10'));
+      await _push(tester, app, threadPath);
+      await _push(tester, app, '/events/market?date=d1');
+      app.api.listResult = CursorPage(items: [_row(title: _swap)]);
+      _change(app, _cancelled);
+      await _back(tester, app);
+      await _back(tester, app);
+      expect(app.at, AppRoutes.forum);
+      expect(_topOf(tester, find.text('Forum 10')), before);
+      await _scrollTo(tester, 0);
+      expect(_shown(tester), _swap);
+    });
+
+    testWidgets('one of a member blocked by way of a page is gone at the top', (
+      tester,
+    ) async {
+      final app = _app();
+      await _open(tester, app);
+      await _scrollTo(tester, 400);
+      final before = _topOf(tester, find.text('Forum 10'));
+      await _push(tester, app, '/forum/boards/f10');
+      app.api.listResult = const CursorPage(items: []);
+      app.container
+          .read(authorBlockChangesProvider.notifier)
+          .emit(username: 'riverside_market', blocked: true);
+      await _back(tester, app);
+      expect(_shown(tester), _market);
+      expect(_topOf(tester, find.text('Forum 10')), before);
+      await _scrollTo(tester, 0);
+      expect(_shown(tester), isNull);
+    });
+
+    testWidgets('one cancelled on its own page is gone on the way back', (
+      tester,
+    ) async {
+      final app = _app();
+      await _open(tester, app);
+      await _scrollTo(tester, 60);
+      await tester.tap(find.text(_market));
+      await settle(tester);
+      app.api.listResult = CursorPage(items: [_row(title: _swap)]);
+      final hold = app.api.hold('list');
+      _change(app, _cancelled);
+      await _back(tester, app);
+      expect(_scroll(tester).pixels, 60);
+      expect(_shown(tester), isNull);
+      hold.complete();
+      await settle(tester);
+      expect(_shown(tester), _swap);
+    });
+
+    testWidgets('a visit takes its own answer, however late', (tester) async {
+      final app = _app();
+      await _open(tester, app);
+      await _scrollTo(tester, 300);
+      await _goTo(tester, app, AppRoutes.profile);
+      app.api.listResult = CursorPage(items: [_row(title: _swap)]);
+      final hold = app.api.hold('list');
+      _change(app, _cancelled);
+      await _goTo(tester, app, AppRoutes.forum);
+      expect(_scroll(tester).pixels, 300);
+      expect(_shown(tester), isNull);
+      hold.complete();
+      await settle(tester);
+      expect(_shown(tester), _swap);
+
+      // That was the visit: what comes now waits again.
+      app.api.listResult = CursorPage(items: [_row()]);
+      _change(app, EventReplaced(anEvent(slug: 'market')));
+      await settle(tester);
+      expect(_shown(tester), _swap);
+    });
+
+    testWidgets('a visit whose reader scrolls on is over', (tester) async {
+      final app = _app();
+      await _open(tester, app);
+      await _scrollTo(tester, 200);
+      await _goTo(tester, app, AppRoutes.profile);
+      app.api.listResult = CursorPage(items: [_row(title: _swap)]);
+      final hold = app.api.hold('list');
+      await _goTo(tester, app, AppRoutes.forum);
+      await _dragDown(tester, 100);
+      final before = _topOf(tester, find.text('Forum 10'));
+      hold.complete();
+      await settle(tester);
+      expect(_shown(tester), _market);
+      expect(_topOf(tester, find.text('Forum 10')), before);
+    });
+
+    testWidgets('a visit counts when the forum was left on its own page', (
+      tester,
+    ) async {
+      final app = _app();
+      await _open(tester, app);
+      await _scrollTo(tester, 300);
+      await _push(tester, app, '/forum/boards/f10');
+      final shell = StatefulNavigationShell.of(
+        tester.element(find.byType(ForumScreen, skipOffstage: false)),
+      );
+      shell.goBranch(4);
+      await settle(tester);
+      expect(app.at, AppRoutes.profile);
+      app.api.listResult = CursorPage(items: [_row(title: _swap)]);
+      shell.goBranch(3);
+      await settle(tester);
+      expect(app.at, '/forum/boards/f10');
+      await _back(tester, app);
+      expect(app.at, AppRoutes.forum);
+      expect(_scroll(tester).pixels, 300);
+      expect(_shown(tester), _swap);
+    });
+  });
+
+  testWidgets('a screen reader comes to it before the season', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _open(tester, _app());
+    const inOrder = ['Next event', _market, 'Your season', 'Shelf 0'];
+    expect(_readOut(tester, inOrder), inOrder);
+    handle.dispose();
   });
 
   testWidgets('refresh_asks_again', (tester) async {
@@ -300,23 +517,23 @@ void main() {
       expect(_shown(tester), _swap);
     });
 
+    testWidgets('goes even when nothing says what is next', (tester) async {
+      var now = DateTime.utc(2026, 12, 25, 18);
+      final app = _app(clock: () => now);
+      await _open(tester, app);
+      now = DateTime.utc(2026, 12, 27);
+      app.api.failures['list'] = _refused;
+      await _resume(tester);
+      expect(_shown(tester), isNull);
+    });
+
     testWidgets('gives way when the app is opened again', (tester) async {
       var now = DateTime.utc(2026, 12, 25, 18);
       final app = _app(clock: () => now);
       await _open(tester, app);
       now = DateTime.utc(2026, 12, 27);
       app.api.listResult = const CursorPage(items: []);
-      for (final state in [
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-      }
-      await settle(tester);
+      await _resume(tester);
       expect(_shown(tester), isNull);
     });
   });
@@ -332,20 +549,54 @@ void main() {
     expect(_shown(tester), _market);
   });
 
-  testWidgets('a visit with nothing new asks nothing', (tester) async {
-    final app = _app();
-    await _open(tester, app);
-    final asked = app.api.callsTo('list').length;
-    await _goTo(tester, app, AppRoutes.profile);
-    await _goTo(tester, app, AppRoutes.forum);
-    expect(app.api.callsTo('list'), hasLength(asked));
-  });
+  for (final (name, again) in [
+    (
+      'visit',
+      (WidgetTester tester, FormApp app) async {
+        await _goTo(tester, app, AppRoutes.profile);
+        await _goTo(tester, app, AppRoutes.forum);
+      },
+    ),
+    ('app resume', (WidgetTester tester, FormApp app) => _resume(tester)),
+  ]) {
+    testWidgets('a $name asks again quietly', (tester) async {
+      final app = _app();
+      await _open(tester, app);
+      app.api.listResult = CursorPage(items: [_row(title: _swap)]);
+      final hold = app.api.hold('list');
+      await again(tester, app);
+      expect(app.api.callsTo('list'), hasLength(2));
+      expect(_shown(tester), _market, reason: 'it stays meanwhile');
+      hold.complete();
+      await settle(tester);
+      expect(_shown(tester), _swap);
+    });
+
+    testWidgets('a $name that fails keeps the card, which still changes', (
+      tester,
+    ) async {
+      final app = _app();
+      await _open(tester, app);
+      app.api.failures['list'] = _refused;
+      await again(tester, app);
+      expect(app.api.callsTo('list'), hasLength(2));
+      expect(_shown(tester), _market);
+      _change(
+        app,
+        const DateChanged(slug: 'market', date: 'd1', attendingCount: 19),
+      );
+      await settle(tester);
+      expect(find.text('19 attending'), findsOneWidget);
+    });
+  }
 
   testWidgets('a_new_viewer_starts_fresh', (tester) async {
     final app = _app();
     await _open(tester, app);
+    // Else it would be kept, as a scrolled page is not moved.
+    await _scrollTo(tester, 300);
     app.api.failures['list'] = _refused;
-    app.signIn(null);
+    app.signIn('ben');
     await settle(tester);
     expect(_shown(tester), isNull);
   });
