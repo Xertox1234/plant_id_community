@@ -83,6 +83,22 @@ class DateRemoved extends EventChange {
   final String date;
 }
 
+/// The host changed the times or the note of one date. Nothing else is said of
+/// it, so that a reply made meanwhile stays.
+class DateSaved extends EventChange {
+  const DateSaved({required String slug, required this.row}) : super(slug);
+
+  final EventDateRow row;
+
+  EventDateRow _on(EventDateRow old) => old.copyWith(
+    startsAt: row.startsAt,
+    endsAt: row.endsAt,
+    localStart: row.localStart,
+    localEnd: row.localEnd,
+    note: row.note,
+  );
+}
+
 /// The event was edited, cancelled or put back on. Apply [eventWithChanges] to
 /// an answer first, like any other read: a reply or a photo can have come
 /// meanwhile.
@@ -115,6 +131,8 @@ bool _covers(EventChange newer, EventChange older) {
     (PhotoSaved(), PhotoSaved()) => true,
     (DateRemoved(:final date), DateRemoved(date: final other)) ||
     (DateRemoved(:final date), DateChanged(date: final other)) => date == other,
+    (DateRemoved(:final date), DateSaved(:final row)) => date == row.uuid,
+    (DateSaved(row: final a), DateSaved(row: final b)) => a.uuid == b.uuid,
     (final DateChanged a, final DateChanged b) =>
       a.date == b.date &&
           (a.attendingCount != null || b.attendingCount == null) &&
@@ -184,6 +202,8 @@ EventDetail? eventWithChanges(
     switch (change) {
       case DateChanged():
         now = patchDate(now, change.date, change._on);
+      case DateSaved(:final row):
+        now = patchDate(now, row.uuid, change._on);
       case DateRemoved():
         now = withoutDate(now, change.date);
       case EventReplaced():
@@ -486,7 +506,8 @@ class EventsList extends _$EventsList
 
   /// An edit can have moved the rows.
   @override
-  bool _outdates(EventChange change) => change is EventReplaced;
+  bool _outdates(EventChange change) =>
+      change is EventReplaced || change is DateSaved;
 
   @override
   bool _lacks(List<DateCard> rows, EventChange change) =>
@@ -505,6 +526,8 @@ class EventsList extends _$EventsList
       for (final row in rows)
         ?switch (change) {
           DateChanged(:final date) when row.uuid == date =>
+            change._on(row) as DateCard,
+          DateSaved(row: final saved) when row.uuid == saved.uuid =>
             change._on(row) as DateCard,
           DateRemoved(:final date) when row.uuid == date => null,
           EventRemoved(:final slug) when row.event.slug == slug => null,
@@ -594,10 +617,10 @@ Future<EventDetail> _freshEvent(
       : _readEvent(ref.read(eventsApiProvider), changes, slug, viewer, date);
 }
 
-/// Reads the event `slug` for `viewer`, for the form that edits it: what a page
-/// has can be old.
+/// Reads the event `slug` for `viewer`, for the form that edits it and after an
+/// action that may have gone through: what a page has can be old.
 final freshEventProvider =
-    Provider<Future<EventDetail> Function(String slug, String viewer)>(
+    Provider<Future<EventDetail> Function(String slug, String? viewer)>(
       (ref) =>
           (slug, viewer) => _freshEvent(
             ref,

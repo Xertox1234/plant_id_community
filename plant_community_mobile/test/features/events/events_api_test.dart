@@ -461,4 +461,34 @@ void main() {
     expect(server.requests.last.data, {'title': 'New'});
     expect(event.title, 'New');
   });
+
+  test('hosts_cancel_and_restore_by_post', () async {
+    server.body = {'slug': 'swap', 'status': 'cancelled', 'can_restore': true};
+    for (final (call, path) in [
+      (() => api.cancel('swap'), 'swap/cancel/'),
+      (() => api.restore('swap'), 'swap/restore/'),
+      (() => api.cancelDate('swap', 'd1'), 'swap/dates/d1/cancel/'),
+      (() => api.restoreDate('swap', 'd1'), 'swap/dates/d1/restore/'),
+    ]) {
+      final event = await call();
+      expect(server.asked, 'POST $_root/events/$path');
+      expect(event.status, EventStatus.cancelled);
+      expect(event.canRestore, isTrue);
+    }
+  });
+
+  test('update_date_answers_with_that_date', () async {
+    server.body = {
+      'uuid': 'd1',
+      'starts_at': '2026-12-26T17:00:00Z',
+      'ends_at': '2026-12-26T21:00:00Z',
+      'local_start': '2026-12-26T10:00',
+      'note': 'Indoors',
+    };
+    final row = await api.updateDate('swap', 'd1', {'start_time': '10:00'});
+    expect(server.asked, 'PATCH $_root/events/swap/dates/d1/');
+    expect(server.requests.last.data, {'start_time': '10:00'});
+    expect((row.uuid, row.note), ('d1', 'Indoors'));
+    expect(row.localStart, '2026-12-26T10:00');
+  });
 }

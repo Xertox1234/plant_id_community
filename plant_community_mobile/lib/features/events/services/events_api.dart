@@ -147,6 +147,24 @@ abstract interface class EventsApi {
   Future<EventDetail> setCover(String slug, String path);
 
   Future<EventDetail> removeCover(String slug);
+
+  /// Calls the whole event off. It answers with the event, as the three below
+  /// do, which may not list the date acted on.
+  Future<EventDetail> cancel(String slug);
+
+  Future<EventDetail> restore(String slug);
+
+  Future<EventDetail> cancelDate(String slug, String date);
+
+  Future<EventDetail> restoreDate(String slug, String date);
+
+  /// Changes what [body] has of one date: `start_time` and `end_time`, "09:00"
+  /// in the event's zone, and `note`.
+  Future<EventDateRow> updateDate(
+    String slug,
+    String date,
+    Map<String, Object?> body,
+  );
 }
 
 /// An event's page on the website, for sharing.
@@ -290,6 +308,33 @@ class HttpEventsApi implements EventsApi {
   @override
   Future<EventDetail> removeCover(String slug) async =>
       EventDetail.fromJson(await _send(() => _api.delete(_coverPath(slug))));
+
+  @override
+  Future<EventDetail> cancel(String slug) => _act('${_eventPath(slug)}cancel/');
+
+  @override
+  Future<EventDetail> restore(String slug) =>
+      _act('${_eventPath(slug)}restore/');
+
+  @override
+  Future<EventDetail> cancelDate(String slug, String date) =>
+      _act(_datePath(slug, date, 'cancel/'));
+
+  @override
+  Future<EventDetail> restoreDate(String slug, String date) =>
+      _act(_datePath(slug, date, 'restore/'));
+
+  @override
+  Future<EventDateRow> updateDate(
+    String slug,
+    String date,
+    Map<String, Object?> body,
+  ) async => EventDateRow.fromJson(
+    await _send(() => _api.patch(_datePath(slug, date, ''), data: body)),
+  );
+
+  Future<EventDetail> _act(String path) async =>
+      EventDetail.fromJson(await _send(() => _api.post(path)));
 
   /// The API's address without a trailing slash.
   String get _base => _api.baseUrl.replaceFirst(RegExp(r'/+$'), '');

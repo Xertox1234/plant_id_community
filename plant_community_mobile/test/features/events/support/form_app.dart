@@ -109,6 +109,8 @@ class FormApp {
     EventOptions options = formOptions,
     String zone = 'America/Edmonton',
     FakeAuthService? auth,
+    String username = 'riverside_market',
+    DateTime? now,
   }) {
     api
       ..optionsResult = options
@@ -124,13 +126,13 @@ class FormApp {
         _viewer.overrideWith(() => _Viewer(viewer)),
         viewerZoneProvider.overrideWith((ref) async => zone),
         eventsClockProvider.overrideWithValue(
-          () => DateTime.utc(2027, 1, 8, 18),
+          () => now ?? DateTime.utc(2027, 1, 8, 18),
         ),
         eventPhotoPickerProvider.overrideWithValue(picker),
         forumApiProvider.overrideWithValue(FakeForumApi()),
         forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
         userProfileServiceProvider.overrideWith(
-          () => FakeUserProfileService(username: 'riverside_market'),
+          () => FakeUserProfileService(username: username),
         ),
       ],
     );

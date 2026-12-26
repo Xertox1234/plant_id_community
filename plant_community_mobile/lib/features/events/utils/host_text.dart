@@ -5,6 +5,7 @@
 library;
 
 import '../models/event.dart';
+import 'event_errors.dart' show HostAct;
 
 const CancelScope _unknown = (dates: 1, people: 0);
 
@@ -53,3 +54,40 @@ String cancelHint(EventDetail event, {required bool isHost}) {
 String othersText(EventDetail event) => (event.cancelScope?.dates ?? 0) > 1
     ? 'The other dates stay on.'
     : 'No other date is on.';
+
+/// What is said once [row], or the whole event, is cancelled or back on, going
+/// by [event] as it now is. [unchecked] is a date of it that no answer had: it
+/// most likely is as shown.
+String outcomeText(
+  EventDetail event,
+  HostAct act,
+  EventDateRow? row, {
+  EventDateRow? unchecked,
+  required String Function(EventDateRow row) dayOf,
+}) {
+  if (act == HostAct.cancel) {
+    // Staff may have cancelled all of it meanwhile.
+    final isDate = row != null && event.status == EventStatus.live;
+    return '${isDate ? dayOf(row) : event.title} is cancelled.';
+  }
+  if (row != null) {
+    final back = '${dayOf(row)} is back on.';
+    return unchecked == null ? back : '$back Pull down to check its times.';
+  }
+  final back = '${event.title} is back on.';
+  if (event.nextDate == null) {
+    return '$back Its dates were cancelled on their own, so none is on yet.';
+  }
+  final told = event.upcomingDates.where((one) => one.uuid != unchecked?.uuid);
+  final others = told.any((one) => one.cancelled)
+      ? ' Dates cancelled on their own are still off.'
+      // Those not listed may be off as well.
+      : event.upcomingDatesCount > told.length
+      ? ' Any dates cancelled on their own stay off.'
+      : '';
+  final doubt = unchecked == null
+      ? ''
+      : ' We couldn’t check ${dayOf(unchecked)}. Pull down to see if it’s back '
+            'on.';
+  return '$back$others$doubt';
+}

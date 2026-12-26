@@ -290,7 +290,7 @@ final class EventsListProvider
   }
 }
 
-String _$eventsListHash() => r'7c8a42f5edcab1083cfe7607e408a73334261e22';
+String _$eventsListHash() => r'93e47663b8ed68d09623b0223ba944d1036b6e3b';
 
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply

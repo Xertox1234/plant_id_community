@@ -31,6 +31,13 @@ class FakeEventsApi implements EventsApi {
   /// The event as [setCover] and [removeCover] leave it. Unset, they find none.
   EventDetail? coverResult;
 
+  /// The event as cancelling it or a date, or putting either back on, leaves it.
+  /// Unset, that is [detailResult].
+  EventDetail? actionResult;
+
+  /// The date as [updateDate] leaves it. Unset, it finds none.
+  EventDateRow? dateResult;
+
   /// Later pages of [attendees], by the address asked for.
   Map<String, CursorPage<MemberCard>> attendeePages = {};
 
@@ -134,4 +141,34 @@ class FakeEventsApi implements EventsApi {
   @override
   Future<EventDetail> removeCover(String slug) =>
       _answer('removeCover', [slug], () => _found(coverResult));
+
+  Future<EventDetail> _act(String method, List<Object?> args) =>
+      _answer(method, args, () => _found(actionResult ?? detailResult));
+
+  @override
+  Future<EventDetail> cancel(String slug) => _act('cancel', [slug]);
+
+  @override
+  Future<EventDetail> restore(String slug) => _act('restore', [slug]);
+
+  @override
+  Future<EventDetail> cancelDate(String slug, String date) =>
+      _act('cancelDate', [slug, date]);
+
+  @override
+  Future<EventDetail> restoreDate(String slug, String date) =>
+      _act('restoreDate', [slug, date]);
+
+  @override
+  Future<EventDateRow> updateDate(
+    String slug,
+    String date,
+    Map<String, Object?> body,
+  ) => _answer(
+    'updateDate',
+    [slug, date, body],
+    () =>
+        dateResult ??
+        (throw const EventFailure(FailureKind.gone, 'Gone.', status: 404)),
+  );
 }

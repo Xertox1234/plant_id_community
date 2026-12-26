@@ -225,6 +225,26 @@ void main() {
     });
   });
 
+  test('withLaterDates keeps none from before the event went off or on', () {
+    final rows = [row(1), row(2)];
+    final prev = event(upcoming: [...rows, row(9)], count: 3);
+    final live = event(upcoming: rows, count: 3);
+    final off = event(status: EventStatus.cancelled, upcoming: rows, count: 3);
+    expect(ids(withLaterDates(live, prev, null).upcomingDates), [
+      'd1',
+      'd2',
+      'd9',
+    ]);
+    expect(ids(withLaterDates(off, prev, null).upcomingDates), ['d1', 'd2']);
+  });
+
+  test('isOver goes by the clock too', () {
+    final open = event(upcoming: [row(3)]);
+    expect(isOver(open, row(3), DateTime.utc(2027, 1, 3)), isFalse);
+    expect(isOver(open, row(3), DateTime.utc(2027, 1, 3, 1)), isTrue);
+    expect(isOver(event(past: past), row(2), DateTime.utc(2026)), isTrue);
+  });
+
   group('withoutDate', () {
     test('goes on to the next date that is on', () {
       final off = row(4).copyWith(cancelled: true);

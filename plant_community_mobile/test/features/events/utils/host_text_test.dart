@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/utils/event_errors.dart';
 import 'package:plant_community_mobile/features/events/utils/host_text.dart';
 
 import '../support/event_builders.dart';
@@ -113,5 +114,69 @@ void main() {
       'No other date is on.',
     );
     expect(othersText(_event()), 'No other date is on.');
+  });
+
+  group('outcomeText', () {
+    EventDateRow row(int day, {bool off = false}) => EventDateRow(
+      uuid: 'd$day',
+      startsAt: DateTime.utc(2027, 1, day),
+      endsAt: DateTime.utc(2027, 1, day, 1),
+      localStart: '',
+      localEnd: '',
+      localDate: '',
+      cancelled: off,
+    );
+    String text(
+      HostAct act, {
+      EventDateRow? date,
+      EventStatus status = EventStatus.live,
+      List<EventDateRow> upcoming = const [],
+      int? count,
+    }) => outcomeText(
+      EventDetail(
+        slug: 's',
+        title: 'The market',
+        category: const EventCategory(slug: 'market', name: 'Market'),
+        timezone: 'America/Edmonton',
+        host: const MemberCard(username: 'amy'),
+        status: status,
+        startDate: '',
+        endDate: '',
+        nextDate: upcoming.where((row) => !row.cancelled).firstOrNull,
+        upcomingDates: upcoming,
+        upcomingDatesCount: count ?? upcoming.length,
+      ),
+      act,
+      date,
+      dayOf: (row) => row.uuid,
+    );
+
+    test('names what was cancelled', () {
+      expect(text(HostAct.cancel, date: row(1)), 'd1 is cancelled.');
+      expect(text(HostAct.cancel), 'The market is cancelled.');
+      // Staff cancelled all of it meanwhile.
+      expect(
+        text(HostAct.cancel, date: row(1), status: EventStatus.cancelled),
+        'The market is cancelled.',
+      );
+    });
+
+    test('says which dates stay off', () {
+      const back = 'The market is back on.';
+      expect(text(HostAct.restore, date: row(1)), 'd1 is back on.');
+      expect(text(HostAct.restore, upcoming: [row(1)]), back);
+      expect(
+        text(HostAct.restore, upcoming: [row(1), row(2, off: true)]),
+        '$back Dates cancelled on their own are still off.',
+      );
+      expect(
+        text(HostAct.restore, upcoming: [row(1)], count: 2),
+        '$back Any dates cancelled on their own stay off.',
+      );
+      expect(
+        text(HostAct.restore, upcoming: [row(1, off: true)]),
+        '$back Its dates were cancelled on their own, so none is on yet.',
+      );
+    });
   });
 }

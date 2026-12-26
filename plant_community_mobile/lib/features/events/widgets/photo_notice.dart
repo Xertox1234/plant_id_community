@@ -13,6 +13,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_spacing.dart';
 import '../../../shared/widgets/canopy_notice.dart';
+import '../providers/host_actions.dart';
 import '../providers/host_news.dart';
 import '../providers/refresh_event.dart';
 import '../services/event_photos.dart';
@@ -40,11 +41,15 @@ class PhotoNotice extends ConsumerStatefulWidget {
   const PhotoNotice({
     super.key,
     required this.slug,
+    required this.actions,
     required this.hasPhoto,
     this.onNews,
   });
 
   final String slug;
+
+  /// What the host does on this page: only the newest is told, that or this.
+  final HostActionsProvider actions;
 
   /// The event has a photo, whatever becomes of the one being sent.
   final bool hasPhoto;
@@ -122,7 +127,9 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
     // Not now: the tree is being built.
     final (slug, photos) = (widget.slug, _photos);
     final pending = ref.read(pendingHostNewsProvider.notifier);
+    final actions = ref.read(widget.actions.notifier);
     scheduleMicrotask(() {
+      actions.clear();
       if (news != null) {
         pending.take(slug);
         if (mounted) widget.onNews?.call();
@@ -133,6 +140,13 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(widget.actions, (_, said) {
+      if (said == null) return;
+      setState(() {
+        _news = null;
+        _ended = null;
+      });
+    });
     final photo = ref.watch(
       eventPhotosProvider.select((photos) => photos[widget.slug]),
     );

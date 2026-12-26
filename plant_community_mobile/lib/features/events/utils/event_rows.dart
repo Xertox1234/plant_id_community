@@ -35,6 +35,11 @@ EventDateRow? shownDate(EventDetail event, String? uuid) {
   return first.firstOrNull ?? second.firstOrNull;
 }
 
+/// Whether the date has ended, also if that was after the event was read.
+bool isOver(EventDetail event, EventDateRow row, DateTime now) =>
+    event.pastDates.any((past) => past.uuid == row.uuid) ||
+    !row.endsAt.isAfter(now);
+
 /// `event` with every copy of the date `uuid` passed through `patch`.
 EventDetail patchDate(
   EventDetail event,
@@ -72,7 +77,11 @@ EventDetail withDate(
 
 /// A fresh `event` with the dates `prev` had loaded past the first 60. The API
 /// lists the date `asked` for if there is one, so if it is not here, it is gone.
+///
+/// Cancelling an event, or putting it back on, changes its dates too: then
+/// `prev` has none that are right still.
 EventDetail withLaterDates(EventDetail event, EventDetail prev, String? asked) {
+  if (event.status != prev.status) return event;
   final rows = event.upcomingDates;
   if (rows.isEmpty || event.upcomingDatesCount <= rows.length) return event;
   final last = rows.length > _listed ? rows[_listed - 1] : rows.last;
