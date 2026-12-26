@@ -163,6 +163,21 @@ void main() {
     expect(_line(tester), isNull);
   });
 
+  testWidgets('says that its thread was not created, photo or not', (
+    tester,
+  ) async {
+    final app = _App()..tell(HostNews.publishedWithoutThread);
+    final hold = app.api.hold('setCover');
+    app.photos.send(_slug, _photo);
+    await _pump(tester, app);
+    const live = 'Your event is live. The forum thread wasn’t created.';
+    expect(_line(tester), '$live Adding your photo…');
+
+    hold.complete();
+    await _wait(tester);
+    expect(_line(tester), live);
+  });
+
   testWidgets('adds the photo when it arrives', (tester) async {
     final app = _App()..tell(HostNews.published);
     final hold = app.api.hold('setCover');
@@ -494,6 +509,12 @@ void main() {
         app
           ..tell(HostNews.saved)
           ..api.failures['setCover'] = _refused;
+        return app.photos.send(_slug, _photo);
+      },
+      'without its thread too': (app) {
+        app
+          ..tell(HostNews.publishedWithoutThread)
+          ..api.failures['setCover'] = _offline;
         return app.photos.send(_slug, _photo);
       },
       'not removed': (app) {

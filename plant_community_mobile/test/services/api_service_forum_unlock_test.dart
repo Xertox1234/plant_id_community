@@ -93,6 +93,46 @@ void main() {
     expect(adapter.sent.map(_unlock), [null, null]);
   });
 
+  test('header is sent on the events API with auth', () async {
+    await api.get('/events/');
+    await api.post('/events/swap-ab12cd/thread/');
+    await api.get('$_base/events/?cursor=abc');
+    expect(adapter.sent.map(_unlock), ['t1,t2', 't1,t2', 't1,t2']);
+  });
+
+  test('a base url that ends in a slash changes nothing', () async {
+    api = ApiService(baseUrl: '$_base/', authToken: 'jwt');
+    api.dioForTesting.httpClientAdapter = adapter;
+    api.setForumUnlockTokens(['t1']);
+    await api.get('/events/');
+    expect(_unlock(adapter.sent.single), 't1');
+  });
+
+  test('header is not sent on the events API without auth', () async {
+    api.setAuthToken(null);
+    await api.get('/events/');
+    expect(_unlock(adapter.sent.single), isNull);
+  });
+
+  test("header is not sent to another host's /events/", () async {
+    await api.get('http://other.example/api/v1/events/');
+    await api.get('http://api.test:8443/api/v1/events/');
+    await api.get('https://api.test/api/v1/events/');
+    expect(adapter.sent.map(_unlock), [null, null, null]);
+  });
+
+  test('header is not sent to a path that only looks like the events '
+      'API', () async {
+    await api.get('/garden/events/');
+    await api.get('/events-export/');
+    await api.get('/my-events/');
+    await api.get('/events/../auth/user/');
+    await api.get('http://api.test/events/');
+    await api.get('http://api.test/api/v2/events/');
+    expect(adapter.sent.map(_unlock), everyElement(isNull));
+    expect(adapter.sent, hasLength(6));
+  });
+
   test('cursor urls (absolute) under /forum/ carry the header', () async {
     await api.get('$_base/forum/boards/care/topics/?cursor=abc');
     expect(_unlock(adapter.sent.single), 't1,t2');
@@ -166,6 +206,17 @@ void main() {
     expect(response.statusCode, 200);
     expect(adapter.sent.map(_unlock), ['t1,t2', null]);
     expect(adapter.sent.last.headers['Authorization'], 'Bearer fresh');
+  });
+
+  test('a retry on the events API after a sign-out drops it', () async {
+    adapter = _RecordingAdapter(statuses: [401, 200]);
+    api.dioForTesting.httpClientAdapter = adapter;
+    api.setAccessTokenRefresher(() async {
+      api.setForumUnlockTokens(const []);
+      return 'fresh';
+    });
+    await api.get('/events/');
+    expect(adapter.sent.map(_unlock), ['t1,t2', null]);
   });
 
   group('HttpForumApi.unlockBoard', () {

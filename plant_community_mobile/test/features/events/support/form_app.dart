@@ -19,6 +19,8 @@ import 'package:plant_community_mobile/features/events/widgets/form_fields.dart'
 import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
+import 'package:plant_community_mobile/features/forum/services/forum_unlock_store.dart';
+import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/services/user_profile_service.dart';
 
@@ -104,15 +106,20 @@ EventDetail aHostedEvent({
 
 class FormApp {
   /// With [auth], whoever signs in there is the viewer. Without, [viewer] is.
+  /// It is always [now], unless a [clock] tells the time. [unlocks] are the
+  /// forum unlocks kept on the phone.
   FormApp({
+    FakeEventsApi? api,
+    ForumUnlockStore? unlocks,
     String? viewer = 'amy',
     EventOptions options = formOptions,
     String zone = 'America/Edmonton',
     FakeAuthService? auth,
     String username = 'riverside_market',
     DateTime? now,
-  }) {
-    api
+    DateTime Function()? clock,
+  }) : api = api ?? FakeEventsApi() {
+    this.api
       ..optionsResult = options
       ..detailResult = aHostedEvent();
     container = ProviderContainer(
@@ -120,16 +127,26 @@ class FormApp {
         authServiceProvider.overrideWith(
           () => auth ?? FakeAuthService(loggedIn: viewer != null),
         ),
-        eventsApiProvider.overrideWithValue(api),
+        eventsApiProvider.overrideWithValue(this.api),
+        if (unlocks != null)
+          forumUnlockStoreProvider.overrideWithValue(unlocks),
         if (auth == null)
           forumViewerProvider.overrideWith((ref) => ref.watch(_viewer)),
         _viewer.overrideWith(() => _Viewer(viewer)),
         viewerZoneProvider.overrideWith((ref) async => zone),
         eventsClockProvider.overrideWithValue(
-          () => now ?? DateTime.utc(2027, 1, 8, 18),
+          clock ?? () => now ?? DateTime.utc(2027, 1, 8, 18),
         ),
         eventPhotoPickerProvider.overrideWithValue(picker),
-        forumApiProvider.overrideWithValue(FakeForumApi()),
+        forumApiProvider.overrideWithValue(forum),
+        ...liveTestOverrides(live),
+        // The live connection is made only with a session.
+        apiServiceProvider.overrideWithValue(
+          ApiService(
+            baseUrl: 'http://localhost:8000/api/v1',
+            authToken: viewer == null ? null : 'test-jwt',
+          ),
+        ),
         forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
         userProfileServiceProvider.overrideWith(
           () => FakeUserProfileService(username: username),
@@ -145,7 +162,9 @@ class FormApp {
     () => _Viewer(null),
   );
 
-  final api = FakeEventsApi();
+  final FakeEventsApi api;
+  final forum = FakeForumApi();
+  final live = FakeLiveConnector();
   final picker = FakeForumImagePicker();
   late final ProviderContainer container;
   late final GoRouter router;
@@ -201,12 +220,11 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
-/// Opens [form] over the list, or over the event's page.
-Future<void> pumpForm(
+/// Opens the app on the tab at [path].
+Future<void> pumpTab(
   WidgetTester tester,
-  FormApp app, {
-  String form = newEventPath,
-  String under = AppRoutes.events,
+  FormApp app,
+  String path, {
   TestPhone phone = usualPhone,
   double height = 852,
 }) async {
@@ -228,8 +246,20 @@ Future<void> pumpForm(
       ),
     ),
   );
-  app.router.go(AppRoutes.events);
+  app.router.go(path);
   await settle(tester);
+}
+
+/// Opens [form] over the list, or over the event's page.
+Future<void> pumpForm(
+  WidgetTester tester,
+  FormApp app, {
+  String form = newEventPath,
+  String under = AppRoutes.events,
+  TestPhone phone = usualPhone,
+  double height = 852,
+}) async {
+  await pumpTab(tester, app, AppRoutes.events, phone: phone, height: height);
   if (under != AppRoutes.events) {
     unawaited(app.router.push(under));
     await settle(tester);

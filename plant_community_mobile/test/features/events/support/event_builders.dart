@@ -1,4 +1,7 @@
 import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/models/thread_event.dart';
+import 'package:plant_community_mobile/features/forum/models/forum_board.dart';
+import 'package:plant_community_mobile/features/forum/models/forum_category.dart';
 
 const testCategory = EventCategory(slug: 'market', name: 'Market');
 const testHost = MemberCard(username: 'demo_host');
@@ -167,6 +170,7 @@ EventDetail aMockEvent({
   bool canEdit = false,
   bool canRestore = false,
   CancelScope? cancelScope,
+  EventDiscussion? discussion,
   EventDateRow? next,
   List<EventDateRow> upcoming = const [],
   int? count,
@@ -194,6 +198,7 @@ EventDetail aMockEvent({
   canEdit: canEdit,
   canRestore: canRestore,
   cancelScope: cancelScope,
+  discussion: discussion,
   startDate: '2026-12-26',
   endDate: '2026-12-26',
   nextDate:
@@ -205,3 +210,95 @@ EventDetail aMockEvent({
   upcomingDatesCount: count ?? upcoming.length,
   pastDates: past,
 );
+
+/// A thread in the state the mockups show it in.
+EventDiscussion aThread(
+  DiscussionState state, {
+  String url = '/forum/12-local-meetups/42-riverside-farmers-market',
+  int replies = 2,
+}) => state == DiscussionState.open
+    ? EventDiscussion(
+        state: state,
+        url: url,
+        place: 'Local meetups',
+        replies: replies,
+      )
+    : EventDiscussion(state: state);
+
+/// A Saturday of the weekly market.
+EventDateRow aMarketDay(
+  String day, {
+  Reply? myReply,
+  int attending = 18,
+  bool cancelled = false,
+}) => aMockDate(
+  day,
+  start: '${day}T09:00',
+  end: '${day}T15:00',
+  myReply: myReply,
+  attending: attending,
+  cancelled: cancelled,
+);
+
+/// The weekly market as its forum thread has it. With no [next] none is to come.
+LiveThreadEvent aThreadEvent({
+  EventDateRow? next,
+  EventDateRow? last,
+  bool ended = false,
+  EventStatus status = EventStatus.live,
+  String title = 'Riverside Farmers Market',
+  String repeatText = 'Every Saturday until Apr 24, 2027',
+  String? coverUrl,
+  bool online = false,
+}) => LiveThreadEvent(
+  summary: aMockEvent(
+    title: title,
+    status: status,
+    repeatText: repeatText,
+    coverUrl: coverUrl,
+    online: online,
+  ),
+  ended: ended,
+  nextDate: next,
+  lastDate: last,
+);
+
+/// Forums to post in, each `(slug, name)`, in the category [title].
+ForumCategory aForumCategory(
+  String title,
+  List<(String, String)> forums, {
+  bool canPost = true,
+  bool isClosed = false,
+  bool isLocked = false,
+}) => ForumCategory(
+  id: title.hashCode,
+  title: title,
+  slug: title.toLowerCase(),
+  description: '',
+  icon: '',
+  colour: '',
+  hasUnread: false,
+  links: const [],
+  forums: [
+    for (final (slug, name) in forums)
+      ForumBoard(
+        id: slug.hashCode,
+        title: name,
+        slug: slug,
+        description: '',
+        topicCount: 0,
+        postCount: 0,
+        canPost: canPost,
+        isClosed: isClosed,
+        isLocked: isLocked,
+      ),
+  ],
+);
+
+/// The forums of the mockups.
+final someForums = [
+  aForumCategory('Community', const [
+    ('local-meetups', 'Local meetups'),
+    ('introductions', 'Introductions'),
+  ]),
+];

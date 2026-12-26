@@ -158,6 +158,10 @@ abstract interface class EventsApi {
 
   Future<EventDetail> restoreDate(String slug, String date);
 
+  /// Starts the event's forum thread in [forum], a forum's slug. It answers with
+  /// the event, also if it has a thread already.
+  Future<EventDetail> startThread(String slug, String forum);
+
   /// Changes what [body] has of one date: `start_time` and `end_time`, "09:00"
   /// in the event's zone, and `note`.
   Future<EventDateRow> updateDate(
@@ -332,6 +336,14 @@ class HttpEventsApi implements EventsApi {
   ) async => EventDateRow.fromJson(
     await _send(() => _api.patch(_datePath(slug, date, ''), data: body)),
   );
+
+  @override
+  Future<EventDetail> startThread(String slug, String forum) async =>
+      EventDetail.fromJson(
+        await _send(
+          () => _api.post('${_eventPath(slug)}thread/', data: {'forum': forum}),
+        ),
+      );
 
   Future<EventDetail> _act(String path) async =>
       EventDetail.fromJson(await _send(() => _api.post(path)));

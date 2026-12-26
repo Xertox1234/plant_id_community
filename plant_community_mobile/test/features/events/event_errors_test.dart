@@ -74,6 +74,74 @@ void main() {
     expect(isForbidden(_refused(409)), isFalse);
   });
 
+  test('a_failed_thread_never_reads_as_a_failed_event', () {
+    String text(String code) => threadFailureText(code);
+    expect(
+      text('failed'),
+      'Your event is live. Something went wrong with the thread, so try it '
+      'again.',
+    );
+    expect(
+      text('rate_limited'),
+      'Your event is live. You’ve started several threads in the last hour, so '
+      'try this one later.',
+    );
+    expect(
+      text('too_long'),
+      'Your event is live. Its description is too long for a forum post, so '
+      'shorten it first.',
+    );
+  });
+
+  test('says_why_a_thread_was_not_started', () {
+    EventFailure fields(Map<String, String> fields) =>
+        EventFailure(FailureKind.refused, 'x', status: 400, fields: fields);
+    expect(
+      threadForumError(fields({'forum': 'Pick another.'})),
+      'Pick another.',
+    );
+    expect(
+      threadForumError(_refused(409, code: 'failed', message: 'Not there.')),
+      'Not there.',
+    );
+    expect(threadForumError(_refused(409, code: 'not_live')), isNull);
+    expect(threadForumError(StateError('x')), isNull);
+
+    expect(
+      threadErrorText(_offline),
+      'We couldn’t confirm that the thread was created. Check your connection, '
+      'then try again.',
+    );
+    expect(threadErrorText(_server), endsWith('was created. Try again.'));
+    expect(
+      threadErrorText(
+        const EventFailure(FailureKind.rateLimited, 'x', status: 429),
+      ),
+      startsWith('You’ve started several threads'),
+    );
+    expect(
+      threadErrorText(fields({'non_field_errors': 'x'})),
+      'Your event’s description is too long for a forum post, so shorten it '
+      'first.',
+    );
+    expect(threadErrorText(_refused(409, code: 'not_live')), isNull);
+    expect(threadErrorText(_gone), isNull);
+
+    expect(threadRefusal(_gone), 'This event isn’t available any more.');
+    expect(
+      threadRefusal(_refused(403)),
+      'You can’t manage this event any more.',
+    );
+    expect(
+      threadRefusal(_refused(409, code: 'event_over')),
+      'This event is over, so it can’t get a forum thread.',
+    );
+    expect(
+      threadRefusal(_refused(409, code: 'not_live')),
+      'This event is cancelled, so it can’t get a forum thread.',
+    );
+  });
+
   test('says_why_a_date_cannot_come_back', () {
     String say(EventFailure error, [HostAct act = HostAct.restore]) =>
         hostActionRefusal(error, act, 'Saturday');

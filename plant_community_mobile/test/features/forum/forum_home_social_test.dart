@@ -13,6 +13,7 @@ import 'support/forum_test_support.dart';
 
 Widget _wrap(FakeForumApi api, {required bool loggedIn}) => ProviderScope(
   overrides: [
+    eventsTestOverride(),
     forumApiProvider.overrideWithValue(api),
     forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
     authServiceProvider.overrideWith(() => FakeAuthService(loggedIn: loggedIn)),

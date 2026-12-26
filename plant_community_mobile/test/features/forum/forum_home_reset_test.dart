@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plant_community_mobile/core/theme/app_theme.dart';
+import 'package:plant_community_mobile/features/events/services/events_api.dart';
 import 'package:plant_community_mobile/features/forum/forum_screen.dart';
 import 'package:plant_community_mobile/features/forum/models/models.dart';
 import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
@@ -14,6 +15,7 @@ import 'package:plant_community_mobile/features/forum/widgets/home/forum_season_
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 
+import '../events/support/fake_events_api.dart';
 import 'support/forum_test_support.dart';
 
 /// The home's data belongs to one viewer: a block, a sign-in, a sign-out or
@@ -72,6 +74,7 @@ Future<ProviderContainer> _pump(
   addTearDown(tester.view.resetDevicePixelRatio);
   final container = ProviderContainer(
     overrides: [
+      eventsTestOverride(),
       forumApiProvider.overrideWithValue(api),
       forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
       // Secure storage answers on real time, which a widget test never
@@ -146,6 +149,9 @@ void main() {
       expect(after.stats, before.stats + 1);
       expect(after.experts, before.experts + 1);
       expect(after.me, before.me + 1);
+      // The next event can be the blocked member's.
+      final events = container.read(eventsApiProvider) as FakeEventsApi;
+      expect(events.callsTo('list'), hasLength(2));
       expect(container.read(expandedActivityTopicProvider), isNull);
       expect(find.byType(ForumLatestRepliesView), findsNothing);
       // The open card's peek was dropped: reopening fetches it afresh.
@@ -167,6 +173,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(_counts(api).topics, before.topics + 1);
       expect(_counts(api).experts, before.experts + 1);
+      // A mute hides no events.
+      final events = container.read(eventsApiProvider) as FakeEventsApi;
+      expect(events.callsTo('list'), hasLength(1));
     });
 
     testWidgets('a sign-in refetches the home and shows the season', (

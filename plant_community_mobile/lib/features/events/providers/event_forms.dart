@@ -5,22 +5,20 @@
 library;
 
 import 'dart:async';
-import 'dart:convert' show jsonEncode;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 
-import '../../forum/providers/forum_providers.dart' show forumViewerProvider;
+import '../../forum/providers/forum_providers.dart'
+    show categoriesProvider, forumViewerProvider;
 import '../models/event.dart';
 import '../services/event_photos.dart';
 import '../services/events_api.dart';
 import '../utils/event_errors.dart';
 import '../utils/event_form.dart';
 import '../utils/form_text.dart';
-import 'events_providers.dart';
-import 'host_news.dart';
+import 'event_form_sender.dart';
 import 'refresh_event.dart';
 
 /// Keeps a form alive while its page is replaced: coming back from sign-in can
@@ -142,7 +140,13 @@ class EventFormModel extends ChangeNotifier {
     required this.event,
   }) : _form = start,
        _lastStart = start.startDate,
-       _lock = event == null ? null : lockOf(event);
+       _lock = event == null ? null : lockOf(event),
+       _sender = EventFormSender(
+         _forms._ref,
+         viewer: viewer,
+         start: start,
+         event: event,
+       );
 
   final EventForms _forms;
   final String viewer;
@@ -201,6 +205,13 @@ class EventFormModel extends ChangeNotifier {
     final next = moveStart(_form, day, _lastStart);
     if (isDay(day)) _lastStart = day;
     change('start_date', next);
+  }
+
+  /// Turned on again, its forum is a new question.
+  void setThread(bool thread) {
+    if (_isSending) return;
+    _flagged = {..._flagged}..remove('forum');
+    change('forum', _form.copyWith(thread: thread));
   }
 
   /// Whether turning the repeat off takes dates off the calendar.
@@ -349,6 +360,8 @@ class EventFormModel extends ChangeNotifier {
   // -------------------------------------------------------------------------
   // Sending
 
+  final EventFormSender _sender;
+
   bool _isSending = false;
   bool get isSending => _isSending;
 
@@ -357,20 +370,8 @@ class EventFormModel extends ChangeNotifier {
   /// Not null once it was sent: the form is done.
   EventFormSent? get sent => _sent;
 
-  /// The key of each content sent to be published. Sent again as it was, it is
-  /// the same event to the server, whatever was tried in between.
-  final Map<String, String> _keys = {};
-
-  /// Those that may be live although nothing said so.
-  final Set<String> _unconfirmed = {};
-
-  /// What a save that got no answer sent. The event may have these by now, so
-  /// they go again even if the host has since put them back as they were.
-  Set<String> _unanswered = {};
-  bool _isSaveUnconfirmed = false;
-
   /// It may have gone through, but nothing said so.
-  bool get isUnsure => _unconfirmed.isNotEmpty || _isSaveUnconfirmed;
+  bool get isUnsure => _sender.isUnsure;
 
   /// Sends the form if nothing is wrong with it. Never throws: the outcome is
   /// here to read.
@@ -387,19 +388,9 @@ class EventFormModel extends ChangeNotifier {
     }
     _isSending = true;
     notifyListeners();
-    // Taken now: they are this account's.
-    final sendPhoto = _ref.read(eventPhotosProvider.notifier).sender();
-    final changes = _ref.read(eventChangesProvider.notifier);
-    final event = this.event;
     try {
-      final (slug, news) = event == null
-          ? await _publish(changes)
-          : await _save(event, changes);
-      if (_photo case final photo?) unawaited(sendPhoto(slug, photo));
+      final slug = await _sender.send(_form, _photo);
       _photo = null;
-      if (changes.isFor(viewer)) {
-        _ref.read(pendingHostNewsProvider.notifier).tell(slug, news);
-      }
       _sent = (slug: slug);
     } catch (error) {
       _refuse(error);
@@ -408,73 +399,6 @@ class EventFormModel extends ChangeNotifier {
     // It was left meanwhile.
     if (_isClosed) return discardEventPhoto(_photo);
     notifyListeners();
-  }
-
-  Future<(String, HostNews)> _publish(EventChanges changes) async {
-    final body = toBody(_form);
-    final content = jsonEncode(body);
-    final key = _keys[content] ??= const Uuid().v4();
-    final EventDetail event;
-    try {
-      final api = _ref.read(eventsApiProvider);
-      event = (await api.create(body, key: key)).event;
-    } catch (error) {
-      if (error is EventFailure) {
-        if (error.isUnconfirmed) _unconfirmed.add(content);
-        // Refused for what it says, it is not live. Any other refusal comes
-        // before the server looks for an earlier one.
-        if (error.status == 400) _unconfirmed.remove(content);
-      }
-      if (isForbidden(error)) _ref.invalidate(eventOptionsProvider(viewer));
-      rethrow;
-    }
-    if (changes.isFor(viewer)) {
-      // For the lists: it is new to them, and so may its city be.
-      changes.add(EventReplaced(event));
-      _ref.invalidate(eventOptionsProvider(viewer));
-    }
-    return (event.slug, HostNews.published);
-  }
-
-  Future<(String, HostNews)> _save(
-    EventDetail event,
-    EventChanges changes,
-  ) async {
-    final body = toBody(_form);
-    final changed = {
-      for (final name in _unanswered) name: body[name],
-      ...changedBody(toBody(start), body),
-    };
-    if (changed.isEmpty) {
-      return (event.slug, _photo == null ? HostNews.unchanged : HostNews.photo);
-    }
-    final api = _ref.read(eventsApiProvider);
-    final mark = changes.mark();
-    final EventDetail saved;
-    try {
-      saved = await api.update(event.slug, changed);
-    } catch (error) {
-      if (error is EventFailure) {
-        if (error.isUnconfirmed) {
-          _isSaveUnconfirmed = true;
-          _unanswered = {...changed.keys};
-        }
-        if (error.kind == FailureKind.gone && changes.isFor(viewer)) {
-          changes.add(EventRemoved(event.slug));
-        }
-      }
-      rethrow;
-    }
-    if (changes.isFor(viewer)) {
-      final now = await eventAfterWrite(
-        saved,
-        changes,
-        mark,
-        () => fetchEvent(api, changes, saved.slug, viewer),
-      );
-      if (now != null && changes.isFor(viewer)) changes.add(EventReplaced(now));
-    }
-    return (saved.slug, HostNews.saved);
   }
 
   void _refuse(Object error) {
@@ -489,7 +413,7 @@ class EventFormModel extends ChangeNotifier {
       _form = _withStartDates(_form);
       _lastStart = start.startDate;
       // The form took its dates back, so they are not to be sent again.
-      _unanswered.removeWhere(isSchedule);
+      _sender.forgetSchedule();
       final hasMore = _photo != null || _form != start;
       _fail(lockedSinceText(lock, hasMore: hasMore));
       // Its page still shows it as it was.
@@ -499,6 +423,10 @@ class EventFormModel extends ChangeNotifier {
       return;
     }
     _refused = error is EventFailure ? {...error.fields} : {};
+    // It has closed since: it is not to be offered again.
+    if (_refused.containsKey('forum')) {
+      _ref.invalidate(categoriesProvider(viewer));
+    }
     if (_refused.isNotEmpty) return _pointAt(_refused.keys);
     _fail(isEdit ? saveErrorText(error) : publishErrorText(error));
   }

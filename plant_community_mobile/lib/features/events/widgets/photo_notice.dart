@@ -21,6 +21,9 @@ import '../services/events_api.dart';
 import '../utils/event_errors.dart';
 import 'event_parts.dart';
 
+const _live = 'Your event is live';
+const _noThread = 'The forum thread wasn’t created';
+
 /// How a photo ended, when there is no news to say it with.
 enum _Ended {
   added('Your photo is added.'),
@@ -43,6 +46,7 @@ class PhotoNotice extends ConsumerStatefulWidget {
     required this.slug,
     required this.actions,
     required this.hasPhoto,
+    required this.hasThread,
     this.onNews,
   });
 
@@ -53,6 +57,9 @@ class PhotoNotice extends ConsumerStatefulWidget {
 
   /// The event has a photo, whatever becomes of the one being sent.
   final bool hasPhoto;
+
+  /// The event has a forum thread, seen by all or not.
+  final bool hasThread;
 
   /// Called when there is news, for the page to bring this into view.
   final VoidCallback? onNews;
@@ -154,8 +161,13 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
       ref.watch(pendingHostNewsProvider.select((news) => news[widget.slug])),
       photo,
     );
+    // One was started since.
+    if (widget.hasThread && _news == HostNews.publishedWithoutThread) {
+      _news = HostNews.published;
+    }
     final done = switch (_news) {
-      HostNews.published => 'Your event is live',
+      HostNews.published => _live,
+      HostNews.publishedWithoutThread => '$_live. $_noThread',
       HostNews.saved => 'Your changes are saved',
       _ => null,
     };
@@ -206,10 +218,15 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
       _ => (false, eventErrorText(error)),
     };
     final why = _problem ?? reason;
+    final hasNoThread = _news == HostNews.publishedWithoutThread;
     return Trouble(
       icon: null,
-      title: done ?? undone,
-      lines: [done == null ? why : '$undone. $why'],
+      title: hasNoThread ? _live : done ?? undone,
+      lines: [
+        done == null ? why : '$undone. $why',
+        // The button is for the photo: the thread's is in its own box.
+        if (hasNoThread) '$_noThread.',
+      ],
       action: isUnusable ? 'Choose another' : 'Try again',
       onAction: isUnusable
           ? _chooseAnother

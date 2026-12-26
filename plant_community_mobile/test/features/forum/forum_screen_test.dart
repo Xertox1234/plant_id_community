@@ -27,6 +27,7 @@ class _PendingApi extends FakeForumApi {
 
 Widget _wrap(FakeForumApi api) => ProviderScope(
   overrides: [
+    eventsTestOverride(),
     forumApiProvider.overrideWithValue(api),
     forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
     authServiceProvider.overrideWith(() => FakeAuthService(loggedIn: false)),

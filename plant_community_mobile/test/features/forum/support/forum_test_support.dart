@@ -4,10 +4,13 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:plant_community_mobile/features/events/models/thread_event.dart';
 import 'package:plant_community_mobile/features/events/services/events_api.dart';
 import 'package:plant_community_mobile/features/forum/live/forum_live_channel.dart';
 import 'package:plant_community_mobile/features/forum/models/models.dart';
 import 'package:plant_community_mobile/features/forum/providers/collapsed_categories.dart';
+import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart'
+    show forumViewerProvider;
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_image_picker.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_unlock_store.dart';
@@ -123,6 +126,9 @@ class FakeForumUnlockStore implements ForumUnlockStore {
   ForumUnlocks? stored;
   Completer<void>? loadGate;
 
+  /// Thrown by [load], when set.
+  Object? loadError;
+
   /// When set, [clear] waits for it before it clears: holds a sign-out
   /// between "forget the unlocks" and the auth state flip.
   Completer<void>? clearGate;
@@ -134,6 +140,7 @@ class FakeForumUnlockStore implements ForumUnlockStore {
   Future<ForumUnlocks?> load() async {
     loadCalls++;
     await loadGate?.future;
+    if (loadError case final error?) throw error;
     return stored;
   }
 
@@ -1859,8 +1866,10 @@ ForumTopicDetail topicDetail({
   bool locked = false,
   bool isClosed = false,
   int replyCount = 3,
+  bool isBlocked = false,
   ForumPoll? poll,
   ForumIdentification? identification,
+  ThreadEvent? event,
 }) {
   return ForumTopicDetail(
     id: id,
@@ -1882,8 +1891,10 @@ ForumTopicDetail topicDetail({
     solvedPostId: solvedPostId,
     canMarkSolution: canMarkSolution,
     canPin: canPin,
+    isBlocked: isBlocked,
     poll: poll,
     identification: identification,
+    event: event,
   );
 }
 
@@ -2112,6 +2123,13 @@ class FakeLiveConnector {
     return channel;
   };
 }
+
+/// For a container without a widget: [api], read by nobody signed in. A topic
+/// read has to know its viewer.
+List<Override> signedOutForum(FakeForumApi api) => [
+  forumApiProvider.overrideWithValue(api),
+  forumViewerProvider.overrideWithValue(null),
+];
 
 /// Overrides the socket connector so no test opens a real `dart:io` socket.
 List<Override> liveTestOverrides(FakeLiveConnector connector) => [

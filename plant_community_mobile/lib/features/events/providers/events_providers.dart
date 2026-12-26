@@ -13,8 +13,10 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../forum/models/cursor_page.dart';
 import '../../forum/providers/forum_providers.dart'
-    show PagedList, forumViewerProvider;
+    show PagedList, authorBlockChangesProvider, forumViewerProvider;
+import '../../forum/services/forum_unlock_store.dart' show awaitForumUnlocks;
 import '../models/event.dart';
+import '../models/thread_event.dart';
 import '../services/events_api.dart';
 import '../utils/event_errors.dart';
 import '../utils/event_rows.dart';
@@ -117,6 +119,15 @@ class PhotoSaved extends EventChange {
   final String? url;
 }
 
+/// The host started the event's thread. Nothing else is said of the event.
+class ThreadStarted extends EventChange {
+  const ThreadStarted({required String slug, required this.discussion})
+    : super(slug);
+
+  /// Null for one that its host cannot see.
+  final EventDiscussion? discussion;
+}
+
 /// The event is gone, or gone for this viewer.
 class EventRemoved extends EventChange {
   const EventRemoved(super.slug);
@@ -128,7 +139,8 @@ bool _covers(EventChange newer, EventChange older) {
   return switch ((newer, older)) {
     (EventRemoved(), _) ||
     (EventReplaced(), EventReplaced()) ||
-    (PhotoSaved(), PhotoSaved()) => true,
+    (PhotoSaved(), PhotoSaved()) ||
+    (ThreadStarted(), ThreadStarted()) => true,
     (DateRemoved(:final date), DateRemoved(date: final other)) ||
     (DateRemoved(:final date), DateChanged(date: final other)) => date == other,
     (DateRemoved(:final date), DateSaved(:final row)) => date == row.uuid,
@@ -210,11 +222,73 @@ EventDetail? eventWithChanges(
         now = withKeptDates(change.event, now, null);
       case PhotoSaved(:final url):
         now = now.copyWith(coverUrl: url, clearCoverUrl: url == null);
+      case ThreadStarted(:final discussion):
+        now = now.copyWith(
+          discussion: discussion,
+          clearDiscussion: discussion == null,
+        );
       case EventRemoved():
         return null;
     }
   }
   return now;
+}
+
+/// [event] with [changes] made to it. What they do not tell stays as it was: see
+/// [outdatesThread].
+ThreadEvent? threadEventWithChanges(
+  ThreadEvent? event,
+  Iterable<EventChange> changes,
+) {
+  if (event is! LiveThreadEvent) return event;
+  var LiveThreadEvent(:summary, :ended, :nextDate, :lastDate) = event;
+  final (first, next, last) = (summary, nextDate, lastDate);
+  for (final change in changes) {
+    if (change.slug != summary.slug) continue;
+    switch (change) {
+      case DateChanged(:final date):
+        if (nextDate?.uuid == date) nextDate = change._on(nextDate!);
+      case DateSaved(:final row):
+        if (nextDate?.uuid == row.uuid) nextDate = change._on(nextDate!);
+        if (lastDate?.uuid == row.uuid) lastDate = change._on(lastDate!);
+      case EventReplaced(:final event):
+        summary = event;
+        ended = event.upcomingDates.isEmpty;
+        nextDate = event.nextDate;
+        lastDate = event.pastDates.where((row) => !row.cancelled).firstOrNull;
+      case PhotoSaved(:final url):
+        summary = summary.copyWith(coverUrl: url, clearCoverUrl: url == null);
+      case DateRemoved() || ThreadStarted() || EventRemoved():
+        break;
+    }
+  }
+  return identical(summary, first) &&
+          identical(nextDate, next) &&
+          identical(lastDate, last)
+      ? event
+      : LiveThreadEvent(
+          summary: summary,
+          ended: ended,
+          nextDate: nextDate,
+          lastDate: lastDate,
+        );
+}
+
+/// Whether the topic has to be read again for its [event] after [change]: which
+/// date is next now, or whether the event was removed or is only hidden from
+/// this viewer.
+bool outdatesThread(ThreadEvent? event, EventChange change) {
+  if (event is! LiveThreadEvent || change.slug != event.summary.slug) {
+    return false;
+  }
+  final next = event.nextDate?.uuid;
+  return switch (change) {
+    DateChanged(:final date, :final cancelled) =>
+      date == next && (cancelled ?? false),
+    DateRemoved(:final date) => date == next,
+    DateSaved() || EventRemoved() => true,
+    EventReplaced() || PhotoSaved() || ThreadStarted() => false,
+  };
 }
 
 /// The event as [answer], what a write gave back, and the [changes] made since
@@ -347,6 +421,11 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
     _again = true;
     return _reading!;
   }
+
+  /// The viewer has blocked or unblocked a member: the server may leave out
+  /// other rows now. A read on its way is made again; else the rows wait for
+  /// [catchUp].
+  void _onBlock() => _again = _isStale = true;
 
   /// For a screen to call when it is returned to: [refresh], but only if the
   /// rows may be out of date.
@@ -509,15 +588,53 @@ class EventsFilter extends _$EventsFilter {
   void set(EventFilters filters) => state = filters;
 }
 
+/// Whether [row] is cancelled now. An event lists only some of its dates, but
+/// cancelling it takes all that have not ended.
+bool _isOff(DateCard row, EventDetail event) =>
+    findDate(event, row.uuid)?.cancelled ??
+    (row.cancelled ||
+        event.status == EventStatus.cancelled &&
+            row.endsAt.isAfter(DateTime.now()));
+
+List<DateCard> _rowsWithChanges(
+  List<DateCard> rows,
+  Iterable<EventChange> changes,
+) => changes.fold(rows, (rows, change) {
+  return [
+    for (final row in rows)
+      ?switch (change) {
+        DateChanged(:final date) when row.uuid == date =>
+          change._on(row) as DateCard,
+        DateSaved(row: final saved) when row.uuid == saved.uuid =>
+          change._on(row) as DateCard,
+        DateRemoved(:final date) when row.uuid == date => null,
+        EventRemoved(:final slug) when row.event.slug == slug => null,
+        EventReplaced(:final event) when row.event.slug == event.slug =>
+          row.copyWith(event: event, cancelled: _isOff(row, event)),
+        PhotoSaved(:final slug, :final url) when row.event.slug == slug =>
+          row.copyWith(
+            event: row.event.copyWith(
+              coverUrl: url,
+              clearCoverUrl: url == null,
+            ),
+          ),
+        _ => row,
+      },
+  ];
+});
+
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply
-/// brings under Attending comes when the list [catchUp]s.
+/// brings under Attending comes when the list [catchUp]s, and so does what a
+/// block or an unblock of a host changes.
 @Riverpod(retry: eventsRetry)
 class EventsList extends _$EventsList
     with _HearsChanges<PagedList<DateCard>>, _Paged<DateCard> {
   @override
-  Future<PagedList<DateCard>> build(EventFilters filters, String? viewer) =>
-      _start();
+  Future<PagedList<DateCard>> build(EventFilters filters, String? viewer) {
+    ref.listen(authorBlockChangesProvider, (_, _) => _onBlock());
+    return _start();
+  }
 
   @override
   Future<CursorPage<DateCard>> _page(String? next) {
@@ -527,14 +644,6 @@ class EventsList extends _$EventsList
 
   @override
   String _idOf(DateCard row) => row.uuid;
-
-  /// Whether [row] is cancelled now. An event lists only some of its dates, but
-  /// cancelling it takes all that have not ended.
-  bool _isOff(DateCard row, EventDetail event) =>
-      findDate(event, row.uuid)?.cancelled ??
-      (row.cancelled ||
-          event.status == EventStatus.cancelled &&
-              row.endsAt.isAfter(DateTime.now()));
 
   /// An edit can have moved the rows.
   @override
@@ -553,33 +662,121 @@ class EventsList extends _$EventsList
   List<DateCard> _withChanges(
     List<DateCard> rows,
     Iterable<EventChange> changes,
-  ) => changes.fold(rows, (rows, change) {
-    return [
-      for (final row in rows)
-        ?switch (change) {
-          DateChanged(:final date) when row.uuid == date =>
-            change._on(row) as DateCard,
-          DateSaved(row: final saved) when row.uuid == saved.uuid =>
-            change._on(row) as DateCard,
-          DateRemoved(:final date) when row.uuid == date => null,
-          EventRemoved(:final slug) when row.event.slug == slug => null,
-          EventReplaced(:final event) when row.event.slug == event.slug =>
-            row.copyWith(event: event, cancelled: _isOff(row, event)),
-          PhotoSaved(:final slug, :final url) when row.event.slug == slug =>
-            row.copyWith(
-              event: row.event.copyWith(
-                coverUrl: url,
-                clearCoverUrl: url == null,
-              ),
-            ),
-          _ => row,
-        },
-    ];
-  });
+  ) => _rowsWithChanges(rows, changes);
+}
+
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
+@Riverpod(retry: eventsRetry)
+class NextEvent extends _$NextEvent with _HearsChanges<DateCard?> {
+  /// Whether an answer is on its way, the first included.
+  bool _isReading = false;
+
+  /// Whether that one has to be asked for again.
+  bool _again = false;
+
+  @override
+  Future<DateCard?> build(String? viewer) => _start();
+
+  @override
+  Future<DateCard?> _open(int epoch) async {
+    _isReading = true;
+    try {
+      return await _read(epoch);
+    } finally {
+      if (_isLatest(epoch)) _isReading = false;
+    }
+  }
+
+  /// Asks again, for what an answer already on its way may not know. It throws
+  /// if that fails.
+  Future<void> refresh() {
+    // Of no matter if none is on its way: a new one starts without it.
+    _again = true;
+    return catchUp();
+  }
+
+  /// Asks again, unless an answer is on its way: that will do. It throws if that
+  /// fails.
+  Future<void> catchUp() async {
+    final current = state;
+    if (_isReading) {
+      await _reading;
+    } else if (current is AsyncData<DateCard?>) {
+      await _reread();
+    } else {
+      // It failed, though it may be about to be tried again.
+      ref.invalidateSelf();
+      // Reading the state is what starts it.
+      state;
+      await _reading;
+    }
+  }
+
+  /// Whether [change] can have made another date the soonest, other than by
+  /// taking this one off.
+  bool _mayPrecede(EventChange change) => switch (change) {
+    EventReplaced() || DateSaved() => true,
+    DateChanged(:final cancelled) => cancelled == false,
+    DateRemoved() || EventRemoved() || PhotoSaved() || ThreadStarted() => false,
+  };
+
+  DateCard? _first(List<DateCard> rows, Iterable<EventChange> changes) =>
+      _rowsWithChanges(
+        rows,
+        changes,
+      ).where((row) => !row.cancelled).firstOrNull;
+
+  Future<DateCard?> _reread() {
+    _isReading = true;
+    return _reading = _replace(++_epoch);
+  }
+
+  Future<DateCard?> _replace(int epoch) async {
+    try {
+      final next = await _read(epoch);
+      if (_isLatest(epoch)) {
+        // Before the state changes: a change from then on needs a new one.
+        _isReading = false;
+        state = AsyncData(next);
+      }
+      return next;
+    } catch (_) {
+      if (_isLatest(epoch)) _isReading = false;
+      rethrow;
+    }
+  }
+
+  Future<DateCard?> _read(int epoch) async {
+    final api = ref.read(eventsApiProvider);
+    final changes = _changes;
+    while (true) {
+      _again = false;
+      final mark = changes.mark();
+      final page = await api.list(const EventFilters());
+      // Nobody waits for it any more.
+      if (!_isLatest(epoch)) return null;
+      final since = changes.since(mark);
+      if (_again || since.any(_mayPrecede)) continue;
+      return _first(page.items, since);
+    }
+  }
+
+  @override
+  void _take(DateCard? current, Iterable<EventChange> changes) {
+    final now = _first([?current], changes);
+    state = AsyncData(now);
+    // One that is running checks for itself.
+    if (_isReading) return;
+    if (current != null && now == null || changes.any(_mayPrecede)) {
+      _reread().ignore();
+    }
+  }
 }
 
 /// Who is attending one date, for a signed-in [viewer]. Read again when the
-/// viewer's reply to it changes.
+/// viewer's reply to it changes, or the viewer blocks or unblocks a member.
 @Riverpod(retry: eventsRetry)
 class EventAttendees extends _$EventAttendees
     with _HearsChanges<PagedList<MemberCard>>, _Paged<MemberCard> {
@@ -588,7 +785,14 @@ class EventAttendees extends _$EventAttendees
     String slug,
     String date,
     String? viewer,
-  ) => _start();
+  ) {
+    ref.listen(authorBlockChangesProvider, (_, _) {
+      _onBlock();
+      // The event's page does not catch up when it is returned to.
+      if (state is AsyncData<PagedList<MemberCard>>) _makeUp().ignore();
+    });
+    return _start();
+  }
 
   @override
   Future<CursorPage<MemberCard>> _page(String? next) =>
@@ -612,7 +816,8 @@ const _eventGone = EventFailure(
 );
 
 /// Reads an event straight from the server. Says so if it is gone, whoever still
-/// waits for this.
+/// waits for this. A page or a form that has read the event has the forum
+/// unlocks sent with this too; to read it first, see [_readEvent].
 Future<EventDetail> fetchEvent(
   EventsApi api,
   EventChanges changes,
@@ -630,16 +835,21 @@ Future<EventDetail> fetchEvent(
   }
 }
 
-/// [fetchEvent], with the changes made meanwhile.
+/// [fetchEvent], with the changes made meanwhile. It waits for the forum unlocks
+/// first: without them the server tells nothing of a thread in a password forum.
+/// [date] is asked for once the request is about to go. Only the call itself
+/// needs [ref]: its page can close before the answer.
 Future<EventDetail> _readEvent(
-  EventsApi api,
+  Ref ref,
   EventChanges changes,
   String slug,
   String? viewer,
-  String? date,
+  String? Function() date,
 ) async {
+  final api = ref.read(eventsApiProvider);
+  await awaitForumUnlocks(ref, viewer);
   final mark = changes.mark();
-  final fresh = await fetchEvent(api, changes, slug, viewer, date: date);
+  final fresh = await fetchEvent(api, changes, slug, viewer, date: date());
   if (!changes.isFor(viewer)) return fresh;
   return eventWithChanges(fresh, changes.since(mark)) ?? (throw _eventGone);
 }
@@ -656,7 +866,7 @@ Future<EventDetail> _freshEvent(
   final page = eventDetailProvider(slug, viewer);
   return ref.read(page.exists)
       ? ref.read(page.notifier).reload()
-      : _readEvent(ref.read(eventsApiProvider), changes, slug, viewer, date);
+      : _readEvent(ref, changes, slug, viewer, () => date);
 }
 
 /// Reads the event `slug` for `viewer`, for the form that edits it: what a page
@@ -705,14 +915,17 @@ class EventDetailNotifier extends _$EventDetailNotifier
   /// The event with the date last chosen, as it is to be shown. A read that is
   /// overtaken ends as the newer one does, which asks for that date too.
   Future<EventDetail> _read(int epoch, {bool isFirst = false}) async {
-    final api = ref.read(eventsApiProvider);
-    final changes = _changes;
-    // For a date chosen as the page opens to go with this request.
-    if (isFirst) await null;
-    final asked = _asked;
+    var asked = _asked;
     final EventDetail fresh;
     try {
-      fresh = await _readEvent(api, changes, slug, viewer, asked);
+      fresh = await _readEvent(
+        ref,
+        _changes,
+        slug,
+        viewer,
+        // A date chosen as the page opens goes with the first request.
+        () => isFirst ? asked = _asked : asked,
+      );
     } catch (_) {
       final newer = _overtaking(epoch);
       if (newer == null) rethrow;
@@ -774,13 +987,7 @@ class EventDetailNotifier extends _$EventDetailNotifier
   /// so that it can overtake a [load] of that.
   Future<EventDetail> reload() {
     if (state is! AsyncData<EventDetail>) {
-      return _readEvent(
-        ref.read(eventsApiProvider),
-        _changes,
-        slug,
-        viewer,
-        _asked,
-      );
+      return _readEvent(ref, _changes, slug, viewer, () => _asked);
     }
     _asking = _asked;
     return _reading = _replace(++_epoch);
@@ -846,6 +1053,8 @@ class ReplyFailure {
   const ReplyFailure({
     required this.row,
     required this.text,
+    this.from,
+    this.code,
     this.isClosed = false,
     this.isDateGone = false,
   });
@@ -853,6 +1062,13 @@ class ReplyFailure {
   /// The date it was for, as it was when pressed.
   final EventDateRow row;
   final String text;
+
+  /// Who sent the reply: an event's page and its card in a thread can both be
+  /// open, and only the one it was sent from says what became of it.
+  final Object? from;
+
+  /// The server's word for the refusal.
+  final String? code;
 
   /// The date, or its whole event, takes no replies any more. If it is on
   /// screen, the page should stay on it, though it may not be the next one now.
@@ -877,10 +1093,10 @@ class EventRepliesState {
     return row.copyWith(myReply: reply, clearMyReply: reply == null);
   }
 
-  /// What to say under [date], the one on screen.
-  String? failureFor(String? date) {
+  /// What to say under [date], the one on screen, of a reply sent [from] there.
+  String? failureFor(String? date, {Object? from}) {
     final failure = this.failure;
-    if (failure == null) return null;
+    if (failure == null || failure.from != from) return null;
     return failure.isDateGone || failure.row.uuid == date ? failure.text : null;
   }
 }
@@ -897,8 +1113,8 @@ class EventReplies extends _$EventReplies {
       const EventRepliesState();
 
   /// Pressing the reply already given withdraws it. A date with one on its way
-  /// takes no other. Never throws.
-  Future<void> send(EventDateRow row, Reply pressed) async {
+  /// takes no other. Never throws. See [ReplyFailure.from].
+  Future<void> send(EventDateRow row, Reply pressed, {Object? from}) async {
     final uuid = row.uuid;
     if (!_busy.add(uuid)) return;
     // The answer is for the list too, after this screen has closed.
@@ -923,7 +1139,7 @@ class EventReplies extends _$EventReplies {
     } catch (error) {
       // Before any reread, which must not show it as given.
       _settle(uuid);
-      if (changes.isFor(viewer)) await _refuse(row, error, changes);
+      if (changes.isFor(viewer)) await _refuse(row, error, changes, from);
     } finally {
       _busy.remove(uuid);
       link.close();
@@ -950,6 +1166,7 @@ class EventReplies extends _$EventReplies {
     EventDateRow row,
     Object error,
     EventChanges changes,
+    Object? from,
   ) async {
     final uuid = row.uuid;
     if (error is EventFailure && error.kind == FailureKind.gone) {
@@ -957,6 +1174,7 @@ class EventReplies extends _$EventReplies {
         ReplyFailure(
           row: row,
           text: 'The date you replied to was taken off.',
+          from: from,
           isDateGone: true,
         ),
       );
@@ -982,6 +1200,8 @@ class EventReplies extends _$EventReplies {
       ReplyFailure(
         row: row,
         text: isClosed ? reason : 'Your reply was not saved. $reason',
+        from: from,
+        code: code,
         isClosed: isClosed,
       ),
     );

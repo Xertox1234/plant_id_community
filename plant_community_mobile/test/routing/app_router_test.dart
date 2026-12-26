@@ -312,6 +312,7 @@ void main() {
             authServiceProvider.overrideWith(
               _MockAuthenticatedAuthNotifier.new,
             ),
+            eventsTestOverride(),
             forumApiProvider.overrideWithValue(api),
             forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
             // The inbox watches the account profile to leave the viewer out
@@ -1008,6 +1009,7 @@ void main() {
         overrides: [
           ...quietHomeOverrides,
           authServiceProvider.overrideWith(_MockAuthenticatedAuthNotifier.new),
+          eventsTestOverride(),
           forumApiProvider.overrideWithValue(FakeForumApi()),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
         ],
@@ -1041,6 +1043,7 @@ void main() {
         overrides: [
           ...quietHomeOverrides,
           authServiceProvider.overrideWith(_MockAuthenticatedAuthNotifier.new),
+          eventsTestOverride(),
           forumApiProvider.overrideWithValue(FakeForumApi()),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
         ],

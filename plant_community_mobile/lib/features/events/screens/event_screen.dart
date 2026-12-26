@@ -10,14 +10,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/routing/main_shell.dart';
-import '../../../core/theme/app_typography.dart';
-import '../../../core/theme/green_thumb_extension.dart';
 import '../../../services/user_profile_service.dart';
-import '../../../shared/widgets/clay_button.dart';
 import '../../auth/return_address.dart';
 import '../../forum/providers/forum_providers.dart' show forumViewerProvider;
 import '../../forum/services/forum_link_launcher.dart' show openableForumLink;
-import '../../forum/widgets/forum_style.dart';
 import '../models/event.dart';
 import '../providers/events_providers.dart';
 import '../providers/host_actions.dart';
@@ -30,15 +26,18 @@ import '../utils/event_rows.dart';
 import '../utils/events_clock.dart';
 import '../utils/load_failure.dart';
 import '../utils/viewer_zone.dart';
+import '../widgets/event_absent.dart';
 import '../widgets/event_cover.dart';
 import '../widgets/event_facts.dart';
 import '../widgets/event_parts.dart';
+import '../widgets/event_words.dart';
 import '../widgets/host_bar.dart';
 import '../widgets/host_sheets.dart';
 import '../widgets/other_dates.dart';
 import '../widgets/photo_notice.dart';
 import '../widgets/reply_card.dart';
 import '../widgets/report_sheet.dart';
+import '../widgets/thread_row.dart';
 
 /// One event, on [date] (a date's uuid) or on its next one.
 class EventScreen extends ConsumerStatefulWidget {
@@ -312,7 +311,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     unawaited(
       ref
           .read(eventRepliesProvider(widget.slug, viewer).notifier)
-          .send(row, pressed),
+          .send(row, pressed, from: this),
     );
   }
 
@@ -431,7 +430,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     final replies = eventRepliesProvider(widget.slug, viewer);
     // A page that hears no more of its replies would not say what failed.
     ref.listen(replies.select((state) => state.failure), (_, failure) {
-      if (failure != null) _onReplyFailure(failure);
+      if (failure != null && failure.from == this) _onReplyFailure(failure);
     });
     final hostActions = hostActionsProvider(widget.slug, viewer, this);
     ref.listen(hostActions, (_, said) {
@@ -448,7 +447,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _tellShown());
 
     // Riverpod keeps the event beside the error.
-    if (_isGone(detail.error)) return const _Gone();
+    if (_isGone(detail.error)) return const EventGone();
     final zone = ref.watch(viewerZoneProvider);
     final event = detail.value;
     if (event == null || !zone.hasValue) {
@@ -463,7 +462,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
                 onAction: _refresh,
               ),
             )
-          : _page(body: const _Skeleton());
+          : _page(body: const EventSkeleton());
     }
 
     final row = shownDate(event, _date);
@@ -576,6 +575,10 @@ class _EventScreenState extends ConsumerState<EventScreen> {
             key: ValueKey(viewer),
             slug: event.slug,
             hasPhoto: event.coverUrl != null,
+            hasThread: switch (event.discussion?.state) {
+              null || DiscussionState.available => false,
+              _ => true,
+            },
             onNews: _toTop,
           ),
         // Whoever may not change it any more is still told so.
@@ -599,7 +602,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
           radius: AppSpacing.rLg,
         ),
         const SizedBox(height: 18),
-        _Title(event),
+        EventTitle(event),
         const SizedBox(height: 20),
         if (row != null) ...[
           _dateFact(event, row, viewerZone),
@@ -621,7 +624,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
                 ? null
                 : eventAttendeesProvider(event.slug, row.uuid, viewer),
             busy: replies.sending.containsKey(row.uuid),
-            failure: replies.failureFor(row.uuid),
+            failure: replies.failureFor(row.uuid, from: this),
             nextDay: next == null || next.uuid == row.uuid
                 ? null
                 : _day(next, event),
@@ -630,7 +633,17 @@ class _EventScreenState extends ConsumerState<EventScreen> {
           ),
           const SizedBox(height: 14),
         ],
-        _About(event, onLink: (uri) => _open(uri, 'Couldn’t open this link.')),
+        ThreadRow(
+          // As for the photo's notice.
+          key: ValueKey('thread $viewer'),
+          event: event,
+          actions: actions,
+          isHost: isHost,
+        ),
+        EventAbout(
+          event,
+          onLink: (uri) => _open(uri, 'Couldn’t open this link.'),
+        ),
         if (row != null)
           OtherDates(
             event: event,
@@ -689,195 +702,5 @@ class _EventScreenState extends ConsumerState<EventScreen> {
               : () => _open(join, 'Couldn’t open this link.'),
         ),
     ].expand((fact) => [fact, const SizedBox(height: 14)]).toList();
-  }
-}
-
-class _Title extends StatelessWidget {
-  const _Title(this.event);
-
-  final EventDetail event;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = Theme.of(context).colorScheme.onSurface;
-    final host = event.host;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            event.title,
-            // An h1 this large breaks words in two.
-            style:
-                (textScaleOf(context) > 1.4
-                        ? AppTypography.h2
-                        : AppTypography.h1)
-                    .copyWith(color: ink),
-          ),
-        ),
-        const SizedBox(height: 8),
-        MergeSemantics(
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              Text(
-                '${event.category.name}, hosted by',
-                style: AppTypography.body.copyWith(color: context.canopy.ink2),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Face(username: host.username, avatarUrl: host.avatarUrl),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      host.username,
-                      style: AppTypography.body.copyWith(
-                        color: ink,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// What the host wrote, as typed, and their website. Nothing if there is
-/// neither.
-class _About extends StatelessWidget {
-  const _About(this.event, {required this.onLink});
-
-  final EventDetail event;
-  final ValueChanged<Uri> onLink;
-
-  @override
-  Widget build(BuildContext context) {
-    final paragraphs = event.description
-        .split(RegExp(r'\n\s*\n'))
-        .map((text) => text.trim())
-        .where((text) => text.isNotEmpty);
-    final website = openableForumLink(event.externalUrl);
-    if (paragraphs.isEmpty && website == null) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const ForumSectionHeader('About'),
-        for (final text in paragraphs)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              text,
-              style: AppTypography.bodyLg.copyWith(color: context.canopy.ink2),
-            ),
-          ),
-        if (website != null)
-          UnderlinedButton(
-            label: website.host,
-            isLink: true,
-            onTap: () => onLink(website),
-          ),
-        const SizedBox(height: 6),
-      ],
-    );
-  }
-}
-
-class _Gone extends StatelessWidget {
-  const _Gone();
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Event')),
-    body: SafeArea(
-      child: SingleChildScrollView(
-        child: Center(
-          child: Column(
-            children: [
-              // It can take the place of an event being read.
-              Semantics(
-                container: true,
-                liveRegion: true,
-                child: const ForumEmptyState(
-                  icon: LucideIcons.calendarX2,
-                  title: 'Event not found',
-                  body: 'It may have been removed, or the link may be wrong.',
-                ),
-              ),
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: ClayButton(
-                  label: 'See all events',
-                  variant: ClayButtonVariant.outline,
-                  size: ClayButtonSize.medium,
-                  wrap: true,
-                  onPressed: () => context.go(AppRoutes.events),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _Skeleton extends StatelessWidget {
-  const _Skeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final fill = context.canopy.surface3;
-    Widget block(double? width, double height, double radius) => Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: BorderRadius.circular(radius),
-      ),
-    );
-    return Semantics(
-      container: true,
-      label: 'Loading event',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          block(double.infinity, 193, AppSpacing.rLg),
-          const SizedBox(height: 18),
-          block(260, 30, AppSpacing.rXs),
-          const SizedBox(height: 12),
-          block(190, 14, AppSpacing.rXs),
-          const SizedBox(height: 24),
-          for (var i = 0; i < 2; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Row(
-                children: [
-                  block(48, 48, AppSpacing.rSm),
-                  const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 8,
-                    children: [
-                      block(170, 16, AppSpacing.rXs),
-                      block(120, 14, AppSpacing.rXs),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 4),
-          block(double.infinity, 128, AppSpacing.rMd),
-        ],
-      ),
-    );
   }
 }

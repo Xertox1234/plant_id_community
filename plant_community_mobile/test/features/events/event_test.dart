@@ -130,6 +130,28 @@ void main() {
     expect(event.upcomingDates.single.canRestore, isTrue);
   });
 
+  test('a_thread_is_opened_by_the_number_in_its_address', () {
+    int? idOf(String? url) =>
+        EventDiscussion(state: DiscussionState.open, url: url).topicId;
+
+    expect(idOf('/forum/12-local-meetups/42-riverside-market'), 42);
+    expect(idOf('/forum/12-local-meetups/42-riverside-market/'), 42);
+    for (final odd in [
+      null,
+      '',
+      '/forum/topics/7/repotting/',
+      '/forum/12-local-meetups',
+      '/forum/12-local-meetups/riverside-market',
+      '/forum/12-local-meetups/42-riverside/99-more',
+      '/forum/12-local-meetups/0-none',
+      '/forum/12-local-meetups/99999999999999999999-too-large',
+      '/blog/12-local-meetups/42-riverside-market',
+      'https://elsewhere.test/forum/12-local-meetups/42-riverside-market',
+    ]) {
+      expect(idOf(odd), isNull, reason: '$odd');
+    }
+  });
+
   test('reads_each_discussion_state', () {
     EventDiscussion? parse(Map<String, dynamic> discussion) =>
         EventDetail.fromJson({'discussion': discussion}).discussion;

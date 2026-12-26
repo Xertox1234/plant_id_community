@@ -144,7 +144,7 @@ final class CategoriesProvider
   }
 }
 
-String _$categoriesHash() => r'97ec82925470dac2c43628948fece472b2757866';
+String _$categoriesHash() => r'e0025e93250d30989a718624299d2e562757c964';
 
 /// The forum index for [viewer]: categories, each with its forums and links,
 /// in the server's order (`GET /forum/categories/`). Read it through
@@ -427,7 +427,7 @@ final class BoardContributorsProvider
   }
 }
 
-String _$boardContributorsHash() => r'098492c7d41a9f89323f876e81ff5f9e8dfc7089';
+String _$boardContributorsHash() => r'6a171a480e20c1f39a0b9d1c6b5bd7dc604f1e09';
 
 /// A forum's top contributors: the members with the most posts in it
 /// (`GET /forum/boards/{slug}/contributors/`). Keyed on [viewer] because the
@@ -629,7 +629,7 @@ final class BoardTopicsProvider
   }
 }
 
-String _$boardTopicsHash() => r'236618ac17a8399ed59db56233175413d3613051';
+String _$boardTopicsHash() => r'3639605b5982bc2e6bc60c7724a131ae3afc6531';
 
 /// Topics in a board, cursor-paginated with [loadMore], in the order and
 /// under the tag filter of [boardTopicsFilterStateProvider]. A locked forum
@@ -750,7 +750,7 @@ final class TopicDetailProvider
   }
 }
 
-String _$topicDetailHash() => r'9afe980503042fe56605ec468b084120d3cab6e0';
+String _$topicDetailHash() => r'e19d8ac371ec86add7cd217010446566e39e5156';
 
 /// A single topic's detail, plus subscribe/unsubscribe (todo 293), the
 /// bookmark toggle and the accepted-answer mark/clear (todo 341).
@@ -1119,7 +1119,7 @@ final class TopicPostsProvider
   }
 }
 
-String _$topicPostsHash() => r'6c8f4a989c88a63ab5088421687ae82e045fa829';
+String _$topicPostsHash() => r'886196397dc6b23767d40719312bf0234ee3de9b';
 
 /// Posts in a topic (oldest-first), cursor-paginated with [loadMore], plus a
 /// reaction toggle that updates the affected post in place.
@@ -1402,7 +1402,7 @@ final class HomeRecentTopicsProvider
   }
 }
 
-String _$homeRecentTopicsHash() => r'8106bd0ddcb2a60cee8950013c163ac27d4f524f';
+String _$homeRecentTopicsHash() => r'b7c42cb59abe8ce5df805ac131d66d3924abb025';
 
 /// The home activity feed — the [kHomeRecentTopicsLimit] most recent topics
 /// with solved/unread state, pictures and recent repliers. Distinct from

@@ -1229,6 +1229,49 @@ void main() {
 
     for (final byTab in [true, false]) {
       final from = byTab ? 'another tab' : 'an event';
+      testWidgets('from $from has no events of a host blocked there', (
+        tester,
+      ) async {
+        final app = _App();
+        app.rows([_swap, _aroid]);
+        await _pump(tester, app);
+        void emit({required bool blocked}) => app.container
+            .read(authorBlockChangesProvider.notifier)
+            .emit(username: 'pothos_pete', blocked: blocked);
+        await leaveAndReturn(
+          tester,
+          app,
+          byTab: byTab,
+          meanwhile: () {
+            app.rows([_aroid]);
+            emit(blocked: true);
+          },
+        );
+        expect(find.text('Cutting swap'), findsNothing);
+        expect(find.text('Rare aroid market'), findsOneWidget);
+
+        await leaveAndReturn(
+          tester,
+          app,
+          byTab: byTab,
+          meanwhile: () {
+            app.rows([_swap, _aroid]);
+            emit(blocked: false);
+          },
+        );
+        expect(find.text('Cutting swap'), findsOneWidget);
+
+        await leaveAndReturn(
+          tester,
+          app,
+          byTab: byTab,
+          meanwhile: () => app.container
+              .read(authorMuteChangesProvider.notifier)
+              .emit(username: 'pothos_pete', muted: true),
+        );
+        expect(app.api.callsTo('list'), hasLength(3));
+      });
+
       testWidgets('from $from catches up after a failed reread', (
         tester,
       ) async {

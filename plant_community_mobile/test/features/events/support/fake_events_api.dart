@@ -35,6 +35,9 @@ class FakeEventsApi implements EventsApi {
   /// Unset, that is [detailResult].
   EventDetail? actionResult;
 
+  /// The event as [startThread] leaves it. Unset, that is [detailResult].
+  EventDetail? threadResult;
+
   /// The date as [updateDate] leaves it. Unset, it finds none.
   EventDateRow? dateResult;
 
@@ -158,6 +161,13 @@ class FakeEventsApi implements EventsApi {
   @override
   Future<EventDetail> restoreDate(String slug, String date) =>
       _act('restoreDate', [slug, date]);
+
+  @override
+  Future<EventDetail> startThread(String slug, String forum) => _answer(
+    'startThread',
+    [slug, forum],
+    () => _found(threadResult ?? detailResult),
+  );
 
   @override
   Future<EventDateRow> updateDate(

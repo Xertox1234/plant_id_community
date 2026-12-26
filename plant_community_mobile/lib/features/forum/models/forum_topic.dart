@@ -1,3 +1,4 @@
+import '../../events/models/thread_event.dart';
 import 'forum_author.dart';
 import 'forum_identification.dart';
 import 'forum_poll.dart';
@@ -147,6 +148,7 @@ class ForumTopicDetail {
     this.canBlock = false,
     this.identification,
     this.poll,
+    this.event,
     this.tags = const [],
   });
 
@@ -195,6 +197,9 @@ class ForumTopicDetail {
   /// The topic's poll with server-computed results (audit M8), detail-only.
   final ForumPoll? poll;
 
+  /// The event the thread was started for, detail-only.
+  final ThreadEvent? event;
+
   /// The topic's tag names (`tags`), as the server spells them — carried
   /// into [ForumTopicListItem.fromDetail] so a topic bookmarked from the
   /// thread screen keeps its tags in Saved (audit F140).
@@ -215,6 +220,8 @@ class ForumTopicDetail {
     int? solvedPostId,
     bool clearSolvedPostId = false,
     ForumPoll? poll,
+    ThreadEvent? event,
+    bool clearEvent = false,
   }) {
     return ForumTopicDetail(
       id: id,
@@ -242,6 +249,7 @@ class ForumTopicDetail {
       canBlock: canBlock,
       identification: identification,
       poll: poll ?? this.poll,
+      event: clearEvent ? null : event ?? this.event,
       tags: tags,
     );
   }
@@ -285,6 +293,7 @@ class ForumTopicDetail {
       poll: json['poll'] is Map<String, dynamic>
           ? ForumPoll.fromJson(json['poll'] as Map<String, dynamic>)
           : null,
+      event: ThreadEvent.fromJson(json['event']),
       tags: [
         for (final tag in json['tags'] as List<dynamic>? ?? const [])
           if (tag is String && tag.isNotEmpty) tag,

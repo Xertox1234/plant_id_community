@@ -13,6 +13,8 @@ import '../../services/auth_service.dart';
 import '../../shared/widgets/brand_mark.dart';
 import '../../shared/widgets/canopy_accents.dart';
 import '../../shared/widgets/canopy_surfaces.dart';
+import '../events/providers/events_providers.dart' show nextEventProvider;
+import '../events/widgets/next_event_card.dart';
 import 'models/models.dart';
 import 'providers/collapsed_categories.dart';
 import 'providers/forum_providers.dart';
@@ -36,7 +38,7 @@ const Duration _sectionFade = Duration(milliseconds: 200);
 const int _slotCount = 6;
 const double _rise = 8;
 
-/// Community forum home (spec 2026-11-02 §5): your season,
+/// Community forum home (spec 2026-11-02 §5): the next event, your season,
 /// experts, the forums by category, recent activity, who's online and the
 /// footer, top to bottom.
 class ForumScreen extends ConsumerStatefulWidget {
@@ -72,9 +74,16 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
     ref.invalidate(communityStatsProvider);
     ref.invalidate(expertsProvider);
     ref.invalidate(recentTopicsProvider);
+    _refreshNextEvent();
     // Auth-only: never refetch the stats for a signed-out viewer.
     if (isAuthenticated) ref.invalidate(meStatsProvider);
   }
+
+  /// Quietly: the card stays meanwhile, and if it fails.
+  void _refreshNextEvent() => ref
+      .read(nextEventProvider(ref.read(forumViewerProvider)).notifier)
+      .refresh()
+      .ignore();
 
   /// A block or a new viewer (sign-in, sign-out, account switch) changes
   /// what the home may show: who is online, unread dots, the open peek
@@ -106,10 +115,15 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
     // The offline mirror (delta sync) is no longer shown here, but opening
     // the forum is still what syncs it: keep it alive without rendering it
     // (spec §6.2, "keep the offline sync mirror as is"). It never throws.
-    ref.listen(recentTopicsProvider(ref.watch(forumViewerProvider)), (_, _) {});
+    final viewer = ref.watch(forumViewerProvider);
+    ref.listen(recentTopicsProvider(viewer), (_, _) {});
     // The open peeks live as long as this screen (spec §6.4).
     ref.watch(forumHomeScopeProvider);
-    ref.listen(authorBlockChangesProvider, (_, _) => _resetForViewer());
+    ref.listen(authorBlockChangesProvider, (_, _) {
+      _resetForViewer();
+      // It can be the blocked member's. A mute hides no events.
+      _refreshNextEvent();
+    });
     ref.listen(authorMuteChangesProvider, (_, _) => _resetForViewer());
     // The signed-in member, by uid: a token refresh is not a new viewer, and
     // a Firebase user still waiting on its JWT is not signed in yet.
@@ -183,7 +197,21 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (isAuthenticated) slot(0, const _YourSeasonSection()),
+                  // First with "Your season": it seldom is there in time.
+                  slot(
+                    0,
+                    NextEventSection(key: ValueKey(viewer), viewer: viewer),
+                  ),
+                  // Its own node: merged into the list's it would be read
+                  // before what is above it.
+                  if (isAuthenticated)
+                    slot(
+                      0,
+                      Semantics(
+                        container: true,
+                        child: const _YourSeasonSection(),
+                      ),
+                    ),
                   slot(1, const _ExpertsSection()),
                   slot(
                     2,

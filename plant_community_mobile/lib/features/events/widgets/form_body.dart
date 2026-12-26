@@ -9,6 +9,7 @@ import '../utils/event_form.dart';
 import '../utils/form_text.dart';
 import 'event_parts.dart';
 import 'form_fields.dart';
+import 'forum_field.dart';
 import 'form_photo.dart';
 import 'form_place.dart';
 import 'form_schedule.dart';
@@ -145,6 +146,7 @@ class FormBody extends StatelessWidget {
             model.form.copyWith(externalUrl: text),
           ),
         ),
+        if (event == null) FormForum(model: model, anchors: anchors),
       ],
     );
   }

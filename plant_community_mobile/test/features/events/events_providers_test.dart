@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +49,12 @@ class _App {
 
   EventChanges get changes => container.read(eventChangesProvider.notifier);
   void signIn(String? viewer) => container.read(_viewer.notifier).set(viewer);
+  void block() => container
+      .read(authorBlockChangesProvider.notifier)
+      .emit(username: 'pothos_pete', blocked: true);
+  void mute() => container
+      .read(authorMuteChangesProvider.notifier)
+      .emit(username: 'pothos_pete', muted: true);
 
   // Each keeps its provider alive, as a mounted screen does.
   Future<EventsList> openList({
@@ -622,6 +630,51 @@ void main() {
       });
     });
 
+    group('a block', () {
+      test('has the list read again once it catches up', () async {
+        final app = _App();
+        app.api.listResult = CursorPage(items: [aCard(1)]);
+        final list = await app.openList();
+        app.api.listResult = const CursorPage(items: []);
+        app.block();
+        await pumpEventQueue();
+        expect(app.api.callsTo('list'), hasLength(1));
+        await list.catchUp();
+        expect(app.ids, isEmpty);
+        await list.catchUp();
+        expect(app.api.callsTo('list'), hasLength(2));
+      });
+
+      test('made while the list is being read has it read again', () async {
+        for (final isFirst in [true, false]) {
+          final app = _App();
+          app.api.listResult = CursorPage(items: [aCard(1)]);
+          var hold = app.api.hold('list');
+          final list = await app.openList();
+          if (!isFirst) {
+            hold.complete();
+            await pumpEventQueue();
+            hold = app.api.hold('list');
+            unawaited(list.refresh());
+            await pumpEventQueue();
+          }
+          final before = app.api.callsTo('list').length;
+          app.block();
+          hold.complete();
+          await pumpEventQueue();
+          expect(app.api.callsTo('list'), hasLength(before + 1));
+        }
+      });
+
+      test('is not a mute, which asks nothing', () async {
+        final app = _App();
+        final list = await app.openList();
+        app.mute();
+        await list.catchUp();
+        expect(app.api.callsTo('list'), hasLength(1));
+      });
+    });
+
     testWidgets('a change made while the list is hidden is there on return', (
       tester,
     ) async {
@@ -686,6 +739,189 @@ void main() {
     });
   });
 
+  group('next event', () {
+    final provider = nextEventProvider('amy');
+
+    Future<_App> open([List<DateCard>? rows]) async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: rows ?? [aCard(1), aCard(2)]);
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      return app;
+    }
+
+    DateCard? next(_App app) => app.container.read(provider).requireValue;
+    int reads(_App app) => app.api.callsTo('list').length;
+
+    test('is the first row of the upcoming list', () async {
+      final app = await open();
+      expect(next(app)?.uuid, 'd1');
+      expect(app.api.callsTo('list').single.args, [_all]);
+      expect(app.api.callsTo('nextPage'), isEmpty);
+    });
+
+    test('is null when nothing is coming up', () async {
+      expect(next(await open(const [])), isNull);
+    });
+
+    test('takes in a reply and a photo without asking again', () async {
+      final app = await open();
+      app.changes
+        ..add(_attending('d1'))
+        ..add(const PhotoSaved(slug: 'swap', url: 'https://media.test/a.jpg'));
+      expect(next(app)?.attendingCount, 5);
+      expect(next(app)?.event.coverUrl, 'https://media.test/a.jpg');
+      await pumpEventQueue();
+      expect(reads(app), 1);
+    });
+
+    test('gives way at once when it is off or gone', () async {
+      for (final change in const [
+        DateChanged(slug: 'swap', date: 'd1', cancelled: true),
+        DateRemoved(slug: 'swap', date: 'd1'),
+        EventRemoved('swap'),
+      ]) {
+        final app = await open();
+        final hold = app.api.hold('list');
+        app.api.listResult = CursorPage(items: [aCard(3, slug: 'sale')]);
+        app.changes.add(change);
+        expect(app.container.read(provider).value, isNull);
+        hold.complete();
+        await pumpEventQueue();
+        expect(next(app)?.uuid, 'd3', reason: '$change');
+        expect(reads(app), 2);
+      }
+    });
+
+    test('is asked for again after what may bring an earlier one', () async {
+      for (final change in [
+        EventReplaced(anEvent(slug: 'new')),
+        DateSaved(slug: 'sale', row: aDate(2)),
+        const DateChanged(slug: 'sale', date: 'd9', cancelled: false),
+      ]) {
+        final app = await open();
+        app.api.listResult = CursorPage(items: [aCard(0, slug: 'new')]);
+        app.changes.add(change);
+        await pumpEventQueue();
+        expect(next(app)?.uuid, 'd0', reason: '$change');
+        expect(reads(app), 2);
+      }
+    });
+
+    test('is not asked for again for another date or event', () async {
+      final app = await open();
+      app.changes
+        ..add(_attending('d2'))
+        ..add(const DateRemoved(slug: 'swap', date: 'd2'))
+        ..add(const EventRemoved('sale'));
+      await pumpEventQueue();
+      expect(next(app)?.uuid, 'd1');
+      expect(reads(app), 1);
+    });
+
+    test('an answer from before a change does not undo it', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1), aCard(2)]);
+      final hold = app.api.hold('list');
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.changes
+        ..add(const DateRemoved(slug: 'swap', date: 'd1'))
+        ..add(_attending('d2'));
+      hold.complete();
+      await pumpEventQueue();
+      expect(next(app)?.uuid, 'd2');
+      expect(next(app)?.attendingCount, 5);
+      expect(reads(app), 1);
+    });
+
+    test('an answer from before an edit is asked for again', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)]);
+      final hold = app.api.hold('list');
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.changes.add(EventReplaced(anEvent(slug: 'new')));
+      hold.complete();
+      await pumpEventQueue();
+      expect(reads(app), 2);
+      expect(next(app)?.uuid, 'd1');
+    });
+
+    test('stays when asking again fails, and still takes changes', () async {
+      final app = await open();
+      app.api.failures['list'] = _gone;
+      final notifier = app.container.read(provider.notifier);
+      expect(await _failureOf(notifier.refresh()), _gone);
+      expect(reads(app), 2);
+      app.changes.add(_attending('d1'));
+      expect(next(app)?.uuid, 'd1');
+      expect(next(app)?.attendingCount, 5);
+    });
+
+    test('is asked for once for two at a time, unless refreshed', () async {
+      final app = await open();
+      final hold = app.api.hold('list');
+      final notifier = app.container.read(provider.notifier);
+      final both = [notifier.catchUp(), notifier.catchUp()];
+      await pumpEventQueue();
+      expect(reads(app), 2);
+      // The one under way may be from before what asks for this.
+      final fresh = notifier.refresh();
+      hold.complete();
+      await Future.wait([...both, fresh]);
+      expect(reads(app), 3);
+    });
+
+    test('refreshed during the first read is read again', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)]);
+      final hold = app.api.hold('list');
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      final fresh = app.container.read(provider.notifier).refresh();
+      hold.complete();
+      await fresh;
+      await pumpEventQueue();
+      expect(reads(app), 2);
+      expect(next(app)?.uuid, 'd1');
+    });
+
+    testWidgets('refreshed between two tries is asked for at once', (
+      tester,
+    ) async {
+      final app = _App();
+      app.api
+        ..failures['list'] = _offline
+        ..listResult = CursorPage(items: [aCard(1)]);
+      app.container.listen(provider, (_, _) {});
+      await tester.pump();
+      expect(reads(app), 1);
+      expect(app.container.read(provider).isLoading, isTrue);
+      app.api.failures.clear();
+      await app.container.read(provider.notifier).refresh();
+      await tester.pump();
+      expect(reads(app), 2);
+      expect(next(app)?.uuid, 'd1');
+      // The try that was waiting does not come on top.
+      await tester.pump(const Duration(seconds: 10));
+      expect(reads(app), 2);
+    });
+
+    test('is read from the start after a first failure', () async {
+      final app = _App();
+      app.api
+        ..failures['list'] = _gone
+        ..listResult = CursorPage(items: [aCard(1)]);
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      expect(app.container.read(provider).hasError, isTrue);
+      app.api.failures.clear();
+      await app.container.read(provider.notifier).catchUp();
+      expect(next(app)?.uuid, 'd1');
+    });
+  });
+
   group('event', () {
     test('an_older_read_does_not_undo_a_reply', () async {
       final app = _App();
@@ -733,6 +969,9 @@ void main() {
               ..addAll([app.api.hold('detail'), app.api.hold('list')]);
             event.refresh(null).ignore();
             list.refresh().ignore();
+            // Both are asked for by then: a change from before that is in the
+            // answer.
+            await pumpEventQueue();
           }
           for (final gate in gates) {
             gate.complete();
@@ -1361,6 +1600,32 @@ void main() {
         ..attendeesResult = const CursorPage(items: [amy, ann]);
       await app.container.read(provider.notifier).catchUp();
       expect(app.container.read(provider).requireValue.items, [amy, ann]);
+    });
+
+    test('are read again after a block, not after a mute', () async {
+      final app = _App();
+      app.api.attendeesResult = const CursorPage(items: [ann, bob]);
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.mute();
+      await pumpEventQueue();
+      expect(app.api.callsTo('attendees'), hasLength(1));
+      app.api.attendeesResult = const CursorPage(items: [ann]);
+      app.block();
+      await pumpEventQueue();
+      expect(app.api.callsTo('attendees'), hasLength(2));
+      expect(app.container.read(provider).requireValue.items, [ann]);
+    });
+
+    test('asked for before a block are asked for again', () async {
+      final app = _App();
+      final gate = app.api.hold('attendees');
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.block();
+      gate.complete();
+      await pumpEventQueue();
+      expect(app.api.callsTo('attendees'), hasLength(2));
     });
 
     test('asked for before a reply are asked for again', () async {

@@ -241,19 +241,22 @@ abstract class _$EventsFilter extends $Notifier<EventFilters> {
 
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply
-/// brings under Attending comes when the list [catchUp]s.
+/// brings under Attending comes when the list [catchUp]s, and so does what a
+/// block or an unblock of a host changes.
 
 @ProviderFor(EventsList)
 final eventsListProvider = EventsListFamily._();
 
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply
-/// brings under Attending comes when the list [catchUp]s.
+/// brings under Attending comes when the list [catchUp]s, and so does what a
+/// block or an unblock of a host changes.
 final class EventsListProvider
     extends $AsyncNotifierProvider<EventsList, PagedList<DateCard>> {
   /// The dates that match [filters]. A reply changes its row in place, also where
   /// the row no longer matches: it goes with the next refresh. A date that a reply
-  /// brings under Attending comes when the list [catchUp]s.
+  /// brings under Attending comes when the list [catchUp]s, and so does what a
+  /// block or an unblock of a host changes.
   EventsListProvider._({
     required EventsListFamily super.from,
     required (EventFilters, String?) super.argument,
@@ -290,11 +293,12 @@ final class EventsListProvider
   }
 }
 
-String _$eventsListHash() => r'93e47663b8ed68d09623b0223ba944d1036b6e3b';
+String _$eventsListHash() => r'e494073af275289e5e33c4b3e08b5eac0d2bfd8d';
 
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply
-/// brings under Attending comes when the list [catchUp]s.
+/// brings under Attending comes when the list [catchUp]s, and so does what a
+/// block or an unblock of a host changes.
 
 final class EventsListFamily extends $Family
     with
@@ -316,7 +320,8 @@ final class EventsListFamily extends $Family
 
   /// The dates that match [filters]. A reply changes its row in place, also where
   /// the row no longer matches: it goes with the next refresh. A date that a reply
-  /// brings under Attending comes when the list [catchUp]s.
+  /// brings under Attending comes when the list [catchUp]s, and so does what a
+  /// block or an unblock of a host changes.
 
   EventsListProvider call(EventFilters filters, String? viewer) =>
       EventsListProvider._(argument: (filters, viewer), from: this);
@@ -327,7 +332,8 @@ final class EventsListFamily extends $Family
 
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply
-/// brings under Attending comes when the list [catchUp]s.
+/// brings under Attending comes when the list [catchUp]s, and so does what a
+/// block or an unblock of a host changes.
 
 abstract class _$EventsList extends $AsyncNotifier<PagedList<DateCard>> {
   late final _$args = ref.$arg as (EventFilters, String?);
@@ -352,18 +358,129 @@ abstract class _$EventsList extends $AsyncNotifier<PagedList<DateCard>> {
   }
 }
 
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
+
+@ProviderFor(NextEvent)
+final nextEventProvider = NextEventFamily._();
+
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
+final class NextEventProvider
+    extends $AsyncNotifierProvider<NextEvent, DateCard?> {
+  /// The soonest event anywhere, for the forum: the first row of the upcoming
+  /// list. Null when nothing is coming up. A change that can make it another one
+  /// has it asked for again; what is on screen stays meanwhile, and if that fails.
+  NextEventProvider._({
+    required NextEventFamily super.from,
+    required String? super.argument,
+  }) : super(
+         retry: eventsRetry,
+         name: r'nextEventProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$nextEventHash();
+
+  @override
+  String toString() {
+    return r'nextEventProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  NextEvent create() => NextEvent();
+
+  @override
+  bool operator ==(Object other) {
+    return other is NextEventProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$nextEventHash() => r'a52e383fca4c763ea4d5a2f960693ca61d47f7f1';
+
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
+
+final class NextEventFamily extends $Family
+    with
+        $ClassFamilyOverride<
+          NextEvent,
+          AsyncValue<DateCard?>,
+          DateCard?,
+          FutureOr<DateCard?>,
+          String?
+        > {
+  NextEventFamily._()
+    : super(
+        retry: eventsRetry,
+        name: r'nextEventProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// The soonest event anywhere, for the forum: the first row of the upcoming
+  /// list. Null when nothing is coming up. A change that can make it another one
+  /// has it asked for again; what is on screen stays meanwhile, and if that fails.
+
+  NextEventProvider call(String? viewer) =>
+      NextEventProvider._(argument: viewer, from: this);
+
+  @override
+  String toString() => r'nextEventProvider';
+}
+
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again; what is on screen stays meanwhile, and if that fails.
+
+abstract class _$NextEvent extends $AsyncNotifier<DateCard?> {
+  late final _$args = ref.$arg as String?;
+  String? get viewer => _$args;
+
+  FutureOr<DateCard?> build(String? viewer);
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<AsyncValue<DateCard?>, DateCard?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<AsyncValue<DateCard?>, DateCard?>,
+              AsyncValue<DateCard?>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, () => build(_$args));
+  }
+}
+
 /// Who is attending one date, for a signed-in [viewer]. Read again when the
-/// viewer's reply to it changes.
+/// viewer's reply to it changes, or the viewer blocks or unblocks a member.
 
 @ProviderFor(EventAttendees)
 final eventAttendeesProvider = EventAttendeesFamily._();
 
 /// Who is attending one date, for a signed-in [viewer]. Read again when the
-/// viewer's reply to it changes.
+/// viewer's reply to it changes, or the viewer blocks or unblocks a member.
 final class EventAttendeesProvider
     extends $AsyncNotifierProvider<EventAttendees, PagedList<MemberCard>> {
   /// Who is attending one date, for a signed-in [viewer]. Read again when the
-  /// viewer's reply to it changes.
+  /// viewer's reply to it changes, or the viewer blocks or unblocks a member.
   EventAttendeesProvider._({
     required EventAttendeesFamily super.from,
     required (String, String, String?) super.argument,
@@ -400,10 +517,10 @@ final class EventAttendeesProvider
   }
 }
 
-String _$eventAttendeesHash() => r'18212049a2a66aa2cb9bcef41a738ed4cfdd64a1';
+String _$eventAttendeesHash() => r'81aa4be8510e82a78b424254f9ec1f7e4f654115';
 
 /// Who is attending one date, for a signed-in [viewer]. Read again when the
-/// viewer's reply to it changes.
+/// viewer's reply to it changes, or the viewer blocks or unblocks a member.
 
 final class EventAttendeesFamily extends $Family
     with
@@ -424,7 +541,7 @@ final class EventAttendeesFamily extends $Family
       );
 
   /// Who is attending one date, for a signed-in [viewer]. Read again when the
-  /// viewer's reply to it changes.
+  /// viewer's reply to it changes, or the viewer blocks or unblocks a member.
 
   EventAttendeesProvider call(String slug, String date, String? viewer) =>
       EventAttendeesProvider._(argument: (slug, date, viewer), from: this);
@@ -434,7 +551,7 @@ final class EventAttendeesFamily extends $Family
 }
 
 /// Who is attending one date, for a signed-in [viewer]. Read again when the
-/// viewer's reply to it changes.
+/// viewer's reply to it changes, or the viewer blocks or unblocks a member.
 
 abstract class _$EventAttendees extends $AsyncNotifier<PagedList<MemberCard>> {
   late final _$args = ref.$arg as (String, String, String?);
@@ -532,7 +649,7 @@ final class EventDetailNotifierProvider
 }
 
 String _$eventDetailNotifierHash() =>
-    r'a0d05f74da353a5befac23a16bb0f0cde38fbe78';
+    r'20f5f5e6c83da8d1259b8fb914dfa9b9c5bb91cc';
 
 /// One event, `eventDetailProvider(slug, viewer)`. Which of its dates is on
 /// screen is the screen's to know, so that another one shows without loading.
@@ -661,7 +778,7 @@ final class EventRepliesProvider
   }
 }
 
-String _$eventRepliesHash() => r'859e728aeb5b7931c3599e7d17658a53984a63f3';
+String _$eventRepliesHash() => r'1351234bed0649e325b14b2b569b0eac2b76c732';
 
 /// [viewer]'s replies to an event's dates, for its page and for its card in a
 /// thread. A reply shows at once, for its own date only, and goes back with a

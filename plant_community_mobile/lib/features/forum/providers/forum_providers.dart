@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
+import 'package:flutter_riverpod/misc.dart'
+    show KeepAliveLink, ProviderListenable;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../services/api_service.dart';
 import '../../../services/auth_service.dart';
+import '../../events/models/thread_event.dart';
+import '../../events/providers/events_providers.dart';
 import '../models/models.dart';
 import '../services/forum_api.dart';
 import '../services/forum_sync_service.dart';
@@ -79,7 +82,11 @@ class Categories extends _$Categories {
 
   Future<void> refresh() async {
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() => _fetch(ref.read(forumApiProvider)));
+    final fresh = await AsyncValue.guard(
+      () => _fetch(ref.read(forumApiProvider)),
+    );
+    // Whoever asked can have closed meanwhile.
+    if (ref.mounted) state = fresh;
   }
 
   Future<List<ForumCategory>> _fetch(ForumApi api) async {
@@ -165,17 +172,6 @@ AsyncValue<List<ForumBoard>> boards(Ref ref) {
   return const AsyncLoading();
 }
 
-/// Signed in ([viewer] not null), waits for the member's stored unlock
-/// tokens, so a read opened first on a cold start (a push, a deep link)
-/// already carries them, as [Categories] does. A guest never waits. The
-/// unlocks never fail the read: it is sent without them.
-Future<void> _awaitUnlocks(Ref ref, String? viewer) async {
-  if (viewer == null) return;
-  try {
-    await ref.read(forumUnlocksProvider.future);
-  } catch (_) {}
-}
-
 /// A forum's top contributors: the members with the most posts in it
 /// (`GET /forum/boards/{slug}/contributors/`). Keyed on [viewer] because the
 /// server leaves out members the viewer has blocked. A 4xx (a locked forum,
@@ -188,7 +184,7 @@ Future<List<ForumContributor>> boardContributors(
   String? viewer,
 ) async {
   final api = ref.watch(forumApiProvider);
-  await _awaitUnlocks(ref, viewer);
+  await awaitForumUnlocks(ref, viewer);
   return api.fetchBoardContributors(boardSlug);
 }
 
@@ -246,7 +242,7 @@ class BoardTopics extends _$BoardTopics {
   ) async {
     _builds++;
     final api = ref.watch(forumApiProvider);
-    await _awaitUnlocks(ref, viewer);
+    await awaitForumUnlocks(ref, viewer);
     final filter = ref.watch(boardTopicsFilterStateProvider(boardSlug));
     final page = await api.fetchTopics(
       boardSlug: boardSlug,
@@ -310,6 +306,28 @@ class BoardTopics extends _$BoardTopics {
   }
 }
 
+/// When, and for whom, a topic is read: make one before the read is sent. A
+/// topic is read for many reasons and at any time, so an answer can be older
+/// than a reply given meanwhile, than a newer answer, or than the member now
+/// signed in. Ported from web/src/hooks/useThreadEvent.ts.
+class TopicRead {
+  /// [read] is `ref.read`.
+  TopicRead(T Function<T>(ProviderListenable<T>) read)
+    : _viewer = read(forumViewerProvider),
+      _mark = read(eventChangesProvider.notifier).mark(),
+      _block = read(authorBlockChangesProvider),
+      _order = ++_sent;
+
+  static int _sent = 0;
+
+  final String? _viewer;
+  final int _mark;
+
+  /// The viewer's last block or unblock by then.
+  final AuthorBlockChange? _block;
+  final int _order;
+}
+
 /// A single topic's detail, plus subscribe/unsubscribe (todo 293), the
 /// bookmark toggle and the accepted-answer mark/clear (todo 341).
 @riverpod
@@ -325,14 +343,122 @@ class TopicDetail extends _$TopicDetail {
   @override
   Future<ForumTopicDetail> build(int topicId, String? viewer) async {
     final api = ref.watch(forumApiProvider);
-    await _awaitUnlocks(ref, viewer);
-    return api.fetchTopicDetail(topicId);
+    ref.listen(eventChangesProvider, (previous, _) {
+      if (previous != null) _hear(_changes.since(previous));
+    });
+    // It can be the host's: the server tells a member nothing of the event of
+    // a host they blocked. A paused listener is told only of the last one, so
+    // it is not asked whose it is.
+    ref.listen(authorBlockChangesProvider, (_, _) {
+      final topic = state.asData?.value;
+      if (topic != null && (topic.event != null || _mayHideEvent)) {
+        unawaited(rereadEvent());
+      }
+    });
+    await awaitForumUnlocks(ref, viewer);
+    var read = TopicRead(ref.read);
+    var topic = await api.fetchTopicDetail(topicId);
+    bool isOutdated() =>
+        _changes
+            .since(read._mark)
+            .any((change) => outdatesThread(topic.event, change)) ||
+        read._block != ref.read(authorBlockChangesProvider) &&
+            (topic.event != null || topic.isBlocked);
+    while (ref.mounted && isOutdated()) {
+      final again = TopicRead(ref.read);
+      try {
+        topic = await api.fetchTopicDetail(topicId, peek: true);
+        read = again;
+      } catch (_) {
+        // The thread can be read, whatever is next for its event.
+        break;
+      }
+    }
+    return ref.mounted ? _withEvent(topic, topic, read) : topic;
+  }
+
+  /// The newest read whose event is shown.
+  int _shownRead = 0;
+
+  /// Whether that read may have left out an event because the viewer has
+  /// blocked its host, who is the topic's author.
+  bool _mayHideEvent = false;
+  Future<void>? _rereading;
+  (int, AuthorBlockChange?)? _rereadingSince;
+
+  EventChanges get _changes => ref.read(eventChangesProvider.notifier);
+
+  /// [topic] with the event of [fresh], which [read] brought, as it is by now.
+  /// An event from a newer read stays.
+  ForumTopicDetail _withEvent(
+    ForumTopicDetail topic,
+    ForumTopicDetail fresh,
+    TopicRead read,
+  ) {
+    final ThreadEvent? now;
+    if (read._order < _shownRead) {
+      now = state.value?.event;
+    } else {
+      _shownRead = read._order;
+      _mayHideEvent = fresh.event == null && fresh.isBlocked;
+      now = threadEventWithChanges(fresh.event, _changes.since(read._mark));
+    }
+    return topic.copyWith(event: now, clearEvent: now == null);
+  }
+
+  /// Makes [changes] to the event on screen. A first read in flight takes in
+  /// what came since its own mark.
+  void _hear(Iterable<EventChange> changes) {
+    final topic = state.asData?.value;
+    if (topic == null) return;
+    final event = threadEventWithChanges(topic.event, changes);
+    if (!identical(event, topic.event)) {
+      state = AsyncData(topic.copyWith(event: event));
+    }
+    if (changes.any((change) => outdatesThread(topic.event, change))) {
+      unawaited(rereadEvent());
+    }
+  }
+
+  /// Reads the topic again for its event alone, without counting a view. If
+  /// that fails the event stays. Never throws.
+  Future<void> rereadEvent() {
+    final since = (_changes.mark(), ref.read(authorBlockChangesProvider));
+    // One on its way that has missed nothing will do.
+    if (_rereading case final reread? when _rereadingSince == since) {
+      return reread;
+    }
+    _rereadingSince = since;
+    late final Future<void> reread;
+    reread = _rereadEvent().whenComplete(() {
+      if (identical(_rereading, reread)) _rereading = null;
+    });
+    return _rereading = reread;
+  }
+
+  Future<void> _rereadEvent() async {
+    final read = TopicRead(ref.read);
+    final ForumTopicDetail fresh;
+    try {
+      fresh = await ref
+          .read(forumApiProvider)
+          .fetchTopicDetail(topicId, peek: true);
+    } catch (_) {
+      return;
+    }
+    if (!ref.mounted || read._viewer != viewer) return;
+    final topic = state.asData?.value;
+    if (topic != null) state = AsyncData(_withEvent(topic, fresh, read));
   }
 
   /// Replace the topic with a fresh peek read (live replies: the catch-up on
   /// open and the refetch after `topic.updated`). A local write, so the
-  /// thread doesn't reload and no view is counted.
-  void applyPeek(ForumTopicDetail fresh) => state = AsyncData(fresh);
+  /// thread doesn't reload and no view is counted. Dropped if [read] was for
+  /// another viewer.
+  void applyPeek(ForumTopicDetail fresh, TopicRead read) {
+    if (read._viewer != viewer) return;
+    state = AsyncData(_withEvent(fresh, fresh, read));
+  }
 
   /// Bookmark if not bookmarked, else remove the bookmark. OPTIMISTIC
   /// (unlike [toggleSubscription]): a bookmark is the viewer's own private
@@ -724,7 +850,7 @@ class TopicPosts extends _$TopicPosts {
       }
     });
     final api = ref.watch(forumApiProvider);
-    await _awaitUnlocks(ref, viewer);
+    await awaitForumUnlocks(ref, viewer);
     final page = await api.fetchPosts(topicId: topicId);
     return PagedList(items: page.items, nextUrl: page.next);
   }
@@ -1109,7 +1235,7 @@ const int kHomeRecentTopicsLimit = 3;
 @Riverpod(retry: forumRetry)
 Future<List<ForumRecentTopic>> homeRecentTopics(Ref ref, String? viewer) async {
   final api = ref.watch(forumApiProvider);
-  await _awaitUnlocks(ref, viewer);
+  await awaitForumUnlocks(ref, viewer);
   return api.fetchRecentTopics(limit: kHomeRecentTopicsLimit);
 }
 

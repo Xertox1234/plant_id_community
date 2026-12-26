@@ -383,6 +383,15 @@ class EventDiscussion {
   final String? url;
   final String? place;
   final int? replies;
+
+  static final _topic = RegExp(r'^/forum/[^/]+/(\d+)-[^/]*/?$');
+
+  /// The topic at [url], `/forum/<board>/<id>-<slug>`, which the app opens by
+  /// its number. Null for an address of any other form.
+  int? get topicId {
+    final id = int.tryParse(_topic.firstMatch(url ?? '')?[1] ?? '');
+    return id == null || id < 1 ? null : id;
+  }
 }
 
 /// An event's page.
@@ -507,6 +516,8 @@ class EventDetail extends EventSummary {
     List<EventDateRow>? upcomingDates,
     int? upcomingDatesCount,
     List<EventDateRow>? pastDates,
+    EventDiscussion? discussion,
+    bool clearDiscussion = false,
   }) => EventDetail(
     slug: slug,
     title: title,
@@ -539,7 +550,7 @@ class EventDetail extends EventSummary {
     upcomingDates: upcomingDates ?? this.upcomingDates,
     upcomingDatesCount: upcomingDatesCount ?? this.upcomingDatesCount,
     pastDates: pastDates ?? this.pastDates,
-    discussion: discussion,
+    discussion: clearDiscussion ? null : discussion ?? this.discussion,
   );
 }
 
