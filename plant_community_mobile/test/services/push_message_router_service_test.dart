@@ -35,6 +35,7 @@ import 'package:plant_community_mobile/features/forum/screens/forum_composer_scr
 import 'package:plant_community_mobile/features/forum/screens/forum_thread_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
+import 'package:plant_community_mobile/features/forum/services/forum_unlock_store.dart';
 import 'package:plant_community_mobile/features/garden/services/garden_api_service.dart';
 import 'package:plant_community_mobile/features/home/home_page.dart';
 import 'package:plant_community_mobile/features/my_plants/screens/care_list_screen.dart';
@@ -253,6 +254,8 @@ ProviderContainer _restoringCareContainer({
     gardenApiProvider.overrideWithValue(FakeGardenApi()),
     forumApiProvider.overrideWithValue(FakeForumApi()),
     forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
+    // A member with a uid has these looked for before an event is read.
+    forumUnlockStoreProvider.overrideWithValue(FakeForumUnlockStore()),
     onboardingChecklistServiceProvider.overrideWith(_NoChecklist.new),
   ],
 );

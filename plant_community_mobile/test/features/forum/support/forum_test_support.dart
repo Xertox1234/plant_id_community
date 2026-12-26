@@ -126,6 +126,9 @@ class FakeForumUnlockStore implements ForumUnlockStore {
   ForumUnlocks? stored;
   Completer<void>? loadGate;
 
+  /// Thrown by [load], when set.
+  Object? loadError;
+
   /// When set, [clear] waits for it before it clears: holds a sign-out
   /// between "forget the unlocks" and the auth state flip.
   Completer<void>? clearGate;
@@ -137,6 +140,7 @@ class FakeForumUnlockStore implements ForumUnlockStore {
   Future<ForumUnlocks?> load() async {
     loadCalls++;
     await loadGate?.future;
+    if (loadError case final error?) throw error;
     return stored;
   }
 

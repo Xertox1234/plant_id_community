@@ -172,17 +172,6 @@ AsyncValue<List<ForumBoard>> boards(Ref ref) {
   return const AsyncLoading();
 }
 
-/// Signed in ([viewer] not null), waits for the member's stored unlock
-/// tokens, so a read opened first on a cold start (a push, a deep link)
-/// already carries them, as [Categories] does. A guest never waits. The
-/// unlocks never fail the read: it is sent without them.
-Future<void> _awaitUnlocks(Ref ref, String? viewer) async {
-  if (viewer == null) return;
-  try {
-    await ref.read(forumUnlocksProvider.future);
-  } catch (_) {}
-}
-
 /// A forum's top contributors: the members with the most posts in it
 /// (`GET /forum/boards/{slug}/contributors/`). Keyed on [viewer] because the
 /// server leaves out members the viewer has blocked. A 4xx (a locked forum,
@@ -195,7 +184,7 @@ Future<List<ForumContributor>> boardContributors(
   String? viewer,
 ) async {
   final api = ref.watch(forumApiProvider);
-  await _awaitUnlocks(ref, viewer);
+  await awaitForumUnlocks(ref, viewer);
   return api.fetchBoardContributors(boardSlug);
 }
 
@@ -253,7 +242,7 @@ class BoardTopics extends _$BoardTopics {
   ) async {
     _builds++;
     final api = ref.watch(forumApiProvider);
-    await _awaitUnlocks(ref, viewer);
+    await awaitForumUnlocks(ref, viewer);
     final filter = ref.watch(boardTopicsFilterStateProvider(boardSlug));
     final page = await api.fetchTopics(
       boardSlug: boardSlug,
@@ -366,7 +355,7 @@ class TopicDetail extends _$TopicDetail {
         unawaited(rereadEvent());
       }
     });
-    await _awaitUnlocks(ref, viewer);
+    await awaitForumUnlocks(ref, viewer);
     var read = TopicRead(ref.read);
     var topic = await api.fetchTopicDetail(topicId);
     bool isOutdated() =>
@@ -861,7 +850,7 @@ class TopicPosts extends _$TopicPosts {
       }
     });
     final api = ref.watch(forumApiProvider);
-    await _awaitUnlocks(ref, viewer);
+    await awaitForumUnlocks(ref, viewer);
     final page = await api.fetchPosts(topicId: topicId);
     return PagedList(items: page.items, nextUrl: page.next);
   }
@@ -1246,7 +1235,7 @@ const int kHomeRecentTopicsLimit = 3;
 @Riverpod(retry: forumRetry)
 Future<List<ForumRecentTopic>> homeRecentTopics(Ref ref, String? viewer) async {
   final api = ref.watch(forumApiProvider);
-  await _awaitUnlocks(ref, viewer);
+  await awaitForumUnlocks(ref, viewer);
   return api.fetchRecentTopics(limit: kHomeRecentTopicsLimit);
 }
 

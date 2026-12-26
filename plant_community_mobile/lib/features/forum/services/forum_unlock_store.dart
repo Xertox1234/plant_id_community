@@ -264,3 +264,14 @@ bool _sameTokens(Map<int, String> a, Map<int, String> b) {
   }
   return true;
 }
+
+/// Signed in ([viewer] not null), waits for the member's stored unlock
+/// tokens, so a read opened first on a cold start (a push, a deep link)
+/// already carries them, as `Categories` does. A guest never waits. The
+/// unlocks never fail the read: it is sent without them.
+Future<void> awaitForumUnlocks(Ref ref, String? viewer) async {
+  if (viewer == null) return;
+  try {
+    await ref.read(forumUnlocksProvider.future);
+  } catch (_) {}
+}

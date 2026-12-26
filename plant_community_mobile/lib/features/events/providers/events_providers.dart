@@ -14,6 +14,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../forum/models/cursor_page.dart';
 import '../../forum/providers/forum_providers.dart'
     show PagedList, authorBlockChangesProvider, forumViewerProvider;
+import '../../forum/services/forum_unlock_store.dart' show awaitForumUnlocks;
 import '../models/event.dart';
 import '../models/thread_event.dart';
 import '../services/events_api.dart';
@@ -815,7 +816,8 @@ const _eventGone = EventFailure(
 );
 
 /// Reads an event straight from the server. Says so if it is gone, whoever still
-/// waits for this.
+/// waits for this. A page or a form that has read the event has the forum
+/// unlocks sent with this too; to read it first, see [_readEvent].
 Future<EventDetail> fetchEvent(
   EventsApi api,
   EventChanges changes,
@@ -833,16 +835,21 @@ Future<EventDetail> fetchEvent(
   }
 }
 
-/// [fetchEvent], with the changes made meanwhile.
+/// [fetchEvent], with the changes made meanwhile. It waits for the forum unlocks
+/// first: without them the server tells nothing of a thread in a password forum.
+/// [date] is asked for once the request is about to go. Only the call itself
+/// needs [ref]: its page can close before the answer.
 Future<EventDetail> _readEvent(
-  EventsApi api,
+  Ref ref,
   EventChanges changes,
   String slug,
   String? viewer,
-  String? date,
+  String? Function() date,
 ) async {
+  final api = ref.read(eventsApiProvider);
+  await awaitForumUnlocks(ref, viewer);
   final mark = changes.mark();
-  final fresh = await fetchEvent(api, changes, slug, viewer, date: date);
+  final fresh = await fetchEvent(api, changes, slug, viewer, date: date());
   if (!changes.isFor(viewer)) return fresh;
   return eventWithChanges(fresh, changes.since(mark)) ?? (throw _eventGone);
 }
@@ -859,7 +866,7 @@ Future<EventDetail> _freshEvent(
   final page = eventDetailProvider(slug, viewer);
   return ref.read(page.exists)
       ? ref.read(page.notifier).reload()
-      : _readEvent(ref.read(eventsApiProvider), changes, slug, viewer, date);
+      : _readEvent(ref, changes, slug, viewer, () => date);
 }
 
 /// Reads the event `slug` for `viewer`, for the form that edits it: what a page
@@ -908,14 +915,17 @@ class EventDetailNotifier extends _$EventDetailNotifier
   /// The event with the date last chosen, as it is to be shown. A read that is
   /// overtaken ends as the newer one does, which asks for that date too.
   Future<EventDetail> _read(int epoch, {bool isFirst = false}) async {
-    final api = ref.read(eventsApiProvider);
-    final changes = _changes;
-    // For a date chosen as the page opens to go with this request.
-    if (isFirst) await null;
-    final asked = _asked;
+    var asked = _asked;
     final EventDetail fresh;
     try {
-      fresh = await _readEvent(api, changes, slug, viewer, asked);
+      fresh = await _readEvent(
+        ref,
+        _changes,
+        slug,
+        viewer,
+        // A date chosen as the page opens goes with the first request.
+        () => isFirst ? asked = _asked : asked,
+      );
     } catch (_) {
       final newer = _overtaking(epoch);
       if (newer == null) rethrow;
@@ -977,13 +987,7 @@ class EventDetailNotifier extends _$EventDetailNotifier
   /// so that it can overtake a [load] of that.
   Future<EventDetail> reload() {
     if (state is! AsyncData<EventDetail>) {
-      return _readEvent(
-        ref.read(eventsApiProvider),
-        _changes,
-        slug,
-        viewer,
-        _asked,
-      );
+      return _readEvent(ref, _changes, slug, viewer, () => _asked);
     }
     _asking = _asked;
     return _reading = _replace(++_epoch);

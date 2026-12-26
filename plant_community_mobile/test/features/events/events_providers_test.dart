@@ -969,6 +969,9 @@ void main() {
               ..addAll([app.api.hold('detail'), app.api.hold('list')]);
             event.refresh(null).ignore();
             list.refresh().ignore();
+            // Both are asked for by then: a change from before that is in the
+            // answer.
+            await pumpEventQueue();
           }
           for (final gate in gates) {
             gate.complete();

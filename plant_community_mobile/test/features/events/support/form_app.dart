@@ -19,6 +19,7 @@ import 'package:plant_community_mobile/features/events/widgets/form_fields.dart'
 import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
+import 'package:plant_community_mobile/features/forum/services/forum_unlock_store.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 import 'package:plant_community_mobile/services/user_profile_service.dart';
@@ -105,8 +106,11 @@ EventDetail aHostedEvent({
 
 class FormApp {
   /// With [auth], whoever signs in there is the viewer. Without, [viewer] is.
-  /// It is always [now], unless a [clock] tells the time.
+  /// It is always [now], unless a [clock] tells the time. [unlocks] are the
+  /// forum unlocks kept on the phone.
   FormApp({
+    FakeEventsApi? api,
+    ForumUnlockStore? unlocks,
     String? viewer = 'amy',
     EventOptions options = formOptions,
     String zone = 'America/Edmonton',
@@ -114,8 +118,8 @@ class FormApp {
     String username = 'riverside_market',
     DateTime? now,
     DateTime Function()? clock,
-  }) {
-    api
+  }) : api = api ?? FakeEventsApi() {
+    this.api
       ..optionsResult = options
       ..detailResult = aHostedEvent();
     container = ProviderContainer(
@@ -123,7 +127,9 @@ class FormApp {
         authServiceProvider.overrideWith(
           () => auth ?? FakeAuthService(loggedIn: viewer != null),
         ),
-        eventsApiProvider.overrideWithValue(api),
+        eventsApiProvider.overrideWithValue(this.api),
+        if (unlocks != null)
+          forumUnlockStoreProvider.overrideWithValue(unlocks),
         if (auth == null)
           forumViewerProvider.overrideWith((ref) => ref.watch(_viewer)),
         _viewer.overrideWith(() => _Viewer(viewer)),
@@ -156,7 +162,7 @@ class FormApp {
     () => _Viewer(null),
   );
 
-  final api = FakeEventsApi();
+  final FakeEventsApi api;
   final forum = FakeForumApi();
   final live = FakeLiveConnector();
   final picker = FakeForumImagePicker();
