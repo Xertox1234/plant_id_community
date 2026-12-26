@@ -1314,14 +1314,56 @@ void main() {
       expect(entry.link, eventWebUri(_slug, date: '2027-01-16'));
     });
 
-    testWidgets('an iPhone’s no is a cancel, and says nothing', (tester) async {
-      final app = _App(event: _market())..onCalendar = () async => false;
+    const noAccess =
+        'Couldn’t open your calendar. '
+        'Check that calendar access is on in Settings.';
+
+    testWidgets('an iPhone’s late no is a cancel, and says nothing', (
+      tester,
+    ) async {
+      final app = _App(event: _market())
+        ..onCalendar = () =>
+            Future.delayed(const Duration(seconds: 2), () => false);
       await _pump(tester, app);
       await _tap(tester, addToCalendar);
+      await tester.pump(const Duration(seconds: 2));
+      await _wait(tester);
       expect(find.byType(SnackBar), findsNothing);
 
       await _tap(tester, addToCalendar);
       expect(app.calendar, hasLength(2));
+      await tester.pump(const Duration(seconds: 2));
+    }, variant: iPhone);
+
+    testWidgets('an iPhone’s no at once is a refusal, and is said', (
+      tester,
+    ) async {
+      final app = _App(event: _market())..onCalendar = () async => false;
+      await _pump(tester, app, phone: smallLargeText, height: 568);
+      await _tap(tester, addToCalendar);
+      final message = find.text(noAccess);
+      expect(message, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final box = tester.getRect(message);
+      expect(box.left, greaterThanOrEqualTo(0));
+      expect(box.right, lessThanOrEqualTo(320));
+      expect(box.top, greaterThanOrEqualTo(0));
+      expect(box.bottom, lessThanOrEqualTo(568));
+
+      await _tap(tester, addToCalendar);
+      expect(app.calendar, hasLength(2));
+    }, variant: iPhone);
+
+    testWidgets('a page closed with the calendar open leaves nothing', (
+      tester,
+    ) async {
+      final app = _App(event: _market())
+        ..onCalendar = () => Completer<bool>().future;
+      await _pump(tester, app);
+      await tester.tap(addToCalendar);
+      // The test fails if a timer outlives the page.
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(app.calendar, hasLength(1));
     }, variant: iPhone);
 
     testWidgets('an Android phone’s no is a missing app', (tester) async {
@@ -1382,7 +1424,7 @@ void main() {
         await _wait(tester);
         expect(tester.takeException(), isNull);
         expect(find.byType(SnackBar), findsNothing);
-      }, variant: android);
+      }, variant: both);
     }
   });
 

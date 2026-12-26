@@ -30,7 +30,8 @@ final eventBrowserProvider = Provider<Future<bool> Function(Uri)>(
 
 /// Opens the phone's own new-event screen, filled in. False on Android means
 /// no app could take it; on an iPhone that it was cancelled, refused or could
-/// not open, which look the same from here.
+/// not open. Only the time it takes tells those apart: a no at once means that
+/// no screen was shown.
 final eventCalendarProvider = Provider<Future<bool> Function(CalendarEntry)>(
   (ref) =>
       (entry) => Add2Calendar.addEvent2Cal(

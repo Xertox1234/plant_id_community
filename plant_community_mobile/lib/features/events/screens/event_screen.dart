@@ -80,7 +80,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   StackTrace? _asked;
 
   bool _isCalendarBusy = false;
-  Timer? _calendarRest;
+  Timer? _calendarTimer;
 
   @override
   void initState() {
@@ -114,7 +114,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   void dispose() {
     _router?.routerDelegate.removeListener(_onRouteChanged);
     _lifecycle.dispose();
-    _calendarRest?.cancel();
+    _calendarTimer?.cancel();
     _scroll.dispose();
     _dateFocus.dispose();
     // Not now: the tree is being built.
@@ -342,16 +342,31 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     _isCalendarBusy = true;
     var opened = false;
     String? failure;
+    var isEarly = true;
+    _calendarTimer = Timer(
+      const Duration(milliseconds: 500),
+      () => isEarly = false,
+    );
     try {
       opened = await ref.read(eventCalendarProvider)(
         CalendarEntry.of(event, row),
       );
-      // An iPhone answers no to a cancel too, and that is not a failure.
-      if (!opened && defaultTargetPlatform == TargetPlatform.android) {
-        failure = 'Couldn’t find a calendar app.';
+      if (!opened) {
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          failure = 'Couldn’t find a calendar app.';
+        } else if (isEarly) {
+          // An iPhone also answers no to a cancel, which is not a failure, but
+          // only once its screen has come and gone. A no at once is
+          // access refused earlier or, rarely, no window to show it in.
+          failure =
+              'Couldn’t open your calendar. '
+              'Check that calendar access is on in Settings.';
+        }
       }
     } catch (_) {
       failure = 'Couldn’t open your calendar.';
+    } finally {
+      _calendarTimer?.cancel();
     }
     if (!mounted) return;
     if (failure != null) _say(failure);
@@ -360,7 +375,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
       return;
     }
     // Android answers before its calendar covers the button.
-    _calendarRest = Timer(
+    _calendarTimer = Timer(
       const Duration(seconds: 1),
       () => _isCalendarBusy = false,
     );
