@@ -105,6 +105,7 @@ EventDetail aHostedEvent({
 
 class FormApp {
   /// With [auth], whoever signs in there is the viewer. Without, [viewer] is.
+  /// It is always [now], unless a [clock] tells the time.
   FormApp({
     String? viewer = 'amy',
     EventOptions options = formOptions,
@@ -112,6 +113,7 @@ class FormApp {
     FakeAuthService? auth,
     String username = 'riverside_market',
     DateTime? now,
+    DateTime Function()? clock,
   }) {
     api
       ..optionsResult = options
@@ -127,7 +129,7 @@ class FormApp {
         _viewer.overrideWith(() => _Viewer(viewer)),
         viewerZoneProvider.overrideWith((ref) async => zone),
         eventsClockProvider.overrideWithValue(
-          () => now ?? DateTime.utc(2027, 1, 8, 18),
+          clock ?? () => now ?? DateTime.utc(2027, 1, 8, 18),
         ),
         eventPhotoPickerProvider.overrideWithValue(picker),
         forumApiProvider.overrideWithValue(forum),
@@ -212,12 +214,11 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
-/// Opens [form] over the list, or over the event's page.
-Future<void> pumpForm(
+/// Opens the app on the tab at [path].
+Future<void> pumpTab(
   WidgetTester tester,
-  FormApp app, {
-  String form = newEventPath,
-  String under = AppRoutes.events,
+  FormApp app,
+  String path, {
   TestPhone phone = usualPhone,
   double height = 852,
 }) async {
@@ -239,8 +240,20 @@ Future<void> pumpForm(
       ),
     ),
   );
-  app.router.go(AppRoutes.events);
+  app.router.go(path);
   await settle(tester);
+}
+
+/// Opens [form] over the list, or over the event's page.
+Future<void> pumpForm(
+  WidgetTester tester,
+  FormApp app, {
+  String form = newEventPath,
+  String under = AppRoutes.events,
+  TestPhone phone = usualPhone,
+  double height = 852,
+}) async {
+  await pumpTab(tester, app, AppRoutes.events, phone: phone, height: height);
   if (under != AppRoutes.events) {
     unawaited(app.router.push(under));
     await settle(tester);

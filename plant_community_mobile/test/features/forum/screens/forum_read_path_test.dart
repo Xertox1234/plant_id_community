@@ -62,6 +62,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventsTestOverride(),
           forumApiProvider.overrideWithValue(api),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
           authServiceProvider.overrideWith(
@@ -94,6 +95,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventsTestOverride(),
           forumApiProvider.overrideWithValue(api),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
           authServiceProvider.overrideWith(
@@ -118,6 +120,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            eventsTestOverride(),
             forumApiProvider.overrideWithValue(api),
             forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
             authServiceProvider.overrideWith(
@@ -141,6 +144,7 @@ void main() {
     (tester) async {
       Widget wrap({required bool loggedIn}) => ProviderScope(
         overrides: [
+          eventsTestOverride(),
           forumApiProvider.overrideWithValue(FakeForumApi()),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
           authServiceProvider.overrideWith(
@@ -170,6 +174,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventsTestOverride(),
           forumApiProvider.overrideWithValue(FakeForumApi()),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
           authServiceProvider.overrideWith(

@@ -107,6 +107,7 @@ Widget _wrapHome(
     forumUnlockStoreProvider.overrideWithValue(FakeForumUnlockStore()),
     if (launcher != null)
       forumExternalLinkLauncherProvider.overrideWithValue(launcher),
+    eventsTestOverride(),
     forumApiProvider.overrideWithValue(api),
     forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
     authServiceProvider.overrideWith(
@@ -651,6 +652,7 @@ void main() {
               opened.add(uri);
               return true;
             }),
+            eventsTestOverride(),
             forumApiProvider.overrideWithValue(api),
             forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
             authServiceProvider.overrideWith(

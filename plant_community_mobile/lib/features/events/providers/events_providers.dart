@@ -582,6 +582,41 @@ class EventsFilter extends _$EventsFilter {
   void set(EventFilters filters) => state = filters;
 }
 
+/// Whether [row] is cancelled now. An event lists only some of its dates, but
+/// cancelling it takes all that have not ended.
+bool _isOff(DateCard row, EventDetail event) =>
+    findDate(event, row.uuid)?.cancelled ??
+    (row.cancelled ||
+        event.status == EventStatus.cancelled &&
+            row.endsAt.isAfter(DateTime.now()));
+
+List<DateCard> _rowsWithChanges(
+  List<DateCard> rows,
+  Iterable<EventChange> changes,
+) => changes.fold(rows, (rows, change) {
+  return [
+    for (final row in rows)
+      ?switch (change) {
+        DateChanged(:final date) when row.uuid == date =>
+          change._on(row) as DateCard,
+        DateSaved(row: final saved) when row.uuid == saved.uuid =>
+          change._on(row) as DateCard,
+        DateRemoved(:final date) when row.uuid == date => null,
+        EventRemoved(:final slug) when row.event.slug == slug => null,
+        EventReplaced(:final event) when row.event.slug == event.slug =>
+          row.copyWith(event: event, cancelled: _isOff(row, event)),
+        PhotoSaved(:final slug, :final url) when row.event.slug == slug =>
+          row.copyWith(
+            event: row.event.copyWith(
+              coverUrl: url,
+              clearCoverUrl: url == null,
+            ),
+          ),
+        _ => row,
+      },
+  ];
+});
+
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply
 /// brings under Attending comes when the list [catchUp]s.
@@ -601,14 +636,6 @@ class EventsList extends _$EventsList
   @override
   String _idOf(DateCard row) => row.uuid;
 
-  /// Whether [row] is cancelled now. An event lists only some of its dates, but
-  /// cancelling it takes all that have not ended.
-  bool _isOff(DateCard row, EventDetail event) =>
-      findDate(event, row.uuid)?.cancelled ??
-      (row.cancelled ||
-          event.status == EventStatus.cancelled &&
-              row.endsAt.isAfter(DateTime.now()));
-
   /// An edit can have moved the rows.
   @override
   bool _outdates(EventChange change) =>
@@ -626,29 +653,53 @@ class EventsList extends _$EventsList
   List<DateCard> _withChanges(
     List<DateCard> rows,
     Iterable<EventChange> changes,
-  ) => changes.fold(rows, (rows, change) {
-    return [
-      for (final row in rows)
-        ?switch (change) {
-          DateChanged(:final date) when row.uuid == date =>
-            change._on(row) as DateCard,
-          DateSaved(row: final saved) when row.uuid == saved.uuid =>
-            change._on(row) as DateCard,
-          DateRemoved(:final date) when row.uuid == date => null,
-          EventRemoved(:final slug) when row.event.slug == slug => null,
-          EventReplaced(:final event) when row.event.slug == event.slug =>
-            row.copyWith(event: event, cancelled: _isOff(row, event)),
-          PhotoSaved(:final slug, :final url) when row.event.slug == slug =>
-            row.copyWith(
-              event: row.event.copyWith(
-                coverUrl: url,
-                clearCoverUrl: url == null,
-              ),
-            ),
-          _ => row,
-        },
-    ];
-  });
+  ) => _rowsWithChanges(rows, changes);
+}
+
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again.
+@Riverpod(retry: eventsRetry)
+class NextEvent extends _$NextEvent with _HearsChanges<DateCard?> {
+  @override
+  Future<DateCard?> build(String? viewer) => _start();
+
+  /// Whether [change] can have made another date the soonest, other than by
+  /// taking this one off.
+  bool _mayPrecede(EventChange change) => switch (change) {
+    EventReplaced() || DateSaved() => true,
+    DateChanged(:final cancelled) => cancelled == false,
+    DateRemoved() || EventRemoved() || PhotoSaved() || ThreadStarted() => false,
+  };
+
+  DateCard? _first(List<DateCard> rows, Iterable<EventChange> changes) =>
+      _rowsWithChanges(
+        rows,
+        changes,
+      ).where((row) => !row.cancelled).firstOrNull;
+
+  @override
+  Future<DateCard?> _open(int epoch) async {
+    final api = ref.read(eventsApiProvider);
+    final changes = _changes;
+    while (true) {
+      final mark = changes.mark();
+      final page = await api.list(const EventFilters());
+      // Nobody waits for it any more.
+      if (!_isLatest(epoch)) return null;
+      final since = changes.since(mark);
+      if (!since.any(_mayPrecede)) return _first(page.items, since);
+    }
+  }
+
+  @override
+  void _take(DateCard? current, Iterable<EventChange> changes) {
+    final now = _first([?current], changes);
+    state = AsyncData(now);
+    if (current != null && now == null || changes.any(_mayPrecede)) {
+      ref.invalidateSelf();
+    }
+  }
 }
 
 /// Who is attending one date, for a signed-in [viewer]. Read again when the

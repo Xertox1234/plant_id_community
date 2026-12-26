@@ -686,6 +686,124 @@ void main() {
     });
   });
 
+  group('next event', () {
+    final provider = nextEventProvider('amy');
+
+    Future<_App> open([List<DateCard>? rows]) async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: rows ?? [aCard(1), aCard(2)]);
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      return app;
+    }
+
+    DateCard? next(_App app) => app.container.read(provider).requireValue;
+    int reads(_App app) => app.api.callsTo('list').length;
+
+    test('is the first row of the upcoming list', () async {
+      final app = await open();
+      expect(next(app)?.uuid, 'd1');
+      expect(app.api.callsTo('list').single.args, [_all]);
+      expect(app.api.callsTo('nextPage'), isEmpty);
+    });
+
+    test('is null when nothing is coming up', () async {
+      expect(next(await open(const [])), isNull);
+    });
+
+    test('takes in a reply and a photo without asking again', () async {
+      final app = await open();
+      app.changes
+        ..add(_attending('d1'))
+        ..add(const PhotoSaved(slug: 'swap', url: 'https://media.test/a.jpg'));
+      expect(next(app)?.attendingCount, 5);
+      expect(next(app)?.event.coverUrl, 'https://media.test/a.jpg');
+      await pumpEventQueue();
+      expect(reads(app), 1);
+    });
+
+    test('gives way at once when it is off or gone', () async {
+      for (final change in const [
+        DateChanged(slug: 'swap', date: 'd1', cancelled: true),
+        DateRemoved(slug: 'swap', date: 'd1'),
+        EventRemoved('swap'),
+      ]) {
+        final app = await open();
+        final hold = app.api.hold('list');
+        app.api.listResult = CursorPage(items: [aCard(3, slug: 'sale')]);
+        app.changes.add(change);
+        expect(app.container.read(provider).value, isNull);
+        hold.complete();
+        await pumpEventQueue();
+        expect(next(app)?.uuid, 'd3', reason: '$change');
+        expect(reads(app), 2);
+      }
+    });
+
+    test('is asked for again after what may bring an earlier one', () async {
+      for (final change in [
+        EventReplaced(anEvent(slug: 'new')),
+        DateSaved(slug: 'sale', row: aDate(2)),
+        const DateChanged(slug: 'sale', date: 'd9', cancelled: false),
+      ]) {
+        final app = await open();
+        app.api.listResult = CursorPage(items: [aCard(0, slug: 'new')]);
+        app.changes.add(change);
+        await pumpEventQueue();
+        expect(next(app)?.uuid, 'd0', reason: '$change');
+        expect(reads(app), 2);
+      }
+    });
+
+    test('is not asked for again for another date or event', () async {
+      final app = await open();
+      app.changes
+        ..add(_attending('d2'))
+        ..add(const DateRemoved(slug: 'swap', date: 'd2'))
+        ..add(const EventRemoved('sale'));
+      await pumpEventQueue();
+      expect(next(app)?.uuid, 'd1');
+      expect(reads(app), 1);
+    });
+
+    test('an answer from before a change does not undo it', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1), aCard(2)]);
+      final hold = app.api.hold('list');
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.changes
+        ..add(const DateRemoved(slug: 'swap', date: 'd1'))
+        ..add(_attending('d2'));
+      hold.complete();
+      await pumpEventQueue();
+      expect(next(app)?.uuid, 'd2');
+      expect(next(app)?.attendingCount, 5);
+      expect(reads(app), 1);
+    });
+
+    test('an answer from before an edit is asked for again', () async {
+      final app = _App();
+      app.api.listResult = CursorPage(items: [aCard(1)]);
+      final hold = app.api.hold('list');
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.changes.add(EventReplaced(anEvent(slug: 'new')));
+      hold.complete();
+      await pumpEventQueue();
+      expect(reads(app), 2);
+      expect(next(app)?.uuid, 'd1');
+    });
+
+    test('stays when asking again fails', () async {
+      final app = await open();
+      app.api.failures['list'] = _gone;
+      app.container.invalidate(provider);
+      await pumpEventQueue();
+      expect(app.container.read(provider).value?.uuid, 'd1');
+    });
+  });
+
   group('event', () {
     test('an_older_read_does_not_undo_a_reply', () async {
       final app = _App();

@@ -184,6 +184,7 @@ Future<void> _pumpInShell(
       authServiceProvider.overrideWith(
         () => FakeAuthService(loggedIn: loggedIn),
       ),
+      eventsTestOverride(),
       forumApiProvider.overrideWithValue(api),
       blogApiProvider.overrideWithValue(
         FakeBlogApi(
@@ -269,6 +270,7 @@ Future<void> _pumpScreen(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        eventsTestOverride(),
         forumApiProvider.overrideWithValue(api),
         forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
         authServiceProvider.overrideWith(
@@ -460,6 +462,7 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
+                eventsTestOverride(),
                 forumApiProvider.overrideWithValue(api),
                 forumSyncStoreProvider.overrideWithValue(
                   InMemoryForumSyncStore(),
@@ -534,6 +537,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventsTestOverride(),
           forumApiProvider.overrideWithValue(_withFixtures(FakeForumApi())),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
           authServiceProvider.overrideWith(
@@ -567,6 +571,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventsTestOverride(),
           forumApiProvider.overrideWithValue(api),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
           authServiceProvider.overrideWith(
@@ -610,6 +615,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventsTestOverride(),
           forumApiProvider.overrideWithValue(api),
           forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
           authServiceProvider.overrideWith(

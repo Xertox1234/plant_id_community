@@ -13,6 +13,8 @@ import '../../services/auth_service.dart';
 import '../../shared/widgets/brand_mark.dart';
 import '../../shared/widgets/canopy_accents.dart';
 import '../../shared/widgets/canopy_surfaces.dart';
+import '../events/providers/events_providers.dart' show nextEventProvider;
+import '../events/widgets/next_event_card.dart';
 import 'models/models.dart';
 import 'providers/collapsed_categories.dart';
 import 'providers/forum_providers.dart';
@@ -36,7 +38,7 @@ const Duration _sectionFade = Duration(milliseconds: 200);
 const int _slotCount = 6;
 const double _rise = 8;
 
-/// Community forum home (spec 2026-11-02 §5): your season,
+/// Community forum home (spec 2026-11-02 §5): the next event, your season,
 /// experts, the forums by category, recent activity, who's online and the
 /// footer, top to bottom.
 class ForumScreen extends ConsumerStatefulWidget {
@@ -72,6 +74,7 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
     ref.invalidate(communityStatsProvider);
     ref.invalidate(expertsProvider);
     ref.invalidate(recentTopicsProvider);
+    ref.invalidate(nextEventProvider);
     // Auth-only: never refetch the stats for a signed-out viewer.
     if (isAuthenticated) ref.invalidate(meStatsProvider);
   }
@@ -83,8 +86,8 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
   /// keyed on the viewer as well, and every end of a session clears it on
   /// disk (audit F24).
   ///
-  /// The forum feed and recent activity are keyed on the viewer
-  /// ([forumViewerProvider]): a [newViewer] reads fresh elements of both, so
+  /// The forum feed, recent activity and the next event are keyed on the viewer
+  /// ([forumViewerProvider]): a [newViewer] reads fresh elements of them, so
   /// they are only invalidated for a block. Invalidating them for a new
   /// viewer would fetch once more for the viewer who just left.
   void _resetForViewer({bool newViewer = false}) {
@@ -92,6 +95,7 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
     if (!newViewer) {
       ref.invalidate(categoriesProvider);
       ref.invalidate(homeRecentTopicsProvider);
+      ref.invalidate(nextEventProvider);
     }
     ref.invalidate(latestRepliesProvider);
     ref.invalidate(communityStatsProvider);
@@ -106,7 +110,8 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
     // The offline mirror (delta sync) is no longer shown here, but opening
     // the forum is still what syncs it: keep it alive without rendering it
     // (spec §6.2, "keep the offline sync mirror as is"). It never throws.
-    ref.listen(recentTopicsProvider(ref.watch(forumViewerProvider)), (_, _) {});
+    final viewer = ref.watch(forumViewerProvider);
+    ref.listen(recentTopicsProvider(viewer), (_, _) {});
     // The open peeks live as long as this screen (spec §6.4).
     ref.watch(forumHomeScopeProvider);
     ref.listen(authorBlockChangesProvider, (_, _) => _resetForViewer());
@@ -183,6 +188,11 @@ class _ForumScreenState extends ConsumerState<ForumScreen>
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // First with "Your season": it seldom is there in time.
+                  slot(
+                    0,
+                    NextEventSection(key: ValueKey(viewer), viewer: viewer),
+                  ),
                   if (isAuthenticated) slot(0, const _YourSeasonSection()),
                   slot(1, const _ExpertsSection()),
                   slot(

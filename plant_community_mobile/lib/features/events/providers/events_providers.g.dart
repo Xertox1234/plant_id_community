@@ -290,7 +290,7 @@ final class EventsListProvider
   }
 }
 
-String _$eventsListHash() => r'93e47663b8ed68d09623b0223ba944d1036b6e3b';
+String _$eventsListHash() => r'70f3d05060a1c6e4811fea44f4f89d450180ddb6';
 
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply
@@ -349,6 +349,117 @@ abstract class _$EventsList extends $AsyncNotifier<PagedList<DateCard>> {
               Object?
             >;
     return element.handleCreate(ref, () => build(_$args.$1, _$args.$2));
+  }
+}
+
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again.
+
+@ProviderFor(NextEvent)
+final nextEventProvider = NextEventFamily._();
+
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again.
+final class NextEventProvider
+    extends $AsyncNotifierProvider<NextEvent, DateCard?> {
+  /// The soonest event anywhere, for the forum: the first row of the upcoming
+  /// list. Null when nothing is coming up. A change that can make it another one
+  /// has it asked for again.
+  NextEventProvider._({
+    required NextEventFamily super.from,
+    required String? super.argument,
+  }) : super(
+         retry: eventsRetry,
+         name: r'nextEventProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$nextEventHash();
+
+  @override
+  String toString() {
+    return r'nextEventProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  NextEvent create() => NextEvent();
+
+  @override
+  bool operator ==(Object other) {
+    return other is NextEventProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$nextEventHash() => r'c74b8c022bd713c68b09a48a03275e61a44e9b89';
+
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again.
+
+final class NextEventFamily extends $Family
+    with
+        $ClassFamilyOverride<
+          NextEvent,
+          AsyncValue<DateCard?>,
+          DateCard?,
+          FutureOr<DateCard?>,
+          String?
+        > {
+  NextEventFamily._()
+    : super(
+        retry: eventsRetry,
+        name: r'nextEventProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// The soonest event anywhere, for the forum: the first row of the upcoming
+  /// list. Null when nothing is coming up. A change that can make it another one
+  /// has it asked for again.
+
+  NextEventProvider call(String? viewer) =>
+      NextEventProvider._(argument: viewer, from: this);
+
+  @override
+  String toString() => r'nextEventProvider';
+}
+
+/// The soonest event anywhere, for the forum: the first row of the upcoming
+/// list. Null when nothing is coming up. A change that can make it another one
+/// has it asked for again.
+
+abstract class _$NextEvent extends $AsyncNotifier<DateCard?> {
+  late final _$args = ref.$arg as String?;
+  String? get viewer => _$args;
+
+  FutureOr<DateCard?> build(String? viewer);
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<AsyncValue<DateCard?>, DateCard?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<AsyncValue<DateCard?>, DateCard?>,
+              AsyncValue<DateCard?>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, () => build(_$args));
   }
 }
 
