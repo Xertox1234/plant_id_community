@@ -29,14 +29,14 @@ class ShellDestination {
   final String label;
 }
 
-/// Primary navigation shell: four tabs plus a floating Identify action.
+/// Primary navigation shell: five tabs plus a floating Identify action.
 ///
 /// Before this existed the app had no primary navigation at all — from a cold
 /// launch a user could reach Settings and the camera, and `/profile` (and so
 /// sign-in, which only `profile_screen.dart` links to) was reachable from
 /// nothing. See todo 384.
 ///
-/// Identify is a floating action rather than a fifth tab: it is the app's core
+/// Identify is a floating action rather than a tab: it is the app's core
 /// verb, and `/camera` lives on the ROOT navigator, not in a branch, so the
 /// nav bar disappears during capture and backing out returns to whichever tab
 /// the user came from.
@@ -96,6 +96,9 @@ class MainShell extends StatelessWidget {
     // a check. The floating button covered the cards beside it (owner call
     // 2026-12-19).
     RegExp('^${AppRoutes.home}\$'),
+    // Events: the list puts "Create event" or its own plant check there, and
+    // an event keeps its reply buttons at the bottom.
+    RegExp('^${AppRoutes.events}(/[^/]+)?\$'),
   ];
 
   /// Bottom padding a scroll view under this shell adds INSIDE its own
@@ -126,6 +129,11 @@ class MainShell extends StatelessWidget {
       route: AppRoutes.collection,
       icon: LucideIcons.leaf,
       label: 'My Plants',
+    ),
+    ShellDestination(
+      route: AppRoutes.events,
+      icon: LucideIcons.calendarDays,
+      label: 'Events',
     ),
     ShellDestination(
       route: AppRoutes.forum,
@@ -164,8 +172,8 @@ class MainShell extends StatelessWidget {
         child: navigationShell,
       ),
       floatingActionButton: showIdentify
-          ? FloatingActionButton(
-              key: identifyFabKey,
+          ? const IdentifyFab(
+              buttonKey: identifyFabKey,
               // An explicit tag is REQUIRED, not cosmetic. `indexedStack`
               // keeps every branch alive at once and the shell sits inside the
               // root navigator's page, so this FAB shares a Hero subtree with
@@ -176,9 +184,6 @@ class MainShell extends StatelessWidget {
               // 2026-10-21), because the shell FAB is now hidden where a screen
               // has its own; keep it for the kept-alive branch case.
               heroTag: 'shellIdentifyFab',
-              tooltip: 'Check a plant',
-              onPressed: () => context.push(AppRoutes.camera),
-              child: const Icon(LucideIcons.stethoscope),
             )
           : null,
       // endFloat: the corner a screen's own FAB uses, so the two can never
@@ -187,20 +192,46 @@ class MainShell extends StatelessWidget {
       // Asserted by 'the Identify FAB never covers a tab selection indicator'
       // in test/routing/navigation_shell_test.dart.
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: _onDestinationSelected,
-        destinations: <Widget>[
-          for (final ShellDestination d in destinations)
-            NavigationDestination(
-              icon: Icon(d.icon),
-              label: d.label,
-              tooltip: d.label,
-            ),
-        ],
+      // Flutter caps these labels at 1.3x. A fifth of a 320pt phone is 64pt,
+      // where "My Plants" at 1.3x wraps and runs off the bar; 1.2x fits.
+      bottomNavigationBar: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: MediaQuery.sizeOf(context).width < 360 ? 1.2 : 1.3,
+        child: NavigationBar(
+          selectedIndex: navigationShell.currentIndex,
+          onDestinationSelected: _onDestinationSelected,
+          destinations: <Widget>[
+            for (final ShellDestination d in destinations)
+              NavigationDestination(
+                icon: Icon(d.icon),
+                label: d.label,
+                tooltip: d.label,
+              ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// The floating "Check a plant" button: the shell's own, and that of a screen
+/// that hides the shell's but has no other action for the corner.
+class IdentifyFab extends StatelessWidget {
+  const IdentifyFab({super.key, required this.heroTag, this.buttonKey});
+
+  /// Unique among the buttons alive at once: every tab stays alive.
+  final Object heroTag;
+
+  /// Key of the [FloatingActionButton] itself.
+  final Key? buttonKey;
+
+  @override
+  Widget build(BuildContext context) => FloatingActionButton(
+    key: buttonKey,
+    heroTag: heroTag,
+    tooltip: 'Check a plant',
+    onPressed: () => context.push(AppRoutes.camera),
+    child: const Icon(LucideIcons.stethoscope),
+  );
 }
 
 class _FabClearance extends InheritedWidget {

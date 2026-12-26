@@ -41,8 +41,12 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Add an event to your calendar when you ask to.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo of a plant to identify it or diagnose a problem.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Suggest people when you invite them to a calendar event.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a plant photo from your library to identify it, diagnose it or share it in the forum.</string>
 	<key>UIApplicationSceneManifest</key>

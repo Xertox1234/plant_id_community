@@ -45,6 +45,18 @@ import '../support/quiet_home.dart';
 //   setUp(() => Firebase.initializeApp());
 
 void main() {
+  test('eventPath names the event and, when there is one, its date', () {
+    expect(eventPath('plant-swap-ab12cd'), '/events/plant-swap-ab12cd');
+    expect(
+      eventPath('plant-swap-ab12cd', date: 'd2'),
+      '/events/plant-swap-ab12cd?date=d2',
+    );
+    // One path segment and one parameter, whatever they hold.
+    final odd = Uri.parse(eventPath('a/b?c', date: 'x&y=z'));
+    expect(odd.pathSegments, ['events', 'a/b?c']);
+    expect(odd.queryParameters, {'date': 'x&y=z'});
+  });
+
   group('AppRouter Tests', () {
     testWidgets('Initial route should be splash screen', (
       WidgetTester tester,

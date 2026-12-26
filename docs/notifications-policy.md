@@ -21,8 +21,8 @@ never turn back on what a higher one turned off.
 | 5 | Quiet hours (opt-in window; holds, never drops) | `ForumProfile.quiet_hours_*`, `time_zone` | web Settings "Notifications"; mobile Profile "Quiet hours" |
 | - | Blog newsletter | `BlogNewsletter` (by address, double opt-in) | the newsletter sign-up and its own unsubscribe link |
 | - | Care reminders | `User.care_reminder_notifications` | mobile care settings |
-| - | Event email | `User.event_email_notifications`, held back by switch 1, not by switch 2 | web Settings "Events I'm attending"; its own unsubscribe link |
-| - | Event push | `User.event_push_notifications`, held back by neither | web Settings "Events I'm attending" |
+| - | Event email | `User.event_email_notifications`, held back by switch 1, not by switch 2 | web Settings "Events I'm attending"; mobile Profile "Events you're attending"; its own unsubscribe link |
+| - | Event push | `User.event_push_notifications`, held back by neither | web Settings "Events I'm attending"; mobile Profile "Events you're attending" |
 
 In-app notifications (the forum inbox) are always on and are not a preference.
 OS notification permission and device registration sit below all of this: a
@@ -141,7 +141,7 @@ A link in an email turns off one list and nothing else (todo 408):
 | `forum_mention` | matrix `mention.email` | the Settings grid (web or mobile) |
 | `forum_quote` | matrix `quote.email` | the Settings grid (web or mobile) |
 | `forum_solution` | matrix `solution.email` | the Settings grid (web or mobile) |
-| `event_notice` | `event_email_notifications` | web Settings "Events I'm attending" |
+| `event_notice` | `event_email_notifications` | web Settings "Events I'm attending"; mobile Profile "Events you're attending" |
 
 A link never touches a master switch. With `email_notifications` off no list's
 email is sent, whatever the list itself says.

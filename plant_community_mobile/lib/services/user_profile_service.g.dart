@@ -112,7 +112,7 @@ final class UserProfileServiceProvider
 }
 
 String _$userProfileServiceHash() =>
-    r'4b5c2c5e81e853d06641ae4d134396780fed70ff';
+    r'a3a846eea04139321f3f9a12c0ad53735b5f33d3';
 
 /// User profile service for managing user profile data
 ///

@@ -15,6 +15,7 @@ import 'login_screen.dart'
         dismissAfterAuth,
         validateEmail,
         validatePassword;
+import 'return_address.dart';
 import 'verify_email_screen.dart';
 
 /// Email/password account creation.
@@ -226,8 +227,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           TextButton(
                             onPressed: _submitting
                                 ? null
-                                : () =>
-                                      context.pushReplacement(AppRoutes.login),
+                                : () => context.pushReplacement(
+                                    signInLocation(
+                                      AppRoutes.login,
+                                      from: returnAddressOf(context),
+                                    ),
+                                  ),
                             child: const Text(
                               'Already have an account? Sign in',
                             ),

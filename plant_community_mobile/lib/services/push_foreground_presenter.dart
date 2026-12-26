@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/events/providers/refresh_event.dart';
 import '../features/forum/providers/forum_providers.dart';
 import '../features/scan/scan_job_api.dart';
 import '../features/scan/scan_job_tracker.dart';
@@ -37,9 +38,9 @@ class ForegroundBanner {
 /// does not ([configureForegroundPresentation]); Android never draws one
 /// for a foreground FCM message. So the banner here is the only alert.
 ///
-/// - Every message refreshes its data (the bell count, the scan job), even
-///   a silent one. A care reminder refreshes nothing: My Plants reads the
-///   Firestore mirror, which updates itself.
+/// - Every message refreshes its data (the bell count, the scan job, the
+///   event), even a silent one. A care reminder refreshes nothing: My Plants
+///   reads the Firestore mirror, which updates itself.
 /// - A routine event ([silentEvents], e.g. a moderation decision on the
 ///   user's own trust-autopublished post) and a data-only message never show
 ///   a banner.
@@ -218,7 +219,8 @@ final pushForegroundPresenterProvider = Provider<PushForegroundPresenter>((
 
 /// Refreshes what a push is about: the scan tracker and allowance for a
 /// finished scan job, nothing for a care reminder (the My Plants mirror
-/// updates itself), the notification bell and feed for a forum event.
+/// updates itself), the event, its attendees and the events list for an event
+/// notice, the notification bell and feed for a forum event.
 void refreshForPush(Ref ref, String? event, Map<String, dynamic> data) {
   if (event == scanJobFinishedEvent) {
     final jobId = data['job_id'];
@@ -229,6 +231,11 @@ void refreshForPush(Ref ref, String? event, Map<String, dynamic> data) {
     return;
   }
   if (event == careTaskDueEvent) return;
+  if (data['type'] == eventNoticeType) {
+    final notice = eventOfNotice(data);
+    if (notice != null) ref.read(refreshEventProvider)(notice);
+    return;
+  }
   ref.invalidate(unreadNotificationCountProvider);
   ref.invalidate(notificationsFeedProvider);
 }

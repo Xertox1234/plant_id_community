@@ -1,0 +1,67 @@
+{
+  "slug": "holiday-sale-30-off-all-houseplants-1yywe7",
+  "title": "Holiday sale: 30% off all houseplants",
+  "cover_url": "http://localhost:8010/media/images/ddd41b169f444d6ea2e7521cc76e5938.2e16d0ba.fill-800x450.jpg",
+  "category": {
+    "slug": "store-promo",
+    "name": "Store promo"
+  },
+  "venue_name": "Fern & Fable",
+  "city": "Edmonton",
+  "region": "AB",
+  "country": "CA",
+  "is_online": false,
+  "timezone": "America/Edmonton",
+  "all_day": true,
+  "status": "live",
+  "repeat_text": "",
+  "host": {
+    "username": "demo_host",
+    "display_name": "demo_host",
+    "avatar_url": null
+  },
+  "address": "412 Larch Avenue",
+  "description": "Every houseplant in the shop is 30% off, including the big ones by the window.\n\nPots and soil are not part of the sale.",
+  "online_url": "",
+  "external_url": "https://example.com/fern-and-fable",
+  "repeat": null,
+  "start_date": "2026-12-18",
+  "start_time": null,
+  "end_date": "2027-01-03",
+  "end_time": null,
+  "can_edit": false,
+  "can_restore": false,
+  "cancel_scope": null,
+  "has_reported": false,
+  "next_date": {
+    "uuid": "9c691894-8f97-4b0c-ae77-acf3a9f1682e",
+    "starts_at": "2026-12-18T06:00:00Z",
+    "ends_at": "2027-01-04T06:00:00Z",
+    "local_start": "2026-12-18T00:00",
+    "local_end": "2027-01-04T00:00",
+    "local_date": "2026-12-18",
+    "cancelled": false,
+    "note": "",
+    "attending_count": 0,
+    "my_reply": null,
+    "can_restore": false
+  },
+  "upcoming_dates": [
+    {
+      "uuid": "9c691894-8f97-4b0c-ae77-acf3a9f1682e",
+      "starts_at": "2026-12-18T06:00:00Z",
+      "ends_at": "2027-01-04T06:00:00Z",
+      "local_start": "2026-12-18T00:00",
+      "local_end": "2027-01-04T00:00",
+      "local_date": "2026-12-18",
+      "cancelled": false,
+      "note": "",
+      "attending_count": 0,
+      "my_reply": null,
+      "can_restore": false
+    }
+  ],
+  "upcoming_dates_count": 1,
+  "past_dates": [],
+  "discussion": null
+}

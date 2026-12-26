@@ -115,6 +115,8 @@ class UserProfileService extends _$UserProfileService {
     bool? plantIdNotifications,
     bool? forumNotifications,
     bool? usageRecords,
+    bool? eventPushNotifications,
+    bool? eventEmailNotifications,
   }) async {
     try {
       if (kDebugMode) {
@@ -144,6 +146,12 @@ class UserProfileService extends _$UserProfileService {
       }
       if (usageRecords != null) {
         updateData['usage_records'] = usageRecords;
+      }
+      if (eventPushNotifications != null) {
+        updateData['event_push_notifications'] = eventPushNotifications;
+      }
+      if (eventEmailNotifications != null) {
+        updateData['event_email_notifications'] = eventEmailNotifications;
       }
 
       final clears = _clears;

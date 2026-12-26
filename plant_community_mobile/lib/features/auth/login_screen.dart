@@ -7,6 +7,7 @@ import '../../core/routing/app_router.dart';
 import '../../shared/widgets/canopy_notice.dart';
 import '../../core/theme/green_thumb_extension.dart';
 import '../../services/auth_service.dart';
+import 'return_address.dart';
 import 'verify_email_screen.dart';
 
 /// Email/password sign-in.
@@ -200,7 +201,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             onPressed: _submitting
                                 ? null
                                 : () => context.pushReplacement(
-                                    AppRoutes.register,
+                                    signInLocation(
+                                      AppRoutes.register,
+                                      from: returnAddressOf(context),
+                                    ),
                                   ),
                             child: const Text(
                               "Don't have an account? Create one",
@@ -551,15 +555,22 @@ class _AppleSignInButtonState extends ConsumerState<AppleSignInButton> {
 /// landed on Home and said "the profile tab would be the preferred
 /// destination".
 ///
+/// A screen opened with a return address (`pushSignIn`) then gets that page
+/// back on top: collapsing the push also drops a page the visitor had pushed
+/// before signing in, such as an event opened from a thread.
+///
 /// Before this, signing in left a fully authenticated user staring at the
 /// sign-in form; the owner only discovered it had worked by tapping the back
 /// arrow. Regression test: `test/routing/auth_dismiss_test.dart`.
 void dismissAfterAuth(BuildContext context) {
   final router = GoRouter.of(context);
+  final from = returnAddressOf(context);
   final uri = router.routerDelegate.currentConfiguration.uri;
   final cameFromAnAuthRoute =
       uri.path == AppRoutes.login || uri.path == AppRoutes.register;
-  router.go(cameFromAnAuthRoute ? AppRoutes.profile : uri.toString());
+  final underneath = cameFromAnAuthRoute ? AppRoutes.profile : uri.toString();
+  router.go(underneath);
+  if (from != null && !isSamePage(from, underneath)) router.push(from);
 }
 
 /// Inline validation shared by the sign-in and register forms.

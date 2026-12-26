@@ -19,6 +19,8 @@ import '../../features/settings/settings_screen.dart';
 import '../../features/care/care_screen.dart';
 import '../../features/blog/screens/blog_list_screen.dart';
 import '../../features/blog/screens/blog_post_screen.dart';
+import '../../features/events/screens/event_screen.dart';
+import '../../features/events/screens/events_screen.dart';
 import '../../features/forum/forum_screen.dart';
 import '../../features/forum/screens/forum_bookmarks_screen.dart';
 import '../../features/forum/screens/forum_my_images_screen.dart';
@@ -41,6 +43,7 @@ import '../../features/garden/garden_screen.dart';
 import '../../services/auth_service.dart';
 import 'error_screen.dart';
 import 'main_shell.dart';
+import 'root_routes.dart';
 
 part 'app_router.g.dart';
 
@@ -50,6 +53,13 @@ String scanResultPath(String id) => '${AppRoutes.scanResult}/$id';
 /// The full result of a scan, behind the short card's View:
 /// `/scans/<id>/full`.
 String scanFullResultPath(String id) => '${scanResultPath(id)}/full';
+
+/// The page of the event [slug], on [date] (a date's uuid) or on its next one.
+/// Open it with `push`: Back then returns to the list, thread or forum page.
+String eventPath(String slug, {String? date}) => Uri(
+  path: '${AppRoutes.events}/${Uri.encodeComponent(slug)}',
+  queryParameters: date == null ? null : {'date': date},
+).toString();
 
 /// App route paths
 abstract class AppRoutes {
@@ -80,6 +90,9 @@ abstract class AppRoutes {
   // Blog (todo 385): nested under the Home tab, opened from its feature
   // grid. `?tag=` narrows the list (the care guides use `care-guide`).
   static const blog = '/blog';
+
+  /// The Events tab; one event is [eventPath]. Open to everyone.
+  static const events = '/events';
   static const forum = '/forum';
   // Auth-only: the notifications feed is the caller's own inbox and the
   // backend 401s an anonymous request, which the screen could only render as
@@ -115,6 +128,35 @@ abstract class AppRoutes {
 /// The expanded card of plant [uuid].
 String myPlantPath(String uuid) => '${AppRoutes.myPlants}/$uuid';
 
+// Protected routes that require authentication
+// NB: AppRoutes.profile is deliberately ABSENT. It is a shell branch root,
+// and redirecting out of a branch root desyncs StatefulShellRoute's branch
+// index. ProfileScreen gates itself and renders a sign-in CTA when signed
+// out -- the same shape MyPlantsScreen already uses (todo 384).
+const _protectedRoutes = {
+  AppRoutes.garden,
+  AppRoutes.diagnose,
+  AppRoutes.camera,
+  AppRoutes.forumNotifications,
+  AppRoutes.forumMessages,
+  AppRoutes.forumBookmarks,
+  AppRoutes.forumMyImages,
+  AppRoutes.editProfile,
+};
+// Parameterised protected routes (`/forum/messages/:username`) can't be
+// matched by the exact-path set above; guard them by prefix.
+const _protectedPrefixes = {
+  AppRoutes.forumMessages,
+  AppRoutes.forumGroups,
+  AppRoutes.scanResult,
+  AppRoutes.myPlants,
+};
+
+/// Whether the router sends a signed-out visitor from [path] to sign-in.
+bool isProtectedPath(String path) =>
+    _protectedRoutes.contains(path) ||
+    _protectedPrefixes.any((p) => path.startsWith('$p/'));
+
 /// Router provider for the app
 @riverpod
 GoRouter appRouter(Ref ref) {
@@ -128,34 +170,12 @@ GoRouter appRouter(Ref ref) {
   );
   ref.onDispose(authChanged.dispose);
 
-  // Protected routes that require authentication
-  // NB: AppRoutes.profile is deliberately ABSENT. It is a shell branch root,
-  // and redirecting out of a branch root desyncs StatefulShellRoute's branch
-  // index. ProfileScreen gates itself and renders a sign-in CTA when signed
-  // out -- the same shape MyPlantsScreen already uses (todo 384).
-  const protectedRoutes = {
-    AppRoutes.garden,
-    AppRoutes.diagnose,
-    AppRoutes.camera,
-    AppRoutes.forumNotifications,
-    AppRoutes.forumMessages,
-    AppRoutes.forumBookmarks,
-    AppRoutes.forumMyImages,
-    AppRoutes.editProfile,
-  };
-  // Parameterised protected routes (`/forum/messages/:username`) can't be
-  // matched by the exact-path set above; guard them by prefix.
-  const protectedPrefixes = {
-    AppRoutes.forumMessages,
-    AppRoutes.forumGroups,
-    AppRoutes.scanResult,
-    AppRoutes.myPlants,
-  };
   // Auth routes that authenticated users should not see
   const authOnlyRoutes = {AppRoutes.login, AppRoutes.register};
 
   return GoRouter(
     navigatorKey: rootNavigatorKey,
+    observers: [RootRoutes()],
     initialLocation: AppRoutes.splash,
     debugLogDiagnostics: kDebugMode,
     refreshListenable: authChanged,
@@ -164,10 +184,7 @@ GoRouter appRouter(Ref ref) {
       final location = state.uri.path;
 
       // Redirect unauthenticated users away from protected routes
-      final isProtected =
-          protectedRoutes.contains(location) ||
-          protectedPrefixes.any((p) => location.startsWith('$p/'));
-      if (!isAuthenticated && isProtected) {
+      if (!isAuthenticated && isProtectedPath(location)) {
         return AppRoutes.login;
       }
 
@@ -274,7 +291,35 @@ GoRouter appRouter(Ref ref) {
               ),
             ],
           ),
-          // 2 Forum -- the whole feature stays in one branch so its own internal
+          // 2 Events
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.events,
+                name: 'events',
+                pageBuilder: (context, state) => _buildPageWithTransition(
+                  context: context,
+                  state: state,
+                  child: const EventsScreen(),
+                ),
+                routes: [
+                  GoRoute(
+                    path: ':slug',
+                    name: 'event',
+                    pageBuilder: (context, state) => _buildPageWithTransition(
+                      context: context,
+                      state: state,
+                      child: EventScreen(
+                        slug: state.pathParameters['slug']!,
+                        date: state.uri.queryParameters['date'],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          // 3 Forum -- the whole feature stays in one branch so its own internal
           // navigation (boards, threads, DMs) keeps the nav bar and its own back
           // stack. `forumNewGroup` must stay BEFORE `forumGroupConversation`.
           StatefulShellBranch(
@@ -423,7 +468,7 @@ GoRouter appRouter(Ref ref) {
                   child: const ForumSearchScreen(),
                 ),
               ),
-              // Deliberately NOT in protectedRoutes: the backend's PublicProfileView
+              // Deliberately NOT in _protectedRoutes: the backend's PublicProfileView
               // is AllowAny, so an unauthenticated viewer can see a public profile.
               GoRoute(
                 path: '/forum/users/:username',
@@ -438,7 +483,7 @@ GoRouter appRouter(Ref ref) {
               ),
             ],
           ),
-          // 3 Profile
+          // 4 Profile
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -486,7 +531,7 @@ GoRouter appRouter(Ref ref) {
           child: CareListScreen(initialTab: CareListScreen.tabOf(state.uri)),
         ),
       ),
-      // Auth-only (protectedRoutes): the plants and tasks are the
+      // Auth-only (_protectedRoutes): the plants and tasks are the
       // caller's own. Reached from a plant's "···" menu ("Other care
       // tasks"), the one place that adds plants by hand and adds,
       // completes or skips tasks other than watering and feeding.
@@ -566,7 +611,7 @@ GoRouter appRouter(Ref ref) {
           child: const SettingsScreen(),
         ),
       ),
-      // Deliberately NOT in protectedRoutes: the sign-out after a deletion
+      // Deliberately NOT in _protectedRoutes: the sign-out after a deletion
       // would redirect off this page and drop its final dialog. The screen
       // gates itself (Plan B task 10).
       GoRoute(

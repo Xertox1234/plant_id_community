@@ -8,8 +8,10 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/constants/app_spacing.dart';
+import '../../../core/routing/app_router.dart';
 import '../../../services/api_service.dart';
 import '../../../services/auth_service.dart';
+import '../../auth/return_address.dart';
 import '../forum_errors.dart';
 import '../forum_format.dart';
 import '../live/live_updates_settings.dart';
@@ -214,7 +216,10 @@ class ForumThreadScreen extends ConsumerWidget {
             : !isAuthenticated
             ? _ReplyUnavailable(
                 child: FilledButton.tonalIcon(
-                  onPressed: () => context.pushNamed('login'),
+                  onPressed: () => pushSignIn(
+                    context,
+                    from: GoRouterState.of(context).uri.toString(),
+                  ),
                   icon: const Icon(LucideIcons.logIn, size: 16),
                   label: const Text('Sign in to reply'),
                 ),
@@ -1246,14 +1251,16 @@ class _LiveScopeState extends ConsumerState<_LiveScope> {
 
   /// The signed-out toast. A SnackBar takes one action, so Sign in and
   /// Sign up are two buttons in its content. Both auth screens return to
-  /// this topic afterwards (`dismissAfterAuth`).
+  /// this topic afterwards.
   void _showMissingOut() {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final linkColor = Theme.of(context).colorScheme.inversePrimary;
     void go(String route) {
       messenger.hideCurrentSnackBar();
-      context.pushNamed(route);
+      context.push(
+        signInLocation(route, from: GoRouterState.of(context).uri.toString()),
+      );
     }
 
     messenger.showSnackBar(
@@ -1271,12 +1278,12 @@ class _LiveScopeState extends ConsumerState<_LiveScope> {
               children: [
                 TextButton(
                   style: TextButton.styleFrom(foregroundColor: linkColor),
-                  onPressed: () => go('login'),
+                  onPressed: () => go(AppRoutes.login),
                   child: const Text('Sign in'),
                 ),
                 TextButton(
                   style: TextButton.styleFrom(foregroundColor: linkColor),
-                  onPressed: () => go('register'),
+                  onPressed: () => go(AppRoutes.register),
                   child: const Text('Sign up'),
                 ),
               ],
