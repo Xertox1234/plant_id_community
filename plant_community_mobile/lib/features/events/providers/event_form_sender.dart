@@ -76,24 +76,39 @@ class EventFormSender {
     final body = toBody(form);
     final content = jsonEncode(body);
     final key = _keys[content] ??= const Uuid().v4();
-    final EventDetail event;
+    // Beside the event, not part of it: in another forum it is the same event,
+    // which must keep its key.
+    final forum = form.thread ? form.forum : '';
+    final CreatedEvent created;
     try {
       final api = _ref.read(eventsApiProvider);
-      event = (await api.create(body, key: key)).event;
+      created = await api.create({
+        ...body,
+        if (forum.isNotEmpty) 'forum': forum,
+      }, key: key);
     } catch (error) {
       if (error is EventFailure) {
         if (error.isUnconfirmed) _unconfirmed.add(content);
-        // Refused for what it says, it is not live. Any other refusal comes
-        // before the server looks for an earlier one.
-        if (error.status == 400) _unconfirmed.remove(content);
+        // Refused for what it says, it is not live. Any other refusal, such as
+        // of the forum, comes before the server looks for an earlier one.
+        if (error.status == 400 && !error.fields.containsKey('forum')) {
+          _unconfirmed.remove(content);
+        }
       }
       if (isForbidden(error)) _ref.invalidate(eventOptionsProvider(viewer));
       rethrow;
     }
+    final event = created.event;
     if (changes.isFor(viewer)) {
       // For the lists: it is new to them, and so may its city be.
       changes.add(EventReplaced(event));
       _ref.invalidate(eventOptionsProvider(viewer));
+      if (created.threadError case final error?) {
+        _ref.read(pendingThreadFailuresProvider.notifier).tell(event.slug, (
+          code: error.code,
+          forum: forum,
+        ));
+      }
     }
     return (event.slug, HostNews.published);
   }

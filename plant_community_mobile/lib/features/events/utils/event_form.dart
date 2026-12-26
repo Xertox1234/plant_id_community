@@ -46,6 +46,8 @@ class EventFormState {
     required this.onlineUrl,
     required this.description,
     required this.externalUrl,
+    this.thread = false,
+    this.forum = '',
   });
 
   final String title;
@@ -85,6 +87,12 @@ class EventFormState {
   final String description;
   final String externalUrl;
 
+  /// Whether to start a forum thread with a new event.
+  final bool thread;
+
+  /// The slug of the forum for it, or empty until one is picked.
+  final String forum;
+
   EventFormState copyWith({
     String? title,
     String? category,
@@ -108,6 +116,8 @@ class EventFormState {
     String? onlineUrl,
     String? description,
     String? externalUrl,
+    bool? thread,
+    String? forum,
   }) => EventFormState(
     title: title ?? this.title,
     category: category ?? this.category,
@@ -131,6 +141,8 @@ class EventFormState {
     onlineUrl: onlineUrl ?? this.onlineUrl,
     description: description ?? this.description,
     externalUrl: externalUrl ?? this.externalUrl,
+    thread: thread ?? this.thread,
+    forum: forum ?? this.forum,
   );
 
   @override
@@ -166,6 +178,8 @@ class EventFormState {
     onlineUrl,
     description,
     externalUrl,
+    thread,
+    forum,
   );
 }
 
@@ -379,6 +393,8 @@ void _checkPlace(EventFormState form, Map<String, String> wrong) {
   if (problem != null) wrong['online_url'] = problem;
 }
 
+const noForum = 'Pick a forum for the thread.';
+
 /// The message for each input that is wrong, by the API's name for it.
 Map<String, String> check(EventFormState form) {
   final wrong = <String, String>{};
@@ -400,6 +416,7 @@ Map<String, String> check(EventFormState form) {
   _checkPlace(form, wrong);
   final website = linkProblem(webAddress(form.externalUrl));
   if (website != null) wrong['external_url'] = website;
+  if (form.thread && form.forum.isEmpty) wrong['forum'] = noForum;
   return wrong;
 }
 
@@ -422,6 +439,7 @@ List<String> shownFields(EventFormState form) {
     if (!here || form.alsoOnline) 'online_url',
     'description',
     'external_url',
+    if (form.thread) 'forum',
   ];
 }
 

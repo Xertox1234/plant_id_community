@@ -30,3 +30,23 @@ class PendingHostNews extends _$PendingHostNews {
 
   void take(String slug) => state = {...state}..remove(slug);
 }
+
+/// Why a new event has no forum thread: the server's [code] for it, and the
+/// slug of the [forum] it was asked for in.
+typedef ThreadFailure = ({String code, String forum});
+
+/// The threads that failed and are not told of yet, by the event's slug. Told
+/// and taken like [PendingHostNews].
+@Riverpod(keepAlive: true)
+class PendingThreadFailures extends _$PendingThreadFailures {
+  @override
+  Map<String, ThreadFailure> build() {
+    ref.watch(forumViewerProvider);
+    return const {};
+  }
+
+  void tell(String slug, ThreadFailure failure) =>
+      state = {...state, slug: failure};
+
+  void take(String slug) => state = {...state}..remove(slug);
+}

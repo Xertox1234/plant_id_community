@@ -797,6 +797,26 @@ void main() {
       expect(same.hashCode, _weekly.hashCode);
     });
 
+    test('a_thread_is_off_and_its_forum_asked_for_only_when_on', () {
+      final fresh = emptyForm(_now, 'America/Edmonton');
+      expect(fresh.thread, isFalse);
+      expect(fresh.forum, '');
+      expect(check(_form), isEmpty);
+      final on = _form.copyWith(thread: true);
+      expect(check(on), {'forum': 'Pick a forum for the thread.'});
+      expect(check(on.copyWith(forum: 'local-meetups')), isEmpty);
+      expect(shownFields(_form), isNot(contains('forum')));
+      expect(shownFields(on).last, 'forum');
+    });
+
+    // With it, a retry in another forum would publish the event twice.
+    test('the_thread_is_no_part_of_the_event_itself', () {
+      expect(
+        toBody(_form.copyWith(thread: true, forum: 'local-meetups')),
+        toBody(_form),
+      );
+    });
+
     test('repeat_days_are_the_same_in_any_order', () {
       final a = _weekly.copyWith(weekdays: [2, 5]);
       final b = _weekly.copyWith(weekdays: [5, 2]);
@@ -828,6 +848,8 @@ void main() {
         _form.copyWith(onlineUrl: 'x'),
         _form.copyWith(description: 'x'),
         _form.copyWith(externalUrl: 'x'),
+        _form.copyWith(thread: true),
+        _form.copyWith(forum: 'x'),
       ];
       expect({_form, ...others}, hasLength(others.length + 1));
       for (final other in others) {

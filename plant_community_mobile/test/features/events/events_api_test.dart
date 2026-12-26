@@ -477,6 +477,17 @@ void main() {
     }
   });
 
+  test('start_thread_posts_the_forum', () async {
+    server.body = {
+      'slug': 'swap-ab12cd',
+      'discussion': {'state': 'pending'},
+    };
+    final event = await api.startThread('swap-ab12cd', 'local-meetups');
+    expect(server.asked, 'POST $_root/events/swap-ab12cd/thread/');
+    expect(server.requests.last.data, {'forum': 'local-meetups'});
+    expect(event.discussion?.state, DiscussionState.pending);
+  });
+
   test('update_date_answers_with_that_date', () async {
     server.body = {
       'uuid': 'd1',

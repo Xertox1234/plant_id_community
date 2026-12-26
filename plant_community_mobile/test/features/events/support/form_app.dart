@@ -129,7 +129,7 @@ class FormApp {
           () => now ?? DateTime.utc(2027, 1, 8, 18),
         ),
         eventPhotoPickerProvider.overrideWithValue(picker),
-        forumApiProvider.overrideWithValue(FakeForumApi()),
+        forumApiProvider.overrideWithValue(forum),
         forumSyncStoreProvider.overrideWithValue(InMemoryForumSyncStore()),
         userProfileServiceProvider.overrideWith(
           () => FakeUserProfileService(username: username),
@@ -146,6 +146,7 @@ class FormApp {
   );
 
   final api = FakeEventsApi();
+  final forum = FakeForumApi();
   final picker = FakeForumImagePicker();
   late final ProviderContainer container;
   late final GoRouter router;

@@ -206,6 +206,13 @@ class EventFormModel extends ChangeNotifier {
     change('start_date', next);
   }
 
+  /// Turned on again, its forum is a new question.
+  void setThread(bool thread) {
+    if (_isSending) return;
+    _flagged = {..._flagged}..remove('forum');
+    change('forum', _form.copyWith(thread: thread));
+  }
+
   /// Whether turning the repeat off takes dates off the calendar.
   bool get losesDates {
     final event = this.event;

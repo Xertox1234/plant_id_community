@@ -69,3 +69,73 @@ abstract class _$PendingHostNews extends $Notifier<Map<String, HostNews>> {
     return element.handleCreate(ref, build);
   }
 }
+
+/// The threads that failed and are not told of yet, by the event's slug. Told
+/// and taken like [PendingHostNews].
+
+@ProviderFor(PendingThreadFailures)
+final pendingThreadFailuresProvider = PendingThreadFailuresProvider._();
+
+/// The threads that failed and are not told of yet, by the event's slug. Told
+/// and taken like [PendingHostNews].
+final class PendingThreadFailuresProvider
+    extends
+        $NotifierProvider<PendingThreadFailures, Map<String, ThreadFailure>> {
+  /// The threads that failed and are not told of yet, by the event's slug. Told
+  /// and taken like [PendingHostNews].
+  PendingThreadFailuresProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'pendingThreadFailuresProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$pendingThreadFailuresHash();
+
+  @$internal
+  @override
+  PendingThreadFailures create() => PendingThreadFailures();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Map<String, ThreadFailure> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Map<String, ThreadFailure>>(value),
+    );
+  }
+}
+
+String _$pendingThreadFailuresHash() =>
+    r'631d83d1371e1ed7de419e49eee453750acd4b50';
+
+/// The threads that failed and are not told of yet, by the event's slug. Told
+/// and taken like [PendingHostNews].
+
+abstract class _$PendingThreadFailures
+    extends $Notifier<Map<String, ThreadFailure>> {
+  Map<String, ThreadFailure> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref =
+        this.ref
+            as $Ref<Map<String, ThreadFailure>, Map<String, ThreadFailure>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<
+                Map<String, ThreadFailure>,
+                Map<String, ThreadFailure>
+              >,
+              Map<String, ThreadFailure>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}

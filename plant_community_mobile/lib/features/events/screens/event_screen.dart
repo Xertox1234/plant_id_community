@@ -37,6 +37,7 @@ import '../widgets/other_dates.dart';
 import '../widgets/photo_notice.dart';
 import '../widgets/reply_card.dart';
 import '../widgets/report_sheet.dart';
+import '../widgets/thread_row.dart';
 
 /// One event, on [date] (a date's uuid) or on its next one.
 class EventScreen extends ConsumerStatefulWidget {
@@ -628,6 +629,13 @@ class _EventScreenState extends ConsumerState<EventScreen> {
           ),
           const SizedBox(height: 14),
         ],
+        ThreadRow(
+          // As for the photo's notice.
+          key: ValueKey('thread $viewer'),
+          event: event,
+          actions: actions,
+          isHost: isHost,
+        ),
         EventAbout(
           event,
           onLink: (uri) => _open(uri, 'Couldn’t open this link.'),

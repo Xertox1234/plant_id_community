@@ -62,6 +62,7 @@ EventDetail market({
   int people = 46,
   String? coverUrl,
   EventDateRow? first,
+  EventDiscussion? discussion,
 }) {
   EventDateRow date(
     String day, {
@@ -105,6 +106,7 @@ EventDetail market({
         : null,
     upcoming: all,
     count: isRepeating ? 18 : 1,
+    discussion: discussion,
   );
 }
 

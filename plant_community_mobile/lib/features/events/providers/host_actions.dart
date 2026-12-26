@@ -1,6 +1,7 @@
 /// What the host does to an event from its page: cancels it or one of its
-/// dates, puts either back on, and changes one date. Ported from
-/// web/src/hooks/useHostActions.ts and HostBar.tsx.
+/// dates, puts either back on, changes one date, and starts its forum thread.
+/// Ported from web/src/hooks/useHostActions.ts, HostBar.tsx and
+/// StartThreadDialog.tsx.
 library;
 
 import 'package:flutter/foundation.dart' show immutable;
@@ -29,6 +30,10 @@ class HostSaid {
 
   final String text;
 }
+
+/// Why a thread was not started, for its sheet to say. [isForum]: about the
+/// forum picked.
+typedef ThreadTrouble = ({String text, bool isForum});
 
 /// An event with the dates that matter to an action, as far as they are known.
 /// [event] is null if nothing tells what became of the date acted on.
@@ -346,6 +351,68 @@ class HostActions extends _$HostActions {
     if (sent.entries.every((one) => saved[one.key] == one.value)) {
       _saySaved(row, event);
     }
+  }
+
+  /// Starts the event's thread in [forum], a forum's slug. The page shows it, or
+  /// says why there can be none. It answers with what the sheet has to say
+  /// instead, if it can be tried again. Never throws.
+  Future<ThreadTrouble?> startThread(String forum) async {
+    // The answer is for the event's other pages too, after this one has closed.
+    final link = ref.keepAlive();
+    final changes = ref.read(eventChangesProvider.notifier);
+    try {
+      final now = await ref.read(eventsApiProvider).startThread(slug, forum);
+      if (!changes.isFor(viewer)) return null;
+      // The rest of the event is not taken in: an answer lists only some dates.
+      changes.add(ThreadStarted(slug: slug, discussion: now.discussion));
+      // It had one already, which its host is not shown.
+      _sayNoThread(now);
+      return null;
+    } catch (error) {
+      if (!changes.isFor(viewer)) return null;
+      final wrongForum = threadForumError(error);
+      if (wrongForum != null) return (text: wrongForum, isForum: true);
+      final text = threadErrorText(error);
+      final isUnsure = error is EventFailure && error.isUnconfirmed;
+      if (text != null && !isUnsure) return (text: text, isForum: false);
+
+      // The page is out of date, or it may have started: the event knows.
+      final now = await _readAgain();
+      if (now.isGone || !changes.isFor(viewer)) return null;
+      final event = now.event;
+      if (text == null) {
+        // For the list, where it may still be on.
+        if (event != null) changes.add(EventReplaced(event));
+        _say(threadRefusal(error));
+        return null;
+      }
+      if (event != null) {
+        if (_sayNoThread(event)) return null;
+        final state = event.discussion?.state;
+        if (state != null && state != DiscussionState.available) return null;
+      }
+      return (text: text, isForum: false);
+    } finally {
+      link.close();
+    }
+  }
+
+  /// The event as its page shows it from now on; null if it could not be read.
+  Future<({EventDetail? event, bool isGone})> _readAgain() async {
+    try {
+      final event = await ref.read(freshEventProvider)(slug, viewer);
+      return (event: event, isGone: false);
+    } catch (e) {
+      final isGone = e is EventFailure && e.kind == FailureKind.gone;
+      return (event: null, isGone: isGone);
+    }
+  }
+
+  /// Says why [event] has no thread to show and none to start, if so.
+  bool _sayNoThread(EventDetail event) {
+    final reason = event.discussion == null ? noThreadReason(event) : null;
+    if (reason != null) _say(reason);
+    return reason != null;
   }
 
   void _saySaved(EventDateRow row, EventDetail? event) {

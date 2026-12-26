@@ -117,6 +117,15 @@ class PhotoSaved extends EventChange {
   final String? url;
 }
 
+/// The host started the event's thread. Nothing else is said of the event.
+class ThreadStarted extends EventChange {
+  const ThreadStarted({required String slug, required this.discussion})
+    : super(slug);
+
+  /// Null for one that its host cannot see.
+  final EventDiscussion? discussion;
+}
+
 /// The event is gone, or gone for this viewer.
 class EventRemoved extends EventChange {
   const EventRemoved(super.slug);
@@ -128,7 +137,8 @@ bool _covers(EventChange newer, EventChange older) {
   return switch ((newer, older)) {
     (EventRemoved(), _) ||
     (EventReplaced(), EventReplaced()) ||
-    (PhotoSaved(), PhotoSaved()) => true,
+    (PhotoSaved(), PhotoSaved()) ||
+    (ThreadStarted(), ThreadStarted()) => true,
     (DateRemoved(:final date), DateRemoved(date: final other)) ||
     (DateRemoved(:final date), DateChanged(date: final other)) => date == other,
     (DateRemoved(:final date), DateSaved(:final row)) => date == row.uuid,
@@ -210,6 +220,11 @@ EventDetail? eventWithChanges(
         now = withKeptDates(change.event, now, null);
       case PhotoSaved(:final url):
         now = now.copyWith(coverUrl: url, clearCoverUrl: url == null);
+      case ThreadStarted(:final discussion):
+        now = now.copyWith(
+          discussion: discussion,
+          clearDiscussion: discussion == null,
+        );
       case EventRemoved():
         return null;
     }

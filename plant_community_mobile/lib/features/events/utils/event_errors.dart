@@ -1,6 +1,7 @@
 /// What a failed events request says to the member who made it.
 library;
 
+import '../models/event.dart';
 import '../services/events_api.dart';
 
 String eventErrorText(Object error) {
@@ -82,4 +83,69 @@ String hostActionRefusal(Object error, HostAct act, String what) {
       'The whole event is cancelled. Put the event back on first.',
     _ => eventErrorText(error),
   };
+}
+
+const _tooManyThreads =
+    'You’ve started several threads in the last hour, so try this one later.';
+
+/// After whose description it is.
+const _tooLong =
+    'description is too long for a forum post, so shorten it first.';
+
+/// Why a new event has no thread although one was asked for, by its [code].
+String threadFailureText(String code) {
+  final why = switch (code) {
+    'rate_limited' => _tooManyThreads,
+    'too_long' => 'Its $_tooLong',
+    _ => 'Something went wrong with the thread, so try it again.',
+  };
+  return 'Your event is live. $why';
+}
+
+/// Why the forum picked for a thread cannot take it, if that is what went wrong.
+String? threadForumError(Object error) => error is EventFailure
+    ? error.fields['forum'] ?? (error.code == 'failed' ? error.message : null)
+    : null;
+
+/// What a failure to start a thread says when it can be tried again. Null when
+/// the page is out of date, as for [hostActionErrorText].
+String? threadErrorText(Object error) {
+  if (error is EventFailure) {
+    if (error.isUnconfirmed) {
+      final again = error.kind == FailureKind.offline
+          ? 'Check your connection, then try'
+          : 'Try';
+      return 'We couldn’t confirm that the thread was created. $again again.';
+    }
+    if (error.kind == FailureKind.rateLimited) return _tooManyThreads;
+    // The only thing the forum refuses a description for is its size.
+    if (error.fields.containsKey('non_field_errors')) {
+      return 'Your event’s $_tooLong';
+    }
+  }
+  return hostActionErrorText(error);
+}
+
+/// Why the event can have no thread, for an error without a [threadErrorText].
+String threadRefusal(Object error) {
+  if (isForbidden(error)) return 'You can’t manage this event any more.';
+  if (error is EventFailure && error.kind == FailureKind.gone) {
+    return 'This event isn’t available any more.';
+  }
+  return _noThread(isOver: error is EventFailure && error.code == 'event_over');
+}
+
+String _noThread({required bool isOver}) =>
+    'This event is ${isOver ? 'over' : 'cancelled'}, so it can’t get a forum '
+    'thread.';
+
+/// The same, for an event whose host is shown neither a thread nor a way to
+/// start one. Null for someone who does not run it.
+String? noThreadReason(EventDetail event) {
+  if (event.status == EventStatus.cancelled) return _noThread(isOver: false);
+  // Counts cancelled dates too, as the API does before it refuses.
+  if (event.upcomingDatesCount == 0) return _noThread(isOver: true);
+  return event.canEdit
+      ? 'This event already has a thread, in a forum you can’t see.'
+      : null;
 }

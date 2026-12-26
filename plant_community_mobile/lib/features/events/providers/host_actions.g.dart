@@ -67,7 +67,7 @@ final class HostActionsProvider
   }
 }
 
-String _$hostActionsHash() => r'e542b072cdfc96a1f73a0db9c9a5f3a978f2e800';
+String _$hostActionsHash() => r'1c26aa58885a97948c486bc223b1b05dc1bacdd3';
 
 /// [viewer]'s actions on an event from one [page] of it and the sheets over
 /// that. Its state is what the page has to say: another open page of the event
