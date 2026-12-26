@@ -71,9 +71,9 @@ class ApiService {
   final String baseUrl;
   String? _authToken;
 
-  /// Sent as [forumUnlockHeader] on signed-in forum calls. Credentials:
-  /// never log them, and never put them in `extra`, which LogInterceptor
-  /// prints in debug builds.
+  /// Sent as [forumUnlockHeader] on signed-in forum and events calls.
+  /// Credentials: never log them, and never put them in `extra`, which
+  /// LogInterceptor prints in debug builds.
   List<String> _forumUnlockTokens = const [];
 
   /// Bumped on every token change.
@@ -216,9 +216,12 @@ class ApiService {
   /// re-send bring the same [RequestOptions] back through here, and must not
   /// re-send a header from before a sign-out or a dropped token.
   ///
+  /// For the forum's calls and the events API's own: an event's thread can be
+  /// started, and is told of, in a forum the member has unlocked.
+  ///
   /// Only to this service's own origin (scheme, host and port of [baseUrl]):
   /// dio ignores `baseUrl` for an absolute path, so a path check alone would
-  /// hand the tokens to any host whose URL contains `/forum/`.
+  /// hand the tokens to any host whose URL contains `/forum/` or `/events/`.
   void _applyForumUnlockHeader(RequestOptions options) {
     final uri = options.uri;
     final path = uri.path;
@@ -226,8 +229,8 @@ class ApiService {
         _forumUnlockTokens.isNotEmpty &&
         options.headers['Authorization'] != null &&
         _isApiOrigin(uri) &&
-        path.contains('/forum/') &&
-        !path.contains('/forum/sync/');
+        (path.contains('/forum/') && !path.contains('/forum/sync/') ||
+            path.startsWith(_eventsPath));
     if (send) {
       options.headers[forumUnlockHeader] = _forumUnlockTokens.join(',');
     } else {
@@ -236,6 +239,10 @@ class ApiService {
   }
 
   late final Uri _baseUri = Uri.parse(baseUrl);
+
+  /// The root of the events API, under the path of [baseUrl].
+  late final String _eventsPath =
+      '${_baseUri.path.replaceFirst(RegExp(r'/+$'), '')}/events/';
 
   bool _isApiOrigin(Uri uri) =>
       uri.scheme == _baseUri.scheme &&
@@ -586,8 +593,9 @@ class ApiService {
   }
 
   /// The forum unlock tokens to send (the first [maxForumUnlockTokens]) on
-  /// every signed-in `/forum/` request but `/forum/sync/`, so an unlocked
-  /// forum never reaches the offline copy. Empty sends none.
+  /// every signed-in request to the events API and to `/forum/`, but for
+  /// `/forum/sync/`, so an unlocked forum never reaches the offline copy.
+  /// Empty sends none.
   void setForumUnlockTokens(Iterable<String> tokens) {
     _forumUnlockTokens = List.unmodifiable(
       tokens.where((t) => t.isNotEmpty).take(maxForumUnlockTokens),
