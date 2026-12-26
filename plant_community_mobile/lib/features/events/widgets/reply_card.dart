@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -74,6 +76,13 @@ class _ReplyCardState extends ConsumerState<ReplyCard> {
     final ink = Theme.of(context).colorScheme.onSurface;
     final soft = AppTypography.body.copyWith(color: canopy.ink2);
     final attendees = widget.attendees;
+    final heading = AppTypography.lead.copyWith(
+      color: ink,
+      fontWeight: FontWeight.w600,
+    );
+    final headingLine =
+        MediaQuery.textScalerOf(context).scale(heading.fontSize!) *
+        heading.height!;
     final title = over
         ? (next == null ? 'This event is over' : 'This date is over')
         : switch (row.myReply) {
@@ -91,24 +100,20 @@ class _ReplyCardState extends ConsumerState<ReplyCard> {
             width: double.infinity,
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 8,
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  // None below, for a count that goes under it.
+                  padding: const EdgeInsets.only(top: 12),
                   child: Semantics(
                     container: true,
                     liveRegion: true,
-                    child: Text(
-                      title,
-                      style: AppTypography.lead.copyWith(
-                        color: ink,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    child: Text(title, style: heading),
                   ),
                 ),
                 _Count(
+                  // Level with the title where they share a line.
+                  minHeight: math.max(48, headingLine + 24),
                   count: row.attendingCount,
                   attendees: attendees,
                   isOpen: _isOpen,
@@ -161,12 +166,14 @@ class _ReplyCardState extends ConsumerState<ReplyCard> {
 /// the names.
 class _Count extends ConsumerWidget {
   const _Count({
+    required this.minHeight,
     required this.count,
     required this.attendees,
     required this.isOpen,
     required this.onTap,
   });
 
+  final double minHeight;
   final int count;
   final EventAttendeesProvider? attendees;
   final bool isOpen;
@@ -183,7 +190,7 @@ class _Count extends ConsumerWidget {
         : ref.watch(provider).value?.items.take(3).toList() ?? const [];
     final text = '$count attending';
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
+      constraints: BoxConstraints(minHeight: minHeight),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

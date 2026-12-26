@@ -556,7 +556,10 @@ void main() {
       expect(app.api.callsTo('attendees'), hasLength(before + 1));
     });
 
-    testWidgets('an event gone at a refresh is not found', (tester) async {
+    testWidgets('an event gone at a refresh is not found, and announced', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
       final app = _App(event: _market());
       await _pump(tester, app, height: 852);
       app.api
@@ -565,6 +568,16 @@ void main() {
       await _pull(tester);
       expect(find.text('Event not found'), findsOneWidget);
       expect(find.byType(SnackBar), findsNothing);
+      expect(
+        tester.getSemantics(find.text('Event not found')),
+        matchesSemantics(
+          label:
+              'Event not found\n'
+              'It may have been removed, or the link may be wrong.',
+          isLiveRegion: true,
+        ),
+      );
+      handle.dispose();
     });
 
     testWidgets('another member signing in gets their own answer', (
@@ -580,6 +593,51 @@ void main() {
       ]);
       expect(_date(tester).title, 'Saturday, January 9, 2027');
     });
+
+    // A date the server lists only when asked for.
+    for (final (place, leave, comeBack) in [
+      (
+        'a page above',
+        (_App app) => unawaited(app.router.push('/login')),
+        (_App app) => app.router.pop(),
+      ),
+      (
+        'another tab',
+        (_App app) => app.router.go('/forum'),
+        (_App app) => app.router.go('/events/$_slug?date=2027-06-05'),
+      ),
+    ]) {
+      testWidgets('signing in on $place keeps an unlisted date', (
+        tester,
+      ) async {
+        final app = _App(
+          event: aMockEvent(
+            upcoming: [_dec26, ..._later, _saturday('2027-06-05')],
+            count: 90,
+          ),
+          viewer: null,
+          at: '/events/$_slug?date=2027-06-05',
+        );
+        await _pump(tester, app);
+        leave(app);
+        await _wait(tester);
+        app.signIn('amy');
+        await _wait(tester);
+        // Back from the browser that signed them in.
+        tester.binding
+          ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await _wait(tester);
+        comeBack(app);
+        await _wait(tester);
+        await _wait(tester);
+        expect(app.api.callsTo('detail').map((call) => call.args.last), [
+          '2027-06-05',
+          '2027-06-05',
+        ]);
+        expect(_date(tester).title, 'Saturday, June 5, 2027');
+      });
+    }
 
     testWidgets('a date that ends while the page is open is read again', (
       tester,
@@ -704,7 +762,13 @@ void main() {
       await _tap(tester, _inOtherDates('Sat, Jan 9, 2027'));
       held.complete();
       await _wait(tester);
-      expect(_inReplyCard('Your reply was not saved.'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(ReplyCard),
+          matching: find.textContaining('Your reply was not saved.'),
+        ),
+        findsNothing,
+      );
       expect(tester.takeAnnouncements().map((a) => a.message), [
         'Saturday, December 26: Your reply was not saved. ${_down.message}',
       ]);
@@ -1042,7 +1106,7 @@ void main() {
       expect(find.text('Event not found'), findsOneWidget);
     });
 
-    testWidgets('is not for the host, or for one who has', (tester) async {
+    testWidgets('is not for the host', (tester) async {
       await _pump(tester, _App(event: _market(), username: 'riverside_market'));
       expect(find.byTooltip('More'), findsNothing);
     });
@@ -1050,6 +1114,58 @@ void main() {
     testWidgets('is not for one who has', (tester) async {
       await _pump(tester, _App(event: _market(hasReported: true)));
       expect(find.byTooltip('More'), findsNothing);
+    });
+
+    testWidgets('two presses at once send one', (tester) async {
+      final app = _App(event: _market());
+      await _pump(tester, app);
+      await _openReport(tester);
+      await _tap(tester, find.text('Spam'));
+      final held = app.api.hold('report');
+      await tester.tap(find.text('Send report'));
+      await tester.tap(find.text('Send report'));
+      await _wait(tester);
+      expect(app.api.callsTo('report'), hasLength(1));
+      held.complete();
+      await _wait(tester);
+    });
+
+    for (final (answer, failure) in [
+      ('sent', null),
+      ('gone', const EventFailure(FailureKind.gone, 'Gone.', status: 404)),
+    ]) {
+      testWidgets('an answer, $answer, as its sheet closes leaves the page', (
+        tester,
+      ) async {
+        final app = _App(event: _market());
+        if (failure != null) app.api.failures['report'] = failure;
+        await _pump(tester, app);
+        await _openReport(tester);
+        await _tap(tester, find.text('Spam'));
+        final held = app.api.hold('report');
+        await _tap(tester, find.text('Send report'));
+        app.signIn(null);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('Report this event'), findsOneWidget);
+        held.complete();
+        await _wait(tester);
+        await _wait(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('Report this event'), findsNothing);
+        expect(find.text('Riverside Farmers Market'), findsOneWidget);
+        expect(app.address, '/events/$_slug');
+      });
+    }
+
+    testWidgets('does not open once the session has ended', (tester) async {
+      final app = _App(event: _market());
+      await _pump(tester, app);
+      await _tap(tester, find.byTooltip('More'));
+      app.signIn(null);
+      await _wait(tester);
+      await _tap(tester, find.text('Report'));
+      expect(find.text('Report this event'), findsNothing);
     });
 
     testWidgets('its sheet closes when the session ends', (tester) async {
@@ -1225,6 +1341,39 @@ void main() {
             expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5));
           }
         }
+      });
+    }
+
+    for (final (width, scale, wraps) in [
+      (320.0, 1.0, true),
+      (320.0, 2.0, true),
+      (393.0, 1.0, false),
+      (900.0, 2.0, false),
+    ]) {
+      testWidgets('the count is near its title, $width wide, ${scale}x', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          _App(event: _market()),
+          phone: (width: width, scale: scale, brightness: Brightness.light),
+          height: 5000,
+        );
+        final title = tester.getRect(find.text('Will you be there?'));
+        final count = tester.getRect(_inReplyCard('18 attending'));
+        if (wraps) {
+          expect(count.top - title.bottom, inInclusiveRange(8, 18));
+        } else {
+          expect(
+            count.center.dy,
+            moreOrLessEquals(title.center.dy, epsilon: 1),
+          );
+        }
+        final press = find.ancestor(
+          of: _inReplyCard('18 attending'),
+          matching: find.byType(InkWell),
+        );
+        expect(tester.getSize(press).height, greaterThanOrEqualTo(48));
       });
     }
 

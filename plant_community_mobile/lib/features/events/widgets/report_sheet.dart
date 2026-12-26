@@ -51,7 +51,16 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
     super.dispose();
   }
 
+  /// Only while the sheet is open: once it is closing, a pop would take the page
+  /// under it.
+  void _close([ReportEnd? end]) {
+    if (ModalRoute.of(context)?.isCurrent ?? false) {
+      Navigator.of(context).pop(end);
+    }
+  }
+
   Future<void> _send() async {
+    if (_isSending) return;
     final reason = _reason;
     if (reason == null) {
       setState(() => _error = 'Pick a reason.');
@@ -65,12 +74,11 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
       await ref
           .read(eventsApiProvider)
           .report(widget.slug, reason, _detail.text.trim());
-      if (mounted) Navigator.of(context).pop(ReportEnd.sent);
+      if (mounted) _close(ReportEnd.sent);
     } catch (e) {
       if (!mounted) return;
       if (e is EventFailure && e.kind == FailureKind.gone) {
-        Navigator.of(context).pop(ReportEnd.gone);
-        return;
+        return _close(ReportEnd.gone);
       }
       setState(() {
         _isSending = false;
@@ -82,11 +90,7 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
   @override
   Widget build(BuildContext context) {
     // It was opened by someone else.
-    ref.listen(forumViewerProvider, (_, _) {
-      if (ModalRoute.of(context)?.isCurrent ?? false) {
-        Navigator.of(context).pop();
-      }
-    });
+    ref.listen(forumViewerProvider, (_, _) => _close());
     final largeText = textScaleOf(context) > 1.3;
     return EventSheet(
       title: 'Report this event',

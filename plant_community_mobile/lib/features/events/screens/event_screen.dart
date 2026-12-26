@@ -61,6 +61,11 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   /// follows it.
   late String? _date = widget.date;
 
+  /// The viewer whose event was last asked for. Behind another page or tab it
+  /// stays the old one: the new one's event, read from there, would have no
+  /// date, and nothing to keep it.
+  late String? _loadedFor = _viewer;
+
   /// See [hasFailed].
   StackTrace? _asked;
 
@@ -133,8 +138,9 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   /// Tells [shownEventProvider] what is in view.
   void _tellShown() {
     if (!mounted) return;
-    final error = ref.read(_provider).error;
-    if (!_isOnTop || _isGone(error)) return _shownEvent.hide(this);
+    if (!_isOnTop) return _shownEvent.hide(this);
+    if (_viewer != _loadedFor) return;
+    if (_isGone(ref.read(_provider).error)) return _shownEvent.hide(this);
     _shownEvent.show(this, (slug: widget.slug, date: _row?.uuid ?? _date));
   }
 
@@ -146,6 +152,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     // The phone may have travelled, and time has passed.
     ref.invalidate(viewerZoneProvider);
     setState(() {});
+    if (_viewer != _loadedFor) return;
     final row = _row;
     if (row == null) return;
     final attendees = _attendees;
@@ -293,6 +300,8 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   }
 
   Future<void> _report() async {
+    // The session can end with the menu open.
+    if (_viewer == null) return;
     final provider = _provider;
     final end = await showReportSheet(context, widget.slug);
     if (end == null || !mounted || provider != _provider) return;
@@ -309,18 +318,17 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   Widget build(BuildContext context) {
     final viewer = ref.watch(forumViewerProvider);
     final replies = eventRepliesProvider(widget.slug, viewer);
-    ref
+    // A page that hears no more of its replies would not say what failed.
+    ref.listen(replies.select((state) => state.failure), (_, failure) {
+      if (failure != null) _onReplyFailure(failure);
+    });
+    if (viewer != _loadedFor) {
+      _loadedFor = viewer;
       // Once this build has begun to watch the new viewer's event.
-      ..listen(
-        forumViewerProvider,
-        (_, _) => WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(_load());
-        }),
-      )
-      // A page that hears no more of its replies would not say what failed.
-      ..listen(replies.select((state) => state.failure), (_, failure) {
-        if (failure != null) _onReplyFailure(failure);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_load());
       });
+    }
     final detail = ref.watch(eventDetailProvider(widget.slug, viewer));
     WidgetsBinding.instance.addPostFrameCallback((_) => _tellShown());
 
@@ -641,10 +649,15 @@ class _Gone extends StatelessWidget {
         child: Center(
           child: Column(
             children: [
-              const ForumEmptyState(
-                icon: LucideIcons.calendarX2,
-                title: 'Event not found',
-                body: 'It may have been removed, or the link may be wrong.',
+              // It can take the place of an event being read.
+              Semantics(
+                container: true,
+                liveRegion: true,
+                child: const ForumEmptyState(
+                  icon: LucideIcons.calendarX2,
+                  title: 'Event not found',
+                  body: 'It may have been removed, or the link may be wrong.',
+                ),
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
