@@ -13,7 +13,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../forum/models/cursor_page.dart';
 import '../../forum/providers/forum_providers.dart'
-    show PagedList, forumViewerProvider;
+    show PagedList, authorBlockChangesProvider, forumViewerProvider;
 import '../models/event.dart';
 import '../models/thread_event.dart';
 import '../services/events_api.dart';
@@ -421,6 +421,11 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
     return _reading!;
   }
 
+  /// The viewer has blocked or unblocked a member: the server may leave out
+  /// other rows now. A read on its way is made again; else the rows wait for
+  /// [catchUp].
+  void _onBlock() => _again = _isStale = true;
+
   /// For a screen to call when it is returned to: [refresh], but only if the
   /// rows may be out of date.
   Future<void> catchUp() async {
@@ -619,13 +624,16 @@ List<DateCard> _rowsWithChanges(
 
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh. A date that a reply
-/// brings under Attending comes when the list [catchUp]s.
+/// brings under Attending comes when the list [catchUp]s, and so does what a
+/// block or an unblock of a host changes.
 @Riverpod(retry: eventsRetry)
 class EventsList extends _$EventsList
     with _HearsChanges<PagedList<DateCard>>, _Paged<DateCard> {
   @override
-  Future<PagedList<DateCard>> build(EventFilters filters, String? viewer) =>
-      _start();
+  Future<PagedList<DateCard>> build(EventFilters filters, String? viewer) {
+    ref.listen(authorBlockChangesProvider, (_, _) => _onBlock());
+    return _start();
+  }
 
   @override
   Future<CursorPage<DateCard>> _page(String? next) {
@@ -760,7 +768,7 @@ class NextEvent extends _$NextEvent with _HearsChanges<DateCard?> {
 }
 
 /// Who is attending one date, for a signed-in [viewer]. Read again when the
-/// viewer's reply to it changes.
+/// viewer's reply to it changes, or the viewer blocks or unblocks a member.
 @Riverpod(retry: eventsRetry)
 class EventAttendees extends _$EventAttendees
     with _HearsChanges<PagedList<MemberCard>>, _Paged<MemberCard> {
@@ -769,7 +777,14 @@ class EventAttendees extends _$EventAttendees
     String slug,
     String date,
     String? viewer,
-  ) => _start();
+  ) {
+    ref.listen(authorBlockChangesProvider, (_, _) {
+      _onBlock();
+      // The event's page does not catch up when it is returned to.
+      if (state is AsyncData<PagedList<MemberCard>>) _makeUp().ignore();
+    });
+    return _start();
+  }
 
   @override
   Future<CursorPage<MemberCard>> _page(String? next) =>

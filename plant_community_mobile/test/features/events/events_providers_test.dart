@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +49,12 @@ class _App {
 
   EventChanges get changes => container.read(eventChangesProvider.notifier);
   void signIn(String? viewer) => container.read(_viewer.notifier).set(viewer);
+  void block() => container
+      .read(authorBlockChangesProvider.notifier)
+      .emit(username: 'pothos_pete', blocked: true);
+  void mute() => container
+      .read(authorMuteChangesProvider.notifier)
+      .emit(username: 'pothos_pete', muted: true);
 
   // Each keeps its provider alive, as a mounted screen does.
   Future<EventsList> openList({
@@ -619,6 +627,51 @@ void main() {
           await list.catchUp();
           expect(app.api.callsTo('list'), hasLength(1));
         }
+      });
+    });
+
+    group('a block', () {
+      test('has the list read again once it catches up', () async {
+        final app = _App();
+        app.api.listResult = CursorPage(items: [aCard(1)]);
+        final list = await app.openList();
+        app.api.listResult = const CursorPage(items: []);
+        app.block();
+        await pumpEventQueue();
+        expect(app.api.callsTo('list'), hasLength(1));
+        await list.catchUp();
+        expect(app.ids, isEmpty);
+        await list.catchUp();
+        expect(app.api.callsTo('list'), hasLength(2));
+      });
+
+      test('made while the list is being read has it read again', () async {
+        for (final isFirst in [true, false]) {
+          final app = _App();
+          app.api.listResult = CursorPage(items: [aCard(1)]);
+          var hold = app.api.hold('list');
+          final list = await app.openList();
+          if (!isFirst) {
+            hold.complete();
+            await pumpEventQueue();
+            hold = app.api.hold('list');
+            unawaited(list.refresh());
+            await pumpEventQueue();
+          }
+          final before = app.api.callsTo('list').length;
+          app.block();
+          hold.complete();
+          await pumpEventQueue();
+          expect(app.api.callsTo('list'), hasLength(before + 1));
+        }
+      });
+
+      test('is not a mute, which asks nothing', () async {
+        final app = _App();
+        final list = await app.openList();
+        app.mute();
+        await list.catchUp();
+        expect(app.api.callsTo('list'), hasLength(1));
       });
     });
 
@@ -1509,6 +1562,32 @@ void main() {
         ..attendeesResult = const CursorPage(items: [amy, ann]);
       await app.container.read(provider.notifier).catchUp();
       expect(app.container.read(provider).requireValue.items, [amy, ann]);
+    });
+
+    test('are read again after a block, not after a mute', () async {
+      final app = _App();
+      app.api.attendeesResult = const CursorPage(items: [ann, bob]);
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.mute();
+      await pumpEventQueue();
+      expect(app.api.callsTo('attendees'), hasLength(1));
+      app.api.attendeesResult = const CursorPage(items: [ann]);
+      app.block();
+      await pumpEventQueue();
+      expect(app.api.callsTo('attendees'), hasLength(2));
+      expect(app.container.read(provider).requireValue.items, [ann]);
+    });
+
+    test('asked for before a block are asked for again', () async {
+      final app = _App();
+      final gate = app.api.hold('attendees');
+      app.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      app.block();
+      gate.complete();
+      await pumpEventQueue();
+      expect(app.api.callsTo('attendees'), hasLength(2));
     });
 
     test('asked for before a reply are asked for again', () async {

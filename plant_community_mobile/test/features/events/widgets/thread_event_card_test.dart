@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
@@ -12,7 +13,9 @@ import 'package:plant_community_mobile/features/events/widgets/event_cover.dart'
 import 'package:plant_community_mobile/features/events/widgets/reply_buttons.dart';
 import 'package:plant_community_mobile/features/events/widgets/reply_card.dart';
 import 'package:plant_community_mobile/features/events/widgets/thread_event_card.dart';
+import 'package:plant_community_mobile/features/forum/live/live_updates_settings.dart';
 import 'package:plant_community_mobile/features/forum/models/models.dart';
+import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
 
 import '../../forum/support/forum_test_support.dart';
 import '../support/event_builders.dart';
@@ -398,6 +401,24 @@ void main() {
     await settle(tester);
     expect(replyShown(tester), Reply.notAttending);
     expect(inCard('17 attending'), findsOneWidget);
+  });
+
+  testThread('a host blocked on their page takes it away', (tester) async {
+    final app = threadApp(_market());
+    // On, the thread is read again on return, whatever happened.
+    FlutterSecureStorage.setMockInitialValues({liveUpdatesKey: 'off'});
+    await openThread(tester, app);
+    expect(card, findsOneWidget);
+    unawaited(app.router.push('/forum/users/alice'));
+    await settle(tester);
+    app.forum.topicDetail = topicDetail(title: threadTitle, isBlocked: true);
+    app.container
+        .read(authorBlockChangesProvider.notifier)
+        .emit(username: 'alice', blocked: true);
+    app.router.pop();
+    await settle(tester);
+    expect(find.text(threadTitle), findsWidgets);
+    expect(card, findsNothing);
   });
 
   group('refused', () {

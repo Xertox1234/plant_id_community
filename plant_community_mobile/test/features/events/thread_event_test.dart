@@ -70,8 +70,13 @@ class _App {
       container.read(topicDetailProvider(10, 'amy')).requireValue.event;
   LiveThreadEvent get live => shown! as LiveThreadEvent;
 
-  Future<void> answer(int read, ThreadEvent? event) async {
-    forum.reads[read].complete(topicDetail(event: event));
+  /// [isBlocked]: the viewer has blocked the topic's author, who is the host.
+  Future<void> answer(
+    int read,
+    ThreadEvent? event, {
+    bool isBlocked = false,
+  }) async {
+    forum.reads[read].complete(topicDetail(event: event, isBlocked: isBlocked));
     await pumpEventQueue();
   }
 
@@ -81,6 +86,13 @@ class _App {
   }
 
   void change(EventChange change) => changes.add(change);
+
+  Future<void> block({bool blocked = true}) async {
+    container
+        .read(authorBlockChangesProvider.notifier)
+        .emit(username: 'alice', blocked: blocked);
+    await pumpEventQueue();
+  }
 }
 
 const _attending = DateChanged(
@@ -337,6 +349,86 @@ void main() {
       expect(app.live.ended, isTrue);
       expect(app.live.lastDate!.uuid, '2026-12-12');
       expect(app.forum.reads, hasLength(1));
+    });
+  });
+
+  group('a block', () {
+    final market = aThreadEvent(next: aMarketDay(_dec26));
+
+    test('takes the event from the thread, and an unblock brings it '
+        'back', () async {
+      final app = _App();
+      await app.open(market);
+      await app.block();
+      expect(app.forum.peekCalls, 1);
+      await app.answer(1, null, isBlocked: true);
+      expect(app.shown, isNull);
+
+      await app.block(blocked: false);
+      expect(app.forum.peekCalls, 2);
+      await app.answer(2, market);
+      expect(app.shown, isA<LiveThreadEvent>());
+    });
+
+    test('is not answered by a reread already on its way', () async {
+      final app = _App();
+      await app.open(market);
+      final before = app.topic.rereadEvent();
+      await app.block();
+      expect(app.forum.peekCalls, 2);
+      await app.answer(2, null, isBlocked: true);
+      await app.answer(1, market);
+      await before;
+      expect(app.shown, isNull);
+    });
+
+    test('taken back at once has it read once more', () async {
+      final app = _App();
+      await app.open(market);
+      await app.block();
+      await app.block(blocked: false);
+      await app.answer(1, null, isBlocked: true);
+      await app.answer(2, market);
+      expect(app.shown, isA<LiveThreadEvent>());
+    });
+
+    test('made during the first read has it read again', () async {
+      final app = _App();
+      await pumpEventQueue();
+      await app.block();
+      await app.answer(0, market);
+      expect(app.forum.peekCalls, 1);
+      await app.answer(1, null, isBlocked: true);
+      expect(app.shown, isNull);
+    });
+
+    test('from before the thread was opened can be taken back', () async {
+      final app = _App();
+      await pumpEventQueue();
+      await app.answer(0, null, isBlocked: true);
+      await app.block(blocked: false);
+      expect(app.forum.peekCalls, 1);
+      await app.answer(1, market);
+      expect(app.shown, isA<LiveThreadEvent>());
+    });
+
+    test('asks nothing for a thread without an event', () async {
+      final app = _App();
+      await app.open(null);
+      await app.block();
+      await app.block(blocked: false);
+      expect(app.forum.reads, hasLength(1));
+    });
+
+    test('is not a mute, which asks nothing', () async {
+      final app = _App();
+      await app.open(market);
+      app.container
+          .read(authorMuteChangesProvider.notifier)
+          .emit(username: 'alice', muted: true);
+      await pumpEventQueue();
+      expect(app.forum.reads, hasLength(1));
+      expect(app.shown, isA<LiveThreadEvent>());
     });
   });
 }

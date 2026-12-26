@@ -326,12 +326,16 @@ class TopicRead {
   TopicRead(T Function<T>(ProviderListenable<T>) read)
     : _viewer = read(forumViewerProvider),
       _mark = read(eventChangesProvider.notifier).mark(),
+      _block = read(authorBlockChangesProvider),
       _order = ++_sent;
 
   static int _sent = 0;
 
   final String? _viewer;
   final int _mark;
+
+  /// The viewer's last block or unblock by then.
+  final AuthorBlockChange? _block;
   final int _order;
 }
 
@@ -353,13 +357,25 @@ class TopicDetail extends _$TopicDetail {
     ref.listen(eventChangesProvider, (previous, _) {
       if (previous != null) _hear(_changes.since(previous));
     });
+    // It can be the host's: the server tells a member nothing of the event of
+    // a host they blocked. A paused listener is told only of the last one, so
+    // it is not asked whose it is.
+    ref.listen(authorBlockChangesProvider, (_, _) {
+      final topic = state.asData?.value;
+      if (topic != null && (topic.event != null || _mayHideEvent)) {
+        unawaited(rereadEvent());
+      }
+    });
     await _awaitUnlocks(ref, viewer);
     var read = TopicRead(ref.read);
     var topic = await api.fetchTopicDetail(topicId);
-    while (ref.mounted &&
+    bool isOutdated() =>
         _changes
             .since(read._mark)
-            .any((change) => outdatesThread(topic.event, change))) {
+            .any((change) => outdatesThread(topic.event, change)) ||
+        read._block != ref.read(authorBlockChangesProvider) &&
+            (topic.event != null || topic.isBlocked);
+    while (ref.mounted && isOutdated()) {
       final again = TopicRead(ref.read);
       try {
         topic = await api.fetchTopicDetail(topicId, peek: true);
@@ -369,21 +385,25 @@ class TopicDetail extends _$TopicDetail {
         break;
       }
     }
-    return ref.mounted ? _withEvent(topic, topic.event, read) : topic;
+    return ref.mounted ? _withEvent(topic, topic, read) : topic;
   }
 
   /// The newest read whose event is shown.
   int _shownRead = 0;
+
+  /// Whether that read may have left out an event because the viewer has
+  /// blocked its host, who is the topic's author.
+  bool _mayHideEvent = false;
   Future<void>? _rereading;
-  int? _rereadingSince;
+  (int, AuthorBlockChange?)? _rereadingSince;
 
   EventChanges get _changes => ref.read(eventChangesProvider.notifier);
 
-  /// [topic] with [event], the one [read] brought, as it is by now. An event
-  /// from a newer read stays.
+  /// [topic] with the event of [fresh], which [read] brought, as it is by now.
+  /// An event from a newer read stays.
   ForumTopicDetail _withEvent(
     ForumTopicDetail topic,
-    ThreadEvent? event,
+    ForumTopicDetail fresh,
     TopicRead read,
   ) {
     final ThreadEvent? now;
@@ -391,7 +411,8 @@ class TopicDetail extends _$TopicDetail {
       now = state.value?.event;
     } else {
       _shownRead = read._order;
-      now = threadEventWithChanges(event, _changes.since(read._mark));
+      _mayHideEvent = fresh.event == null && fresh.isBlocked;
+      now = threadEventWithChanges(fresh.event, _changes.since(read._mark));
     }
     return topic.copyWith(event: now, clearEvent: now == null);
   }
@@ -413,12 +434,12 @@ class TopicDetail extends _$TopicDetail {
   /// Reads the topic again for its event alone, without counting a view. If
   /// that fails the event stays. Never throws.
   Future<void> rereadEvent() {
-    final mark = _changes.mark();
+    final since = (_changes.mark(), ref.read(authorBlockChangesProvider));
     // One on its way that has missed nothing will do.
-    if (_rereading case final reread? when _rereadingSince == mark) {
+    if (_rereading case final reread? when _rereadingSince == since) {
       return reread;
     }
-    _rereadingSince = mark;
+    _rereadingSince = since;
     late final Future<void> reread;
     reread = _rereadEvent().whenComplete(() {
       if (identical(_rereading, reread)) _rereading = null;
@@ -438,7 +459,7 @@ class TopicDetail extends _$TopicDetail {
     }
     if (!ref.mounted || read._viewer != viewer) return;
     final topic = state.asData?.value;
-    if (topic != null) state = AsyncData(_withEvent(topic, fresh.event, read));
+    if (topic != null) state = AsyncData(_withEvent(topic, fresh, read));
   }
 
   /// Replace the topic with a fresh peek read (live replies: the catch-up on
@@ -447,7 +468,7 @@ class TopicDetail extends _$TopicDetail {
   /// another viewer.
   void applyPeek(ForumTopicDetail fresh, TopicRead read) {
     if (read._viewer != viewer) return;
-    state = AsyncData(_withEvent(fresh, fresh.event, read));
+    state = AsyncData(_withEvent(fresh, fresh, read));
   }
 
   /// Bookmark if not bookmarked, else remove the bookmark. OPTIMISTIC
