@@ -132,6 +132,26 @@ void main() {
       expect(toCalendarEvent(entry, android).description, _link);
     });
 
+    test('an all-day date that kept its hours is its own day', () {
+      final entry = CalendarEntry.of(
+        aMockEvent(allDay: true),
+        aMockDate('d1', start: '2026-12-26T17:00', end: '2026-12-26T19:00'),
+      );
+      final day = DateTime.utc(2026, 12, 26);
+      expect(entry.days, (first: day, last: day));
+
+      final onAndroid = toCalendarEvent(entry, android);
+      expect(onAndroid.allDay, isTrue);
+      expect(onAndroid.timeZone, 'UTC');
+      expect(onAndroid.startDate, day);
+      expect(onAndroid.endDate, DateTime.utc(2026, 12, 27));
+
+      final onIPhone = toCalendarEvent(entry, iPhone);
+      expect(onIPhone.allDay, isTrue);
+      expect(onIPhone.startDate, DateTime(2026, 12, 26));
+      expect(onIPhone.endDate, DateTime(2026, 12, 26, 23, 59, 59));
+    });
+
     test('all-day dates are days in each phone’s own form', () {
       final entry = CalendarEntry.of(
         aMockEvent(allDay: true),

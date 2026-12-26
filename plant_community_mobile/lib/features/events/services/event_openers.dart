@@ -57,15 +57,20 @@ class CalendarEntry {
   factory CalendarEntry.of(EventDetail event, EventDateRow row) {
     String join(List<String> parts, String separator) =>
         parts.where((part) => part.isNotEmpty).join(separator);
+    ({DateTime first, DateTime last})? days;
+    if (event.allDay) {
+      final first = _day(row.localStart);
+      // It ends at midnight after its last day, unless it kept its hours from
+      // before the event became all-day.
+      final last = _day(row.localEnd, -1);
+      days = (first: first, last: last.isBefore(first) ? first : last);
+    }
     return CalendarEntry(
       title: event.title,
       startsAt: row.startsAt,
       endsAt: row.endsAt,
       timezone: event.timezone,
-      days: event.allDay
-          // It ends at midnight after its last day.
-          ? (first: _day(row.localStart), last: _day(row.localEnd, -1))
-          : null,
+      days: days,
       place: event.isOnline
           ? event.onlineUrl
           : join([
@@ -90,7 +95,8 @@ class CalendarEntry {
   final String timezone;
 
   /// Set for an all-day event, which is days and not moments: midnight UTC of
-  /// its first and its last day.
+  /// the first and the last day the event page names, the same day for a date
+  /// of one day.
   final ({DateTime first, DateTime last})? days;
   final String place;
   final String description;
