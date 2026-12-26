@@ -51,6 +51,51 @@ DateCard aCard(
   );
 }
 
+/// A list row with real times, for what is on screen. [start] and [end] are wall
+/// time in Alberta, at UTC-6 all year: "2026-12-26T09:00".
+DateCard aMockCard(
+  String uuid, {
+  String? slug,
+  required String title,
+  String category = 'market',
+  required String start,
+  required String end,
+  bool allDay = false,
+  bool online = false,
+  String city = 'Calgary',
+  String venue = '',
+  String host = 'demo_host',
+  String? coverUrl,
+  String note = '',
+  bool cancelled = false,
+  Reply? myReply,
+  int attending = 0,
+}) => DateCard(
+  uuid: uuid,
+  startsAt: DateTime.parse('$start:00-06:00'),
+  endsAt: DateTime.parse('$end:00-06:00'),
+  localStart: start,
+  localEnd: end,
+  localDate: start.substring(0, 10),
+  note: note,
+  cancelled: cancelled,
+  myReply: myReply,
+  attendingCount: attending,
+  event: EventSummary(
+    slug: slug ?? uuid,
+    title: title,
+    coverUrl: coverUrl,
+    category: EventCategory(slug: category, name: category),
+    venueName: online ? '' : venue,
+    city: online ? '' : city,
+    region: online ? '' : 'AB',
+    isOnline: online,
+    timezone: 'America/Edmonton',
+    allDay: allDay,
+    host: MemberCard(username: host),
+  ),
+);
+
 EventDetail anEvent({
   String slug = 'swap',
   EventStatus status = EventStatus.live,

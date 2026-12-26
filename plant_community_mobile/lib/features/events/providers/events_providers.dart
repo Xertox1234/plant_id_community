@@ -409,6 +409,19 @@ mixin _Paged<T> on _HearsChanges<PagedList<T>> {
   }
 }
 
+/// What the list is filtered by. Kept while the app runs, so that it is there
+/// again after leaving the tab. A new viewer starts with none.
+@Riverpod(keepAlive: true)
+class EventsFilter extends _$EventsFilter {
+  @override
+  EventFilters build() {
+    ref.watch(forumViewerProvider);
+    return const EventFilters();
+  }
+
+  void set(EventFilters filters) => state = filters;
+}
+
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh.
 @Riverpod(retry: eventsRetry)

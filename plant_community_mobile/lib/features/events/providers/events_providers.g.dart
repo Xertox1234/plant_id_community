@@ -173,6 +173,68 @@ abstract class _$EventChanges extends $Notifier<int> {
   }
 }
 
+/// What the list is filtered by. Kept while the app runs, so that it is there
+/// again after leaving the tab. A new viewer starts with none.
+
+@ProviderFor(EventsFilter)
+final eventsFilterProvider = EventsFilterProvider._();
+
+/// What the list is filtered by. Kept while the app runs, so that it is there
+/// again after leaving the tab. A new viewer starts with none.
+final class EventsFilterProvider
+    extends $NotifierProvider<EventsFilter, EventFilters> {
+  /// What the list is filtered by. Kept while the app runs, so that it is there
+  /// again after leaving the tab. A new viewer starts with none.
+  EventsFilterProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'eventsFilterProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$eventsFilterHash();
+
+  @$internal
+  @override
+  EventsFilter create() => EventsFilter();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(EventFilters value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<EventFilters>(value),
+    );
+  }
+}
+
+String _$eventsFilterHash() => r'84e6a360bc079753b8c0f9ee5b6e0389e6466af6';
+
+/// What the list is filtered by. Kept while the app runs, so that it is there
+/// again after leaving the tab. A new viewer starts with none.
+
+abstract class _$EventsFilter extends $Notifier<EventFilters> {
+  EventFilters build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<EventFilters, EventFilters>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<EventFilters, EventFilters>,
+              EventFilters,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
 /// The dates that match [filters]. A reply changes its row in place, also where
 /// the row no longer matches: it goes with the next refresh.
 
