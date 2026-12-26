@@ -1458,16 +1458,7 @@ void main() {
           // Past the ripple of the press, which the contrast check would read.
           await tester.pump(const Duration(seconds: 1));
           expect(tester.takeException(), isNull);
-          await expectAccessible(
-            tester,
-            // Here the count's underline falls between two rows of pixels. The
-            // check takes the blurred row for the colour of the text, so the
-            // test below works out its contrast instead.
-            contrast:
-                key != 'an event with its names open' ||
-                phone !=
-                    (width: 393.0, scale: 1.0, brightness: Brightness.dark),
-          );
+          await expectAccessible(tester);
         });
       }
     }
