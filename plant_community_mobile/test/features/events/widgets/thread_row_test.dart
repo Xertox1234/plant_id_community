@@ -17,6 +17,7 @@ import 'package:plant_community_mobile/features/events/widgets/photo_notice.dart
 import 'package:plant_community_mobile/features/events/widgets/reply_card.dart';
 import 'package:plant_community_mobile/features/events/widgets/thread_row.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
+import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
 import 'package:plant_community_mobile/shared/widgets/canopy_notice.dart';
 
 import '../support/event_builders.dart';
@@ -89,6 +90,29 @@ Future<FormApp> _publishFailing(WidgetTester tester) async {
   await press(tester, find.text('Publish event'));
   expect(app.router.state.uri.path, eventPath(slug));
   return app;
+}
+
+/// Has the forum's home and the forum [slug] open behind the page, and gives
+/// what they have asked for since this was last called.
+List<int> Function() _watchForum(FormApp app, String slug) {
+  app.container
+    ..listen(categoriesProvider('amy'), (_, _) {})
+    ..listen(homeRecentTopicsProvider('amy'), (_, _) {})
+    ..listen(communityStatsProvider, (_, _) {})
+    ..listen(boardTopicsProvider(slug, 'amy'), (_, _) {});
+  List<int> asked() => [
+    app.forum.fetchCategoriesCalls,
+    app.forum.recentTopicsLimits.length,
+    app.forum.communityStatsCalls,
+    app.forum.fetchTopicsCalls,
+  ];
+  var before = [0, 0, 0, 0];
+  return () {
+    final now = asked();
+    final since = [for (final (i, n) in now.indexed) n - before[i]];
+    before = now;
+    return since;
+  };
 }
 
 void main() {
@@ -276,7 +300,7 @@ void main() {
       const PhotoChange.to('/photos/one.jpg'),
     );
     await settle(tester);
-    // Its "Try again" is for the photo, so it leaves the thread to its own box.
+    // Its "Try again" is for the photo: the thread's is in its own box.
     final photo = tester.widget<Trouble>(
       find.descendant(
         of: find.byType(PhotoNotice),
@@ -286,7 +310,9 @@ void main() {
     expect(photo.title, 'Your event is live');
     expect(photo.lines, [
       'The photo wasn’t added. Check your connection and try again.',
+      'The forum thread wasn’t created.',
     ]);
+    expect(photo.action, 'Try again');
     expect(_inRow(_failed), findsOneWidget);
 
     await press(tester, find.text('Skip the photo'));
@@ -539,6 +565,119 @@ void main() {
     await _create(tester);
     expect(sheet, findsNothing);
     expect(_inRow(_wait), findsOneWidget);
+  });
+
+  group('the forum, open behind it, is read again', () {
+    /// Fills in a new event, with a thread in Introductions if [thread].
+    Future<(FormApp, List<int> Function())> fill(
+      WidgetTester tester, {
+      bool thread = true,
+      ThreadError? error,
+    }) async {
+      final app = _app();
+      app.api.createResult = CreatedEvent(
+        _with(error == null ? DiscussionState.open : DiscussionState.available),
+        threadError: error,
+      );
+      final since = _watchForum(app, 'introductions');
+      await pumpForm(tester, app, height: 2600);
+      await fillIn(tester);
+      if (thread) {
+        await press(tester, field('Create forum thread'));
+        await pick(tester, 'Forum', 'Introductions');
+      }
+      since();
+      return (app, since);
+    }
+
+    testWidgets('after publishing with a thread', (tester) async {
+      final (app, since) = await fill(tester);
+      await press(tester, find.text('Publish event'));
+      expect(app.router.state.uri.path, eventPath(slug));
+      expect(since(), [1, 1, 1, 1]);
+    });
+
+    testWidgets('which neither delays nor fails the publishing', (
+      tester,
+    ) async {
+      final (app, since) = await fill(tester);
+      app.forum
+        ..categoriesError = ApiException('No.')
+        ..recentTopicsError = ApiException('No.')
+        ..topicsError = ApiException('No.');
+      await press(tester, find.text('Publish event'));
+      expect(app.router.state.uri.path, eventPath(slug));
+      expect(_top(tester), 'Your event is live.');
+      expect(since().first, greaterThan(0));
+      // Each is tried again later, on a timer.
+      await tester.pumpWidget(const SizedBox());
+      app.container.dispose();
+    });
+
+    testWidgets('but not after publishing without one', (tester) async {
+      final (app, since) = await fill(tester, thread: false);
+      await press(tester, find.text('Publish event'));
+      expect(app.router.state.uri.path, eventPath(slug));
+      expect(since(), [0, 0, 0, 0]);
+    });
+
+    testWidgets('nor when its thread failed, until "Try again" makes it', (
+      tester,
+    ) async {
+      final (app, since) = await fill(
+        tester,
+        error: const ThreadError(code: 'failed', message: 'x'),
+      );
+      await press(tester, find.text('Publish event'));
+      expect(app.router.state.uri.path, eventPath(slug));
+      expect(since(), [0, 0, 0, 0]);
+
+      app.api.threadResult = _with(DiscussionState.open);
+      await press(tester, _inRow('Try again'));
+      // The sheet asks for the forums itself.
+      since();
+      await _create(tester);
+      expect(_inRow(_talk), findsOneWidget);
+      expect(since(), [1, 1, 1, 1]);
+    });
+
+    for (final (name, isLost) in [
+      ('after one is started later', false),
+      ('after one is found that nothing said was started', true),
+    ]) {
+      testWidgets(name, (tester) async {
+        final app = _app();
+        final since = _watchForum(app, 'introductions');
+        await openHosted(tester, app);
+        if (isLost) app.api.failures['startThread'] = lost;
+        app.api
+          ..threadResult = _with(DiscussionState.open)
+          ..detailResult = _with(DiscussionState.open);
+        await _open(tester);
+        await pick(tester, 'Forum', 'Introductions');
+        since();
+        await _create(tester);
+        expect(_inRow(_talk), findsOneWidget);
+        expect(since(), [1, 1, 1, 1]);
+      });
+    }
+
+    testWidgets('but not after one is refused', (tester) async {
+      final app = _app()
+        ..api.failures['startThread'] = const EventFailure(
+          FailureKind.refused,
+          'Slow down.',
+          status: 429,
+        );
+      final since = _watchForum(app, 'introductions');
+      await openHosted(tester, app);
+      await _open(tester);
+      await pick(tester, 'Forum', 'Introductions');
+      since();
+      await _create(tester);
+      expect(sheet, findsOneWidget);
+      expect(since(), [0, 0, 0, 0]);
+    });
   });
 
   group('no thread any more', () {

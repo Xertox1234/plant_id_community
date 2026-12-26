@@ -17,6 +17,7 @@ import '../utils/event_errors.dart';
 import '../utils/event_form.dart';
 import 'events_providers.dart';
 import 'host_news.dart';
+import 'thread_forum.dart';
 
 /// For one form of [viewer], which opened as [start]: for a new event, or for
 /// [event].
@@ -108,6 +109,8 @@ class EventFormSender {
           code: error.code,
           forum: forum,
         ));
+      } else if (forum.isNotEmpty) {
+        refreshForumOfThread(_ref, forum: forum, viewer: viewer);
       }
     }
     return (

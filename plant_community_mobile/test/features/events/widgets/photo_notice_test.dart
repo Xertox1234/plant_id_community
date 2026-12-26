@@ -511,6 +511,12 @@ void main() {
           ..api.failures['setCover'] = _refused;
         return app.photos.send(_slug, _photo);
       },
+      'without its thread too': (app) {
+        app
+          ..tell(HostNews.publishedWithoutThread)
+          ..api.failures['setCover'] = _offline;
+        return app.photos.send(_slug, _photo);
+      },
       'not removed': (app) {
         app.api.failures['removeCover'] = _offline;
         return app.photos.send(_slug, const PhotoChange.remove());

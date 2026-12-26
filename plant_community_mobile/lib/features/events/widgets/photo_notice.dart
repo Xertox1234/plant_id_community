@@ -22,6 +22,7 @@ import '../utils/event_errors.dart';
 import 'event_parts.dart';
 
 const _live = 'Your event is live';
+const _noThread = 'The forum thread wasn’t created';
 
 /// How a photo ended, when there is no news to say it with.
 enum _Ended {
@@ -166,8 +167,7 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
     }
     final done = switch (_news) {
       HostNews.published => _live,
-      HostNews.publishedWithoutThread =>
-        '$_live. The forum thread wasn’t created',
+      HostNews.publishedWithoutThread => '$_live. $_noThread',
       HostNews.saved => 'Your changes are saved',
       _ => null,
     };
@@ -218,11 +218,15 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
       _ => (false, eventErrorText(error)),
     };
     final why = _problem ?? reason;
+    final hasNoThread = _news == HostNews.publishedWithoutThread;
     return Trouble(
       icon: null,
-      // The thread has its own box, with its own "Try again".
-      title: _news == HostNews.publishedWithoutThread ? _live : done ?? undone,
-      lines: [done == null ? why : '$undone. $why'],
+      title: hasNoThread ? _live : done ?? undone,
+      lines: [
+        done == null ? why : '$undone. $why',
+        // The button is for the photo: the thread's is in its own box.
+        if (hasNoThread) '$_noThread.',
+      ],
       action: isUnusable ? 'Choose another' : 'Try again',
       onAction: isUnusable
           ? _chooseAnother

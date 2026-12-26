@@ -23,6 +23,18 @@ import 'event_cover.dart';
 import 'event_parts.dart';
 import 'reply_buttons.dart';
 
+/// What a screen reader comes to, in this order: the count before the buttons
+/// that change it, although it is under them.
+enum _Order {
+  name,
+  details,
+  count,
+  buttons,
+  link;
+
+  SemanticsSortKey get key => OrdinalSortKey(index.toDouble());
+}
+
 const _removed = 'The event this thread was about was removed.';
 
 /// The event a forum thread was started for, with the viewer's reply to its next
@@ -171,19 +183,26 @@ class _ThreadEventCardState extends ConsumerState<ThreadEventCard>
           title,
           const SizedBox(height: 12),
         ],
-        CanopyCard(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Icon(LucideIcons.calendarX2, size: AppSpacing.iconMD, color: ink),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  _removed,
-                  style: AppTypography.bodyLg.copyWith(color: ink),
+        Semantics(
+          container: true,
+          child: CanopyCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Icon(
+                  LucideIcons.calendarX2,
+                  size: AppSpacing.iconMD,
+                  color: ink,
                 ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    _removed,
+                    style: AppTypography.bodyLg.copyWith(color: ink),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -226,102 +245,125 @@ class _ThreadEventCardState extends ConsumerState<ThreadEventCard>
     ];
     final failure = _failureText(replies, event);
 
-    return CanopyCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          EventCover(
-            url: summary.coverUrl,
-            categorySlug: summary.category.slug,
-            height: summary.coverUrl == null ? 88 : 160,
-            radius: 0,
-            muted: closed != null,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Semantics(
-                  container: true,
-                  header: true,
-                  child: Text(
-                    summary.title,
-                    style: AppTypography.h2.copyWith(color: ink),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                for (final (i, line) in lines.indexed) ...[
-                  if (i > 0) const SizedBox(height: 6),
-                  line,
-                ],
-                const SizedBox(height: 14),
-                if (closed != null) ...[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Icon(
-                          closed.icon,
-                          size: AppSpacing.iconMD,
-                          color: closed.isTrouble
-                              ? Theme.of(context).colorScheme.error
-                              : canopy.ink2,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          closed.text,
-                          style: AppTypography.lead.copyWith(
-                            color: ink,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (summary.status == EventStatus.live &&
-                      event.ended &&
-                      lastDate != null)
-                    Text(
-                      '${summary.repeatText.isEmpty ? 'It was on' : 'The last date was'} '
-                      '${_day(lastDate, summary, DayStyle.short)}.',
-                      style: soft,
-                    ),
-                ],
-                if (open != null) ...[
-                  ReplyButtons(
-                    reply: replies.withReply(open).myReply,
-                    busy: replies.sending.containsKey(open.uuid),
-                    onReply: (pressed) =>
-                        unawaited(_reply(event, open, pressed)),
-                  ),
-                  // Announced as it comes.
-                  if (failure != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      failure,
-                      style: soft.copyWith(
-                        color: ink,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ],
-                _Foot(
-                  count: open == null
-                      ? null
-                      : '${open.attendingCount} attending'
-                            '${widget.viewer == null ? '. Sign in to reply.' : ''}',
-                  slug: summary.slug,
-                ),
-              ],
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: CanopyCard(
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            EventCover(
+              url: summary.coverUrl,
+              categorySlug: summary.category.slug,
+              height: summary.coverUrl == null ? 88 : 160,
+              radius: 0,
+              muted: closed != null,
             ),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    container: true,
+                    header: true,
+                    sortKey: _Order.name.key,
+                    child: Text(
+                      summary.title,
+                      style: AppTypography.h2.copyWith(color: ink),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Semantics(
+                    container: true,
+                    sortKey: _Order.details.key,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (i, line) in lines.indexed) ...[
+                          if (i > 0) const SizedBox(height: 6),
+                          line,
+                        ],
+                        const SizedBox(height: 14),
+                        if (closed != null) ...[
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Icon(
+                                  closed.icon,
+                                  size: AppSpacing.iconMD,
+                                  color: closed.isTrouble
+                                      ? Theme.of(context).colorScheme.error
+                                      : canopy.ink2,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  closed.text,
+                                  style: AppTypography.lead.copyWith(
+                                    color: ink,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (summary.status == EventStatus.live &&
+                              event.ended &&
+                              lastDate != null)
+                            Text(
+                              '${summary.repeatText.isEmpty ? 'It was on' : 'The last date was'} '
+                              '${_day(lastDate, summary, DayStyle.short)}.',
+                              style: soft,
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (open != null)
+                    Semantics(
+                      container: true,
+                      explicitChildNodes: true,
+                      sortKey: _Order.buttons.key,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ReplyButtons(
+                            reply: replies.withReply(open).myReply,
+                            busy: replies.sending.containsKey(open.uuid),
+                            onReply: (pressed) =>
+                                unawaited(_reply(event, open, pressed)),
+                          ),
+                          // Announced as it comes.
+                          if (failure != null) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              failure,
+                              style: soft.copyWith(
+                                color: ink,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  _Foot(
+                    count: open == null
+                        ? null
+                        : '${open.attendingCount} attending'
+                              '${widget.viewer == null ? '. Sign in to reply.' : ''}',
+                    slug: summary.slug,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -372,24 +414,28 @@ class _Foot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = Theme.of(context).colorScheme.onSurface;
-    final link = TextButton(
-      style: TextButton.styleFrom(
-        padding: EdgeInsets.zero,
-        minimumSize: const Size(48, 48),
-        foregroundColor: ink,
-      ),
-      onPressed: () => unawaited(context.push(eventPath(slug))),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(
-              'View event',
-              style: AppTypography.buttonSm.copyWith(color: ink),
+    final link = Semantics(
+      container: true,
+      sortKey: _Order.link.key,
+      child: TextButton(
+        style: TextButton.styleFrom(
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(48, 48),
+          foregroundColor: ink,
+        ),
+        onPressed: () => unawaited(context.push(eventPath(slug))),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                'View event',
+                style: AppTypography.buttonSm.copyWith(color: ink),
+              ),
             ),
-          ),
-          const Icon(LucideIcons.chevronRight, size: 18),
-        ],
+            const Icon(LucideIcons.chevronRight, size: 18),
+          ],
+        ),
       ),
     );
     final count = this.count;
@@ -404,9 +450,13 @@ class _Foot extends StatelessWidget {
         Padding(
           // Off the buttons, where the link has gone under it.
           padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Text(
-            count,
-            style: AppTypography.body.copyWith(color: context.canopy.ink2),
+          child: Semantics(
+            container: true,
+            sortKey: _Order.count.key,
+            child: Text(
+              count,
+              style: AppTypography.body.copyWith(color: context.canopy.ink2),
+            ),
           ),
         ),
         link,

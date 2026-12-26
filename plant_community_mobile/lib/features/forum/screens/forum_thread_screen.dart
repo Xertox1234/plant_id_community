@@ -1095,7 +1095,10 @@ extension on _ThreadBodyState {
     ];
     final ordered = [
       ?_heading,
-      if (leading) ...[...cards, card] else ...[card, ...cards],
+      // Each its own node: merged into the list item's, its words would be read
+      // before what is above it.
+      for (final one in leading ? [...cards, card] : [card, ...cards])
+        Semantics(container: true, child: one),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -12,6 +12,7 @@ import 'package:plant_community_mobile/features/events/widgets/event_cover.dart'
 import 'package:plant_community_mobile/features/events/widgets/reply_buttons.dart';
 import 'package:plant_community_mobile/features/events/widgets/reply_card.dart';
 import 'package:plant_community_mobile/features/events/widgets/thread_event_card.dart';
+import 'package:plant_community_mobile/features/forum/models/models.dart';
 
 import '../../forum/support/forum_test_support.dart';
 import '../support/event_builders.dart';
@@ -159,6 +160,103 @@ void main() {
       );
       expect(find.text('View event'), findsNothing);
     });
+  });
+
+  group('a screen reader comes to', () {
+    const removed = 'The event this thread was about was removed.';
+    const place = 'Riverside Community Hall, Calgary, AB';
+    for (final (name, event, viewer, inOrder) in [
+      (
+        'live',
+        _market() as ThreadEvent,
+        'amy' as String?,
+        [
+          [threadTitle],
+          ['Sat, Dec 26, 9:00 AM', place, 'Every Saturday'],
+          ['18 attending'],
+          ['Attending'],
+          ['Not attending'],
+          ['View event'],
+        ],
+      ),
+      (
+        'signed out',
+        _market(),
+        null,
+        [
+          [threadTitle],
+          ['Sat, Dec 26, 9:00 AM', place, 'Every Saturday'],
+          ['18 attending. Sign in to reply.'],
+          ['Attending'],
+          ['Not attending'],
+          ['View event'],
+        ],
+      ),
+      (
+        'cancelled',
+        aThreadEvent(status: EventStatus.cancelled),
+        'amy',
+        [
+          [threadTitle],
+          [place, 'This event is cancelled'],
+          ['View event'],
+        ],
+      ),
+      (
+        'ended',
+        aThreadEvent(ended: true, last: aMarketDay('2026-12-19')),
+        'amy',
+        [
+          [threadTitle],
+          [place, 'This event is over', 'The last date was Sat, Dec 19.'],
+          ['View event'],
+        ],
+      ),
+      (
+        'removed',
+        const RemovedThreadEvent(),
+        'amy',
+        [
+          [threadTitle],
+          [removed],
+        ],
+      ),
+    ]) {
+      testThread('a $name event in order, then to the first post', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await openThread(
+          tester,
+          threadApp(
+            event,
+            viewer: viewer,
+            posts: [
+              post(id: 1, body: const [ParagraphBlock('Bring your cuttings')]),
+            ],
+          ),
+        );
+        final labels = [
+          for (final node in tester.semantics.simulatedAccessibilityTraversal())
+            if (node.label.isNotEmpty) node.label,
+        ];
+        // The top bar has the title too.
+        final start = labels.lastIndexOf(threadTitle);
+        expect(start, isNonNegative, reason: '$labels');
+        final read = labels.sublist(start);
+        for (final (i, words) in inOrder.indexed) {
+          for (final one in words) {
+            expect(read[i], contains(one), reason: '$labels');
+          }
+        }
+        final first = labels.indexWhere((l) => l.contains('Bring your'));
+        expect(first, start + inOrder.length, reason: '$labels');
+        for (final one in [threadTitle, 'attending', 'event', place]) {
+          expect(labels[first], isNot(contains(one)));
+        }
+        handle.dispose();
+      });
+    }
   });
 
   testThread('over, with one date or none that was on', (tester) async {

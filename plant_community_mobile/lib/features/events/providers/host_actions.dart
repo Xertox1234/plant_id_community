@@ -16,6 +16,7 @@ import '../utils/events_clock.dart';
 import '../utils/host_text.dart';
 import '../utils/viewer_zone.dart';
 import 'events_providers.dart';
+import 'thread_forum.dart';
 
 part 'host_actions.g.dart';
 
@@ -365,6 +366,7 @@ class HostActions extends _$HostActions {
       if (!changes.isFor(viewer)) return null;
       // The rest of the event is not taken in: an answer lists only some dates.
       changes.add(ThreadStarted(slug: slug, discussion: now.discussion));
+      refreshForumOfThread(ref, forum: forum, viewer: viewer);
       // It had one already, which its host is not shown.
       _sayNoThread(now);
       return null;
@@ -389,7 +391,10 @@ class HostActions extends _$HostActions {
       if (event != null) {
         if (_sayNoThread(event)) return null;
         final state = event.discussion?.state;
-        if (state != null && state != DiscussionState.available) return null;
+        if (state != null && state != DiscussionState.available) {
+          refreshForumOfThread(ref, forum: forum, viewer: viewer);
+          return null;
+        }
       }
       return (text: text, isForum: false);
     } finally {
