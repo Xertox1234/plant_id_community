@@ -49,6 +49,10 @@ class _ForumFieldState extends ConsumerState<ForumField> {
   /// The trace of the failure "Try again" was pressed on (see [hasFailed]).
   StackTrace? _asked;
 
+  /// What the forum picked was last listed as: one refused can be listed no
+  /// more, and is still shown.
+  PostableForum? _last;
+
   Future<void> _pick(List<PostableForum> forums) async {
     final picked = await pickFrom<String>(
       context,
@@ -73,6 +77,8 @@ class _ForumFieldState extends ConsumerState<ForumField> {
     final forums = loaded.value;
     final failed = hasFailed(loaded, asked: _asked);
     final listed = forums?.where((forum) => forum.slug == value).firstOrNull;
+    if (listed != null) _last = listed;
+    final name = _last?.slug == value ? _last?.label : null;
     // One just refused stays: its message would go with it.
     if (forums != null &&
         value.isNotEmpty &&
@@ -89,7 +95,7 @@ class _ForumFieldState extends ConsumerState<ForumField> {
       children: [
         FormPick(
           label: 'Forum',
-          value: value.isEmpty ? '' : listed?.label ?? 'The forum you picked',
+          value: value.isEmpty ? '' : name ?? 'The forum you picked',
           hint: forums == null && !failed ? 'Loading…' : 'Pick a forum',
           help: widget.help,
           error: error,

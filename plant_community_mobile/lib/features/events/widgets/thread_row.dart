@@ -14,7 +14,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
-import '../../forum/providers/forum_providers.dart' show forumViewerProvider;
+import '../../forum/providers/forum_providers.dart'
+    show categoriesProvider, forumViewerProvider;
 import '../models/event.dart';
 import '../providers/events_providers.dart';
 import '../providers/host_actions.dart';
@@ -56,15 +57,32 @@ class _ThreadRowState extends ConsumerState<ThreadRow> {
   /// next opened.
   ThreadFailure? _failure;
 
-  void _start() {
+  Future<void> _start() async {
     final actions = ref.read(widget.actions.notifier)..clear();
-    unawaited(
-      showEventSheet<void>(
-        context,
-        builder: (_) =>
-            _ThreadSheet(actions: actions, forum: _failure?.forum ?? ''),
-      ),
+    final isDone = await showEventSheet<bool>(
+      context,
+      builder: (_) =>
+          _ThreadSheet(actions: actions, forum: _failure?.forum ?? ''),
     );
+    if (isDone != true) return;
+    // Once the page shows what became of it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _announce();
+    });
+  }
+
+  /// Says that there is a thread now, as its row does. What the page says of it
+  /// instead, that announces.
+  void _announce() {
+    if (ref.read(widget.actions) != null) return;
+    if (widget.event.discussion?.state == DiscussionState.available) return;
+    if (_row() case RowBox(:final title)) {
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        title,
+        Directionality.of(context),
+      );
+    }
   }
 
   /// Takes in the [failure] told once.
@@ -90,15 +108,19 @@ class _ThreadRowState extends ConsumerState<ThreadRow> {
       );
     }
     if (discussion?.state != DiscussionState.available) _failure = null;
-    final row = switch (discussion) {
-      EventDiscussion(state: DiscussionState.open) => _open(discussion),
-      final EventDiscussion one when widget.isHost => _own(one.state),
-      _ => null,
-    };
+    final row = _row();
     return row == null
         ? const SizedBox.shrink()
         : Padding(padding: const EdgeInsets.only(bottom: 14), child: row);
   }
+
+  Widget? _row() => switch (widget.event.discussion) {
+    final EventDiscussion one when one.state == DiscussionState.open => _open(
+      one,
+    ),
+    final EventDiscussion one when widget.isHost => _own(one.state),
+    _ => null,
+  };
 
   Widget? _open(EventDiscussion thread) {
     final id = thread.topicId;
@@ -150,7 +172,8 @@ class _ThreadRowState extends ConsumerState<ThreadRow> {
   };
 }
 
-/// Asks for the forum, and starts the thread there.
+/// Asks for the forum, and starts the thread there. It pops true once there is
+/// nothing left to ask.
 class _ThreadSheet extends ConsumerStatefulWidget {
   const _ThreadSheet({required this.actions, required this.forum});
 
@@ -198,9 +221,13 @@ class _ThreadSheetState extends ConsumerState<_ThreadSheet> {
     setState(() => _isSending = true);
     final trouble = await widget.actions.startThread(_forum);
     if (!mounted) return;
-    if (trouble == null) return closeSheet<void>(context);
+    if (trouble == null) return closeSheet(context, true);
     setState(() => _isSending = false);
-    if (trouble.isForum) return _refuseForum(trouble.text);
+    if (trouble.isForum) {
+      // It has closed since: it is not to be offered again.
+      ref.invalidate(categoriesProvider(widget.actions.viewer));
+      return _refuseForum(trouble.text);
+    }
     setState(() => _failure = trouble.text);
   }
 

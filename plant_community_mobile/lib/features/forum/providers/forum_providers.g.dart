@@ -144,7 +144,7 @@ final class CategoriesProvider
   }
 }
 
-String _$categoriesHash() => r'97ec82925470dac2c43628948fece472b2757866';
+String _$categoriesHash() => r'e0025e93250d30989a718624299d2e562757c964';
 
 /// The forum index for [viewer]: categories, each with its forums and links,
 /// in the server's order (`GET /forum/categories/`). Read it through

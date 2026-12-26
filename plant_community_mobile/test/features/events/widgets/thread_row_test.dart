@@ -1,17 +1,22 @@
 // An event's forum thread, on its page.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/services/event_photos.dart';
 import 'package:plant_community_mobile/features/events/services/events_api.dart';
 import 'package:plant_community_mobile/features/events/widgets/event_parts.dart';
+import 'package:plant_community_mobile/features/events/widgets/event_sheets.dart';
 import 'package:plant_community_mobile/features/events/widgets/event_words.dart';
 import 'package:plant_community_mobile/features/events/widgets/form_fields.dart';
 import 'package:plant_community_mobile/features/events/widgets/other_dates.dart';
 import 'package:plant_community_mobile/features/events/widgets/reply_card.dart';
 import 'package:plant_community_mobile/features/events/widgets/thread_row.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
+import 'package:plant_community_mobile/shared/widgets/canopy_notice.dart';
 
 import '../support/event_builders.dart';
 import '../support/form_app.dart';
@@ -230,7 +235,9 @@ void main() {
 
   testWidgets('a_failed_thread_says_the_event_is_live', (tester) async {
     final app = await _publishFailing(tester);
-    expect(find.text('Your event is live.'), findsOneWidget);
+    // The box says it, so the top does not.
+    expect(find.textContaining('Your event is live'), findsOneWidget);
+    expect(find.byType(CanopyNotice), findsNothing);
     app.api.threadResult = _with(DiscussionState.pending);
 
     await press(tester, _inRow('Try again'));
@@ -242,6 +249,21 @@ void main() {
     ]);
     expect(_inRow(_failed), findsNothing);
     expect(_inRow(_wait), findsOneWidget);
+  });
+
+  testWidgets('a photo that fails too is still told at the top', (
+    tester,
+  ) async {
+    final app = await _publishFailing(tester);
+    app.api.failures['setCover'] = lost;
+    await app.container.read(eventPhotosProvider.notifier).sender()(
+      slug,
+      const PhotoChange.to('/photos/one.jpg'),
+    );
+    await settle(tester);
+    expect(find.text('The photo wasn’t added'), findsOneWidget);
+    expect(find.textContaining('Your event is live'), findsOneWidget);
+    expect(_inRow(_failed), findsOneWidget);
   });
 
   testWidgets('the failure is gone after leaving the page', (tester) async {
@@ -282,6 +304,119 @@ void main() {
     expect(after.shown, before.shown);
     expect(after.event.upcomingDates, hasLength(5));
     expect(_inRow(_wait), findsOneWidget);
+  });
+
+  testWidgets('the thread is announced as its row has it', (tester) async {
+    for (final (state, title) in [
+      (DiscussionState.open, _talk),
+      (DiscussionState.pending, _wait),
+    ]) {
+      final app = _app()..api.threadResult = _with(state);
+      await openHosted(tester, app);
+      await _open(tester);
+      await pick(tester, 'Forum', 'Local meetups');
+      tester.takeAnnouncements();
+      await _create(tester);
+      expect(tester.takeAnnouncements().map((a) => a.message), [title]);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('so is one found after no answer, and nothing on Back', (
+    tester,
+  ) async {
+    final app = _app()..api.failures['startThread'] = lost;
+    await openHosted(tester, app);
+    await _open(tester);
+    tester.takeAnnouncements();
+    await press(tester, inSheet('Back'));
+    expect(tester.takeAnnouncements(), isEmpty);
+
+    await _open(tester);
+    await pick(tester, 'Forum', 'Local meetups');
+    tester.takeAnnouncements();
+    app.api.detailResult = _with(DiscussionState.pending);
+    await _create(tester);
+    expect(tester.takeAnnouncements().map((a) => a.message), [_wait]);
+  });
+
+  testWidgets('a refusal is announced once', (tester) async {
+    final app = _app()..api.failures['startThread'] = conflict('not_live');
+    await openHosted(tester, app);
+    app.api.detailResult = market(isOff: true);
+    await _open(tester);
+    await pick(tester, 'Forum', 'Local meetups');
+    tester.takeAnnouncements();
+    await _create(tester);
+    expect(tester.takeAnnouncements().map((a) => a.message), [_off]);
+  });
+
+  testWidgets('the page can close with the thread on its way', (tester) async {
+    final app = _app();
+    final held = app.api.hold('startThread');
+    app.api.threadResult = _with(DiscussionState.open);
+    await openHosted(tester, app);
+    await _open(tester);
+    await pick(tester, 'Forum', 'Local meetups');
+    await tester.tap(inSheet('Create thread'));
+    await tester.pump();
+    app.router.go(AppRoutes.events);
+    await settle(tester);
+    expect(find.byType(ThreadRow), findsNothing);
+    held.complete();
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+
+    app.api.detailResult = app.api.threadResult;
+    app.router.push(eventPath(slug)).ignore();
+    await settle(tester);
+    expect(_inRow(_talk), findsOneWidget);
+  });
+
+  testWidgets('a forum closed since is not offered after its refusal', (
+    tester,
+  ) async {
+    final app = _app();
+    await openHosted(tester, app);
+    await _open(tester);
+    await pick(tester, 'Forum', 'Local meetups');
+    app.forum.categories = [
+      aForumCategory('Community', const [('introductions', 'Introductions')]),
+    ];
+    app.api.failures['startThread'] = const EventFailure(
+      FailureKind.refused,
+      'x',
+      status: 400,
+      fields: {'forum': 'Pick another.'},
+    );
+    await _create(tester);
+    expect(_forum(tester).error, 'Pick another.');
+    expect(_forum(tester).value, 'Local meetups');
+    await press(tester, field('Forum'));
+    expect(
+      [
+        for (final row in tester.widgetList<PickRow>(find.byType(PickRow)))
+          row.title,
+      ],
+      ['Introductions'],
+    );
+  });
+
+  testWidgets('the sheet can close while the forums are asked for again', (
+    tester,
+  ) async {
+    final app = _app()
+      ..forum.categoriesError = ApiException('no', statusCode: 403);
+    await openHosted(tester, app);
+    await _open(tester);
+    final gate = app.forum.fetchCategoriesGate = Completer<void>();
+    app.forum.categoriesError = null;
+    await press(tester, inSheet('Try again'));
+    await press(tester, inSheet('Back'));
+    expect(sheet, findsNothing);
+    gate.complete();
+    await settle(tester);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a forum has to be picked', (tester) async {

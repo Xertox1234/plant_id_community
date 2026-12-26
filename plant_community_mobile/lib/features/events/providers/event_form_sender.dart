@@ -63,13 +63,14 @@ class EventFormSender {
         ? await _publish(form, changes)
         : await _save(event, form, changes, hasPhoto: photo != null);
     if (photo != null) unawaited(sendPhoto(slug, photo));
-    if (changes.isFor(viewer)) {
+    if (news != null && changes.isFor(viewer)) {
       _ref.read(pendingHostNewsProvider.notifier).tell(slug, news);
     }
     return slug;
   }
 
-  Future<(String, HostNews)> _publish(
+  /// Without news when the page's notice of the failed thread has it.
+  Future<(String, HostNews?)> _publish(
     EventFormState form,
     EventChanges changes,
   ) async {
@@ -110,7 +111,12 @@ class EventFormSender {
         ));
       }
     }
-    return (event.slug, HostNews.published);
+    // What says that the thread failed says that the event is live. It is shown
+    // while one can still be started.
+    final isSaid =
+        created.threadError != null &&
+        event.discussion?.state == DiscussionState.available;
+    return (event.slug, isSaid ? null : HostNews.published);
   }
 
   Future<(String, HostNews)> _save(

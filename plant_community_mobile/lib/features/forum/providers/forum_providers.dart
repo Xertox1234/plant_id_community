@@ -82,7 +82,11 @@ class Categories extends _$Categories {
 
   Future<void> refresh() async {
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() => _fetch(ref.read(forumApiProvider)));
+    final fresh = await AsyncValue.guard(
+      () => _fetch(ref.read(forumApiProvider)),
+    );
+    // Whoever asked can have closed meanwhile.
+    if (ref.mounted) state = fresh;
   }
 
   Future<List<ForumCategory>> _fetch(ForumApi api) async {

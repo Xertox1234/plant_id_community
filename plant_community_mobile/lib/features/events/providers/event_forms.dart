@@ -10,7 +10,8 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../forum/providers/forum_providers.dart' show forumViewerProvider;
+import '../../forum/providers/forum_providers.dart'
+    show categoriesProvider, forumViewerProvider;
 import '../models/event.dart';
 import '../services/event_photos.dart';
 import '../services/events_api.dart';
@@ -422,6 +423,10 @@ class EventFormModel extends ChangeNotifier {
       return;
     }
     _refused = error is EventFailure ? {...error.fields} : {};
+    // It has closed since: it is not to be offered again.
+    if (_refused.containsKey('forum')) {
+      _ref.invalidate(categoriesProvider(viewer));
+    }
     if (_refused.isNotEmpty) return _pointAt(_refused.keys);
     _fail(isEdit ? saveErrorText(error) : publishErrorText(error));
   }

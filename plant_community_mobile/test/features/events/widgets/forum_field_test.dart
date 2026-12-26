@@ -139,6 +139,24 @@ void main() {
     expect(app.keys.toSet(), hasLength(1));
   });
 
+  testWidgets('a forum refused as closed is not offered again', (tester) async {
+    final app = _app()..api.failures['create'] = _wrongForum;
+    await pumpForm(tester, app, height: _tall);
+    await fillIn(tester);
+    await press(tester, _switch);
+    await pick(tester, 'Forum', 'Local meetups');
+    app.forum.categories = [
+      aForumCategory('Community', const [('introductions', 'Introductions')]),
+    ];
+    await press(tester, _publish);
+    expect(_error(tester), 'You can’t post in that forum. Pick another.');
+    expect(valueOf(tester, 'Forum'), 'Local meetups');
+    await press(tester, field('Forum'));
+    expect(_choices(tester), ['Introductions']);
+    await press(tester, find.text('Introductions'));
+    expect(_error(tester), isNull);
+  });
+
   testWidgets('a_closed_forum_is_not_offered', (tester) async {
     final app = FormApp()
       ..forum.categories = [
