@@ -311,7 +311,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     unawaited(
       ref
           .read(eventRepliesProvider(widget.slug, viewer).notifier)
-          .send(row, pressed),
+          .send(row, pressed, from: this),
     );
   }
 
@@ -430,7 +430,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     final replies = eventRepliesProvider(widget.slug, viewer);
     // A page that hears no more of its replies would not say what failed.
     ref.listen(replies.select((state) => state.failure), (_, failure) {
-      if (failure != null) _onReplyFailure(failure);
+      if (failure != null && failure.from == this) _onReplyFailure(failure);
     });
     final hostActions = hostActionsProvider(widget.slug, viewer, this);
     ref.listen(hostActions, (_, said) {
@@ -620,7 +620,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
                 ? null
                 : eventAttendeesProvider(event.slug, row.uuid, viewer),
             busy: replies.sending.containsKey(row.uuid),
-            failure: replies.failureFor(row.uuid),
+            failure: replies.failureFor(row.uuid, from: this),
             nextDay: next == null || next.uuid == row.uuid
                 ? null
                 : _day(next, event),

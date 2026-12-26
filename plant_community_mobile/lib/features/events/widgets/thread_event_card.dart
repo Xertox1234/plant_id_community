@@ -53,10 +53,22 @@ class ThreadEventCard extends ConsumerStatefulWidget {
   ConsumerState<ThreadEventCard> createState() => _ThreadEventCardState();
 }
 
-class _ThreadEventCardState extends ConsumerState<ThreadEventCard> {
-  /// The date last replied to from here. The event's page shares the replies,
-  /// and what fails there is said there.
-  String? _pressed;
+class _ThreadEventCardState extends ConsumerState<ThreadEventCard>
+    with AutomaticKeepAliveClientMixin {
+  /// Replies sent from here and not yet settled.
+  int _sending = 0;
+
+  /// A reader who scrolls on still hears that a reply was refused, and finds it
+  /// said here on coming back.
+  @override
+  bool get wantKeepAlive {
+    if (_sending > 0) return true;
+    return switch (widget.event) {
+      RemovedThreadEvent() => false,
+      final LiveThreadEvent event =>
+        _failure(ref.read(_repliesOf(event))) != null,
+    };
+  }
 
   @override
   void didUpdateWidget(ThreadEventCard old) {
@@ -71,12 +83,15 @@ class _ThreadEventCardState extends ConsumerState<ThreadEventCard> {
     final text = switch (now) {
       RemovedThreadEvent() => _removed,
       LiveThreadEvent(:final summary, :final nextDate) =>
-        _closedState(now)?.text ??
-            (nextDate!.uuid == refused
-                ? null
-                // The button under the finger now means another day.
-                : 'Next date: ${_day(nextDate, summary, DayStyle.long)}, '
-                      '${_time(nextDate, summary)}'),
+        // The refusal has said it.
+        failure.code == 'not_live' && summary.status == EventStatus.cancelled
+            ? null
+            : _closedState(now)?.text ??
+                  (nextDate!.uuid == refused
+                      ? null
+                      // The button under the finger now means another day.
+                      : 'Next date: ${_day(nextDate, summary, DayStyle.long)}, '
+                            '${_time(nextDate, summary)}'),
     };
     if (text != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _announce(text));
@@ -86,8 +101,9 @@ class _ThreadEventCardState extends ConsumerState<ThreadEventCard> {
   EventRepliesProvider _repliesOf(LiveThreadEvent event) =>
       eventRepliesProvider(event.summary.slug, widget.viewer);
 
+  /// The event's page shares the replies, and what fails there is said there.
   ReplyFailure? _failure(EventRepliesState replies) =>
-      replies.failure?.row.uuid == _pressed ? replies.failure : null;
+      replies.failure?.from == this ? replies.failure : null;
 
   void _announce(String text) {
     if (!mounted) return;
@@ -112,26 +128,39 @@ class _ThreadEventCardState extends ConsumerState<ThreadEventCard> {
       timeWithZone(row, event, viewerZone: ref.read(viewerZoneProvider).value);
 
   void _onFailure(ReplyFailure? failure) {
-    if (failure == null || failure.row.uuid != _pressed) return;
+    if (failure == null || failure.from != this) return;
     _announce(failure.text);
-    if (failure.isClosed) widget.onOutdated();
+    // A cancelled date is told as a change, which has the event read again.
+    if (failure.isClosed && failure.code != 'date_cancelled') {
+      widget.onOutdated();
+    }
   }
 
-  void _reply(LiveThreadEvent event, EventDateRow row, Reply pressed) {
+  Future<void> _reply(
+    LiveThreadEvent event,
+    EventDateRow row,
+    Reply pressed,
+  ) async {
     if (widget.viewer == null) {
       final here = GoRouterState.of(context).uri.toString();
       unawaited(pushSignIn(context, from: here));
       return;
     }
-    _pressed = row.uuid;
-    unawaited(ref.read(_repliesOf(event).notifier).send(row, pressed));
+    _sending++;
+    updateKeepAlive();
+    await ref.read(_repliesOf(event).notifier).send(row, pressed, from: this);
+    _sending--;
+    if (mounted) updateKeepAlive();
   }
 
   @override
-  Widget build(BuildContext context) => switch (widget.event) {
-    RemovedThreadEvent() => _buildRemoved(context),
-    final LiveThreadEvent event => _buildEvent(context, event),
-  };
+  Widget build(BuildContext context) {
+    super.build(context);
+    return switch (widget.event) {
+      RemovedThreadEvent() => _buildRemoved(context),
+      final LiveThreadEvent event => _buildEvent(context, event),
+    };
+  }
 
   Widget _buildRemoved(BuildContext context) {
     final ink = context.canopy.ink2;
@@ -267,7 +296,8 @@ class _ThreadEventCardState extends ConsumerState<ThreadEventCard> {
                   ReplyButtons(
                     reply: replies.withReply(open).myReply,
                     busy: replies.sending.containsKey(open.uuid),
-                    onReply: (pressed) => _reply(event, open, pressed),
+                    onReply: (pressed) =>
+                        unawaited(_reply(event, open, pressed)),
                   ),
                   // Announced as it comes.
                   if (failure != null) ...[

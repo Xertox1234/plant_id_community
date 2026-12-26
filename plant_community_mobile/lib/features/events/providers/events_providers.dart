@@ -919,6 +919,8 @@ class ReplyFailure {
   const ReplyFailure({
     required this.row,
     required this.text,
+    this.from,
+    this.code,
     this.isClosed = false,
     this.isDateGone = false,
   });
@@ -926,6 +928,13 @@ class ReplyFailure {
   /// The date it was for, as it was when pressed.
   final EventDateRow row;
   final String text;
+
+  /// Who sent the reply: an event's page and its card in a thread can both be
+  /// open, and only the one it was sent from says what became of it.
+  final Object? from;
+
+  /// The server's word for the refusal.
+  final String? code;
 
   /// The date, or its whole event, takes no replies any more. If it is on
   /// screen, the page should stay on it, though it may not be the next one now.
@@ -950,10 +959,10 @@ class EventRepliesState {
     return row.copyWith(myReply: reply, clearMyReply: reply == null);
   }
 
-  /// What to say under [date], the one on screen.
-  String? failureFor(String? date) {
+  /// What to say under [date], the one on screen, of a reply sent [from] there.
+  String? failureFor(String? date, {Object? from}) {
     final failure = this.failure;
-    if (failure == null) return null;
+    if (failure == null || failure.from != from) return null;
     return failure.isDateGone || failure.row.uuid == date ? failure.text : null;
   }
 }
@@ -970,8 +979,8 @@ class EventReplies extends _$EventReplies {
       const EventRepliesState();
 
   /// Pressing the reply already given withdraws it. A date with one on its way
-  /// takes no other. Never throws.
-  Future<void> send(EventDateRow row, Reply pressed) async {
+  /// takes no other. Never throws. See [ReplyFailure.from].
+  Future<void> send(EventDateRow row, Reply pressed, {Object? from}) async {
     final uuid = row.uuid;
     if (!_busy.add(uuid)) return;
     // The answer is for the list too, after this screen has closed.
@@ -996,7 +1005,7 @@ class EventReplies extends _$EventReplies {
     } catch (error) {
       // Before any reread, which must not show it as given.
       _settle(uuid);
-      if (changes.isFor(viewer)) await _refuse(row, error, changes);
+      if (changes.isFor(viewer)) await _refuse(row, error, changes, from);
     } finally {
       _busy.remove(uuid);
       link.close();
@@ -1023,6 +1032,7 @@ class EventReplies extends _$EventReplies {
     EventDateRow row,
     Object error,
     EventChanges changes,
+    Object? from,
   ) async {
     final uuid = row.uuid;
     if (error is EventFailure && error.kind == FailureKind.gone) {
@@ -1030,6 +1040,7 @@ class EventReplies extends _$EventReplies {
         ReplyFailure(
           row: row,
           text: 'The date you replied to was taken off.',
+          from: from,
           isDateGone: true,
         ),
       );
@@ -1055,6 +1066,8 @@ class EventReplies extends _$EventReplies {
       ReplyFailure(
         row: row,
         text: isClosed ? reason : 'Your reply was not saved. $reason',
+        from: from,
+        code: code,
         isClosed: isClosed,
       ),
     );

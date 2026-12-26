@@ -1,14 +1,20 @@
 // D20 (forum live replies, slice 4): a topic locked while the reader types a
 // reply keeps their text, disables Post and shows the locked notice.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/models/thread_event.dart';
+import 'package:plant_community_mobile/features/events/providers/events_providers.dart';
 import 'package:plant_community_mobile/features/forum/providers/forum_providers.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_composer_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/services/api_service.dart';
 import 'package:plant_community_mobile/services/auth_service.dart';
 
+import '../../events/support/event_builders.dart';
 import '../support/forum_test_support.dart';
 
 const _locked = 'This thread is locked — new replies are disabled.';
@@ -100,5 +106,38 @@ void main() {
 
     expect(find.textContaining('Still processing'), findsOneWidget);
     expect(find.text(_locked), findsNothing);
+  });
+
+  testWidgets('looking whether it is locked does not undo a reply to its '
+      'event', (tester) async {
+    final market = aThreadEvent(next: aMarketDay('2026-12-26'));
+    final api = FakeForumApi()
+      ..topicDetail = topicDetail(event: market)
+      ..failCreateReplyWith = ApiException('Conflict', statusCode: 409)
+      ..peekGate = Completer<void>();
+    final container = await _pump(tester, api);
+    await tester.enterText(find.byType(TextField).last, 'See you there');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Post'));
+    await tester.pump();
+    expect(api.peekCalls, 1);
+
+    container
+        .read(eventChangesProvider.notifier)
+        .add(
+          DateChanged(
+            slug: market.summary.slug,
+            date: market.nextDate!.uuid,
+            attendingCount: 19,
+            myReply: Reply.attending,
+            replyKnown: true,
+          ),
+        );
+    api.peekGate!.complete();
+    await tester.pumpAndSettle();
+    final event = container.read(topicDetailProvider(10, '')).value!.event;
+    final next = (event! as LiveThreadEvent).nextDate!;
+    expect(next.myReply, Reply.attending);
+    expect(next.attendingCount, 19);
   });
 }

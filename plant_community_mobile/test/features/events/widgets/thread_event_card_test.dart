@@ -11,6 +11,7 @@ import 'package:plant_community_mobile/features/events/services/events_api.dart'
 import 'package:plant_community_mobile/features/events/widgets/event_cover.dart';
 import 'package:plant_community_mobile/features/events/widgets/reply_buttons.dart';
 import 'package:plant_community_mobile/features/events/widgets/reply_card.dart';
+import 'package:plant_community_mobile/features/events/widgets/thread_event_card.dart';
 
 import '../../forum/support/forum_test_support.dart';
 import '../support/event_builders.dart';
@@ -39,6 +40,19 @@ Future<void> _topicUpdated(WidgetTester tester, FormApp app) async {
   app.live.last.serverEvent('topic.updated');
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 600));
+}
+
+const _offline = EventFailure(
+  FailureKind.offline,
+  'Check your connection and try again.',
+);
+
+/// A thread longer than the screen.
+final _longThread = [for (var id = 1; id <= 40; id++) post(id: id)];
+
+Future<void> _scrollTo(WidgetTester tester, double offset) async {
+  tester.widget<ListView>(find.byType(ListView)).controller!.jumpTo(offset);
+  await settle(tester);
 }
 
 void main() {
@@ -211,6 +225,19 @@ void main() {
     expect(inCard('19 attending'), findsOneWidget);
   });
 
+  testThread('catching up on opening does not undo a reply', (tester) async {
+    final app = threadApp(_market());
+    app.api.replyResult = (attendingCount: 19, myReply: Reply.attending);
+    app.forum.peekGate = Completer<void>();
+    await openThread(tester, app);
+    expect(app.forum.peekCalls, 1);
+    await press(tester, inCard('Attending'));
+    app.forum.peekGate!.complete();
+    await settle(tester);
+    expect(replyShown(tester), Reply.attending);
+    expect(inCard('19 attending'), findsOneWidget);
+  });
+
   testThread('a live update shows what others changed', (tester) async {
     final app = threadApp(_market());
     await openThread(tester, app);
@@ -246,10 +273,6 @@ void main() {
       )
       ..replyResult = (attendingCount: 19, myReply: Reply.attending);
     await openThread(tester, app);
-    await press(tester, inCard('View event'));
-    app.router.pop();
-    await settle(tester);
-
     // The page is opened first: it must hear of the reply, or read it anew.
     unawaited(app.router.push(eventPath(_slug)));
     await settle(tester);
@@ -314,7 +337,7 @@ void main() {
       );
       expect(inCard('This event is cancelled'), findsOneWidget);
       expect(find.byType(ReplyButtons), findsNothing);
-      expect(said, ['This event is cancelled.', 'This event is cancelled']);
+      expect(said, ['This event is cancelled.']);
     });
 
     for (final (code, text) in [
@@ -327,6 +350,7 @@ void main() {
           ..failures['reply'] = _refused(code, text)
           ..detailResult = aMockEvent(upcoming: [aMarketDay(_jan2)]);
         await openThread(tester, app);
+        final reads = app.forum.peekCalls;
         app.forum.topicDetail = topicDetail(
           title: threadTitle,
           event: aThreadEvent(next: aMarketDay(_jan2, attending: 4)),
@@ -343,8 +367,120 @@ void main() {
           text,
           'Next date: Saturday, January 2, 2027, 9:00 AM to 3:00 PM',
         ]);
+        expect(app.forum.peekCalls, reads + 1);
       });
     }
+
+    testThread('date_over, and the event cancelled too: both are said', (
+      tester,
+    ) async {
+      final app = threadApp(_market());
+      app.api.failures['reply'] = _refused('date_over', 'This date is over.');
+      await openThread(tester, app);
+      app.forum.topicDetail = topicDetail(
+        title: threadTitle,
+        event: aThreadEvent(status: EventStatus.cancelled),
+      );
+      final said = await spokenDuring(
+        tester,
+        () => press(tester, inCard('Attending')),
+      );
+      expect(said, ['This date is over.', 'This event is cancelled']);
+    });
+
+    testThread('after scrolling on: said, and there on scrolling back', (
+      tester,
+    ) async {
+      final app = threadApp(_market(), posts: _longThread);
+      await openThread(tester, app, height: 852);
+      final sent = app.api.hold('reply');
+      app.api.failures['reply'] = _offline;
+      await tester.tap(inCard('Attending'));
+      await _scrollTo(tester, 4000);
+      expect(card, findsNothing);
+
+      const text =
+          'Your reply was not saved. Check your connection and try again.';
+      final said = await spokenDuring(tester, () async {
+        sent.complete();
+        await settle(tester);
+      });
+      expect(said, [text]);
+      await _scrollTo(tester, 4500);
+      await _scrollTo(tester, 0);
+      expect(inCard(text), findsOneWidget);
+      expect(replyShown(tester), isNull);
+    });
+
+    testThread('after scrolling on, the date being over: it is read again', (
+      tester,
+    ) async {
+      final app = threadApp(_market(), posts: _longThread);
+      await openThread(tester, app, height: 852);
+      final reads = app.forum.peekCalls;
+      final sent = app.api.hold('reply');
+      app.api.failures['reply'] = _refused('date_over', 'This date is over.');
+      app.forum.topicDetail = topicDetail(
+        title: threadTitle,
+        event: aThreadEvent(next: aMarketDay(_jan2, attending: 4)),
+      );
+      await tester.tap(inCard('Attending'));
+      await _scrollTo(tester, 4000);
+      expect(card, findsNothing);
+
+      final said = await spokenDuring(tester, () async {
+        sent.complete();
+        await settle(tester);
+      });
+      expect(app.forum.peekCalls, reads + 1);
+      expect(said, [
+        'This date is over.',
+        'Next date: Saturday, January 2, 2027, 9:00 AM to 3:00 PM',
+      ]);
+      await _scrollTo(tester, 0);
+      expect(inCard('4 attending'), findsOneWidget);
+      expect(
+        inCard('Saturday, December 26: This date is over.'),
+        findsOneWidget,
+      );
+    });
+
+    testThread('a card with nothing left to say is let go', (tester) async {
+      final app = threadApp(_market(), posts: _longThread);
+      await openThread(tester, app, height: 852);
+      final sent = app.api.hold('reply');
+      await tester.tap(inCard('Attending'));
+      await _scrollTo(tester, 4000);
+      expect(find.byType(ThreadEventCard, skipOffstage: false), findsOneWidget);
+      sent.complete();
+      await settle(tester);
+      expect(find.byType(ThreadEventCard, skipOffstage: false), findsNothing);
+    });
+
+    testThread('here: the event page under it does not say it again', (
+      tester,
+    ) async {
+      final app = threadApp(_market());
+      app.api
+        ..detailResult = aMockEvent(upcoming: [aMarketDay(_dec26)])
+        ..failures['reply'] = _offline;
+      await openThread(tester, app);
+      unawaited(app.router.push(eventPath(_slug)));
+      await settle(tester);
+      unawaited(app.router.push(threadPath));
+      await settle(tester);
+      final here = await spokenDuring(
+        tester,
+        () => press(tester, inCard('Attending').last),
+      );
+      expect(here, hasLength(1));
+
+      app.router.pop();
+      final said = await spokenDuring(tester, () => settle(tester));
+      expect(find.byType(ReplyCard), findsOneWidget);
+      expect(said, isEmpty);
+      expect(find.textContaining('was not saved'), findsNothing);
+    });
 
     testThread('a date that is gone', (tester) async {
       final app = threadApp(_market());
@@ -425,20 +561,21 @@ void main() {
       }
     }
 
-    testThread('fits_at_320_and_200_percent', (tester) async {
-      await openThread(
-        tester,
-        threadApp(_market(), viewer: null),
-        phone: smallLargeText,
-      );
-      expect(tester.takeException(), isNull);
-      expect(
-        tester.getTopLeft(inCard('View event')).dy,
-        greaterThanOrEqualTo(
-          tester.getBottomLeft(inCard('18 attending. Sign in to reply.')).dy,
-        ),
-      );
-    });
+    for (final (viewer, count) in [
+      ('amy', '18 attending'),
+      (null, '18 attending. Sign in to reply.'),
+    ]) {
+      final who = viewer == null ? 'signed out' : 'signed in';
+      testThread('fits_at_320_and_200_percent, $who', (tester) async {
+        final app = threadApp(_market(), viewer: viewer);
+        await openThread(tester, app, phone: smallLargeText);
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getTopLeft(inCard('View event')).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(inCard(count)).dy),
+        );
+      });
+    }
 
     testThread('the count is beside the link at normal size', (tester) async {
       await openThread(tester, threadApp(_market()));

@@ -245,6 +245,22 @@ void main() {
       expect(app.live.nextDate!.uuid, _jan2);
     });
 
+    test('a_failed_second_read_keeps_the_first', () async {
+      final app = _App();
+      await pumpEventQueue();
+      app
+        ..change(const PhotoSaved(slug: _slug, url: 'https://x/y.jpg'))
+        ..change(const DateRemoved(slug: _slug, date: _dec26));
+      await app.answer(0, aThreadEvent(next: aMarketDay(_dec26)));
+      app.change(_attending);
+      app.forum.reads[1].completeError(Exception('x'));
+      await pumpEventQueue();
+      expect(app.live.summary.coverUrl, 'https://x/y.jpg');
+      expect(app.live.nextDate!.myReply, Reply.attending);
+      expect(app.forum.reads, hasLength(2));
+      expect(app.forum.peekCalls, 1, reason: 'the second is not a view');
+    });
+
     test('a_changed_time_shows_and_the_order_is_read_again', () async {
       final app = _App();
       await app.open(aThreadEvent(next: aMarketDay(_dec26)));

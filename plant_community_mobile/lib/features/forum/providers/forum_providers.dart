@@ -354,17 +354,22 @@ class TopicDetail extends _$TopicDetail {
       if (previous != null) _hear(_changes.since(previous));
     });
     await _awaitUnlocks(ref, viewer);
-    var isFirst = true;
-    while (true) {
-      final read = TopicRead(ref.read);
-      final fresh = await api.fetchTopicDetail(topicId, peek: !isFirst);
-      if (!ref.mounted) return fresh;
-      final since = _changes.since(read._mark);
-      if (!since.any((change) => outdatesThread(fresh.event, change))) {
-        return _withEvent(fresh, fresh.event, read);
+    var read = TopicRead(ref.read);
+    var topic = await api.fetchTopicDetail(topicId);
+    while (ref.mounted &&
+        _changes
+            .since(read._mark)
+            .any((change) => outdatesThread(topic.event, change))) {
+      final again = TopicRead(ref.read);
+      try {
+        topic = await api.fetchTopicDetail(topicId, peek: true);
+        read = again;
+      } catch (_) {
+        // The thread can be read, whatever is next for its event.
+        break;
       }
-      isFirst = false;
     }
+    return ref.mounted ? _withEvent(topic, topic.event, read) : topic;
   }
 
   /// The newest read whose event is shown.
