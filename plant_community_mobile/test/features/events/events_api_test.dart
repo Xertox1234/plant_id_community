@@ -236,11 +236,7 @@ void main() {
     });
   });
 
-  test('calendar_and_share_addresses', () {
-    expect(
-      api.calendarUri('swap-ab12cd', 'd1').toString(),
-      '$_root/events/swap-ab12cd/calendar.ics?date=d1',
-    );
+  test('share_addresses', () {
     expect(
       eventWebUri('swap-ab12cd').toString(),
       'https://houseplant-md.com/events/swap-ab12cd',
@@ -386,10 +382,6 @@ void main() {
 
     await slashed.nextPage('$_root/events/?cursor=two');
     expect(server.asked, 'GET $_root/events/?cursor=two');
-    expect(
-      slashed.calendarUri('swap-ab12cd', 'd1').toString(),
-      '$_root/events/swap-ab12cd/calendar.ics?date=d1',
-    );
   });
 
   test('nested_errors_become_dotted_names', () async {

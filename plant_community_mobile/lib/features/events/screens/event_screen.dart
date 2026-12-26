@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -78,6 +79,9 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   /// See [hasFailed].
   StackTrace? _asked;
 
+  bool _isCalendarBusy = false;
+  Timer? _calendarRest;
+
   @override
   void initState() {
     super.initState();
@@ -110,6 +114,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
   void dispose() {
     _router?.routerDelegate.removeListener(_onRouteChanged);
     _lifecycle.dispose();
+    _calendarRest?.cancel();
     _scroll.dispose();
     _dateFocus.dispose();
     // Not now: the tree is being built.
@@ -332,6 +337,35 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     if (!opened && mounted) _say(failure);
   }
 
+  Future<void> _addToCalendar(EventDetail event, EventDateRow row) async {
+    if (_isCalendarBusy) return;
+    _isCalendarBusy = true;
+    var opened = false;
+    String? failure;
+    try {
+      opened = await ref.read(eventCalendarProvider)(
+        CalendarEntry.of(event, row),
+      );
+      // An iPhone answers no to a cancel too, and that is not a failure.
+      if (!opened && defaultTargetPlatform == TargetPlatform.android) {
+        failure = 'Couldn’t find a calendar app.';
+      }
+    } catch (_) {
+      failure = 'Couldn’t open your calendar.';
+    }
+    if (!mounted) return;
+    if (failure != null) _say(failure);
+    if (!opened) {
+      _isCalendarBusy = false;
+      return;
+    }
+    // Android answers before its calendar covers the button.
+    _calendarRest = Timer(
+      const Duration(seconds: 1),
+      () => _isCalendarBusy = false,
+    );
+  }
+
   Future<void> _share(BuildContext button) async {
     final box = button.findRenderObject()! as RenderBox;
     final uuid = _row?.uuid;
@@ -419,10 +453,7 @@ class _EventScreenState extends ConsumerState<EventScreen> {
           IconButton(
             icon: const Icon(LucideIcons.calendarPlus),
             tooltip: 'Add to calendar',
-            onPressed: () => _open(
-              ref.read(eventsApiProvider).calendarUri(event.slug, row.uuid),
-              'Couldn’t open the calendar file.',
-            ),
+            onPressed: () => _addToCalendar(event, row),
           ),
         Builder(
           builder: (button) => IconButton(

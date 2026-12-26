@@ -52,7 +52,7 @@
 ## Decisions this plan makes
 
 - **Sharing uses the phone's own share sheet,** which needs the new `share_plus` package. Copying a link by hand was the alternative.
-- **"Add to calendar" opens the server's calendar file in the phone's browser,** which works signed out and needs no calendar permission. An iPhone should offer to add it at once; Android may only download the file for the member to open. Task 7 tries both, and an Android result that is no use comes back to the owner before PR A.
+- **"Add to calendar" opens the phone's own new-event screen,** filled in with the date on screen (`add_2_calendar`), on iPhone and Android. Only iOS 16 asks for permission. The server's calendar file, tried first, offered an iPhone a subscription and gave Android a choice of browsers.
 - **A shared link opens the website,** even on a phone with the app. Opening the app from a web link needs changes to both store setups and is not in this slice.
 - **Signing in returns to where you were.** A test on 2026-12-25 showed that today's sign-in drops anyone who came from an event page on the list, or on the forum's front page when they came from a thread. The sign-in screens get a return address, used by events and by the thread's own "Sign in to reply".
 - **The reply is not sent for them after signing in.** They press again, as on the web.
@@ -121,7 +121,6 @@ abstract interface class EventsApi {
   Future<ReplyResult> reply(String slug, String date, Reply? reply);   // null withdraws
   Future<List<MemberCard>> attendees(String slug, String date);
   Future<void> report(String slug, ReportReason reason, String detail);
-  Uri calendarUri(String slug, String date);
 }
 Uri eventWebUri(String slug, {String? date});  // https://houseplant-md.com/events/<slug>?date=
 ```
@@ -244,9 +243,9 @@ Rules:
 
 **Shots:** `event, event-yes, event-out, event-plain, event-online, event-dateoff, event-over, event-report, event-gone`
 
-**Files:** `screens/event_screen.dart`, `widgets/reply_card.dart`, `attendees_list.dart`, `other_dates.dart`; `pubspec.yaml`, `pubspec.lock` and `ios/Podfile.lock` (`share_plus`). Test `event_screen_test.dart`.
+**Files:** `screens/event_screen.dart`, `widgets/reply_card.dart`, `attendees_list.dart`, `other_dates.dart`; `pubspec.yaml`, `pubspec.lock` and `ios/Podfile.lock` (`share_plus`, `add_2_calendar`). Test `event_screen_test.dart`, `event_openers_test.dart`.
 
-**Produces:** `EventScreen({required String slug, String? date})`; `eventShareProvider` (`Future<void> Function(Uri, Rect? origin)`) and `eventBrowserProvider` (opens a `Uri` outside the app), both replaced in tests.
+**Produces:** `EventScreen({required String slug, String? date})`; `eventShareProvider` (`Future<void> Function(Uri, Rect? origin)`), `eventCalendarProvider` (`Future<bool> Function(CalendarEntry)`) and `eventBrowserProvider` (opens a `Uri` outside the app), all replaced in tests.
 
 Rules:
 
@@ -258,7 +257,7 @@ Rules:
 
 - [ ] **Step 1: Write the failing tests:** one per shot; `attending_signed_out_asks_to_sign_in_with_this_event_and_date` (`from` is `/events/swap-ab12cd?date=<uuid>`); `pressing_attending_again_withdraws`; `a_date_cancelled_meanwhile_turns_the_card`; `an_event_removed_meanwhile_shows_not_found`; `a_javascript_link_is_not_a_link`; `description_shows_html_as_typed`; `another_date_shows_at_once_without_loading`; `a_reported_event_hides_report_and_says_thanks`; `share_has_an_origin_rect`; `fits_at_320_and_200_percent`.
 - [ ] **Step 2: Run, implement, run.** Expected: fail, then pass.
-- [ ] **Step 3: Look** on the simulator, as in Task 6. Open the calendar file and the share sheet once each, on iOS and on Android.
+- [ ] **Step 3: Look** on the simulator, as in Task 6. Open the new-event screen and the share sheet once each, on iOS and on Android.
 - [ ] **Step 4: Commit** `feat(mobile): event page`
 
 ### Task 8: Pushes and the notice switches

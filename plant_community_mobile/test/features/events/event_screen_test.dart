@@ -124,6 +124,10 @@ class _App {
         eventShareProvider.overrideWithValue((uri, origin) async {
           shared.add((uri: uri, origin: origin));
         }),
+        eventCalendarProvider.overrideWithValue((entry) async {
+          calendar.add(entry);
+          return onCalendar();
+        }),
         eventBrowserProvider.overrideWithValue((uri) async {
           opened.add(uri);
           return browserOpens;
@@ -147,6 +151,8 @@ class _App {
   final shared = <({Uri uri, Rect? origin})>[];
   final opened = <Uri>[];
   bool browserOpens = true;
+  final calendar = <CalendarEntry>[];
+  Future<bool> Function() onCalendar = () async => true;
   late final ProviderContainer container;
 
   static StatefulShellBranch _tab(String path, List<RouteBase> routes) =>
@@ -1276,17 +1282,108 @@ void main() {
       expect(app.shared.single.uri, eventWebUri(_slug));
     });
 
+    final addToCalendar = find.byTooltip('Add to calendar');
+    const iPhone = TargetPlatformVariant({TargetPlatform.iOS});
+    const android = TargetPlatformVariant({TargetPlatform.android});
+    const both = TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    });
+
     testWidgets('the calendar gets the date on screen', (tester) async {
       final app = _App(event: _market());
       await _pump(tester, app);
-      await _tap(tester, find.byTooltip('Add to calendar'));
-      expect(app.opened, [app.api.calendarUri(_slug, '2026-12-26')]);
+      await _tap(tester, addToCalendar);
+      final entry = app.calendar.single;
+      expect(entry.title, 'Riverside Farmers Market');
+      expect(entry.startsAt, DateTime.utc(2026, 12, 26, 15));
+      expect(entry.endsAt, DateTime.utc(2026, 12, 26, 21));
+      expect(entry.timezone, 'America/Edmonton');
+      expect(entry.link, eventWebUri(_slug, date: '2026-12-26'));
+      expect(app.opened, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+    }, variant: both);
+
+    testWidgets('the calendar gets another date once picked', (tester) async {
+      final app = _App(event: _market());
+      await _pump(tester, app);
+      await _tap(tester, _inOtherDates('Sat, Jan 16, 2027'));
+      await _tap(tester, addToCalendar);
+      final entry = app.calendar.single;
+      expect(entry.startsAt, DateTime.utc(2027, 1, 16, 16));
+      expect(entry.link, eventWebUri(_slug, date: '2027-01-16'));
+    });
+
+    testWidgets('an iPhone’s no is a cancel, and says nothing', (tester) async {
+      final app = _App(event: _market())..onCalendar = () async => false;
+      await _pump(tester, app);
+      await _tap(tester, addToCalendar);
       expect(find.byType(SnackBar), findsNothing);
 
-      app.browserOpens = false;
-      await _tap(tester, find.byTooltip('Add to calendar'));
-      expect(find.text('Couldn’t open the calendar file.'), findsOneWidget);
-    });
+      await _tap(tester, addToCalendar);
+      expect(app.calendar, hasLength(2));
+    }, variant: iPhone);
+
+    testWidgets('an Android phone’s no is a missing app', (tester) async {
+      final app = _App(event: _market())..onCalendar = () async => false;
+      await _pump(tester, app);
+      await _tap(tester, addToCalendar);
+      expect(find.text('Couldn’t find a calendar app.'), findsOneWidget);
+    }, variant: android);
+
+    testWidgets('a calendar that fails is said', (tester) async {
+      final app = _App(event: _market())
+        ..onCalendar = () async => throw PlatformException(code: 'no');
+      await _pump(tester, app);
+      await _tap(tester, addToCalendar);
+      expect(find.text('Couldn’t open your calendar.'), findsOneWidget);
+
+      await _tap(tester, addToCalendar);
+      expect(app.calendar, hasLength(2));
+    }, variant: both);
+
+    testWidgets('two quick taps open one calendar', (tester) async {
+      final app = _App(event: _market());
+      await _pump(tester, app);
+      final answer = Completer<bool>();
+      app.onCalendar = () => answer.future;
+      await tester.tap(addToCalendar);
+      await tester.tap(addToCalendar);
+      expect(app.calendar, hasLength(1));
+
+      // Android answers at once, before its calendar covers the page.
+      answer.complete(true);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(addToCalendar);
+      expect(app.calendar, hasLength(1));
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(addToCalendar);
+      expect(app.calendar, hasLength(2));
+      await tester.pump();
+    }, variant: both);
+
+    for (final (how, end) in <(String, void Function(Completer<bool>))>[
+      ('opens', (answer) => answer.complete(true)),
+      ('says no', (answer) => answer.complete(false)),
+      ('fails', (answer) => answer.completeError(StateError('no'))),
+    ]) {
+      testWidgets('a page closed before the calendar $how', (tester) async {
+        final app = _App(event: _market());
+        await _pump(tester, app);
+        final answer = Completer<bool>();
+        app.onCalendar = () => answer.future;
+        await tester.tap(addToCalendar);
+        app.router.go('/events');
+        await _wait(tester);
+        expect(find.byType(EventScreen), findsNothing);
+
+        end(answer);
+        await _wait(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SnackBar), findsNothing);
+      }, variant: android);
+    }
   });
 
   group('shownEventProvider', () {

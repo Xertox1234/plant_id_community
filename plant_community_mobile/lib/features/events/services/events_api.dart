@@ -105,9 +105,6 @@ abstract interface class EventsApi {
   });
 
   Future<void> report(String slug, ReportReason reason, String detail);
-
-  /// The calendar file of one date.
-  Uri calendarUri(String slug, String date);
 }
 
 /// An event's page on the website, for sharing.
@@ -208,11 +205,6 @@ class HttpEventsApi implements EventsApi {
       data: {'reason': reason.apiValue, 'detail': detail},
     ),
   );
-
-  @override
-  Uri calendarUri(String slug, String date) => Uri.parse(
-    '$_base${_eventPath(slug)}calendar.ics',
-  ).replace(queryParameters: {'date': date});
 
   /// The API's address without a trailing slash.
   String get _base => _api.baseUrl.replaceFirst(RegExp(r'/+$'), '');

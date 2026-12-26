@@ -101,9 +101,4 @@ class FakeEventsApi implements EventsApi {
   @override
   Future<void> report(String slug, ReportReason reason, String detail) =>
       _answer('report', [slug, reason, detail], () {});
-
-  @override
-  Uri calendarUri(String slug, String date) => Uri.parse(
-    'http://fake.local/api/v1/events/$slug/calendar.ics?date=$date',
-  );
 }
