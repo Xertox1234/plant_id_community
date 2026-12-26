@@ -351,6 +351,39 @@ void main() {
     expect(tester.takeAnnouncements(), isEmpty);
   });
 
+  for (final isOther in [true, false]) {
+    testWidgets('refused after no answer, the first try is '
+        '${isOther ? 'not said to be' : 'said to be'} saved', (tester) async {
+      final app = hostApp()..api.failures['updateDate'] = lost;
+      await openHosted(tester, app);
+      await _open(tester);
+      await type(tester, _noteLabel, 'New');
+      await _save(tester);
+      if (isOther) await type(tester, _noteLabel, 'Newer');
+      app.api.failures['updateDate'] = const EventFailure(
+        FailureKind.refused,
+        'Too long.',
+        status: 400,
+      );
+      await _save(tester);
+      expect(_bodies(app).last, {'note': isOther ? 'Newer' : 'New'});
+
+      app.api.detailResult = market(first: saturday(dec26, note: 'New'));
+      tester.takeAnnouncements();
+      await press(tester, inSheet('Back'));
+      // The page has it either way.
+      expect(find.text('From the host: New'), findsOneWidget);
+      final said = isOther ? findsNothing : findsOneWidget;
+      expect(inBar('Your changes to Sat, Dec 26 are saved.'), said);
+      expect(tester.takeAnnouncements(), hasLength(isOther ? 0 : 1));
+      // What is there is known now, so nothing is left to send.
+      await _open(tester);
+      expect(textOf(tester, _noteLabel), 'New');
+      await _save(tester);
+      expect(_bodies(app), hasLength(2));
+    });
+  }
+
   testWidgets('left without an answer, a date taken off goes', (tester) async {
     final app = hostApp()..api.failures['updateDate'] = lost;
     await openHosted(tester, app);

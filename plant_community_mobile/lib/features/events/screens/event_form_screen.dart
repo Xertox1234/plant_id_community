@@ -105,10 +105,13 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     if (viewer == null) return;
     try {
       final api = ref.read(eventsApiProvider);
-      final options =
-          ref.read(eventOptionsProvider(viewer)).value ?? await api.options();
-      if (isStale()) return;
       final slug = widget.slug;
+      // Who may host can have changed since the list asked.
+      final known = slug == null
+          ? null
+          : ref.read(eventOptionsProvider(viewer)).value;
+      final options = known ?? await api.options();
+      if (isStale()) return;
       if (slug == null) {
         if (!options.canCreate) {
           return setState(() => _missing = _Missing.premium);

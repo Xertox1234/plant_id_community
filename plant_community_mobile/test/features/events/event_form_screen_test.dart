@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:plant_community_mobile/core/routing/app_router.dart';
 import 'package:plant_community_mobile/features/auth/login_screen.dart';
 import 'package:plant_community_mobile/features/events/models/event.dart';
+import 'package:plant_community_mobile/features/events/providers/events_providers.dart';
 import 'package:plant_community_mobile/features/events/screens/event_form_screen.dart';
 import 'package:plant_community_mobile/features/events/screens/event_screen.dart';
 import 'package:plant_community_mobile/features/events/screens/events_screen.dart';
@@ -608,6 +609,68 @@ void main() {
       expect(app.at, AppRoutes.events);
       expect(_form, findsNothing);
     });
+
+    testWidgets('a new event asks the server who may host, each time', (
+      tester,
+    ) async {
+      final app = FormApp();
+      await pumpForm(tester, app);
+      expect(app.api.callsTo('options'), hasLength(2));
+      app.router.pop();
+      await settle(tester);
+      // The list still has the last answer.
+      app.api.optionsResult = const EventOptions();
+      unawaited(app.router.push(newEventPath));
+      await settle(tester);
+      expect(field('Name'), findsNothing);
+      expect(find.textContaining('premium'), findsOneWidget);
+    });
+
+    testWidgets('back on the list, what a new event asked is not asked again', (
+      tester,
+    ) async {
+      final app = FormApp();
+      await pumpForm(tester, app);
+      await fillIn(tester);
+      final before = app.api.callsTo('options').length;
+      final asked = app.api.hold('options');
+      await press(tester, _publish);
+      app.router.pop();
+      await settle(tester);
+      expect(app.at, AppRoutes.events);
+      expect(app.api.callsTo('options'), hasLength(before + 1));
+      asked.complete();
+      await settle(tester);
+      expect(app.api.callsTo('options'), hasLength(before + 1));
+    });
+
+    for (final isRefused in [true, false]) {
+      testWidgets('${isRefused ? 'a refusal' : 'a new event'} has the list ask '
+          'again who may host and where', (tester) async {
+        final app = FormApp();
+        // Whoever looks at it, also while the form is in front.
+        app.container.listen(eventOptionsProvider('amy'), (_, _) {});
+        await pumpForm(tester, app);
+        await fillIn(tester);
+        final asked = app.api.callsTo('options').length;
+        if (isRefused) {
+          app.api.failures['create'] = const EventFailure(
+            FailureKind.refused,
+            'No.',
+            status: 403,
+          );
+        }
+        app.api.optionsResult = const EventOptions(
+          cities: [EventCity(key: 'banff', label: 'Banff, AB')],
+        );
+        await press(tester, _publish);
+        expect(app.api.callsTo('options'), hasLength(asked + 1));
+        final options = app.container.read(eventOptionsProvider('amy')).value;
+        expect(options?.canCreate, isFalse);
+        expect(options?.cities.single.label, 'Banff, AB');
+        expect(_form, isRefused ? findsOneWidget : findsNothing);
+      });
+    }
 
     testWidgets('signed out shows the sign-in button', (tester) async {
       final app = FormApp(viewer: null);

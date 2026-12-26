@@ -25,11 +25,13 @@ import 'package:plant_community_mobile/features/events/models/event.dart';
 import 'package:plant_community_mobile/features/events/providers/events_providers.dart';
 import 'package:plant_community_mobile/features/events/providers/refresh_event.dart';
 import 'package:plant_community_mobile/features/events/providers/shown_event.dart';
+import 'package:plant_community_mobile/features/events/screens/event_form_screen.dart';
 import 'package:plant_community_mobile/features/events/screens/event_screen.dart';
 import 'package:plant_community_mobile/features/events/screens/events_screen.dart';
 import 'package:plant_community_mobile/features/events/services/events_api.dart';
 import 'package:plant_community_mobile/features/events/utils/viewer_zone.dart';
 import 'package:plant_community_mobile/features/forum/models/cursor_page.dart';
+import 'package:plant_community_mobile/features/forum/screens/forum_composer_screen.dart';
 import 'package:plant_community_mobile/features/forum/screens/forum_thread_screen.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_api.dart';
 import 'package:plant_community_mobile/features/forum/services/forum_sync_store.dart';
@@ -53,6 +55,8 @@ import 'package:plant_community_mobile/shared/root_navigator.dart';
 
 import '../features/events/support/event_builders.dart';
 import '../features/events/support/fake_events_api.dart';
+import '../features/events/support/form_app.dart'
+    show aHostedEvent, fillIn, formOptions, formSlug, press, textOf, type;
 import '../features/forum/support/forum_test_support.dart';
 import '../features/scan/fake_scan_job_tracker.dart';
 import '../features/garden/support/garden_test_support.dart';
@@ -1185,6 +1189,7 @@ void main() {
   });
 
   _eventPushTests();
+  _coveredTabsTests();
 
   group('pushBackgroundMessageHandler', () {
     test('completes without throwing', () async {
@@ -1303,6 +1308,7 @@ typedef _EventApp = ({
 });
 
 const _finishFirst = 'Finish here first, then find it under Events.';
+const _finishFirstForum = 'Finish here first, then find it under Forum.';
 
 /// The app with [initial] as the message that launched it.
 Future<_EventApp> _startEvents(
@@ -1381,6 +1387,229 @@ String _address(GoRouter router) => router.state.uri.toString();
 List<EventScreen> _eventPages(WidgetTester tester) => tester
     .widgetList<EventScreen>(find.byType(EventScreen, skipOffstage: false))
     .toList();
+
+/// The app with a changed form for a new event, or for one that is there, over
+/// the tabs.
+Future<(_EventApp, FakeEventsApi)> _openForm(
+  WidgetTester tester, {
+  required bool isNew,
+  List<Override> extra = const [],
+}) async {
+  tester.view
+    ..physicalSize = const Size(402, 2600)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final api = FakeEventsApi()
+    ..optionsResult = formOptions
+    ..detailResult = aHostedEvent();
+  final app = await _openApp(tester, events: api, extra: extra);
+  if (!isNew) {
+    unawaited(app.router.push(eventPath(formSlug)));
+    await _settleTap(tester);
+  }
+  unawaited(app.router.push(isNew ? newEventPath : editEventPath(formSlug)));
+  await _settleTap(tester);
+  await _settleTap(tester);
+  if (isNew) await fillIn(tester);
+  await type(tester, 'Name', 'Northside Winter Market');
+  return (app, api);
+}
+
+/// A tap of any kind with a page over the tabs.
+void _coveredTabsTests() {
+  group('over the tabs', () {
+    for (final isNew in [true, false]) {
+      final form = isNew ? 'a new' : 'an edited';
+      for (final (kind, message, text) in [
+        ('a forum', _samplePayload, _finishFirstForum),
+        ('an event', _eventPush(), _finishFirst),
+      ]) {
+        testWidgets('$kind push leaves the form of $form event, which then '
+            'saves', (tester) async {
+          final (app, api) = await _openForm(tester, isNew: isNew);
+          final at = _address(app.router);
+
+          await _tapPush(tester, message);
+          await _tapPush(tester, message);
+          expect(tester.takeException(), isNull);
+          expect(app.told, [text, text]);
+          expect(_address(app.router), at);
+          expect(find.byType(EventFormScreen), findsOneWidget);
+          expect(textOf(tester, 'Name'), 'Northside Winter Market');
+          expect(
+            find.byType(ForumThreadScreen, skipOffstage: false),
+            findsNothing,
+          );
+
+          await press(
+            tester,
+            find.text(isNew ? 'Publish event' : 'Save changes'),
+          );
+          await _settleTap(tester);
+          final sent = api.callsTo(isNew ? 'create' : 'update').single.args;
+          expect(
+            sent.whereType<Map<String, Object?>>().single['title'],
+            'Northside Winter Market',
+          );
+          expect(find.byType(EventFormScreen), findsNothing);
+          expect(app.router.state.uri.path, eventPath(formSlug));
+          expect(_eventPages(tester), hasLength(1));
+          app.router.pop();
+          await _settleTap(tester);
+          expect(find.byType(HomePage), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await _close(tester, app);
+        });
+      }
+    }
+
+    // These pages are not inside the tabs.
+    for (final (kind, message, path) in [
+      (
+        'a scan',
+        _scanPushPayload,
+        scanResultPath('3f1c2b4a-9d8e-4f7a-8b6c-5d4e3f2a1b09'),
+      ),
+      (
+        'a care',
+        const RemoteMessage(
+          data: {'event': careTaskDueEvent, 'my_plants': '1'},
+        ),
+        AppRoutes.careList,
+      ),
+      (
+        'a plant care',
+        const RemoteMessage(
+          data: {
+            'event': careTaskDueEvent,
+            'my_plants': '1',
+            'plant_uuid': _saturday,
+          },
+        ),
+        myPlantPath(_saturday),
+      ),
+      (
+        'a garden care',
+        const RemoteMessage(data: {'event': careTaskDueEvent}),
+        AppRoutes.garden,
+      ),
+    ]) {
+      testWidgets('$kind push opens over the form, which is there after', (
+        tester,
+      ) async {
+        final (app, _) = await _openForm(
+          tester,
+          isNew: true,
+          extra: [
+            ..._myPlantsOverrides(),
+            scanJobApiProvider.overrideWithValue(_ScanApi()),
+          ],
+        );
+        await _tapPush(tester, message);
+        expect(tester.takeException(), isNull);
+        expect(_path(app.router), path);
+        app.router.pop();
+        await _settleTap(tester);
+        expect(find.byType(EventFormScreen), findsOneWidget);
+        expect(textOf(tester, 'Name'), 'Northside Winter Market');
+        expect(app.told, isEmpty);
+        await _close(tester, app);
+      });
+    }
+
+    testWidgets('Settings is closed for a forum push', (tester) async {
+      final app = await _openApp(tester);
+      unawaited(app.router.push(AppRoutes.settings));
+      await _settleTap(tester);
+
+      await _tapPush(tester, _samplePayload);
+      await _settleTap(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ForumThreadScreen), findsOneWidget);
+      expect(find.byType(SettingsScreen, skipOffstage: false), findsNothing);
+      expect(app.told, isEmpty);
+      app.router.pop();
+      await _settleTap(tester);
+      expect(find.byType(HomePage), findsOneWidget);
+      await _close(tester, app);
+    });
+
+    testWidgets('with no tabs under Settings, a forum push opens over it', (
+      tester,
+    ) async {
+      final app = await _openApp(tester);
+      app.router.go(AppRoutes.settings);
+      await _settleTap(tester);
+      await _tapPush(tester, _samplePayload);
+      expect(find.byType(ForumThreadScreen), findsOneWidget);
+      expect(app.told, isEmpty);
+      app.router.pop();
+      await _settleTap(tester);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await _close(tester, app);
+    });
+
+    testWidgets('a forum push leaves the consent sheet alone', (tester) async {
+      final auth = FakeAuthService(
+        loggedIn: false,
+        initial: const AuthState(consentRequired: true),
+      );
+      final app = await _openApp(tester, authService: auth);
+      unawaited(app.router.push(AppRoutes.settings));
+      await _settleTap(tester);
+      unawaited(showConsentSheet(rootNavigatorKey.currentContext!));
+      await _settleTap(tester);
+      await _tapPush(tester, _samplePayload);
+      expect(auth.declineTermsCalls, 0);
+      expect(find.byType(ConsentSheet), findsOneWidget);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await _close(tester, app);
+    });
+
+    testWidgets('a forum push opens over a post being written, which is there '
+        'after', (tester) async {
+      final app = await _openApp(tester);
+      app.router.go(AppRoutes.forum);
+      await _settleTap(tester);
+      unawaited(
+        app.router.pushNamed(
+          'forumCompose',
+          extra: const ForumComposeArgs.reply(topicId: 10),
+        ),
+      );
+      await _settleTap(tester);
+      await tester.enterText(find.byType(TextField).first, 'Half a reply');
+
+      await _tapPush(tester, _samplePayload);
+      expect(find.byType(ForumThreadScreen), findsOneWidget);
+      expect(app.told, isEmpty);
+      app.router.pop();
+      await _settleTap(tester);
+      expect(find.byType(ForumComposerScreen), findsOneWidget);
+      expect(find.text('Half a reply'), findsOneWidget);
+      await _close(tester, app);
+    });
+
+    testWidgets('a forum push opens under a dialog over a tab', (tester) async {
+      final app = await _openApp(tester);
+      unawaited(
+        showDialog<void>(
+          context: rootNavigatorKey.currentContext!,
+          builder: (_) => const AlertDialog(content: Text('Half-written')),
+        ),
+      );
+      await _settleTap(tester);
+      await _tapPush(tester, _samplePayload);
+      expect(find.text('Half-written'), findsOneWidget);
+      expect(
+        find.byType(ForumThreadScreen, skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(app.told, isEmpty);
+      await _close(tester, app);
+    });
+  });
+}
 
 void _eventPushTests() {
   group('event notices', () {

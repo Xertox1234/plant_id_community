@@ -425,10 +425,14 @@ class EventFormModel extends ChangeNotifier {
         // before the server looks for an earlier one.
         if (error.status == 400) _unconfirmed.remove(content);
       }
+      if (isForbidden(error)) _ref.invalidate(eventOptionsProvider(viewer));
       rethrow;
     }
-    // For the lists: it is new to them.
-    if (changes.isFor(viewer)) changes.add(EventReplaced(event));
+    if (changes.isFor(viewer)) {
+      // For the lists: it is new to them, and so may its city be.
+      changes.add(EventReplaced(event));
+      _ref.invalidate(eventOptionsProvider(viewer));
+    }
     return (event.slug, HostNews.published);
   }
 

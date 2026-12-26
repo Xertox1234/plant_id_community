@@ -3,7 +3,7 @@
 /// Ported from web/src/utils/eventRows.ts.
 library;
 
-import 'package:flutter/foundation.dart' show mergeSort;
+import 'package:flutter/foundation.dart' show listEquals, mergeSort;
 
 import '../models/event.dart';
 
@@ -82,13 +82,26 @@ EventDetail withDate(
     ? event.copyWith(pastDates: [...event.pastDates, row])
     : event.copyWith(upcomingDates: _merge(event.upcomingDates, [row]));
 
+bool _isSameSchedule(EventDetail a, EventDetail b) =>
+    a.allDay == b.allDay &&
+    a.startDate == b.startDate &&
+    a.startTime == b.startTime &&
+    a.endDate == b.endDate &&
+    a.endTime == b.endTime &&
+    a.timezone == b.timezone &&
+    a.repeat?.interval == b.repeat?.interval &&
+    listEquals(a.repeat?.weekdays, b.repeat?.weekdays) &&
+    a.repeat?.until == b.repeat?.until;
+
 /// A fresh `event` with the dates `prev` had loaded past the first 60. The API
 /// lists the date `asked` for if there is one, so if it is not here, it is gone.
 ///
-/// Cancelling an event, or putting it back on, changes its dates too: then
-/// `prev` has none that are right still.
+/// Cancelling an event, putting it back on or changing its schedule changes its
+/// dates too: then `prev` has none that are right still.
 EventDetail withLaterDates(EventDetail event, EventDetail prev, String? asked) {
-  if (event.status != prev.status) return event;
+  if (event.status != prev.status || !_isSameSchedule(event, prev)) {
+    return event;
+  }
   final rows = event.upcomingDates;
   if (rows.isEmpty || event.upcomingDatesCount <= rows.length) return event;
   final last = rows.length > _listed ? rows[_listed - 1] : rows.last;

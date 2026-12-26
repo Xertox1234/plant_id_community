@@ -111,7 +111,8 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     // For the time, which `build` reads.
     setState(() {});
     final options = eventOptionsProvider(_viewer);
-    if (ref.read(options).hasError) ref.invalidate(options);
+    // One already on its way will do.
+    if (!ref.read(options).isLoading) ref.invalidate(options);
     _reread().ignore();
   }
 

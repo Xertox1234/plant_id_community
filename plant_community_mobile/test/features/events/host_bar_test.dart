@@ -438,6 +438,10 @@ void main() {
     app.api.actionResult = market(on: {jan2});
     await press(tester, _inCard('Put it back on'));
     expect(inSheet('Anyone attending is told.'), findsOneWidget);
+    expect(
+      inSheet('Your note “Hall closed for New Year” stays on the page.'),
+      findsOneWidget,
+    );
     await press(tester, inSheet('Put it back on'));
     expect(argsOf(app, 'restoreDate'), [
       [slug, jan2],

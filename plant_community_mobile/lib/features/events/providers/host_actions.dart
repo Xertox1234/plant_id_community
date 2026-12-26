@@ -42,6 +42,9 @@ class HostActions extends _$HostActions {
   /// Per date, what was sent and may have been saved although nothing said so.
   final Map<String, Map<String, Object?>> _unanswered = {};
 
+  /// Per date, what was sent last, whatever came of it.
+  final Map<String, Map<String, Object?>> _lastSent = {};
+
   @override
   HostSaid? build(String slug, String? viewer, Object page) => null;
 
@@ -282,6 +285,7 @@ class HostActions extends _$HostActions {
   /// what the sheet has to say.
   Future<void> saveDate(EventDateRow row, Map<String, Object?> body) async {
     final uuid = row.uuid;
+    _lastSent[uuid] = body;
     final link = ref.keepAlive();
     final changes = ref.read(eventChangesProvider.notifier);
     try {
@@ -316,8 +320,9 @@ class HostActions extends _$HostActions {
   }
 
   /// For when the sheet of [saveDate] closes. If something went unanswered the
-  /// event is read again, and the page told if it was saved after all. Without
-  /// that answer either, it goes again next time.
+  /// event is read again, and the page told if it was saved after all: not if
+  /// something else was sent since, and refused. Without that answer either, it
+  /// goes again next time.
   Future<void> leaveDate(String date) async {
     final left = _unanswered[date];
     if (left == null || !ref.mounted) return;
@@ -337,7 +342,8 @@ class HostActions extends _$HostActions {
       'end_time': clockOf(row.localEnd),
       'note': row.note,
     };
-    if (left.entries.every((sent) => saved[sent.key] == sent.value)) {
+    final sent = {...left, ...?_lastSent[date]};
+    if (sent.entries.every((one) => saved[one.key] == one.value)) {
       _saySaved(row, event);
     }
   }
