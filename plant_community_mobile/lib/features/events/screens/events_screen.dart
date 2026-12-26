@@ -26,10 +26,15 @@ import '../widgets/event_day.dart';
 import '../widgets/event_parts.dart';
 import '../widgets/event_sheets.dart';
 
-/// Whether [value] failed and nobody has asked again. While Riverpod waits to
-/// retry by itself, it has failed too.
-bool _hasFailed(AsyncValue<Object?> value) =>
-    value.hasError && !value.hasValue && (value.retrying || !value.isLoading);
+/// Whether [value] failed and has nothing to show. While Riverpod waits to retry
+/// by itself, it has failed too, and it says so even after the reader has asked
+/// again. So [asked] is the trace of the failure they pressed "Try again" on:
+/// every failure has its own.
+bool _hasFailed(AsyncValue<Object?> value, {required StackTrace? asked}) =>
+    value.hasError &&
+    !value.hasValue &&
+    (value.retrying || !value.isLoading) &&
+    !identical(value.stackTrace, asked);
 
 /// The Events tab: every date as a timeline by day.
 class EventsScreen extends ConsumerStatefulWidget {
@@ -52,6 +57,9 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
 
   /// The next page failed, and is asked for again only when told to.
   bool _moreFailed = false;
+
+  /// See [_hasFailed].
+  StackTrace? _asked;
 
   @override
   void initState() {
@@ -124,6 +132,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
   Future<void> _refresh() async {
     final provider = _provider;
     ref.invalidate(eventOptionsProvider(_viewer));
+    setState(() => _asked = ref.read(provider).stackTrace);
     try {
       await ref.read(provider.notifier).refresh();
       if (mounted) setState(() => _moreFailed = false);
@@ -197,7 +206,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     EventFilters filters,
     String? viewer,
   ) {
-    if (_hasFailed(list)) {
+    if (_hasFailed(list, asked: _asked)) {
       final error = list.error;
       final isChosen = filters.category != null || filters.city != null;
       // The server refuses a value it could never match, such as a category
@@ -405,22 +414,30 @@ class _Filters extends ConsumerWidget {
 /// A null key is all cities; no answer at all is a sheet that was closed.
 typedef _PickedCity = ({String? key});
 
-class _CitySheet extends ConsumerWidget {
+class _CitySheet extends ConsumerStatefulWidget {
   const _CitySheet({required this.viewer, required this.city});
 
   final String? viewer;
   final String? city;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final provider = eventOptionsProvider(viewer);
+  ConsumerState<_CitySheet> createState() => _CitySheetState();
+}
+
+class _CitySheetState extends ConsumerState<_CitySheet> {
+  /// See [_hasFailed].
+  StackTrace? _asked;
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = eventOptionsProvider(widget.viewer);
     final options = ref.watch(provider);
     final cities = options.value?.cities;
     Widget choice(String label, String? key) => Padding(
       padding: const EdgeInsets.only(top: 8),
       child: PickRow(
         title: label,
-        selected: key == city,
+        selected: key == widget.city,
         onTap: () => Navigator.of(context).pop<_PickedCity>((key: key)),
       ),
     );
@@ -433,7 +450,7 @@ class _CitySheet extends ConsumerWidget {
         choice('All cities', null),
         if (cities != null)
           for (final c in cities) choice(c.label, c.key)
-        else if (_hasFailed(options))
+        else if (_hasFailed(options, asked: _asked))
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Trouble(
@@ -441,7 +458,10 @@ class _CitySheet extends ConsumerWidget {
               title: 'Cities didn’t load',
               lines: [eventErrorText(options.error ?? '')],
               action: 'Try again',
-              onAction: () => ref.invalidate(provider),
+              onAction: () {
+                setState(() => _asked = options.stackTrace);
+                ref.invalidate(provider);
+              },
             ),
           )
         else

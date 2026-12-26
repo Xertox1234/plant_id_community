@@ -493,6 +493,50 @@ void main() {
     expect(find.text('Cutting swap'), findsOneWidget);
   });
 
+  testWidgets('trying again while offline shows that it does', (tester) async {
+    const offline = EventFailure(FailureKind.offline, 'Off.');
+    final app = _App();
+    app.api.failures['list'] = offline;
+    await _pump(tester, app);
+    for (final works in [false, true]) {
+      final gate = app.api.hold('list');
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Events didn’t load'), findsNothing);
+      if (works) {
+        app.api.failures.clear();
+        app.rows([_swap]);
+      }
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.text(works ? 'Cutting swap' : 'Events didn’t load'),
+        findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets('so does trying the cities again', (tester) async {
+    const offline = EventFailure(FailureKind.offline, 'Off.');
+    final app = _App();
+    app.api.failures['options'] = offline;
+    await _pump(tester, app);
+    await _tap(tester, _pill('All cities'));
+    expect(find.text('Cities didn’t load'), findsOneWidget);
+    app.api.failures.clear();
+    final gate = app.api.hold('options');
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Cities didn’t load'), findsNothing);
+    gate.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Calgary, AB'), findsOneWidget);
+  });
+
   group('empty lists say why', () {
     for (final (shown, mine, title, body) in [
       (
