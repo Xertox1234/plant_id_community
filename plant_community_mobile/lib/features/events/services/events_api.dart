@@ -105,6 +105,12 @@ abstract interface class EventsApi {
   });
 
   Future<void> report(String slug, ReportReason reason, String detail);
+
+  /// Gives the event the photo in the file at [path]. It answers with the event,
+  /// as [removeCover] does.
+  Future<EventDetail> setCover(String slug, String path);
+
+  Future<EventDetail> removeCover(String slug);
 }
 
 /// An event's page on the website, for sharing.
@@ -121,6 +127,10 @@ class HttpEventsApi implements EventsApi {
   final ApiService _api;
 
   static const _events = '/events/';
+
+  /// For a photo of up to 10 MB on a slow connection, and for the server's work
+  /// on it.
+  static const _coverTimeout = Duration(seconds: 180);
 
   @override
   Future<EventOptions> options() async => EventOptions.fromJson(
@@ -206,10 +216,30 @@ class HttpEventsApi implements EventsApi {
     ),
   );
 
+  @override
+  Future<EventDetail> setCover(String slug, String path) async =>
+      EventDetail.fromJson(
+        await _send(
+          () => _api.uploadFile(
+            _coverPath(slug),
+            filePath: path,
+            method: 'PUT',
+            sendTimeout: _coverTimeout,
+            receiveTimeout: _coverTimeout,
+          ),
+        ),
+      );
+
+  @override
+  Future<EventDetail> removeCover(String slug) async =>
+      EventDetail.fromJson(await _send(() => _api.delete(_coverPath(slug))));
+
   /// The API's address without a trailing slash.
   String get _base => _api.baseUrl.replaceFirst(RegExp(r'/+$'), '');
 
   String _eventPath(String slug) => '$_events${Uri.encodeComponent(slug)}/';
+
+  String _coverPath(String slug) => '${_eventPath(slug)}cover/';
 
   String _datePath(String slug, String date, String action) =>
       '${_eventPath(slug)}dates/${Uri.encodeComponent(date)}/$action';

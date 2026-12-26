@@ -22,6 +22,9 @@ class FakeEventsApi implements EventsApi {
   ReplyResult replyResult = (attendingCount: 1, myReply: Reply.attending);
   CursorPage<MemberCard> attendeesResult = const CursorPage(items: []);
 
+  /// The event as [setCover] and [removeCover] leave it. Unset, they find none.
+  EventDetail? coverResult;
+
   /// Later pages of [attendees], by the address asked for.
   Map<String, CursorPage<MemberCard>> attendeePages = {};
 
@@ -64,18 +67,17 @@ class FakeEventsApi implements EventsApi {
     next,
   ], () => pages[next] ?? const CursorPage(items: []));
 
+  static EventDetail _found(EventDetail? event) =>
+      event ??
+      (throw const EventFailure(
+        FailureKind.gone,
+        "This event isn't available.",
+        status: 404,
+      ));
+
   @override
-  Future<EventDetail> detail(String slug, {String? date}) => _answer(
-    'detail',
-    [slug, date],
-    () =>
-        detailResult ??
-        (throw const EventFailure(
-          FailureKind.gone,
-          "This event isn't available.",
-          status: 404,
-        )),
-  );
+  Future<EventDetail> detail(String slug, {String? date}) =>
+      _answer('detail', [slug, date], () => _found(detailResult));
 
   @override
   Future<List<EventDateRow>> allUpcomingDates(String slug) =>
@@ -101,4 +103,12 @@ class FakeEventsApi implements EventsApi {
   @override
   Future<void> report(String slug, ReportReason reason, String detail) =>
       _answer('report', [slug, reason, detail], () {});
+
+  @override
+  Future<EventDetail> setCover(String slug, String path) =>
+      _answer('setCover', [slug, path], () => _found(coverResult));
+
+  @override
+  Future<EventDetail> removeCover(String slug) =>
+      _answer('removeCover', [slug], () => _found(coverResult));
 }

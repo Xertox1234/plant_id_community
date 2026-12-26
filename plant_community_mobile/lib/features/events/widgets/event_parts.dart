@@ -352,6 +352,8 @@ class Trouble extends StatelessWidget {
     this.lines = const [],
     this.action,
     this.onAction,
+    this.other,
+    this.onOther,
   });
 
   /// Null for a notice with no icon.
@@ -361,12 +363,20 @@ class Trouble extends StatelessWidget {
   final String? action;
   final VoidCallback? onAction;
 
+  /// A second, quieter thing to do, beside [action].
+  final String? other;
+  final VoidCallback? onOther;
+
   @override
   Widget build(BuildContext context) {
     final canopy = context.canopy;
     final colors = Theme.of(context).colorScheme;
     final glyph = icon;
-    final label = action;
+    final buttons = [
+      if (action case final label?)
+        (label, onAction, ClayButtonVariant.outline),
+      if (other case final label?) (label, onOther, ClayButtonVariant.ghost),
+    ];
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -421,18 +431,25 @@ class Trouble extends StatelessWidget {
               ),
             ),
           ),
-          if (label != null)
+          if (buttons.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: ClayButton(
-                  label: label,
-                  onPressed: onAction,
-                  variant: ClayButtonVariant.outline,
-                  size: ClayButtonSize.medium,
-                  wrap: true,
-                ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (label, onPressed, variant) in buttons)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: ClayButton(
+                        label: label,
+                        onPressed: onPressed,
+                        variant: variant,
+                        size: ClayButtonSize.medium,
+                        wrap: true,
+                      ),
+                    ),
+                ],
               ),
             ),
         ],

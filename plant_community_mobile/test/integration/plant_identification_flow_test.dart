@@ -147,6 +147,8 @@ class MockApiService extends ApiService {
     String? filename,
     Map<String, dynamic>? data,
     void Function(int sent, int total)? onSendProgress,
+    String method = 'POST',
+    Duration? sendTimeout,
     Duration? receiveTimeout,
   }) async {
     // Simulate API delay
@@ -248,6 +250,8 @@ class FailingApiService extends ApiService {
     String? filename,
     Map<String, dynamic>? data,
     void Function(int sent, int total)? onSendProgress,
+    String method = 'POST',
+    Duration? sendTimeout,
     Duration? receiveTimeout,
   }) async {
     await Future.delayed(const Duration(milliseconds: 100));

@@ -33,6 +33,7 @@ import '../widgets/event_cover.dart';
 import '../widgets/event_facts.dart';
 import '../widgets/event_parts.dart';
 import '../widgets/other_dates.dart';
+import '../widgets/photo_notice.dart';
 import '../widgets/reply_card.dart';
 import '../widgets/report_sheet.dart';
 
@@ -537,6 +538,13 @@ class _EventScreenState extends ConsumerState<EventScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (event.canEdit)
+          PhotoNotice(
+            // What it has said was for one account.
+            key: ValueKey(viewer),
+            slug: event.slug,
+            hasPhoto: event.coverUrl != null,
+          ),
         EventCover(
           url: event.coverUrl,
           categorySlug: event.category.slug,

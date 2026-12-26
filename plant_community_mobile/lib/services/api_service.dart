@@ -783,6 +783,8 @@ class ApiService {
   /// basename. [receiveTimeout] overrides the client's 30 s default for this
   /// one request: a synchronous analysis upload (diagnose, identify) can take
   /// longer than that on the server ([slowAnalysisReceiveTimeout], todo 461).
+  /// [sendTimeout] does the same for the sending, which has 30 s for the whole
+  /// file.
   Future<Response> uploadFile(
     String path, {
     required String filePath,
@@ -790,6 +792,8 @@ class ApiService {
     String? filename,
     Map<String, dynamic>? data,
     void Function(int sent, int total)? onSendProgress,
+    String method = 'POST',
+    Duration? sendTimeout,
     Duration? receiveTimeout,
   }) async {
     try {
@@ -801,12 +805,14 @@ class ApiService {
         ...?data,
       });
 
-      return await _dio.post(
+      return await _dio.request(
         path,
         data: formData,
         onSendProgress: onSendProgress,
         options: Options(
+          method: method,
           headers: {'Content-Type': 'multipart/form-data'},
+          sendTimeout: sendTimeout,
           receiveTimeout: receiveTimeout,
         ),
       );
