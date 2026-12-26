@@ -14,6 +14,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../shared/widgets/canopy_notice.dart';
 import '../providers/host_news.dart';
+import '../providers/refresh_event.dart';
 import '../services/event_photos.dart';
 import '../services/events_api.dart';
 import '../utils/event_errors.dart';
@@ -25,7 +26,9 @@ enum _Ended {
   removed('Your photo is removed.'),
   skipped('No photo added.'),
   notNew('The new photo wasn’t added.'),
-  kept('The photo wasn’t changed.');
+  kept('The photo wasn’t changed.'),
+  maybeAdded('We couldn’t confirm that the photo was added.'),
+  maybeRemoved('We couldn’t confirm that the photo was removed.');
 
   const _Ended(this.text);
 
@@ -63,7 +66,10 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
     final send = _photos.sender();
     try {
       final photo = await pickEventPhoto(ref.read(eventPhotoPickerProvider));
-      if (photo != null) await send(widget.slug, photo);
+      if (photo == null) return;
+      // It is about the one before, and this one can fail before a frame.
+      if (mounted) setState(() => _problem = null);
+      await send(widget.slug, photo);
     } on PhotoProblem catch (e) {
       if (mounted) setState(() => _problem = e.message);
     } finally {
@@ -71,16 +77,22 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
     }
   }
 
-  void _giveUp(PhotoChange change) {
+  void _giveUp(PhotoChange change, Object error) {
+    final isUnsure = error is EventFailure && error.isUnconfirmed;
     setState(() {
       _problem = null;
-      _ended = change.isRemoval
-          ? _Ended.kept
-          : widget.hasPhoto
-          ? _Ended.notNew
-          : _Ended.skipped;
+      _ended = switch ((change.isRemoval, isUnsure)) {
+        (true, true) => _Ended.maybeRemoved,
+        (false, true) => _Ended.maybeAdded,
+        (true, false) => _Ended.kept,
+        (false, false) => widget.hasPhoto ? _Ended.notNew : _Ended.skipped,
+      };
     });
     _photos.drop(widget.slug);
+    // The server may have done it: the page shows which.
+    if (isUnsure) {
+      ref.read(refreshEventProvider)((slug: widget.slug, date: null));
+    }
   }
 
   /// Takes in what is told once: [news], and that [photo] is saved.
@@ -178,7 +190,7 @@ class _PhotoNoticeState extends ConsumerState<PhotoNotice> {
           ? _chooseAnother
           : () => _photos.send(widget.slug, change),
       other: change.isRemoval ? 'Keep the photo' : 'Skip the photo',
-      onOther: () => _giveUp(change),
+      onOther: () => _giveUp(change, error),
     );
   }
 }

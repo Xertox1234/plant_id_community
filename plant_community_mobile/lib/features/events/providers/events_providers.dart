@@ -83,11 +83,21 @@ class DateRemoved extends EventChange {
 }
 
 /// The event was edited, cancelled or put back on. Apply [eventWithChanges] to
-/// an answer first, like any other read, if a reply can have come meanwhile.
+/// an answer first, like any other read: a reply or a photo can have come
+/// meanwhile.
 class EventReplaced extends EventChange {
   EventReplaced(this.event) : super(event.slug);
 
   final EventDetail event;
+}
+
+/// The event's photo was saved or taken off. Nothing else is said of the event,
+/// so an edit and a photo that cross keep each other.
+class PhotoSaved extends EventChange {
+  const PhotoSaved({required String slug, required this.url}) : super(slug);
+
+  /// Null for no photo.
+  final String? url;
 }
 
 /// The event is gone, or gone for this viewer.
@@ -99,7 +109,9 @@ class EventRemoved extends EventChange {
 bool _covers(EventChange newer, EventChange older) {
   if (newer.slug != older.slug) return false;
   return switch ((newer, older)) {
-    (EventRemoved(), _) || (EventReplaced(), EventReplaced()) => true,
+    (EventRemoved(), _) ||
+    (EventReplaced(), EventReplaced()) ||
+    (PhotoSaved(), PhotoSaved()) => true,
     (DateRemoved(:final date), DateRemoved(date: final other)) ||
     (DateRemoved(:final date), DateChanged(date: final other)) => date == other,
     (final DateChanged a, final DateChanged b) =>
@@ -175,6 +187,8 @@ EventDetail? eventWithChanges(
         now = withoutDate(now, change.date);
       case EventReplaced():
         now = withKeptDates(change.event, now, null);
+      case PhotoSaved(:final url):
+        now = now.copyWith(coverUrl: url, clearCoverUrl: url == null);
       case EventRemoved():
         return null;
     }
@@ -495,6 +509,13 @@ class EventsList extends _$EventsList
           EventRemoved(:final slug) when row.event.slug == slug => null,
           EventReplaced(:final event) when row.event.slug == event.slug =>
             row.copyWith(event: event, cancelled: _isOff(row, event)),
+          PhotoSaved(:final slug, :final url) when row.event.slug == slug =>
+            row.copyWith(
+              event: row.event.copyWith(
+                coverUrl: url,
+                clearCoverUrl: url == null,
+              ),
+            ),
           _ => row,
         },
     ];

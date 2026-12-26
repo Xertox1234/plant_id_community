@@ -233,6 +233,39 @@ void main() {
     expect(_cover(tester), 'https://media.test/new.jpg');
   });
 
+  testWidgets('another that fails at once has its own reason', (tester) async {
+    final app = _App()..api.failures['setCover'] = _refused;
+    await app.photos.send(_slug, _photo);
+    await _pump(tester, app);
+    app.picker.throwOnPick = ApiException('That photo is over 10 MB.');
+    await _tap(tester, 'Choose another');
+    expect(_trouble(tester).lines, ['That photo is over 10 MB.']);
+
+    app.picker.throwOnPick = null;
+    final folder = Directory.systemTemp.createTempSync('picked');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    app.picker.nextPath = (File(
+      '${folder.path}/other.jpg',
+    )..writeAsBytesSync([0xFF, 0xD8, 0xFF, 1])).path;
+    // No frame is built between the sending and the refusal.
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Choose another'));
+      for (
+        var i = 0;
+        i < 200 &&
+            (app.sent.length < 2 ||
+                app.container.read(eventPhotosProvider)[_slug]!.isSending);
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    });
+    await _wait(tester);
+    addTearDown(() => app.photos.drop(_slug));
+    expect(app.sent, hasLength(2));
+    expect(_trouble(tester).lines, ['The server couldn’t use that photo.']);
+  });
+
   testWidgets('a photo too large for the server is unusable too', (
     tester,
   ) async {
@@ -286,7 +319,7 @@ void main() {
       (null, 'https://media.test/old.jpg', 'The new photo wasn’t added.'),
     ]) {
       final app = _App(event: _event(coverUrl: coverUrl))
-        ..api.failures['setCover'] = _offline;
+        ..api.failures['setCover'] = _refused;
       if (news != null) app.tell(news);
       await app.photos.send(_slug, _photo);
       await _pump(tester, app);
@@ -319,11 +352,45 @@ void main() {
 
   testWidgets('a removal given up keeps the photo', (tester) async {
     final app = _App(event: _event(coverUrl: 'https://media.test/old.jpg'))
-      ..api.failures['removeCover'] = _offline;
+      ..api.failures['removeCover'] = _refused;
     await app.photos.send(_slug, const PhotoChange.remove());
     await _pump(tester, app);
     await _tap(tester, 'Keep the photo');
     expect(_line(tester), 'The photo wasn’t changed.');
+    expect(app.api.callsTo('detail'), hasLength(1));
+  });
+
+  testWidgets('one given up after a lost answer is looked for', (tester) async {
+    final old = _event(coverUrl: 'https://media.test/old.jpg');
+    for (final (change, before, after, said) in [
+      (
+        _photo,
+        _event(),
+        _event(coverUrl: 'https://media.test/new.jpg'),
+        'We couldn’t confirm that the photo was added.',
+      ),
+      (
+        const PhotoChange.remove(),
+        old,
+        _event(),
+        'We couldn’t confirm that the photo was removed.',
+      ),
+    ]) {
+      final app = _App(event: before);
+      app.api.failures['setCover'] = app.api.failures['removeCover'] = _offline;
+      await app.photos.send(_slug, change);
+      await _pump(tester, app);
+      // The server had saved it after all.
+      app.api.detailResult = after;
+      await _tap(
+        tester,
+        change.isRemoval ? 'Keep the photo' : 'Skip the photo',
+      );
+      expect(_line(tester), said);
+      expect(_cover(tester), after.coverUrl);
+      expect(app.container.read(eventPhotosProvider), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('news of an edit, on a page already open', (tester) async {

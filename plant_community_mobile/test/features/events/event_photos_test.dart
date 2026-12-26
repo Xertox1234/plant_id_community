@@ -242,6 +242,24 @@ void main() {
       expect(File(small).existsSync(), isFalse);
     });
 
+    test('a smaller copy that cannot be written leaves nothing', () async {
+      final temp = Directory.systemTemp.createTempSync('temp');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      // One letter more than a file's name can have, once it ends in ".jpg".
+      final big = _App().file(
+        'x' * 252,
+        img.encodeJpg(img.Image(width: 40, height: 20)),
+      );
+      await IOOverrides.runZoned(
+        () => expectLater(
+          downscaleForumPhoto(big.path, maxEdgePx: 10, maxBytes: 100000),
+          throwsA(isA<FileSystemException>()),
+        ),
+        getSystemTempDirectory: () => temp,
+      );
+      expect(temp.listSync(), isEmpty);
+    });
+
     test('a cancelled pick is nothing, and a failed one says why', () async {
       expect(await pickEventPhoto(FakeForumImagePicker()), isNull);
 
@@ -513,6 +531,34 @@ void main() {
       await sending;
       expect(page(app).status, EventStatus.cancelled);
       expect(page(app).upcomingDates.single.attendingCount, 7);
+      expect(page(app).coverUrl, 'new.jpg');
+    });
+
+    test('an_edit_read_before_the_photo_keeps_the_photo', () async {
+      final app = await open();
+      final changes = app.container.read(eventChangesProvider.notifier);
+      // The edit is asked for, then the photo, which is answered first.
+      final mark = changes.mark();
+      await app.photos.send('swap', await app.pick());
+      final answer = anEvent(title: 'Renamed', upcoming: [aDate(1)]);
+      final edited = eventWithChanges(answer, changes.since(mark))!;
+      expect(edited.title, 'Renamed');
+      expect(edited.coverUrl, 'new.jpg');
+      changes.add(EventReplaced(edited));
+      expect(page(app).title, 'Renamed');
+      expect(page(app).coverUrl, 'new.jpg');
+    });
+
+    test('a photo read before an edit keeps the edit', () async {
+      final app = await open();
+      final hold = app.api.hold('setCover');
+      final sending = app.photos.send('swap', await app.pick());
+      app.container
+          .read(eventChangesProvider.notifier)
+          .add(EventReplaced(anEvent(title: 'Renamed', upcoming: [aDate(1)])));
+      hold.complete();
+      await sending;
+      expect(page(app).title, 'Renamed');
       expect(page(app).coverUrl, 'new.jpg');
     });
 

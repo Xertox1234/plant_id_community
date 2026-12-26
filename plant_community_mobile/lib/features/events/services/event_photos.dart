@@ -192,7 +192,6 @@ class EventPhotos extends _$EventPhotos {
       _sending[slug] = now;
       _show(slug, EventPhoto(now));
       final changes = ref.read(eventChangesProvider.notifier);
-      final mark = changes.mark();
       EventDetail? saved;
       Object? error;
       try {
@@ -216,7 +215,9 @@ class EventPhotos extends _$EventPhotos {
       if (error == null || isGone || isGivenUp || next != null) {
         discardEventPhoto(now);
       }
-      if (saved != null) _tell(changes, mark, saved);
+      if (saved != null) {
+        changes.add(PhotoSaved(slug: slug, url: saved.coverUrl));
+      }
       if (isGone) {
         discardEventPhoto(next);
         _show(slug, null);
@@ -255,17 +256,6 @@ class EventPhotos extends _$EventPhotos {
   void _show(String slug, EventPhoto? photo) => state = photo == null
       ? ({...state}..remove(slug))
       : {...state, slug: photo};
-
-  /// Only the photo is taken from [saved]: the rest of the event may have been
-  /// edited since the server read it.
-  void _tell(EventChanges changes, int mark, EventDetail saved) {
-    final now = eventWithChanges(saved, changes.since(mark));
-    if (now == null) return;
-    final url = saved.coverUrl;
-    changes.add(
-      EventReplaced(now.copyWith(coverUrl: url, clearCoverUrl: url == null)),
-    );
-  }
 
   /// Hears of a change of account first, if there was one just now.
   int _currentRun() {

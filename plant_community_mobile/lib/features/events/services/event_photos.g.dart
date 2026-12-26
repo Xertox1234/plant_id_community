@@ -53,7 +53,7 @@ final class EventPhotosProvider
   }
 }
 
-String _$eventPhotosHash() => r'155fad2fddb288073303be62a0501d33002e9ac2';
+String _$eventPhotosHash() => r'15b48455f26b7e484e4ea1951a28826ddfd698c5';
 
 /// The photos of the member's events, by slug, until they are saved and shown or
 /// given up. Whoever signs out or in lets go of all of them.

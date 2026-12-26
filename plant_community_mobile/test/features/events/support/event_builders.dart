@@ -98,6 +98,7 @@ DateCard aMockCard(
 
 EventDetail anEvent({
   String slug = 'swap',
+  String? title,
   EventStatus status = EventStatus.live,
   EventDateRow? next,
   List<EventDateRow> upcoming = const [],
@@ -105,7 +106,7 @@ EventDetail anEvent({
   List<EventDateRow> past = const [],
 }) => EventDetail(
   slug: slug,
-  title: slug,
+  title: title ?? slug,
   category: testCategory,
   timezone: 'America/Edmonton',
   host: testHost,
