@@ -16,7 +16,8 @@ typedef EventTimeline = ({
 
 /// The API orders by instant, and two zones can put one instant on two days, so
 /// the days are sorted here. So are a day's rows: an edit can change a time
-/// while the list is open.
+/// while the list is open. A date can end then too, and is left out of what is
+/// coming up.
 EventTimeline eventTimeline(
   List<DateCard> rows, {
   required EventsWhen when,
@@ -27,6 +28,7 @@ EventTimeline eventTimeline(
   final live = <DateCard>[];
   final days = <String, List<DateCard>>{};
   for (final row in rows) {
+    if (!isPast && !row.endsAt.isAfter(now)) continue;
     if (!isPast && isHappeningNow(row, now: now)) {
       live.add(row);
     } else {

@@ -151,7 +151,12 @@ List<DateCard> _mockRows({Reply? river}) => [
 /// The Events tab beside another tab, with an event page above it: tabs stay
 /// mounted, as in the app.
 class _App {
-  _App({String? viewer = 'amy', EventOptions options = _options}) {
+  _App({
+    String? viewer = 'amy',
+    EventOptions options = _options,
+    this.at = '/events',
+    this.inShell = false,
+  }) {
     api.optionsResult = options;
     container = ProviderContainer(
       overrides: [
@@ -179,12 +184,26 @@ class _App {
   final api = FakeEventsApi();
   late final ProviderContainer container;
 
-  final router = GoRouter(
-    initialLocation: '/events',
+  /// Where the app opens.
+  final String at;
+
+  /// Whether the tabs are in the app's own [MainShell].
+  final bool inShell;
+
+  static StatefulShellBranch _tab(String path) => StatefulShellBranch(
+    routes: [GoRoute(path: path, builder: (_, _) => Text('Tab $path'))],
+  );
+
+  late final router = GoRouter(
+    initialLocation: at,
     routes: [
       StatefulShellRoute.indexedStack(
-        builder: (_, _, shell) => shell,
+        builder: (_, state, shell) => inShell
+            ? MainShell(navigationShell: shell, location: state.uri.path)
+            : shell,
         branches: [
+          _tab('/home'),
+          _tab('/plants'),
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -199,11 +218,8 @@ class _App {
               ),
             ],
           ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(path: '/other', builder: (_, _) => const Text('Other')),
-            ],
-          ),
+          _tab('/other'),
+          _tab('/profile'),
         ],
       ),
     ],
@@ -226,9 +242,12 @@ Future<void> _pump(
   _App app, {
   TestPhone phone = usualPhone,
   double height = 852,
+  double bottomInset = 0,
 }) async {
   tester.view.physicalSize = Size(phone.width, height);
   tester.view.devicePixelRatio = 1;
+  tester.view.padding = FakeViewPadding(bottom: bottomInset);
+  tester.view.viewPadding = FakeViewPadding(bottom: bottomInset);
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -639,6 +658,42 @@ void main() {
       ]);
     });
 
+    testWidgets('an event that ends while the list is open goes', (
+      tester,
+    ) async {
+      final app = _App();
+      app.rows([_sale, _aroid]);
+      await _pump(tester, app);
+      expect(_days(tester), ['Happening now', 'Jan 9, 2027 Saturday']);
+      // Drawn again by something else, with nothing reread.
+      app.now = DateTime.utc(2027, 1, 5);
+      app.api.failures['list'] = _down;
+      app.container.invalidate(viewerZoneProvider);
+      await tester.pump();
+      await tester.pump();
+      expect(_days(tester), ['Jan 9 Saturday']);
+    });
+
+    testWidgets('with every row over, the next page still loads', (
+      tester,
+    ) async {
+      final app = _App()..now = DateTime.utc(2027, 1, 5);
+      app.rows([_sale], next: 'p2');
+      app.api.pages['p2'] = CursorPage(items: [_aroid]);
+      await _pump(tester, app);
+      expect(_days(tester), ['Jan 9 Saturday']);
+    });
+
+    testWidgets('with every row over and no more, it is empty', (tester) async {
+      final app = _App()..now = DateTime.utc(2027, 1, 5);
+      app.rows([_sale]);
+      await _pump(tester, app);
+      expect(find.byType(EventDay), findsNothing);
+      expect(find.text('No events coming up'), findsOneWidget);
+      await _tap(tester, find.text('Past'));
+      expect(_days(tester), ['Dec 20, 2026 Sunday']);
+    });
+
     testWidgets('past events are never happening now', (tester) async {
       final app = _App();
       app.rows([_sale]);
@@ -738,6 +793,49 @@ void main() {
       await tester.pump(_settle);
       expect(tester.widget<Pill>(_pill('Attending')).on, isFalse);
       expect(app.asked.last, const EventFilters());
+    });
+
+    testWidgets('a city picked as the session ends brings nothing back', (
+      tester,
+    ) async {
+      final app = _App();
+      await _pump(tester, app);
+      await _tapPill(tester, 'Attending');
+      await tester.ensureVisible(_pill('All cities'));
+      await tester.pump();
+      await _tap(tester, _pill('All cities'));
+      app.signIn(null);
+      // The sheet is still there: no frame has gone by.
+      await _tap(tester, find.text('Calgary, AB'));
+      expect(app.asked.last, const EventFilters());
+      expect(app.container.read(eventsFilterProvider), const EventFilters());
+    });
+
+    testWidgets('the city sheet closes for a new viewer', (tester) async {
+      final app = _App();
+      await _pump(tester, app);
+      await _tap(tester, _pill('All cities'));
+      app.signIn('bob');
+      await tester.pump();
+      await tester.pump(_settle);
+      expect(find.text('City'), findsNothing);
+      expect(find.byType(EventsScreen), findsOneWidget);
+    });
+
+    testWidgets('a city is added to the filters as they are now', (
+      tester,
+    ) async {
+      final app = _App();
+      await _pump(tester, app);
+      await _tap(tester, _pill('All cities'));
+      app.container
+          .read(eventsFilterProvider.notifier)
+          .set(const EventFilters(category: 'market'));
+      await _tap(tester, find.text('Calgary, AB'));
+      expect(
+        app.asked.last,
+        const EventFilters(category: 'market', city: 'CA|AB|calgary'),
+      );
     });
 
     testWidgets('a chosen one the options no longer list can be taken off', (
@@ -907,9 +1005,62 @@ void main() {
       );
       expect(find.text('Events didn’t load'), findsNothing);
     });
+
+    testWidgets('its message leaves the plant check alone', (tester) async {
+      final app = _App(inShell: true);
+      app.rows([_swap]);
+      await _pump(tester, app, bottomInset: 34);
+      app.api.failures['list'] = _down;
+      await pull(tester);
+      await tester.pump(_settle);
+      final bar = tester.getRect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.byType(Material),
+        ),
+      );
+      final button = tester.getRect(find.byType(IdentifyFab));
+      expect(bar.bottom, lessThan(button.top));
+    });
   });
 
   group('coming back', () {
+    testWidgets('to a list first built under an event', (tester) async {
+      final app = _App(at: '/events/riverside');
+      app.rows([_sale, _aroid]);
+      await _pump(tester, app);
+      expect(find.text('Page: /events/riverside'), findsOneWidget);
+      app.now = DateTime.utc(2027, 1, 5);
+      app.rows([_aroid]);
+      app.router.pop();
+      await tester.pump();
+      await tester.pump(_settle);
+      expect(_days(tester), ['Jan 9 Saturday']);
+      expect(app.api.callsTo('list'), hasLength(2));
+    });
+
+    testWidgets('and rereading lets the next page load again', (tester) async {
+      final app = _App();
+      app.rows([_sale, _swap], next: 'p2');
+      app.api.failures['nextPage'] = _down;
+      await _pump(tester, app);
+      expect(find.text('Try again'), findsOneWidget);
+
+      app.router.go('/other');
+      await tester.pump();
+      await tester.pump(_settle);
+      app.api.failures.clear();
+      app.now = DateTime.utc(2026, 12, 27);
+      app.rows([_sale, _river('2027-01-02')], next: 'p2');
+      app.api.pages['p2'] = CursorPage(items: [_aroid]);
+      app.router.go('/events');
+      await tester.pump();
+      await tester.pump(_settle);
+      await tester.pump();
+      expect(find.text('Try again'), findsNothing);
+      expect(find.text('Rare aroid market'), findsOneWidget);
+    });
+
     testWidgets('returning_after_a_reply_shows_it', (tester) async {
       final app = _App();
       app.rows([_river('2026-12-26')]);
@@ -1080,13 +1231,16 @@ void main() {
       });
     }
 
-    for (final phone in [usualPhone, smallLargeText]) {
-      testWidgets('the_last_card_clears_the_button ${phoneName(phone)}', (
-        tester,
-      ) async {
-        final app = _App();
+    for (final (phone, inShell) in [
+      (usualPhone, false),
+      (smallLargeText, false),
+      (usualPhone, true),
+    ]) {
+      final where = '${phoneName(phone)}${inShell ? ' in the shell' : ''}';
+      testWidgets('the_last_card_clears_the_button $where', (tester) async {
+        final app = _App(inShell: inShell);
         app.rows(_mockRows());
-        await _pump(tester, app, phone: phone);
+        await _pump(tester, app, phone: phone, bottomInset: inShell ? 34 : 0);
         for (var i = 0; i < 20; i++) {
           await tester.drag(
             find.byType(CustomScrollView),

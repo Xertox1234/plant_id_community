@@ -52,7 +52,8 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
   late final AppLifecycleListener _lifecycle;
   GoRouter? _router;
 
-  /// Whether this is the page on screen: tabs stay mounted.
+  /// Whether this is the page on screen: tabs stay mounted, and an event opens
+  /// above the list.
   bool _isOnTop = true;
 
   /// The next page failed, and is asked for again only when told to.
@@ -75,6 +76,8 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     _router?.routerDelegate.removeListener(_onRouteChanged);
     _router = router;
     router?.routerDelegate.addListener(_onRouteChanged);
+    // A link can open an event with this list built underneath.
+    _isOnTop = _readIsOnTop() ?? true;
   }
 
   @override
@@ -89,14 +92,17 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
   EventsListProvider get _provider =>
       eventsListProvider(ref.read(eventsFilterProvider), _viewer);
 
-  void _onRouteChanged() {
+  /// Null when there is no route to tell by.
+  bool? _readIsOnTop() {
     final delegate = _router?.routerDelegate;
-    if (!mounted || delegate == null || delegate.currentConfiguration.isEmpty) {
-      return;
-    }
+    if (delegate == null || delegate.currentConfiguration.isEmpty) return null;
     // Not the configuration's uri: a push leaves that at the page underneath.
-    final isOnTop = delegate.state.uri.path == AppRoutes.events;
-    if (isOnTop == _isOnTop) return;
+    return delegate.state.uri.path == AppRoutes.events;
+  }
+
+  void _onRouteChanged() {
+    final isOnTop = mounted ? _readIsOnTop() : null;
+    if (isOnTop == null || isOnTop == _isOnTop) return;
     _isOnTop = isOnTop;
     if (isOnTop) _onReturn();
   }
@@ -114,20 +120,30 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     setState(() {});
     final options = eventOptionsProvider(_viewer);
     if (ref.read(options).hasError) ref.invalidate(options);
+    _reread().ignore();
+  }
+
+  /// Quietly: nobody asked for it, and the rows stay if it fails.
+  Future<void> _reread() async {
+    final provider = _provider;
+    final before = ref.read(provider).value;
     final now = ref.read(eventsClockProvider)();
     final hasEnded =
         ref.read(eventsFilterProvider).when == EventsWhen.upcoming &&
-        (ref.read(_provider).value?.items ?? const []).any(
-          (row) => !row.endsAt.isAfter(now),
-        );
-    final list = ref.read(_provider.notifier);
-    // Quietly: nobody asked for it, and the rows stay.
-    (hasEnded ? list.refresh() : list.catchUp()).ignore();
+        (before?.items ?? const []).any((row) => !row.endsAt.isAfter(now));
+    final list = ref.read(provider.notifier);
+    await (hasEnded ? list.refresh() : list.catchUp());
+    // `catchUp` may have had nothing to do.
+    if (!mounted || provider != _provider) return;
+    if (identical(ref.read(provider).value, before)) return;
+    setState(() => _moreFailed = false);
   }
 
-  void _say(Object error) => ScaffoldMessenger.of(context)
+  void _say(Object error, {EdgeInsets? margin}) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(eventErrorText(error))));
+    ..showSnackBar(
+      SnackBar(content: Text(eventErrorText(error)), margin: margin),
+    );
 
   Future<void> _refresh() async {
     final provider = _provider;
@@ -135,10 +151,23 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     setState(() => _asked = ref.read(provider).stackTrace);
     try {
       await ref.read(provider.notifier).refresh();
-      if (mounted) setState(() => _moreFailed = false);
+      if (mounted && provider == _provider) {
+        setState(() => _moreFailed = false);
+      }
     } catch (e) {
       // Of no interest once another list is on screen.
-      if (mounted && provider == _provider) _say(e);
+      if (!mounted || provider != _provider) return;
+      // Above the plant check. The bar is the shell's and the button this
+      // page's, so nothing keeps them apart.
+      _say(
+        e,
+        margin: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          0,
+          AppSpacing.md,
+          MainShell.fabClearance + AppSpacing.sm,
+        ),
+      );
     }
   }
 
@@ -150,6 +179,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     } catch (e) {
       if (!mounted || provider != _provider) return;
       setState(() => _moreFailed = true);
+      // Not above the plant check: "Try again" is there.
       _say(e);
     }
   }
@@ -229,13 +259,6 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
     if (paged == null || !zone.hasValue) {
       return const SliverToBoxAdapter(child: _Skeleton());
     }
-    // Every row loaded so far can go while there are more to load.
-    if (paged.items.isEmpty && !paged.hasMore) {
-      return SliverToBoxAdapter(
-        child: _Empty(filters: filters, onClear: _clear),
-      );
-    }
-
     final now = ref.watch(eventsClockProvider)();
     final username = viewer == null
         ? null
@@ -248,6 +271,13 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
       now: now,
       viewerZone: zone.value,
     );
+    // Every row loaded so far can be over while there are more to load.
+    if (timeline.live.isEmpty && timeline.days.isEmpty && !paged.hasMore) {
+      return SliverToBoxAdapter(
+        child: _Empty(filters: filters, onClear: _clear),
+      );
+    }
+
     List<Widget> cards(List<DateCard> rows) => [
       for (final row in rows)
         EventCard(
@@ -351,7 +381,7 @@ class _Filters extends ConsumerWidget {
                   'Selected city',
         drop: true,
         on: city != null,
-        onTap: () => _pickCity(context),
+        onTap: () => _pickCity(context, ref),
       ),
       if (viewer != null) whose('Attending', MineFilter.attending),
       if (viewer != null && mayHost) whose('Hosting', MineFilter.hosting),
@@ -394,18 +424,22 @@ class _Filters extends ConsumerWidget {
     );
   }
 
-  Future<void> _pickCity(BuildContext context) async {
+  Future<void> _pickCity(BuildContext context, WidgetRef ref) async {
     final picked = await showEventSheet<_PickedCity>(
       context,
       builder: (_) => _CitySheet(viewer: viewer, city: filters.city),
     );
-    if (picked == null || picked.key == filters.city) return;
+    if (picked == null || !context.mounted) return;
+    // The session can end while the sheet is open, and the filters with it.
+    if (ref.read(forumViewerProvider) != viewer) return;
+    final current = ref.read(eventsFilterProvider);
+    if (picked.key == current.city) return;
     onChanged(
       EventFilters(
-        when: filters.when,
-        category: filters.category,
+        when: current.when,
+        category: current.category,
         city: picked.key,
-        mine: filters.mine,
+        mine: current.mine,
       ),
     );
   }
@@ -430,6 +464,12 @@ class _CitySheetState extends ConsumerState<_CitySheet> {
 
   @override
   Widget build(BuildContext context) {
+    // It was opened for someone else.
+    ref.listen(forumViewerProvider, (_, _) {
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        Navigator.of(context).pop();
+      }
+    });
     final provider = eventOptionsProvider(widget.viewer);
     final options = ref.watch(provider);
     final cities = options.value?.cities;
