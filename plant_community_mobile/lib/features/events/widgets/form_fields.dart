@@ -336,6 +336,7 @@ class FormSwitch extends StatelessWidget {
     required this.help,
     required this.value,
     required this.onChanged,
+    this.error,
     this.focusNode,
   });
 
@@ -343,6 +344,7 @@ class FormSwitch extends StatelessWidget {
   final String help;
   final bool value;
   final ValueChanged<bool>? onChanged;
+  final String? error;
   final FocusNode? focusNode;
 
   @override
@@ -356,7 +358,11 @@ class FormSwitch extends StatelessWidget {
         fontWeight: FontWeight.w600,
       ),
     ),
-    subtitle: Text(help),
+    // A screen reader hears all of it as the switch's own.
+    subtitle: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [Text(help), if (error case final error?) FormError(error)],
+    ),
     value: value,
     onChanged: onChanged,
   );

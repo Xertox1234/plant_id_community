@@ -477,8 +477,8 @@ void main() {
       containsAllInOrder([
         'timezone',
         'repeat.interval',
-        'repeat.until',
         'repeat.weekdays',
+        'repeat.until',
         'venue_name',
       ]),
     );

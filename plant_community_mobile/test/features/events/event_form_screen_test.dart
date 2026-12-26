@@ -11,6 +11,7 @@ import 'package:plant_community_mobile/features/events/screens/event_form_screen
 import 'package:plant_community_mobile/features/events/screens/event_screen.dart';
 import 'package:plant_community_mobile/features/events/screens/events_screen.dart';
 import 'package:plant_community_mobile/features/events/services/events_api.dart';
+import 'package:plant_community_mobile/features/events/utils/event_form.dart';
 import 'package:plant_community_mobile/features/events/widgets/event_cover.dart';
 import 'package:plant_community_mobile/features/events/widgets/event_sheets.dart';
 import 'package:plant_community_mobile/features/events/widgets/form_fields.dart';
@@ -396,6 +397,81 @@ void main() {
       expect(find.text('Pick a later date.'), findsNothing);
     });
 
+    testWidgets('every input says what is wrong with it', (tester) async {
+      final seen = <String>{};
+      Future<void> check(
+        String what,
+        EventFormState form, [
+        Future<void> Function()? change,
+      ]) async {
+        final names = shownFields(form);
+        seen.addAll(names);
+        final app = FormApp()
+          ..api.failures['update'] = EventFailure(
+            FailureKind.refused,
+            'x',
+            status: 400,
+            fields: {for (final name in names) name: 'Wrong: $name'},
+          );
+        await pumpForm(tester, app, form: _edit, height: _tall);
+        await type(tester, 'Name', 'Swap');
+        await change?.call();
+        await press(tester, _save);
+        expect(app.updates, hasLength(1), reason: what);
+        for (final name in names) {
+          expect(find.text('Wrong: $name'), findsOneWidget, reason: what);
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+
+      final weekly = fromEvent(aHostedEvent());
+      await check('weekly', weekly);
+      await check(
+        'all day',
+        weekly.copyWith(allDay: true),
+        () => press(tester, field('All day')),
+      );
+      await check(
+        'online',
+        weekly.copyWith(place: EventPlace.online),
+        () async {
+          await press(tester, find.text('Online'));
+          await type(tester, 'Link to join', 'https://example.com/join');
+        },
+      );
+      // All there are: with everything on.
+      expect(seen, shownFields(weekly.copyWith(alsoOnline: true)).toSet());
+    });
+
+    testWidgets('a refused All day is explained under it', (tester) async {
+      final handle = tester.ensureSemantics();
+      final app = FormApp()
+        ..api.detailResult = aHostedEvent(isRepeating: false)
+        ..api.failures['update'] = const EventFailure(
+          FailureKind.refused,
+          'x',
+          status: 400,
+          fields: {'all_day': 'This has already started.'},
+        );
+      await pumpForm(tester, app, form: _edit, height: _tall);
+      await press(tester, field('All day'));
+      await press(tester, _save);
+      final said = find.descendant(
+        of: field('All day'),
+        matching: find.text('This has already started.'),
+      );
+      expect(said, findsOneWidget);
+      expect(
+        find.semantics.byLabel(
+          RegExp(r'^All day\n[^]*This has already started\.$'),
+        ),
+        isSemantics(hasToggledState: true, isToggled: true),
+      );
+      await press(tester, field('All day'));
+      expect(said, findsNothing);
+      handle.dispose();
+    });
+
     testWidgets('an error on no input of the form is at its top', (
       tester,
     ) async {
@@ -448,6 +524,19 @@ void main() {
   });
 
   group('what goes with what', () {
+    testWidgets('a repeat can be set to end up to a year ahead', (
+      tester,
+    ) async {
+      await pumpForm(tester, FormApp());
+      await press(tester, field('Repeats'));
+      await press(tester, field('Last date'));
+      final calendar = tester.widget<DatePickerDialog>(
+        find.byType(DatePickerDialog),
+      );
+      // The day the form's own rule allows, from Jan 9, 2027.
+      expect(calendar.lastDate, DateTime(2028, 1, 9));
+    });
+
     testWidgets('another country clears the province', (tester) async {
       final app = FormApp();
       await pumpForm(tester, app);
@@ -768,6 +857,31 @@ void main() {
         expect(app.updates.last, {'venue_name': 'The new hall'});
         expect(_form, findsNothing);
         expect(app.router.state.uri.path, _page);
+      },
+    );
+
+    testWidgets(
+      'a form left from the sign-in screen goes at the next sign-in',
+      (tester) async {
+        final auth = FakeAuthService(loggedIn: true);
+        final app = FormApp(auth: auth);
+        await pumpForm(tester, app);
+        await _addPhoto(tester, app);
+        final path = _pathShown(tester);
+        await fillIn(tester);
+        auth.setAuth(const AuthState());
+        await settle(tester);
+        await press(tester, find.text('Sign in'));
+        app.router.go(AppRoutes.events);
+        await settle(tester);
+        expect(_form, findsNothing);
+
+        await auth.signInWithGoogle();
+        await settle(tester);
+        expect(File(path).existsSync(), isFalse);
+        await press(tester, find.text('Create event'));
+        expect(textOf(tester, 'Name'), '');
+        expect(find.text('Add a photo'), findsOneWidget);
       },
     );
 

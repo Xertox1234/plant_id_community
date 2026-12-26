@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert' show jsonEncode;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -82,6 +83,14 @@ class EventForms {
   void _onSignedIn(String viewer) {
     for (final form in [..._open.values]) {
       form._onSignedIn(isOwner: form.viewer == viewer);
+      if (form._pages > 0) continue;
+      // Sign-in was left for another page. Not now, though: the form's page can
+      // be on its way back.
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          if (form._pages == 0) form.close();
+        })
+        ..ensureVisualUpdate();
     }
   }
 }

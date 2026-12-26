@@ -44,12 +44,13 @@ class FormSchedule extends ConsumerWidget {
       required bool isStart,
     }) {
       final part = isStart ? 'start' : 'end';
-      final problem = errors['${part}_date'] ?? errors['${part}_time'];
+      final dateProblem = errors['${part}_date'];
+      final timeProblem = form.allDay ? null : errors['${part}_time'];
       final date = FormPick(
         label: label,
         value: _dayText(day),
         icon: LucideIcons.calendar,
-        problem: problem,
+        problem: dateProblem ?? timeProblem,
         focusNode: anchors.nodeOf('${part}_date'),
         onTap: isOpen ? () => _pickDate(context, ref, isStart: isStart) : null,
       );
@@ -71,14 +72,14 @@ class FormSchedule extends ConsumerWidget {
                 name: isStart ? 'Start time' : 'End time',
                 value: clockText(time),
                 icon: null,
-                problem: errors['${part}_time'],
+                problem: timeProblem,
                 focusNode: anchors.nodeOf('${part}_time'),
                 onTap: isOpen
                     ? () => _pickTime(context, isStart: isStart)
                     : null,
               ),
             ),
-          if (problem != null)
+          for (final problem in {?dateProblem, ?timeProblem})
             ExcludeSemantics(child: FormError(problem, indent: 20)),
         ],
       );
@@ -102,6 +103,7 @@ class FormSchedule extends ConsumerWidget {
           label: 'All day',
           help: 'For sales and events without set hours',
           value: form.allDay,
+          error: errors['all_day'],
           focusNode: anchors.nodeOf('all_day'),
           onChanged: isOpen
               ? (on) => model.change('all_day', form.copyWith(allDay: on))
@@ -271,7 +273,7 @@ class FormSchedule extends ConsumerWidget {
       ref,
       day: model.form.until,
       first: first,
-      last: addDays(first, 366),
+      last: yearAfter(first),
     );
     if (day == null) return;
     model.change('repeat.until', model.form.copyWith(until: day));

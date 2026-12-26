@@ -322,8 +322,9 @@ ScheduleLock? lockOf(EventDetail event) {
   return event.upcomingDatesCount == 0 ? ScheduleLock.over : null;
 }
 
-/// The same day next year; Feb 28 for Feb 29.
-String _yearAfter(String day) {
+/// The same day next year, which is the last a repeat can end on; Feb 28 for
+/// Feb 29.
+String yearAfter(String day) {
   final date = day.endsWith('-02-29') ? '-02-28' : day.substring(4);
   return '${int.parse(day.substring(0, 4)) + 1}$date';
 }
@@ -362,7 +363,7 @@ void _checkRepeat(EventFormState form, Map<String, String> wrong) {
     wrong['repeat.until'] = 'Pick the last date.';
   } else if (known && until.compareTo(first) < 0) {
     wrong['repeat.until'] = 'The last date is before the first.';
-  } else if (known && until.compareTo(_yearAfter(first)) > 0) {
+  } else if (known && until.compareTo(yearAfter(first)) > 0) {
     wrong['repeat.until'] = 'An event can repeat for up to 12 months.';
   }
 }
@@ -449,7 +450,7 @@ List<String> shownFields(EventFormState form) {
     'end_date',
     if (times) 'end_time',
     'timezone',
-    if (form.repeats) ...['repeat.interval', 'repeat.until', 'repeat.weekdays'],
+    if (form.repeats) ...['repeat.interval', 'repeat.weekdays', 'repeat.until'],
     if (here) ...['venue_name', 'address', 'city', 'region', 'country'],
     if (!here || form.alsoOnline) 'online_url',
     'description',
