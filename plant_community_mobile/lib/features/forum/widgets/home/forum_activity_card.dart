@@ -113,9 +113,11 @@ class _BoardChip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final identity = _identityOf(ref, topic);
+    final tone = identity.tone.colorOf(context.canopy);
     return CanopyChip(
       label: identity.chipLabel,
-      tone: identity.tone.colorOf(context.canopy),
+      tone: tone,
+      ink: forumLabelInk(context, tone),
       icon: identity.icon,
       emoji: identity.emoji,
     );
@@ -345,14 +347,14 @@ class _Card extends ConsumerWidget {
                             Icon(
                               LucideIcons.circleCheck,
                               size: 13,
-                              color: canopy.leaf,
+                              color: forumLabelInk(context, canopy.leaf),
                             ),
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
                                 'Solved',
                                 style: AppTypography.micro.copyWith(
-                                  color: canopy.leaf,
+                                  color: forumLabelInk(context, canopy.leaf),
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
