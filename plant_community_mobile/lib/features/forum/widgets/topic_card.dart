@@ -146,19 +146,19 @@ class _TopicRowContent extends StatelessWidget {
                     _Status(
                       icon: LucideIcons.pin,
                       label: 'Pinned',
-                      color: canopy.clay,
+                      tone: canopy.clay,
                     ),
                   if (topic.isLocked)
                     _Status(
                       icon: LucideIcons.lock,
                       label: 'Locked',
-                      color: canopy.ink2,
+                      tone: canopy.ink2,
                     ),
                   if (topic.isSolved)
                     _Status(
                       icon: LucideIcons.circleCheck,
                       label: 'Solved',
-                      color: canopy.leaf,
+                      tone: canopy.leaf,
                     ),
                 ],
               ),
@@ -239,14 +239,15 @@ class _TopicRowContent extends StatelessWidget {
 
 /// A status word with its icon, in the meta line ("Solved", "Pinned").
 class _Status extends StatelessWidget {
-  const _Status({required this.icon, required this.label, required this.color});
+  const _Status({required this.icon, required this.label, required this.tone});
 
   final IconData icon;
   final String label;
-  final Color color;
+  final Color tone;
 
   @override
   Widget build(BuildContext context) {
+    final color = forumLabelInk(context, tone);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

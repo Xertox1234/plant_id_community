@@ -29,6 +29,16 @@ TextStyle forumMeta(BuildContext context) => AppTypography.meta.copyWith(
   fontFeatures: const [FontFeature.tabularFigures()],
 );
 
+/// The words and icon of a small label in [tone] (a board's name, "Solution",
+/// "Pinned"). [tone] itself is under 4.5:1 on its own tint and on a pinned
+/// row, so it is moved towards the text colour just far enough to read; each
+/// label keeps its hue.
+Color forumLabelInk(BuildContext context, Color tone) {
+  final theme = Theme.of(context);
+  final towardsText = theme.brightness == Brightness.dark ? 0.6 : 0.25;
+  return Color.lerp(tone, theme.colorScheme.onSurface, towardsText)!;
+}
+
 /// The title of a row or card: body face 15/600, the same step the Home tab's
 /// feature cards use.
 TextStyle? forumItemTitle(BuildContext context) =>

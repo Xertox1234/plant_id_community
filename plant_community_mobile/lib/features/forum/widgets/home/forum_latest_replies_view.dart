@@ -232,7 +232,11 @@ class _ReplyRow extends StatelessWidget {
                   ),
                   if (time.isNotEmpty) Text(time, style: forumMeta(context)),
                   if (isSolution)
-                    CanopyChip(label: 'Solution', tone: canopy.leaf),
+                    CanopyChip(
+                      label: 'Solution',
+                      tone: canopy.leaf,
+                      ink: forumLabelInk(context, canopy.leaf),
+                    ),
                 ],
               ),
               const SizedBox(height: 3),
