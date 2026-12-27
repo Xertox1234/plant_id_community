@@ -1,6 +1,7 @@
 import logging
 
 from apps.blog.models import BlogPostPage
+from apps.users.log_erasure import note_deleted_author
 from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
@@ -196,3 +197,10 @@ def _on_opening_post_deleted(sender, instance, **kwargs):
 @receiver(post_delete, sender=Topic, dispatch_uid="forum_vectors.topic_deleted")
 def _on_topic_deleted(sender, instance, **kwargs):
     drop_topic_vectors(instance.pk)
+
+
+# The staff log outlives a deleted topic or post, and holds its words.
+@receiver(post_delete, sender=Topic, dispatch_uid="forum_logs.topic_deleted")
+@receiver(post_delete, sender=Post, dispatch_uid="forum_logs.post_deleted")
+def _on_logged_content_deleted(sender, instance, **kwargs):
+    note_deleted_author(instance)
