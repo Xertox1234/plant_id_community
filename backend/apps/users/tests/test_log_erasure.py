@@ -334,3 +334,21 @@ def test_a_topic_deleted_during_the_erasure_leaves_no_title(target, staff, board
 
     assert ModelLogEntry.objects.filter(action="wagtail.delete", user=staff).exists()
     assert _rows_naming("12 Birch") == []
+
+
+@pytest.mark.parametrize("kind", ["photo", "topic"])
+def test_what_lost_its_owner_since_staff_loaded_it_leaves_no_title(
+    target, staff, board, kind
+):
+    """An erasure clears the owner some steps before the account goes. Staff who
+    loaded the object earlier still hold the old owner."""
+    if kind == "photo":
+        loaded, field = _edited_image(target, staff), "uploaded_by_user"
+    else:
+        loaded = _renamed_topic(target, board, "Fern at 12 Birch")
+        field = "author"
+    type(loaded).objects.filter(pk=loaded.pk).update(**{field: None})
+
+    DeleteAction(loaded, user=staff).execute(skip_permission_checks=True)
+
+    assert _logged("12 Birch") == []
