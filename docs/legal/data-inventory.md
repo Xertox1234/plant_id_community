@@ -25,17 +25,8 @@ version 2026-11-25 on 2026-11-25.
   (`PlantDiseaseRequest.location`). Typed by the user, not device location.
   Stored with the request and visible only to its owner (the viewset filters
   by user). Not in the audit log.
-- **Community events** (`CommunityEvent`, `/api/v1/calendar/events/`). The older
-  events feature; it stays until slice 5 of the events project removes it. An
-  organizer may enter a venue name, street `address`, `latitude`/`longitude`,
-  `contact_email` and `contact_phone`, all typed by the user, not device
-  location. The organizer picks the visibility (`public`, `local`, `zone`,
-  `friends`, `private`; default `local`). Anyone who can see an event gets the
-  detail fields, address and contact details included; the code does no
-  masking (the model help text says "masked", but nothing implements it), and
-  a `public` event is readable by signed-out visitors.
 - **Events** (`wagtail_events`, `/api/v1/events/`; "Events and markets" in the
-  policy). The new events feature, separate from the community events above.
+  policy).
   - **What a host enters.** Title, category, dates, times and time zone, and a
     venue or an online link; any part of a place needs its city, region and
     country. Optional: street address, description, web link, repeat rule, a note

@@ -115,7 +115,7 @@ wagtail_events (package)          apps/events_host (this app)         wagtail_fo
   forum's `Report` points only at posts and messages, so it cannot be reused.
 
 Relations to the user model use `related_name`s other than `organized_events` and
-`event_attendances`, which `garden_calendar` holds until slice 5.
+`event_attendances`, which `garden_calendar` held until slice 5.
 
 ### Dates and repeats
 
@@ -281,6 +281,7 @@ The owner approves mockups with real-looking data before slices 2 and 4 are buil
 5. **Retire the old code.** Remove `CommunityEvent`, `EventAttendee`, their API, admin,
    signal and tests from `garden_calendar`, and drop the tables. Before this, the owner
    checks whether production has any rows; if it does, stop and decide what to keep.
+   (Done: production had none on 2026-12-26.)
 
 ## Testing
 

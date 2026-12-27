@@ -14,17 +14,13 @@ predictable query patterns. See PERFORMANCE_TESTING_PATTERNS_CODIFIED.md
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
-from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from ..models import (
     CareLog,
     CareTask,
-    CommunityEvent,
-    EventAttendee,
     GardenBed,
     Harvest,
     Plant,
@@ -400,133 +396,3 @@ class HarvestListPerformanceTest(TestCase):
             response = self.client.get("/api/v1/calendar/api/harvests/")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(len(response.data["results"]), 15)
-
-
-class CommunityEventListPerformanceTest(TestCase):
-    """Test CommunityEvent list endpoint query optimization (todo 079).
-
-    The list serializer renders ``attendee_count`` / ``spots_remaining`` on
-    every event and resolves the authenticated user's RSVP via
-    ``get_user_rsvp_status``. The naive implementation issued one
-    ``SELECT COUNT(*)`` per event (for ``attendee_count``) plus one
-    ``EventAttendee.objects.get()`` per event (for the RSVP lookup) — a textbook
-    N+1 where the per-page query total grows linearly with the number of events.
-
-    The fix annotates ``_attendee_count`` on the queryset
-    (``apps/garden_calendar/api/views.py``) — folding the COUNT into the main
-    SELECT — and ``get_user_rsvp_status`` now iterates the prefetched
-    ``attendees`` cache instead of issuing a ``.get()``.
-
-    This test proves the fix by counting only the ``SELECT COUNT(...)`` queries
-    issued while serving the endpoint with a SMALL set of events, then again
-    with a LARGER set. The per-event COUNT the naive code issued is exactly that
-    shape; if the COUNT-query total is EQUAL across the two fixtures the count
-    field does not scale with object count — no N+1. A regression
-    (reintroducing the per-event COUNT) makes the larger fixture issue more
-    COUNT queries and fails the assertion.
-
-    This is a relative O(1) assertion (small N == large N) — intentionally more
-    robust than an absolute ``assertEqual(count, N)`` against DRF's variable
-    base-query plumbing. See docs/patterns/performance/query-optimization.md.
-
-    Event counts stay at/below 6 so every event lands on page 1 of the default
-    DRF pagination.
-    """
-
-    def setUp(self):
-        """Set up an authenticated user; events are added per measurement."""
-        self.client = APIClient()
-        self.user = User.objects.create_user(
-            username="eventgoer",
-            email="eventgoer@test.com",
-            password="testpass123",  # pragma: allowlist secret
-        )
-        self.client.force_authenticate(user=self.user)
-        # A separate user organizes the events so the authenticated user can
-        # RSVP without tripping the "cannot RSVP to your own event" rule.
-        self.organizer = User.objects.create_user(
-            username="organizer",
-            email="organizer@test.com",
-            password="testpass123",  # pragma: allowlist secret
-        )
-        self.url = "/api/v1/calendar/api/events/"
-        self._event_seq = 0
-
-    def _make_event_with_attendees(self):
-        """Create one public event with two attendees.
-
-        The authenticated test user is RSVP'd to the event so
-        ``get_user_rsvp_status`` exercises a non-None code path; a second
-        attendee makes the per-event attendee COUNT meaningful.
-        """
-        self._event_seq += 1
-        i = self._event_seq
-        event = CommunityEvent.objects.create(
-            organizer=self.organizer,
-            title=f"Event {i}",
-            description=f"Description for event {i}",
-            event_type="workshop",
-            start_datetime=timezone.now() + timedelta(days=i),
-            end_datetime=timezone.now() + timedelta(days=i, hours=2),
-            privacy_level="public",
-            max_attendees=20,
-            requires_rsvp=True,
-        )
-        # Authenticated user RSVPs — non-None get_user_rsvp_status path.
-        EventAttendee.objects.create(event=event, user=self.user, status="going")
-        # A second distinct attendee so attendee_count > 1.
-        extra = User.objects.create_user(
-            username=f"attendee{i}",
-            email=f"attendee{i}@test.com",
-            password="testpass123",  # pragma: allowlist secret
-        )
-        EventAttendee.objects.create(event=event, user=extra, status="going")
-        return event
-
-    def _measure_count_queries(self):
-        """Return the number of ``SELECT COUNT(...)`` queries serving a GET.
-
-        Only COUNT-shaped queries are counted: the naive serializer issued one
-        per event for ``attendee_count``, so a growing COUNT total is the exact
-        N+1 signature todo 079 eliminated. Counting only COUNT queries keeps the
-        measurement immune to unrelated per-row query patterns.
-        """
-        with CaptureQueriesContext(connection) as ctx:
-            response = self.client.get(self.url)
-        self.assertEqual(
-            response.status_code,
-            200,
-            f"Expected 200 from {self.url}, got {response.status_code}",
-        )
-        return sum(1 for q in ctx.captured_queries if "COUNT(" in q["sql"])
-
-    def test_community_event_list_no_n_plus_1_scaling(self):
-        """COUNT-query total stays constant as the event count grows."""
-        # Small fixture: 2 events (each with 2 attendees).
-        self._make_event_with_attendees()
-        self._make_event_with_attendees()
-        small = self._measure_count_queries()
-
-        # Large fixture: 6 events total (still page 1 of default pagination).
-        for _ in range(4):
-            self._make_event_with_attendees()
-        large = self._measure_count_queries()
-
-        # Guard against a vacuous pass: at least one COUNT (the pagination
-        # COUNT) must fire, otherwise an equal-but-zero total proves nothing.
-        self.assertGreater(
-            small,
-            0,
-            "Expected at least the pagination COUNT query; measured none — "
-            "the test cannot detect an N+1 regression if it counts zero "
-            "COUNT queries.",
-        )
-        self.assertEqual(
-            small,
-            large,
-            f"N+1 regression detected on {self.url}: COUNT-query total grew "
-            f"from {small} (2 events) to {large} (6 events). attendee_count "
-            f"must be read from the `_attendee_count` queryset annotation "
-            f"folded into the main SELECT, not from a per-event COUNT query. "
-            f"See docs/patterns/performance/query-optimization.md.",
-        )

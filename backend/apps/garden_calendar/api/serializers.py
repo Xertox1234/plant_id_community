@@ -1,21 +1,18 @@
 """
 Garden Calendar API Serializers
 
-Serializers for community events, seasonal templates, and weather alerts.
+Serializers for seasonal templates, weather alerts, and the garden planner.
 """
 
 from typing import Any, Optional
 
 from django.contrib.auth import get_user_model
-from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from ..models import (
     CareLog,
     CareTask,
-    CommunityEvent,
-    EventAttendee,
     GardenBed,
     GrowingZone,
     Harvest,
@@ -28,9 +25,9 @@ from ..models import (
 User = get_user_model()
 
 
-class EventOrganizerSerializer(serializers.ModelSerializer):
-    """Organizer or attendee of a community event. Public (signed-out visitors
-    read it), so it never carries ``first_name`` / ``last_name``."""
+class TemplateAuthorSerializer(serializers.ModelSerializer):
+    """Author of a seasonal template. Public (signed-out visitors read it), so
+    it never carries ``first_name`` / ``last_name``."""
 
     avatar_thumbnail = serializers.SerializerMethodField()
 
@@ -40,7 +37,7 @@ class EventOrganizerSerializer(serializers.ModelSerializer):
         read_only_fields = ["uuid", "username", "avatar_thumbnail"]
 
     def get_avatar_thumbnail(self, obj) -> Optional[str]:
-        """Return the organizer's avatar thumbnail URL, or None if no avatar.
+        """Return the author's avatar thumbnail URL, or None if no avatar.
 
         `avatar_thumbnail` is an imagekit ImageSpecField descriptor, not a real
         model field — ModelSerializer cannot auto-map it and would emit the raw
@@ -58,197 +55,10 @@ class EventOrganizerSerializer(serializers.ModelSerializer):
         return None
 
 
-class EventAttendeeSerializer(serializers.ModelSerializer):
-    """Serializer for event attendees/RSVPs."""
-
-    user = EventOrganizerSerializer(read_only=True)
-
-    class Meta:
-        model = EventAttendee
-        fields = ["user", "status", "notes", "created_at"]
-        read_only_fields = ["user", "created_at"]
-
-
-class CommunityEventListSerializer(serializers.ModelSerializer):
-    """Lightweight serializer for event listings."""
-
-    organizer = EventOrganizerSerializer(read_only=True)
-    attendee_count = serializers.IntegerField(read_only=True)
-    spots_remaining = serializers.IntegerField(read_only=True)
-    is_past = serializers.BooleanField(read_only=True)
-    duration_hours = serializers.FloatField(read_only=True)
-    user_rsvp_status = serializers.SerializerMethodField()
-
-    class Meta:
-        model = CommunityEvent
-        fields = [
-            "uuid",
-            "title",
-            "description",
-            "event_type",
-            "organizer",
-            "start_datetime",
-            "end_datetime",
-            "is_all_day",
-            "location_name",
-            "city",
-            "hardiness_zone",
-            "privacy_level",
-            "max_attendees",
-            "requires_rsvp",
-            "attendee_count",
-            "spots_remaining",
-            "is_past",
-            "duration_hours",
-            "weather_dependent",
-            "external_url",
-            "user_rsvp_status",
-        ]
-        read_only_fields = [
-            "uuid",
-            "organizer",
-            "attendee_count",
-            "spots_remaining",
-            "is_past",
-            "duration_hours",
-            "user_rsvp_status",
-        ]
-
-    def get_user_rsvp_status(self, obj) -> Optional[str]:
-        """Get current user's RSVP status for this event."""
-        request = self.context.get("request")
-        if request and request.user.is_authenticated:
-            # Iterate the prefetched `attendees` instead of `.get()` so the
-            # lookup reuses the prefetch cache (no per-event query).
-            for attendee in obj.attendees.all():
-                if attendee.user_id == request.user.id:
-                    rsvp: str = attendee.status
-                    return rsvp
-        return None
-
-
-class CommunityEventDetailSerializer(CommunityEventListSerializer):
-    """Detailed serializer for individual events."""
-
-    attendees = EventAttendeeSerializer(many=True, read_only=True)
-    can_edit = serializers.SerializerMethodField()
-    can_rsvp = serializers.SerializerMethodField()
-
-    class Meta(CommunityEventListSerializer.Meta):
-        fields = CommunityEventListSerializer.Meta.fields + [
-            "address",
-            "latitude",
-            "longitude",
-            "contact_email",
-            "contact_phone",
-            "weather_backup_plan",
-            "is_recurring",
-            "recurrence_rule",
-            "forum_topic_id",
-            "attendees",
-            "can_edit",
-            "can_rsvp",
-            "created_at",
-            "updated_at",
-        ]
-
-    def get_can_edit(self, obj) -> bool:
-        """Check if current user can edit this event."""
-        request = self.context.get("request")
-        if request and request.user.is_authenticated:
-            return bool(obj.organizer == request.user)
-        return False
-
-    def get_can_rsvp(self, obj) -> bool:
-        """Check if current user can RSVP to this event."""
-        request = self.context.get("request")
-        if not request or not request.user.is_authenticated:
-            return False
-
-        # Can't RSVP to your own event
-        if obj.organizer == request.user:
-            return False
-
-        # Can't RSVP to past events
-        if obj.is_past:
-            return False
-
-        # Check if event is at capacity
-        if obj.max_attendees and obj.spots_remaining == 0:
-            # Unless user is already RSVPed. Iterate the prefetched `attendees`
-            # (see CommunityEventViewSet.get_queryset) instead of `.get()` so the
-            # lookup reuses the prefetch cache rather than firing a per-event query.
-            for attendee in obj.attendees.all():
-                if attendee.user_id == request.user.id:
-                    return bool(attendee.status != "going")
-            return False
-
-        return True
-
-
-class CommunityEventCreateUpdateSerializer(serializers.ModelSerializer):
-    """Serializer for creating and updating events."""
-
-    class Meta:
-        model = CommunityEvent
-        fields = [
-            "title",
-            "description",
-            "event_type",
-            "start_datetime",
-            "end_datetime",
-            "is_all_day",
-            "location_name",
-            "address",
-            "city",
-            "hardiness_zone",
-            "latitude",
-            "longitude",
-            "privacy_level",
-            "max_attendees",
-            "requires_rsvp",
-            "contact_email",
-            "contact_phone",
-            "external_url",
-            "weather_dependent",
-            "weather_backup_plan",
-            "is_recurring",
-            "recurrence_rule",
-            "forum_topic_id",
-        ]
-
-    def validate_end_datetime(self, value):
-        """Ensure end datetime is after start datetime."""
-        start_datetime = self.initial_data.get("start_datetime")
-        if start_datetime and value:
-            # Convert string to datetime if needed for comparison
-            if isinstance(start_datetime, str):
-                start_datetime = serializers.DateTimeField().to_internal_value(
-                    start_datetime
-                )
-            if value <= start_datetime:
-                raise serializers.ValidationError("End time must be after start time.")
-        return value
-
-    def validate_start_datetime(self, value):
-        """Ensure start datetime is not in the past (for new events)."""
-        if not self.instance and value < timezone.now():
-            raise serializers.ValidationError("Cannot create events in the past.")
-        return value
-
-    def validate_max_attendees(self, value):
-        """Ensure max_attendees is reasonable."""
-        if value is not None and value < 1:
-            raise serializers.ValidationError("Maximum attendees must be at least 1.")
-        if value is not None and value > 10000:
-            raise serializers.ValidationError("Maximum attendees cannot exceed 10,000.")
-        return value
-
-
 class SeasonalTemplateSerializer(serializers.ModelSerializer):
     """Serializer for seasonal templates."""
 
-    created_by = EventOrganizerSerializer(read_only=True)
+    created_by = TemplateAuthorSerializer(read_only=True)
     applicable_zones_display = serializers.CharField(read_only=True)
 
     class Meta:
@@ -359,19 +169,6 @@ class WeatherAlertSerializer(serializers.ModelSerializer):
         """Get display location (city if available, otherwise ZIP)."""
         location: str = obj.city if obj.city else obj.zip_code
         return location
-
-
-class RSVPSerializer(serializers.Serializer):
-    """Serializer for RSVP actions."""
-
-    status = serializers.ChoiceField(choices=EventAttendee.RSVP_STATUS)
-    notes = serializers.CharField(max_length=500, required=False, allow_blank=True)
-
-    def validate_status(self, value):
-        """Additional validation for RSVP status."""
-        if value not in ["going", "maybe", "not_going"]:
-            raise serializers.ValidationError("Invalid RSVP status.")
-        return value
 
 
 # ============================================================================

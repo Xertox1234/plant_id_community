@@ -152,7 +152,7 @@ class IsCareTaskOwner(permissions.BasePermission):
 
 class IsOwnerOrReadOnly(permissions.BasePermission):
     """
-    Permission for community features (events, templates).
+    Permission for shared resources such as seasonal templates.
 
     - Read: Anyone (authenticated)
     - Write/Update/Delete: Owner only
@@ -181,10 +181,10 @@ class IsOwnerOrReadOnly(permissions.BasePermission):
         Args:
             request: DRF request object
             view: The view being accessed
-            obj: The object instance (Event, Template, etc.)
+            obj: The object instance (for example a SeasonalTemplate)
 
         Returns:
-            True if read-only or user is the owner/organizer/creator
+            True if read-only or user is the owner/creator
         """
         # Read permissions for all authenticated users
         if request.method in permissions.SAFE_METHODS:
@@ -194,8 +194,6 @@ class IsOwnerOrReadOnly(permissions.BasePermission):
         # Handle different owner field names
         if hasattr(obj, "owner"):
             return bool(obj.owner == request.user)
-        elif hasattr(obj, "organizer"):
-            return bool(obj.organizer == request.user)
         elif hasattr(obj, "created_by"):
             return bool(obj.created_by == request.user)
 

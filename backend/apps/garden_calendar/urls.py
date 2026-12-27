@@ -11,7 +11,6 @@ from .api.my_plants_views import MyPlantViewSet
 from .api.views import (  # Community features; Garden planner
     CareLogViewSet,
     CareTaskViewSet,
-    CommunityEventViewSet,
     GardenBedViewSet,
     GrowingZoneViewSet,
     HarvestViewSet,
@@ -27,7 +26,6 @@ app_name = "garden_calendar"
 router = DefaultRouter()
 
 # Community features
-router.register(r"events", CommunityEventViewSet, basename="community-events")
 router.register(r"templates", SeasonalTemplateViewSet, basename="seasonal-templates")
 router.register(r"weather-alerts", WeatherAlertViewSet, basename="weather-alerts")
 

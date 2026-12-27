@@ -23,7 +23,6 @@ CACHE_TIMEOUT_ANALYTICS = 3600  # 1 hour
 CACHE_TIMEOUT_WEATHER = 1800  # 30 minutes
 CACHE_TIMEOUT_GROWING_ZONE = 86400  # 24 hours (rarely changes)
 CACHE_TIMEOUT_SEASONAL_TEMPLATE = 86400  # 24 hours
-CACHE_TIMEOUT_COMMUNITY_EVENT = 3600  # 1 hour
 
 # Cache key formats (standardized: "app:feature:scope:identifier")
 CACHE_KEY_GARDEN_BED_LIST = "garden:beds:user:{user_id}"
@@ -63,10 +62,6 @@ RATE_LIMIT_CARE_TASK_SKIP = "500/hour"
 RATE_LIMIT_AI_CARE_PLAN = "5/hour"  # Expensive AI generation
 RATE_LIMIT_WEATHER_API = "100/hour"  # OpenWeatherMap free tier
 RATE_LIMIT_COMPANION_SUGGESTIONS = "50/hour"
-
-# Community Event Operations
-RATE_LIMIT_EVENT_CREATE = "10/day"
-RATE_LIMIT_EVENT_RSVP = "100/hour"
 
 # Image Upload Operations (prevents DoS via upload spam)
 RATE_LIMIT_IMAGE_UPLOAD = "20/hour"  # Max 20 image uploads per hour per user

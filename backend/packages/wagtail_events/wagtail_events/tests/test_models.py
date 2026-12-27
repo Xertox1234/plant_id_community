@@ -191,8 +191,7 @@ def test_slug_fits_its_column_and_survives_a_rename():
     assert Event.objects.get(pk=event.pk).slug == slug
 
 
-def test_related_names_do_not_clash_with_garden_calendar():
-    taken = {"organized_events", "event_attendances"}
+def test_related_names_on_the_user_model():
     names = [
         field.remote_field.related_name
         for model in apps.get_app_config("wagtail_events").get_models()
@@ -201,7 +200,6 @@ def test_related_names_do_not_clash_with_garden_calendar():
     ]
 
     assert {"hosted_events", "event_replies", "filed_event_reports"} <= set(names)
-    assert not taken & set(names)
     # fields.E30x is a reverse accessor or query name clash with any installed app.
     errors = checks.run_checks(tags=[checks.Tags.models])
     assert [e for e in errors if str(e.id).startswith("fields.E30")] == []

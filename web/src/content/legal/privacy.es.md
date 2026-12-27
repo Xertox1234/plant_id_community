@@ -57,17 +57,6 @@ texto libre que usted decide escribir, de hasta 200 caracteres. Lo guardamos
 con su solicitud y solo usted puede verlo. Lo usamos para conservar su
 historial de diagnósticos.
 
-**Eventos comunitarios.** Son los eventos que usted agrega al calendario
-comunitario. Si crea un evento, puede escribir el lugar, la
-dirección, las coordenadas (latitud y longitud) y un correo electrónico y un
-teléfono de contacto. Son datos que usted decide escribir; no los tomamos de su
-dispositivo. Usted elige quién puede ver el evento (cualquier persona, las
-personas de su zona o zona de rusticidad, las personas a las que sigue, o solo
-usted). Quien pueda ver el evento verá lo que usted escribió, incluidos la
-dirección y los datos de contacto; en un evento público, esto incluye a los
-visitantes que no han iniciado sesión. Los usamos para publicar el evento y
-para que otras personas puedan encontrarlo y contactarle.
-
 **Eventos y mercados.** Son los eventos que usted publica para todos. Un evento
 tiene un título, una categoría, sus fechas y horarios, y un lugar con su ciudad,
 o un enlace para participar en línea. También puede agregar una dirección, una
@@ -174,9 +163,7 @@ Son necesarias para el servicio que usted solicita:
 - crear y administrar su cuenta y mostrar su perfil;
 - identificar plantas y revisar su salud a partir de sus fotos;
 - llevar el seguimiento de su jardín y de sus plantas guardadas;
-- guardar la nota de ubicación de sus revisiones de salud y publicar los
-  eventos comunitarios que usted crea, con el lugar, la dirección y los datos
-  de contacto que escribe;
+- guardar la nota de ubicación de sus revisiones de salud;
 - operar y moderar el foro, incluida la revisión automática contra el spam, y
   publicar y moderar los eventos y mercados, mostrar quién asistirá y enviar los
   avisos de eventos;
@@ -209,8 +196,6 @@ Usted puede:
 - cancelar el boletín con el enlace que aparece en cada correo;
 - desactivar los correos y las notificaciones push en la configuración de su
   cuenta;
-- elegir quién puede ver cada evento comunitario que crea (los eventos y mercados
-  siempre son públicos);
 - bloquear o silenciar a otros usuarios;
 - editar sus publicaciones del foro, o pedirnos que las eliminemos;
 - desactivar en la configuración de su cuenta el registro de los enlaces de

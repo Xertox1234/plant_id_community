@@ -34,7 +34,7 @@ FAMILY_PATHS = [
     ),
     ("/api/blog/series/", "/api/v1/blog/series/"),
     ("/api/blog-api/plant-stats/", "/api/v1/blog-api/plant-stats/"),
-    ("/api/calendar/api/events/", "/api/v1/calendar/api/events/"),
+    ("/api/calendar/api/templates/", "/api/v1/calendar/api/templates/"),
 ]
 
 
@@ -87,7 +87,7 @@ class LegacyMountRemovedTests(SimpleTestCase):
             "plant_identification:simple_identify",
             "blog:blog-series-list",
             "blog_api:plant_stats",
-            "garden_calendar:community-events-list",
+            "garden_calendar:seasonal-templates-list",
         ):
             with self.subTest(name=name):
                 with self.assertRaises(NoReverseMatch):

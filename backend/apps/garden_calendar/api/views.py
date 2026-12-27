@@ -1,11 +1,9 @@
 """
 Garden Calendar API Views
 
-API endpoints for community events, seasonal templates, and weather alerts.
+API endpoints for seasonal templates, weather alerts, and the garden planner.
 """
 
-# GIS imports removed - using simpler location filtering
-import math
 from typing import Optional
 
 from django.db import transaction
@@ -33,8 +31,6 @@ from ..constants import (
     RATE_LIMIT_CARE_TASK_COMPLETE,
     RATE_LIMIT_CARE_TASK_CREATE,
     RATE_LIMIT_CARE_TASK_SKIP,
-    RATE_LIMIT_EVENT_CREATE,
-    RATE_LIMIT_EVENT_RSVP,
     RATE_LIMIT_GARDEN_BED_CREATE,
     RATE_LIMIT_GARDEN_BED_DELETE,
     RATE_LIMIT_GARDEN_BED_UPDATE,
@@ -46,8 +42,6 @@ from ..constants import (
 from ..models import (
     CareLog,
     CareTask,
-    CommunityEvent,
-    EventAttendee,
     GardenBed,
     GrowingZone,
     Harvest,
@@ -63,9 +57,6 @@ from .serializers import (
     CareTaskCreateUpdateSerializer,
     CareTaskDetailSerializer,
     CareTaskListSerializer,
-    CommunityEventCreateUpdateSerializer,
-    CommunityEventDetailSerializer,
-    CommunityEventListSerializer,
     GardenBedCreateUpdateSerializer,
     GardenBedDetailSerializer,
     GardenBedListSerializer,
@@ -75,292 +66,9 @@ from .serializers import (
     PlantDetailSerializer,
     PlantImageSerializer,
     PlantListSerializer,
-    RSVPSerializer,
     SeasonalTemplateSerializer,
     WeatherAlertSerializer,
 )
-
-
-class CommunityEventViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing community events.
-
-    Provides CRUD operations plus RSVP functionality and location-based filtering.
-    """
-
-    # Actions under @method_decorator(ratelimit(...)): the OpenAPI hook documents
-    # their 429 (plant_community_backend.api_schema, todo 607 item 7).
-    _throttled_actions = frozenset({"create", "rsvp"})
-
-    queryset = CommunityEvent.objects.all()
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
-    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = [
-        "event_type",
-        "privacy_level",
-        "hardiness_zone",
-        "city",
-        "weather_dependent",
-    ]
-    search_fields = ["title", "description", "location_name"]
-    ordering_fields = ["start_datetime", "created_at", "title"]
-    ordering = ["start_datetime"]
-
-    def get_serializer_class(self):
-        """Return appropriate serializer based on action."""
-        if self.action == "list":
-            return CommunityEventListSerializer
-        elif self.action in ["create", "update", "partial_update"]:
-            return CommunityEventCreateUpdateSerializer
-        else:
-            return CommunityEventDetailSerializer
-
-    def get_queryset(self):
-        """
-        Filter events based on user permissions and location preferences.
-        """
-        queryset = (
-            CommunityEvent.objects.select_related("organizer")
-            .prefetch_related("attendees")
-            .annotate(_attendee_count=Count("attendees", distinct=True))
-        )
-        user = self.request.user
-
-        # Apply privacy filtering
-        if not user.is_authenticated:
-            queryset = queryset.filter(privacy_level="public")
-        else:
-            # Build privacy filter based on user's location and relationships
-            privacy_filter = Q(privacy_level="public")
-
-            if hasattr(user, "hardiness_zone") and user.hardiness_zone:
-                privacy_filter |= Q(
-                    privacy_level="zone", hardiness_zone=user.hardiness_zone
-                )
-
-            if hasattr(user, "location") and user.location:
-                privacy_filter |= Q(
-                    privacy_level="local", city__icontains=user.location
-                )
-
-            # Friends filter - events where user follows organizer
-            privacy_filter |= Q(
-                privacy_level="friends", organizer__in=user.following.all()
-            )
-
-            # Own events
-            privacy_filter |= Q(organizer=user)
-
-            queryset = queryset.filter(privacy_filter)
-
-        # Apply additional filters from query parameters
-        upcoming_only = (
-            self.request.query_params.get("upcoming_only", "false").lower() == "true"
-        )
-        if upcoming_only:
-            queryset = queryset.filter(start_datetime__gte=timezone.now())
-
-        # Location-based filtering
-        near_me = self.request.query_params.get("near_me", "false").lower() == "true"
-        if near_me and user.is_authenticated:
-            if (
-                hasattr(user, "latitude")
-                and hasattr(user, "longitude")
-                and user.latitude
-                and user.longitude
-            ):
-                # Simple distance filtering using haversine formula
-                distance_miles = int(
-                    self.request.query_params.get("distance_miles", 50)
-                )
-
-                # Filter events with coordinates within approximate distance
-                lat_diff = (
-                    distance_miles / 69.0
-                )  # Approximate miles per degree latitude
-                lon_diff = distance_miles / (
-                    69.0 * math.cos(math.radians(float(user.latitude)))
-                )
-
-                queryset = queryset.filter(
-                    latitude__isnull=False,
-                    longitude__isnull=False,
-                    latitude__gte=user.latitude - lat_diff,
-                    latitude__lte=user.latitude + lat_diff,
-                    longitude__gte=user.longitude - lon_diff,
-                    longitude__lte=user.longitude + lon_diff,
-                )
-            elif hasattr(user, "hardiness_zone") and user.hardiness_zone:
-                # Fallback to zone-based filtering
-                queryset = queryset.filter(hardiness_zone=user.hardiness_zone)
-        return queryset.distinct()
-
-    @method_decorator(
-        ratelimit(key="user", rate=RATE_LIMIT_EVENT_CREATE, method="POST", block=True)
-    )
-    def create(self, request, *args, **kwargs):
-        """Create a new community event with rate limiting."""
-        return super().create(request, *args, **kwargs)
-
-    def perform_create(self, serializer):
-        """Set the organizer to the current user when creating events."""
-        serializer.save(organizer=self.request.user)
-
-    def perform_update(self, serializer):
-        """Only allow organizers to update their events."""
-        event = self.get_object()
-        if event.organizer != self.request.user:
-            self.permission_denied(
-                self.request, message="Only the organizer can modify this event."
-            )
-        serializer.save()
-
-    def perform_destroy(self, instance):
-        """Only allow organizers to delete their events."""
-        if instance.organizer != self.request.user:
-            self.permission_denied(
-                self.request, message="Only the organizer can delete this event."
-            )
-        super().perform_destroy(instance)
-
-    @action(
-        detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated]
-    )
-    @method_decorator(
-        ratelimit(key="user", rate=RATE_LIMIT_EVENT_RSVP, method="POST", block=True)
-    )
-    def rsvp(self, request, pk=None):
-        """
-        RSVP to an event.
-        """
-        event = self.get_object()
-        serializer = RSVPSerializer(data=request.data)
-
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        # Check if user can RSVP
-        if event.organizer == request.user:
-            return Response(
-                {"error": "You cannot RSVP to your own event."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if event.is_past:
-            return Response(
-                {"error": "Cannot RSVP to past events."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Check capacity
-        if event.max_attendees and event.spots_remaining == 0:
-            # Unless user is changing existing RSVP from 'going' to something else
-            try:
-                existing_rsvp = event.attendees.get(user=request.user)
-                if (
-                    existing_rsvp.status == "going"
-                    and serializer.validated_data["status"] == "going"
-                ):
-                    return Response(
-                        {"error": "Event is at full capacity."},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-            except EventAttendee.DoesNotExist:
-                return Response(
-                    {"error": "Event is at full capacity."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-        # Create or update RSVP
-        attendee, created = EventAttendee.objects.update_or_create(
-            event=event,
-            user=request.user,
-            defaults={
-                "status": serializer.validated_data["status"],
-                "notes": serializer.validated_data.get("notes", ""),
-            },
-        )
-
-        return Response(
-            {
-                "message": "RSVP updated successfully.",
-                "status": attendee.status,
-                "attendee_count": event.attendee_count,
-                "spots_remaining": event.spots_remaining,
-            },
-            status=status.HTTP_200_OK,
-        )
-
-    @action(detail=False, methods=["get"])
-    def calendar_feed(self, request):
-        """
-        Get events formatted for calendar display.
-        """
-        queryset = self.filter_queryset(self.get_queryset())
-
-        # Date range filtering for calendar view
-        start_date = request.query_params.get("start_date")
-        end_date = request.query_params.get("end_date")
-
-        if start_date:
-            queryset = queryset.filter(start_datetime__gte=start_date)
-        if end_date:
-            queryset = queryset.filter(start_datetime__lte=end_date)
-
-        # Limit results to prevent excessive data transfer
-        queryset = queryset[:500]
-
-        serializer = CommunityEventListSerializer(
-            queryset, many=True, context={"request": request}
-        )
-
-        # Transform to calendar event format
-        calendar_events = []
-        for event_data in serializer.data:
-            calendar_events.append(
-                {
-                    "id": f"community_{event_data['uuid']}",
-                    "title": event_data["title"],
-                    "start": event_data["start_datetime"],
-                    "end": event_data["end_datetime"] or event_data["start_datetime"],
-                    "type": "community_event",
-                    "event_type": event_data["event_type"],
-                    "allDay": event_data["is_all_day"],
-                    "color": self._get_event_color(event_data["event_type"]),
-                    "extendedProps": {
-                        "description": (
-                            event_data["description"][:100] + "..."
-                            if len(event_data["description"]) > 100
-                            else event_data["description"]
-                        ),
-                        "location": event_data["location_name"],
-                        "organizer": event_data["organizer"]["username"],
-                        "attendee_count": event_data["attendee_count"],
-                        "user_rsvp_status": event_data["user_rsvp_status"],
-                        "requires_rsvp": event_data["requires_rsvp"],
-                        "spots_remaining": event_data["spots_remaining"],
-                    },
-                }
-            )
-
-        return Response(
-            {"events": calendar_events, "total_events": len(calendar_events)}
-        )
-
-    def _get_event_color(self, event_type):
-        """Get color code for different event types."""
-        colors = {
-            "plant_swap": "#10B981",  # Green
-            "workshop": "#3B82F6",  # Blue
-            "garden_tour": "#8B5CF6",  # Purple
-            "vendor_sale": "#F59E0B",  # Amber
-            "bulk_order": "#EF4444",  # Red
-            "meetup": "#6B7280",  # Gray
-            "maintenance": "#059669",  # Emerald
-            "harvest": "#D97706",  # Orange
-            "other": "#6B7280",  # Gray
-        }
-        return colors.get(event_type, "#6B7280")
 
 
 class SeasonalTemplateViewSet(viewsets.ReadOnlyModelViewSet):
