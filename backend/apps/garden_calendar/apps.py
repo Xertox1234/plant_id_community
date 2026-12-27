@@ -1,8 +1,7 @@
 """
 Garden Calendar Django App Configuration.
 
-This app handles community events, seasonal templates, location-based features,
-and weather integration for the Plant Community calendar system.
+This app handles seasonal templates, weather alerts, and the garden planner.
 """
 
 from django.apps import AppConfig
@@ -14,12 +13,7 @@ class GardenCalendarConfig(AppConfig):
     verbose_name = "Garden Calendar"
 
     def ready(self):
-        """Import signals and audit log registration when Django starts."""
-        try:
-            from . import signals  # noqa F401
-        except ImportError:
-            pass
-
+        """Import mirror signals and audit log registration when Django starts."""
         # Register the garden models for the audit trail, the way the users and
         # plant_identification apps do. Until todo 571 nothing imported this
         # module, so no garden model ever wrote a LogEntry.

@@ -1,8 +1,8 @@
 """
 Garden Calendar Admin Configuration
 
-Django admin interface for managing community events, seasonal templates,
-and weather alerts.
+Django admin interface for managing seasonal templates, weather alerts, and
+the garden planner.
 """
 
 from django.contrib import admin
@@ -11,8 +11,6 @@ from django.utils.html import format_html
 from .models import (
     CareLog,
     CareTask,
-    CommunityEvent,
-    EventAttendee,
     GardenBed,
     GrowingZone,
     Harvest,
@@ -21,96 +19,6 @@ from .models import (
     SeasonalTemplate,
     WeatherAlert,
 )
-
-
-@admin.register(CommunityEvent)
-class CommunityEventAdmin(admin.ModelAdmin):
-    list_display = [
-        "title",
-        "organizer",
-        "event_type",
-        "start_datetime",
-        "privacy_level",
-        "attendee_count_display",
-        "is_past",
-    ]
-    list_filter = [
-        "event_type",
-        "privacy_level",
-        "is_all_day",
-        "weather_dependent",
-        "requires_rsvp",
-        "is_recurring",
-        "hardiness_zone",
-    ]
-    search_fields = ["title", "description", "organizer__username", "city"]
-    readonly_fields = ["uuid", "created_at", "updated_at", "attendee_count_display"]
-
-    fieldsets = (
-        (
-            "Basic Information",
-            {"fields": ("title", "organizer", "event_type", "description")},
-        ),
-        ("Date & Time", {"fields": ("start_datetime", "end_datetime", "is_all_day")}),
-        (
-            "Location",
-            {
-                "fields": (
-                    "location_name",
-                    "address",
-                    "city",
-                    "hardiness_zone",
-                    "latitude",
-                    "longitude",
-                )
-            },
-        ),
-        (
-            "Privacy & Attendance",
-            {"fields": ("privacy_level", "max_attendees", "requires_rsvp")},
-        ),
-        (
-            "Contact Information",
-            {"fields": ("contact_email", "contact_phone", "external_url")},
-        ),
-        (
-            "Weather & Forum",
-            {"fields": ("weather_dependent", "weather_backup_plan", "forum_topic")},
-        ),
-        (
-            "Recurring Events",
-            {"fields": ("is_recurring", "recurrence_rule"), "classes": ("collapse",)},
-        ),
-        (
-            "System Fields",
-            {"fields": ("uuid", "created_at", "updated_at"), "classes": ("collapse",)},
-        ),
-    )
-
-    @admin.display(description="Attendees")
-    def attendee_count_display(self, obj):
-        count = obj.attendee_count
-        if obj.max_attendees:
-            return f"{count}/{obj.max_attendees}"
-        return str(count)
-
-    @admin.display(description="Past Event", boolean=True)
-    def is_past(self, obj):
-        return obj.is_past
-
-
-class EventAttendeeInline(admin.TabularInline):
-    model = EventAttendee
-    extra = 0
-    fields = ["user", "status", "notes", "created_at"]
-    readonly_fields = ["created_at"]
-
-
-@admin.register(EventAttendee)
-class EventAttendeeAdmin(admin.ModelAdmin):
-    list_display = ["user", "event", "status", "created_at"]
-    list_filter = ["status", "created_at"]
-    search_fields = ["user__username", "event__title"]
 
 
 @admin.register(SeasonalTemplate)

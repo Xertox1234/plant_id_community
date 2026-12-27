@@ -1,4 +1,4 @@
-"""Garden calendar signals module tests."""
+"""Expired weather alert command tests."""
 
 from datetime import timedelta
 from io import StringIO
@@ -9,8 +9,8 @@ from django.utils import timezone
 
 
 class ExpiredWeatherAlertCommandTest(TestCase):
-    """Todo 593 #5: the expired-alert cleanup was a ``Command`` class inside
-    signals.py, which manage.py never discovers. It is a real command now."""
+    """Todo 593 #5: the expired-alert cleanup was a ``Command`` class inside a
+    signals module, which manage.py never discovers. It is a real command now."""
 
     def _alert(self, expires_at):
         from ..models import WeatherAlert
@@ -39,8 +39,3 @@ class ExpiredWeatherAlertCommandTest(TestCase):
         self.assertFalse(expired.is_active)
         self.assertTrue(current.is_active)
         self.assertIn("Deactivated 1 expired", out.getvalue())
-
-    def test_signals_holds_no_command(self):
-        from .. import signals
-
-        self.assertFalse(hasattr(signals, "Command"))
