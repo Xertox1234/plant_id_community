@@ -27,9 +27,8 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
-from django.db import router, transaction
+from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, QuerySet
-from django.db.models.deletion import Collector
 from django.template.loader import render_to_string
 from django.utils import timezone
 from rest_framework import status
@@ -861,7 +860,6 @@ def _erase_django(user: User, under_13: bool = False) -> None:
     delete_avatar_files_on_commit(user, avatar_file_names(user))
     ForumProfile.objects.filter(user=user).update(fcm_token="")
     _delete_owned_audit_rows(user)
-    blank_deleted_content(user)
     if under_13:
         Message.objects.filter(sender=user).delete()
     # Again: an event published since the ``events`` step, by a request already
@@ -870,7 +868,9 @@ def _erase_django(user: User, under_13: bool = False) -> None:
     _erase_events(user, under_13)
     # The cascades remove the rest. Scan photos go through their on-commit
     # post_delete receiver; the garden app's User receivers purge its rows.
+    user_id = user.pk
     user.delete()
+    blank_deleted_content(user_id)
     # A thread the user was the last member of is now unreachable: delete it
     # with its messages instead of keeping their bodies forever.
     delete_unreachable_conversations(pk__in=conversation_ids)
@@ -953,9 +953,7 @@ def _delete_owned_audit_rows(user: User) -> None:
 
     The staff logs' rows about the same objects stay, without their text.
     """
-    collector = Collector(using=router.db_for_write(type(user)))
-    collector.collect([user])
-    blank_owned_objects(collector)
+    collector = blank_owned_objects(user)
     entries = get_logentry_model().objects
     for model, instances in collector.data.items():
         if model is type(user) or not auditlog.contains(model):
