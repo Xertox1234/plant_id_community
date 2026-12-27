@@ -63,6 +63,7 @@ from .constants import (
     SIGNUP_BLOCKED_MESSAGE,
     SIGNUP_BLOCKING_REASONS,
 )
+from .log_erasure import blank_deleted_content, blank_owned_objects
 from .models import DeletedAccount
 
 if TYPE_CHECKING:
@@ -860,6 +861,7 @@ def _erase_django(user: User, under_13: bool = False) -> None:
     delete_avatar_files_on_commit(user, avatar_file_names(user))
     ForumProfile.objects.filter(user=user).update(fcm_token="")
     _delete_owned_audit_rows(user)
+    blank_deleted_content(user)
     if under_13:
         Message.objects.filter(sender=user).delete()
     # Again: an event published since the ``events`` step, by a request already
@@ -948,9 +950,12 @@ def _delete_owned_audit_rows(user: User) -> None:
     cascade deletes, however many hops away. An audited model always lands
     in ``collector.data``, never in ``fast_deletes``: auditlog's
     ``post_delete`` receiver rules out fast deletion.
+
+    The staff logs' rows about the same objects stay, without their text.
     """
     collector = Collector(using=router.db_for_write(type(user)))
     collector.collect([user])
+    blank_owned_objects(collector)
     entries = get_logentry_model().objects
     for model, instances in collector.data.items():
         if model is type(user) or not auditlog.contains(model):

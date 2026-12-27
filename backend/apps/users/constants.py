@@ -154,6 +154,8 @@ REMOVED_MESSAGE_DAYS = 90
 # What an erased account's topics are titled. The same sentinel the forum
 # shows for a deleted author.
 DELETED_TOPIC_TITLE = "[deleted]"
+# What a staff log row calls an erased account, or something that was its own.
+DELETED_LOG_LABEL = "[deleted]"
 # The rest of an erased topic: its slug (the topic pk follows), its poll's
 # question, and its poll's options (the 1-based position fills {n}).
 DELETED_TOPIC_SLUG_PREFIX = "deleted-topic"
