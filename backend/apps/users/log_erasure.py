@@ -9,65 +9,97 @@ deleted instead, see ``deletion.py``.)
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from django.contrib.admin.models import LogEntry
+from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Model, QuerySet
+from django.db import router
+from django.db.models import CASCADE, ForeignObjectRel, Model, QuerySet
 from django.db.models.deletion import Collector
 
 from .constants import DELETED_LOG_LABEL, ERASE_LOGENTRY_CHUNK_SIZE
 
-if TYPE_CHECKING:
-    from wagtail_forum.models import Post, Topic
-
-    from .models import User
-
 # In a log row's data: the member whose words it holds.
-AUTHOR_KEY = "erase_with_user"
+OWNER_KEY = "erase_with_user"
 
 
-def note_deleted_author(instance: Post | Topic) -> None:
-    """Write the author of a topic or post being deleted into its log rows.
+def note_deleted_owner(instance: Model, owner_id: int | None) -> None:
+    """Write whose words they hold into the log rows of a topic, post, photo or
+    profile being deleted.
 
-    Nothing else ties those rows to the author once the object is gone, and the
-    staff history keeps the title until the author's account is erased. A post
-    held for a report has lost its author already: its rows are emptied now."""
+    Nothing else ties those rows to the member once the object is gone, and the
+    staff history keeps the text until their account is erased. It goes now if
+    there is no account to wait for: a held post or its photo has lost its owner
+    already, and staff may delete what they loaded before an erasure."""
     from wagtail.models import ModelLogEntry
-    from wagtail_forum.models import Post
 
     rows = ModelLogEntry.objects.for_instance(instance)
-    if isinstance(instance, Post):
-        # Its label is made of ids; only the data can quote it.
-        rows = rows.exclude(data={})
-        if instance.author_id is None:
-            if instance.erase_after is not None:
-                rows.update(data={})
-            return
-    if instance.author_id is None:
+    if (
+        owner_id is None
+        or not get_user_model()._base_manager.filter(pk=owner_id).exists()
+    ):
+        _blank(rows)
         return
     for row in rows:
-        row.data = {**row.data, AUTHOR_KEY: instance.author_id}
+        row.data = {**row.data, OWNER_KEY: owner_id}
         # Not save(), which validates the whole row again.
         ModelLogEntry.objects.filter(pk=row.pk).update(data=row.data)
 
 
-def blank_deleted_content(user: User) -> None:
-    """Blank the log rows of the topics and posts ``user`` wrote that were
-    deleted before now."""
-    from wagtail.models import ModelLogEntry
-    from wagtail_forum.models import Topic
+def blank_deleted_content(user_id: int) -> None:
+    """Blank the log rows of what ``user_id`` wrote or uploaded that was deleted
+    before now.
 
-    rows = ModelLogEntry.objects.filter(**{f"data__{AUTHOR_KEY}": user.pk})
-    topic_type = ContentType.objects.get_for_model(Topic)
-    rows.filter(content_type=topic_type).update(label=DELETED_LOG_LABEL)
+    Call it after the account's own delete, in the same transaction. That delete
+    waits for a staff delete already under way, whose rows are only then seen."""
+    from wagtail.models import ModelLogEntry
+
+    _blank(ModelLogEntry.objects.filter(**{f"data__{OWNER_KEY}": user_id}))
+
+
+def _blank(rows: QuerySet[Any]) -> None:
+    """Empty these ``ModelLogEntry`` rows. A post's label is made of ids, and
+    stays."""
+    from wagtail_forum.models import Post
+
+    post_type = ContentType.objects.get_for_model(Post)
+    rows.exclude(content_type=post_type).update(label=DELETED_LOG_LABEL)
     rows.update(data={})
 
 
-def blank_owned_objects(collector: Collector) -> None:
-    """Blank the log rows of every object ``collector`` is about to delete: the
-    account itself, its profile, garden, collections and so on."""
+def blank_admin_rows(instance: Model) -> None:
+    """Blank the Django admin's log rows of one deleted object. They have no
+    place to note an owner in, so the text cannot wait for the account to go."""
+    LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(instance),
+        object_id=str(instance.pk),
+    ).update(object_repr=DELETED_LOG_LABEL, change_message="")
+
+
+def models_deleted_with_a_user() -> set[type[Model]]:
+    """Every model a user's deletion cascades to, however many hops away."""
+    found: set[type[Model]] = set()
+    pending: list[type[Model]] = [get_user_model()]
+    while pending:
+        for field in pending.pop()._meta.get_fields(include_hidden=True):
+            if not isinstance(field, ForeignObjectRel) or field.on_delete != CASCADE:
+                continue
+            model = field.related_model
+            if model not in found:
+                found.add(model)
+                pending.append(model)
+    return found
+
+
+def blank_owned_objects(user: Model) -> Collector:
+    """Blank the log rows of every object ``user.delete()`` will delete: the
+    account itself, its profile, garden, collections and so on. Returns the
+    ``Collector`` that lists them."""
     from wagtail.models import ModelLogEntry
+
+    collector = Collector(using=router.db_for_write(type(user)))
+    collector.collect([user])
 
     logged = set(
         ModelLogEntry.objects.order_by().values_list("content_type", flat=True)
@@ -85,6 +117,7 @@ def blank_owned_objects(collector: Collector) -> None:
             LogEntry.objects.filter(
                 content_type=content_type, object_id__in=chunk
             ).update(object_repr=DELETED_LOG_LABEL, change_message="")
+    return collector
 
 
 def _collected(collector: Collector) -> Iterable[tuple[type[Model], Iterable[Any]]]:

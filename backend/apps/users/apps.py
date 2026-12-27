@@ -14,7 +14,10 @@ class UsersConfig(AppConfig):
         # rather than silently un-documenting auth across the whole API.
         import apps.users.schema  # noqa: F401
         import apps.users.signals
+        from apps.users import log_signals
         from apps.users.login_forms import PolicyCheckedAdminLoginForm
+
+        log_signals.connect()
 
         # The /admin/ sign-in refuses an account that has not accepted the
         # current policy version, as /cms/ does (todo 701).

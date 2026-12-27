@@ -53,6 +53,7 @@ from apps.users.constants import (
     UNVERIFIED_ACCOUNT_EXPIRY_DAYS,
     UNVERIFIED_ACCOUNT_SIGNUP_MARGIN_SECONDS,
 )
+from apps.users.log_erasure import blank_deleted_content, blank_owned_objects
 from apps.users.signup import DEFAULT_COLLECTION_NAME, FORUM_MEMBERS_GROUP_NAME
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
@@ -188,7 +189,10 @@ class Command(BaseCommand):
                         continue
                     # SET_NULL would leave the tokens behind with no user.
                     OutstandingToken.objects.filter(user=user).delete()
+                    # As an account deletion does (``deletion._erase_django``).
+                    blank_owned_objects(user)
                     user.delete()
+                    blank_deleted_content(pk)
             except Exception:
                 logger.exception("[PRUNE] could not delete account %s", pk)
                 failed += 1
