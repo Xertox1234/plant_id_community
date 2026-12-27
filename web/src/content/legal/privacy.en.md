@@ -51,16 +51,6 @@ about where the plant is (for example "east-facing window"). It is free text
 you choose to enter, up to 200 characters. We store it with your health check
 request, and only you can see it. We use it to keep your diagnosis history.
 
-**Community events.** These are events you add to the community calendar. If you
-create an event, you can enter its venue, street
-address, map coordinates (latitude and longitude), and a contact email and
-phone number. These are details you choose to type in; we do not read them from
-your device. You choose who can see the event (anyone, people in your area or
-hardiness zone, people you follow, or only you). Everyone who can see the event
-sees what you entered, including the address and contact details, and for a
-public event that includes visitors who are not signed in. We use them to list
-the event and let people find and contact you about it.
-
 **Events and markets.** These are events you publish for everyone. An event has
 a title, a category, its dates and times, and a venue with its city, or an
 online link. You can also add a street address, a description, a web link, a

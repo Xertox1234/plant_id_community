@@ -37,7 +37,6 @@
 **Supporting Models**:
 
 - **PlantImage**: Multi-image support with primary/secondary designation
-- **CommunityEvent**: Shared gardening events
 - **SeasonalTemplate**: Pre-built garden layouts by season/zone
 
 ### Service Layer Components

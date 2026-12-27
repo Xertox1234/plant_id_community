@@ -61,19 +61,6 @@ orientée à l'est »). C'est un texte libre que vous choisissez de saisir, d'au
 plus 200 caractères. Nous le conservons avec votre demande, et vous seul(e) pouvez
 le voir. Il sert à tenir l'historique de vos diagnostics.
 
-**Événements communautaires.** Ce sont les événements que vous ajoutez au
-calendrier communautaire. Si vous créez un événement, vous pouvez indiquer
-le lieu, l'adresse postale, les coordonnées géographiques (latitude et
-longitude), ainsi qu'une adresse courriel et un numéro de téléphone de contact.
-Ce sont des renseignements que vous choisissez de saisir; nous ne les lisons pas
-dans votre appareil. Vous choisissez qui peut voir l'événement (tout le monde,
-les gens de votre région ou de votre zone de rusticité, les personnes que vous
-suivez, ou vous seul(e)). Toute personne qui peut voir l'événement voit ce que
-vous avez saisi, y compris l'adresse et les coordonnées de contact; pour un
-événement public, cela comprend les visiteurs qui ne sont pas connectés. Ils
-servent à publier l'événement et à permettre aux gens de vous joindre à son
-sujet.
-
 **Événements et marchés.** Ce sont les événements que vous publiez pour tout le
 monde. Un événement a un titre, une catégorie, ses dates et heures, et un lieu
 avec sa ville, ou un lien pour y participer en ligne. Vous pouvez aussi ajouter
