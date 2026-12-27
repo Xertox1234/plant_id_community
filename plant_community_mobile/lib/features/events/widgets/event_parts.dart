@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
+import '../../../shared/widgets/canopy_accents.dart';
 import '../../../shared/widgets/clay_button.dart';
 import '../../forum/models/forum_author.dart';
 import '../../forum/widgets/author_identity.dart';
@@ -16,6 +17,48 @@ import '../../forum/widgets/author_identity.dart';
 double textScaleOf(BuildContext context) {
   final body = AppTypography.body.fontSize ?? 14;
   return MediaQuery.textScalerOf(context).scale(body) / body;
+}
+
+enum EventLabelKind {
+  cancelled('Cancelled', LucideIcons.calendarX2),
+  attending('Attending', LucideIcons.check),
+  hosting('Hosting', null);
+
+  const EventLabelKind(this.text, this.icon);
+
+  final String text;
+  final IconData? icon;
+}
+
+/// What a date is to the viewer: "Cancelled", "Attending" or "Hosting".
+///
+/// In the dark theme the words are pale: in the label's own colour they were
+/// under 4.5:1 on its fill.
+class EventLabel extends StatelessWidget {
+  const EventLabel(this.kind, {super.key});
+
+  final EventLabelKind kind;
+
+  /// The pale red Home's "late" chip uses.
+  static const _paleRed = Color(0xFFF8CABC);
+
+  @override
+  Widget build(BuildContext context) {
+    final canopy = context.canopy;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final (tone, pale) = switch (kind) {
+      EventLabelKind.cancelled => (colors.error, _paleRed),
+      EventLabelKind.attending => (canopy.statusOk, colors.onSurface),
+      EventLabelKind.hosting => (canopy.ink2, colors.onSurface),
+    };
+    return CanopyChip(
+      label: kind.text,
+      tone: tone,
+      ink: theme.brightness == Brightness.dark ? pale : null,
+      icon: kind.icon,
+    );
+  }
 }
 
 /// Side by side while the width, divided by the text scale, is at least

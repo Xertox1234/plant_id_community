@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
@@ -191,17 +190,9 @@ class _DateRow extends StatelessWidget {
       ],
     );
     final state = off
-        ? CanopyChip(
-            label: 'Cancelled',
-            tone: colors.error,
-            icon: LucideIcons.calendarX2,
-          )
+        ? const EventLabel(EventLabelKind.cancelled)
         : attending
-        ? CanopyChip(
-            label: 'Attending',
-            tone: canopy.statusOk,
-            icon: LucideIcons.check,
-          )
+        ? const EventLabel(EventLabelKind.attending)
         : Text(count, style: small);
     final restore = onRestore;
     final date = CanopyPressable(

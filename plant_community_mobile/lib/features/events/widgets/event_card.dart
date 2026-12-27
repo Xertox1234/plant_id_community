@@ -4,7 +4,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/green_thumb_extension.dart';
-import '../../../shared/widgets/canopy_accents.dart';
 import '../../../shared/widgets/canopy_surfaces.dart';
 import '../models/event.dart';
 import '../utils/event_dates.dart';
@@ -106,20 +105,9 @@ class EventCard extends StatelessWidget {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (off)
-              CanopyChip(
-                label: 'Cancelled',
-                tone: Theme.of(context).colorScheme.error,
-                icon: LucideIcons.calendarX2,
-              ),
-            if (attending)
-              CanopyChip(
-                label: 'Attending',
-                tone: canopy.statusOk,
-                icon: LucideIcons.check,
-              ),
-            if (!off && hosting)
-              CanopyChip(label: 'Hosting', tone: canopy.ink2),
+            if (off) const EventLabel(EventLabelKind.cancelled),
+            if (attending) const EventLabel(EventLabelKind.attending),
+            if (!off && hosting) const EventLabel(EventLabelKind.hosting),
             if (!off || note.isNotEmpty) Text(off ? note : count, style: small),
           ],
         ),

@@ -68,19 +68,24 @@ class CanopyAccentTile extends StatelessWidget {
   }
 }
 
-/// A pill label in a [tone]: 15% fill, text (and optional icon) in [tone].
+/// A pill label in a [tone]: 15% fill, text (and optional icon) in [ink], or
+/// in [tone] without one.
 /// Never fixed-size: long labels wrap to a second line before clipping.
 class CanopyChip extends StatelessWidget {
   const CanopyChip({
     super.key,
     required this.label,
     required this.tone,
+    this.ink,
     this.icon,
     this.emoji,
   });
 
   final String label;
   final Color tone;
+
+  /// The words' colour where [tone] is too dim to read on its own fill.
+  final Color? ink;
   final IconData? icon;
 
   /// Server-set emoji shown instead of [icon]; fixed to the icon's box (no
@@ -89,6 +94,7 @@ class CanopyChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ink = this.ink ?? tone;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tone.withValues(alpha: 0.15),
@@ -114,14 +120,14 @@ class CanopyChip extends StatelessWidget {
               ),
               const SizedBox(width: 4),
             ] else if (icon != null) ...[
-              Icon(icon, size: 12, color: tone),
+              Icon(icon, size: 12, color: ink),
               const SizedBox(width: 4),
             ],
             Flexible(
               child: Text(
                 label,
                 style: AppTypography.micro.copyWith(
-                  color: tone,
+                  color: ink,
                   fontWeight: FontWeight.w600,
                 ),
               ),
