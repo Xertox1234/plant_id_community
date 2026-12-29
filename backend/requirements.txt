@@ -18,7 +18,7 @@ amqp==5.4.2
     # via kombu
 annotated-types==0.8.0
     # via pydantic
-anthropic==2.18.0
+anthropic==2.24.0
     # via
     #   -r requirements.in
     #   any-llm-sdk
@@ -51,9 +51,9 @@ billiard==4.3.2
     # via celery
 bleach==6.4.0
     # via -r requirements.in
-boto3==1.44.20
+boto3==1.45.6
     # via -r requirements.in
-botocore==1.44.23
+botocore==1.45.9
     # via
     #   boto3
     #   s3transfer
@@ -111,7 +111,7 @@ cryptography==50.0.2
     #   pywebpush
 defusedxml==0.7.1
     # via willow
-dj-database-url==3.1.2
+dj-database-url==3.2.0
     # via -r requirements.in
 django==6.1.4
     # via
@@ -149,11 +149,11 @@ django-ai-core==0.1.7
     # via
     #   -r requirements.in
     #   wagtail-ai
-django-allauth==65.23.1
+django-allauth==65.23.2
     # via -r requirements.in
 django-appconf==1.2.0
     # via django-imagekit
-django-auditlog==3.4.2
+django-auditlog==3.4.3
     # via -r requirements.in
 django-cors-headers==4.9.0
     # via -r requirements.in
@@ -171,7 +171,7 @@ django-modelcluster==6.5.1
     #   wagtail
 django-ninja==1.8.0
     # via wagtail
-django-otp==1.8.0
+django-otp==1.8.1
     # via -r requirements.in
 django-permissionedforms==0.1
     # via wagtail
@@ -195,7 +195,7 @@ django-tasks==0.12.0
     #   wagtail
 django-treebeard==5.3.1
     # via wagtail
-django-widget-tweaks==1.6.0
+django-widget-tweaks==1.7.0
     # via -r requirements.in
 djangorestframework==3.18.3
     # via
@@ -333,7 +333,7 @@ multidict==6.9.1
     #   yarl
 nh3==0.3.8
     # via -r requirements.in
-openai==3.66.0
+openai==3.74.1
     # via
     #   -r requirements.in
     #   any-llm-sdk
@@ -442,7 +442,7 @@ pyyaml==6.0.3
     #   uvicorn
 queryish==0.3
     # via django-ai-core
-redis==8.2.0
+redis==8.2.1
     # via
     #   -r requirements.in
     #   channels-redis
@@ -524,7 +524,7 @@ urllib3==2.8.0
     #   botocore
     #   requests
     #   sentry-sdk
-uvicorn==0.56.0
+uvicorn==0.58.0
     # via -r requirements.in
 uvloop==0.23.0
     # via uvicorn
